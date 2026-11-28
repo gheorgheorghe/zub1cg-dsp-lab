@@ -41,7 +41,12 @@ module mems_hil_top #(
     input  logic [3:0]         lpf_shift,
     input  logic               enable_pll, enable_agc, enable_clq, enable_ftr,
     input  logic               mode_swap,
+    input  logic               clq_slew_freeze_en,
     input  logic signed [23:0] dx_setpoint, sx_setpoint, sy_setpoint,
+    input  logic signed [23:0] drive_phi_base,
+    input  logic signed [23:0] drive_phi_freqco,
+    input  logic [23:0]        slew_sx_thresh,
+    input  logic signed [15:0] clq_decouple_k,
     input  logic signed [23:0] pll_kp, pll_ki,
     input  logic signed [23:0] agc_kp, agc_ki,
     input  logic signed [23:0] clq_kp, clq_ki,
@@ -50,6 +55,7 @@ module mems_hil_top #(
     // Live telemetry outputs (32-bit High-Q PI outputs!)
     output logic               tick_pulse,
     output logic               step_done,
+    output logic               clq_slew_hold,
     output logic signed [15:0] x_q14, y_q14,
     output logic signed [23:0] dx_out, dy_out, sx_out, sy_out,
     output logic signed [31:0] pll_adj_out, agc_adj_out, clq_adj_out, ftr_adj_out
@@ -90,12 +96,17 @@ module mems_hil_top #(
         .enable_pll     (enable_pll),
         .enable_agc     (enable_agc),
         .enable_clq     (enable_clq),
-        .enable_ftr     (enable_ftr),
-        .mode_swap      (mode_swap),
-        .dx_setpoint    (dx_setpoint),
-        .sx_setpoint    (sx_setpoint),
-        .sy_setpoint    (sy_setpoint),
-        .pll_kp         (pll_kp),
+        .enable_ftr         (enable_ftr),
+        .mode_swap          (mode_swap),
+        .clq_slew_freeze_en (clq_slew_freeze_en),
+        .dx_setpoint        (dx_setpoint),
+        .sx_setpoint        (sx_setpoint),
+        .sy_setpoint        (sy_setpoint),
+        .drive_phi_base     (drive_phi_base),
+        .drive_phi_freqco   (drive_phi_freqco),
+        .slew_sx_thresh     (slew_sx_thresh),
+        .clq_decouple_k     (clq_decouple_k),
+        .pll_kp             (pll_kp),
         .pll_ki         (pll_ki),
         .agc_kp         (agc_kp),
         .agc_ki         (agc_ki),
@@ -117,8 +128,9 @@ module mems_hil_top #(
         .sy_out         (sy_out),
         .pll_adj_out    (pll_adj_out),
         .agc_adj_out    (agc_adj_out),
-        .clq_adj_out    (clq_adj_out),
-        .ftr_adj_out    (ftr_adj_out)
+        .clq_adj_out       (clq_adj_out),
+        .ftr_adj_out       (ftr_adj_out),
+        .clq_slew_hold_out (clq_slew_hold)
     );
 
     logic signed [47:0] x_state_nc, vx_state_nc, y_state_nc, vy_state_nc;

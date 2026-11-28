@@ -55,8 +55,8 @@ module mems_hil_axis_wrap #(
     output logic        m_axis_tlast
 );
 
-    localparam logic [31:0] VERSION_ID = 32'h5A55_0103; // "ZU" Stage 1 v3 (High-Q + Turbo + Mode-Reversal)
-    localparam int NUM_RW_REGS = 44;                   // Byte offsets 0x00 .. 0xAC
+    localparam logic [31:0] VERSION_ID = 32'h5A55_0104; // "ZU" Stage 1 v4 (v3 + DRIVE_PHI_TEMPCO + Slew CLQ Freeze)
+    localparam int NUM_RW_REGS = 48;                   // Byte offsets 0x00 .. 0xBC
 
     logic [31:0] rw_regs [0:NUM_RW_REGS-1];
 
@@ -93,6 +93,7 @@ module mems_hil_axis_wrap #(
     // Live telemetry buses from mems_hil_top
     logic               tick_pulse;
     logic               step_done;
+    logic               clq_slew_hold;
     logic signed [15:0] x_q14, y_q14;
     logic signed [23:0] dx_bus, dy_bus, sx_bus, sy_bus;
     logic signed [31:0] pll_adj_bus, agc_adj_bus, clq_adj_bus, ftr_adj_bus;
@@ -134,7 +135,7 @@ module mems_hil_axis_wrap #(
             end
 
             if (wr_fire) begin
-                if (wr_idx < 6'd44) begin
+                if (wr_idx < 6'd48) begin
                     for (int b = 0; b < 4; b++) begin
                         if (wr_strb_eff[b]) begin
                             rw_regs[wr_idx][b*8 +: 8] <= wr_data_eff[b*8 +: 8];
@@ -181,7 +182,7 @@ module mems_hil_axis_wrap #(
             end
             if (s_axi_arvalid && s_axi_arready) begin
                 s_axi_rvalid <= 1'b1;
-                if (rd_idx < 6'd44) begin
+                if (rd_idx < 6'd48) begin
                     s_axi_rdata <= rw_regs[rd_idx];
                 end else begin
                     unique case (rd_idx)
@@ -194,7 +195,7 @@ module mems_hil_axis_wrap #(
                         6'd54: s_axi_rdata <= clq_adj_bus;                          // 0xD8 CLQ_ADJ_RO (Q10.22)
                         6'd55: s_axi_rdata <= ftr_adj_bus;                          // 0xDC FTR_ADJ_RO (Q10.22)
                         6'd56: s_axi_rdata <= {y_q14, x_q14};                       // 0xE0 PICKOFF_XY
-                        6'd57: s_axi_rdata <= {16'h0001, 12'd0, stream_ovf,
+                        6'd57: s_axi_rdata <= {16'h0001, 11'd0, clq_slew_hold, stream_ovf,
                                                rw_regs[0][0], step_done_sticky, 1'b1}; // 0xE4 STATUS
                         6'd58: s_axi_rdata <= frame_cnt;                            // 0xE8 FRAME_CNT
                         6'd59: s_axi_rdata <= VERSION_ID;                           // 0xEC VERSION
@@ -269,14 +270,21 @@ module mems_hil_axis_wrap #(
         .enable_pll     (rw_regs[0][1]),
         .enable_agc     (rw_regs[0][2]),
         .enable_clq     (rw_regs[0][3]),
-        .enable_ftr     (rw_regs[0][4]),
-        .mode_swap      (rw_regs[0][9]),
+        .enable_ftr         (rw_regs[0][4]),
+        .mode_swap          (rw_regs[0][9]),
+        .clq_slew_freeze_en (rw_regs[0][11]),
 
-        .dx_setpoint    (signed'(rw_regs[4][23:0])),
-        .sx_setpoint    (signed'(rw_regs[5][23:0])),
-        .sy_setpoint    (signed'(rw_regs[6][23:0])),
+        .dx_setpoint        (signed'(rw_regs[4][23:0])),
+        .sx_setpoint        (signed'(rw_regs[5][23:0])),
+        .sy_setpoint        (signed'(rw_regs[6][23:0])),
 
-        .pll_kp         (signed'(rw_regs[7][23:0])),
+        // Stage 1 v4 SelfCal / Dynamics Registers (0xB0..0xBC)
+        .drive_phi_base     (signed'(rw_regs[44][23:0])),
+        .drive_phi_freqco   (signed'(rw_regs[45][23:0])),
+        .slew_sx_thresh     (rw_regs[46][23:0]),
+        .clq_decouple_k     (signed'(rw_regs[47][15:0])),
+
+        .pll_kp             (signed'(rw_regs[7][23:0])),
         .pll_ki         (signed'(rw_regs[8][23:0])),
         .agc_kp         (signed'(rw_regs[9][23:0])),
         .agc_ki         (signed'(rw_regs[10][23:0])),
@@ -287,6 +295,7 @@ module mems_hil_axis_wrap #(
 
         .tick_pulse     (tick_pulse),
         .step_done      (step_done),
+        .clq_slew_hold  (clq_slew_hold),
         .x_q14          (x_q14),
         .y_q14          (y_q14),
         .dx_out         (dx_bus),

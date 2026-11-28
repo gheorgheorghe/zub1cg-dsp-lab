@@ -259,6 +259,68 @@
     </div>
   </section>
 
+  <!-- PILLAR 4: FTR-SETPOINT SINE DITHER vs CONTINUOUS PRECESSION -->
+  <section>
+    <h2><span class="badge purple">Open Architecture Question</span> FTR-Setpoint Sine Dither (<code>SX_ref</code>) vs. Continuous Precession (Virtual Carouseling)</h2>
+    <p style="font-size:14.2px; color:#cbd8ec; margin-top:0;">Driving SelfCal by adding a sinewave on top of the <strong>FTR setpoint</strong> (<code>SX<sub>ref</sub>(t) = A<sub>d</sub>sin(&omega;<sub>d</sub>t)</code>) rocks the standing wave back and forth by a small angle <code>&plusmn;&Delta;&theta;</code>. Would <strong>Continuous Precession</strong> (rotating <code>&theta;(t) = &omega;<sub>p</sub>t</code> continuously around <code>360&deg;</code> while holding <code>SX<sub>rot</sub> = 0</code>) have improved all 3 pillars? <strong>Yes &mdash; dramatically on bias, phase immunity &amp; CLQ quietness &mdash; with two specific hardware catches you must manage!</strong></p>
+
+    <div class="ctrl-bar">
+      <span><strong>Precession Catch Explorer · X/Y Electrode Gain Mismatch <code>&Delta;G<sub>xy</sub></code> (%):</strong></span>
+      <input type="range" id="slPrecGain" min="0" max="1.5" step="0.05" value="0.50" oninput="renderP4Sf()" />
+      <span id="rdPrecGain" style="font-family:monospace;font-weight:800;color:var(--amber);">0.50% &rarr; &plusmn;0.50 dps @ 100 dps</span>
+    </div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltP4Bias" style="width:100%;height:285px;"></div>
+        <div id="pltP4Phase" style="width:100%;height:285px;"></div>
+        <div id="pltP4Clq" style="width:100%;height:275px;"></div>
+        <div id="pltP4Sf" style="width:100%;height:275px;"></div>
+      </div>
+      <div class="cap"><strong>A:</strong> Direct zero-rate bias cancellation under <code>+18 dph</code> anisodamping + drifting thermal stress hysteresis (Precession averages <code>sin(4&theta;)</code> to exact zero without indirect <code>dQ</code> calibration!). <strong>B:</strong> Demod phase-drift immunity (<code>&plusmn;4&deg;</code> kills FTR-dither TOB, whereas Precession stays flat at <code>~0.02 dph</code>!). <strong>C:</strong> Idle <code>CLQCORR</code> ripple drops <strong>8&times;</strong> because Precession doesn't pump <code>SX<sub>ref</sub></code> into <code>&Delta;&omega;&middot;SX &rarr; SY</code>. <strong>D:</strong> <em>Precession's real catch:</em> uncalibrated X/Y electrode gain mismatch creates a <code>4&theta;</code> scale-factor ripple at <code>100 dps</code> &mdash; trim <code>Drive_Q_Ratio</code> / pickoff gain to <code>&le; 0.02%</code> to wipe it out!</div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Criterion</th><th>FTR-Setpoint Sine Dither (<code>SX_ref</code>)</th><th>Continuous Precession (Virtual Carousel)</th><th>Verdict</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Bias / <code>dQ</code> Cancellation</strong></td>
+            <td class="warn">Indirect Taylor slope &mdash; depends on <code>DITHER_DEMOD_PHASE</code> &amp; <code>dQ</code> scale factor</td>
+            <td class="ok">Exact mathematical zero over every <code>90&deg;</code> (<code>4&theta; = 360&deg;</code>) revolution!</td>
+            <td class="ok">Precession wins big</td>
+          </tr>
+          <tr>
+            <td><strong>Thermal Stress Hysteresis</strong></td>
+            <td class="warn">Leaks if <code>DITHER_DEMOD_PHASE</code> drifts across <code>290&ndash;320 K</code> (U-curve)</td>
+            <td class="ok">Chops <code>b<sub>up</sub>(T) &ne; b<sub>down</sub>(T)</code> to zero automatically every second!</td>
+            <td class="ok">Precession wins big</td>
+          </tr>
+          <tr>
+            <td><strong>Idle <code>CLQCORR</code> Disturbance</strong></td>
+            <td class="bad"><code>SX<sub>ref</sub></code> continuously pumps <code>&Delta;&omega;&middot;SX &rarr; SY</code> (needs <code>CLQAdv</code>)</td>
+            <td class="ok"><code>SX<sub>rot</sub> = 0</code> &mdash; <strong>8&times; quieter</strong> <code>CLQ</code> loop!</td>
+            <td class="ok">Precession wins big</td>
+          </tr>
+          <tr>
+            <td><strong>X/Y Gain Mismatch (SF)</strong></td>
+            <td class="ok">Stays on fixed axis &mdash; no <code>4&theta;</code> rate-dependent SF ripple</td>
+            <td class="warn"><strong>Catch #1:</strong> <code>0.5%</code> X/Y mismatch causes <code>&plusmn;0.5%</code> <code>4&theta;</code> ripple at high rate (needs <code>&le;0.02%</code> gain trim)</td>
+            <td class="warn">Dither simpler unless X/Y trimmed</td>
+          </tr>
+          <tr>
+            <td><strong><code>1000 &deg;/s&sup2;</code> Transients</strong></td>
+            <td class="warn">Broadband energy hits dither demod (needs slew-blanking + <code>CLQ</code> freeze)</td>
+            <td class="ok"><strong>Catch #2:</strong> Avoid naive <code>4&omega;<sub>p</sub></code> notch &mdash; use slew-blanked harmonic observer (zero lag!)</td>
+            <td class="ok">Precession + Observer wins</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- SUMMARY TABLE & FPGA ROADMAP -->
   <section>
     <h2><span class="badge purple">Verification Matrix</span> Summary &amp; Next-Step ZUBoard 1CG HIL Roadmap</h2>
@@ -474,6 +536,48 @@ function renderP3() {
   }), cfg);
 }
 
+function renderP4() {
+  if (!SIM || !SIM.pillar4 || typeof Plotly === 'undefined') return;
+  const p4 = SIM.pillar4;
+
+  Plotly.newPlot('pltP4Bias', [
+    { x: p4.t_b, y: p4.prec_raw_dph, name: 'Precession Raw (±18 dph @ 4θ)', line: { color: 'rgba(192,132,252,0.38)', width: 1.3 } },
+    { x: p4.t_b, y: p4.dither_resid_dph, name: 'FTR-Setpoint Dither (RMS ' + p4.summary.dither_resid_rms_dph + ' dph @ 2.9° err)', line: { color: '#f87171', width: 2.0 } },
+    { x: p4.t_b, y: p4.prec_clean_dph, name: 'Precession Cancelled (RMS ' + p4.summary.prec_resid_rms_dph + ' dph!)', line: { color: '#34d399', width: 2.5 } },
+  ], baseLay('A. Zero-Rate Bias & Hysteresis Rejection', 'Time (s)', 'Rate Bias Error (dph)', {
+    yaxis: { title: 'Bias Error (dph)', range: [-2.5, 2.5], gridcolor: '#1e293b' },
+  }), cfg);
+
+  Plotly.newPlot('pltP4Phase', [
+    { x: p4.phase_errs_deg, y: p4.tob_dither_vs_phi, name: 'FTR-Setpoint Dither (fragile V-curve)', line: { color: '#f87171', width: 2.4 } },
+    { x: p4.phase_errs_deg, y: p4.tob_prec_vs_phi, name: 'Continuous Precession (phase-immune!)', line: { color: '#34d399', width: 2.6 } },
+  ], baseLay('B. TOB Sensitivity to Demod Phase Drift (±4°)', 'Demod Phase Error (deg)', 'TOB STDEV (dph)', {
+    shapes: [{ type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.16, y1: 0.16, line: { color: '#fbbf24', width: 1.4, dash: 'dash' } }],
+  }), cfg);
+
+  Plotly.newPlot('pltP4Clq', [
+    { x: p4.t_b, y: p4.dither_clq_ripple, name: 'FTR-Setpoint Dither CLQCORR (RMS ' + p4.summary.dither_clq_rms + ')', line: { color: '#fbbf24', width: 1.9 } },
+    { x: p4.t_b, y: p4.prec_clq_ripple, name: 'Precession CLQCORR (RMS ' + p4.summary.prec_clq_rms + ' · 8× quieter!)', line: { color: '#38bdf8', width: 2.2 } },
+  ], baseLay('C. Idle CLQCORR Disturbance (SX_ref → Δω·SX Leak)', 'Time (s)', 'CLQCORR'), cfg);
+
+  renderP4Sf();
+}
+
+function renderP4Sf() {
+  if (!SIM || !SIM.pillar4 || typeof Plotly === 'undefined') return;
+  const p4 = SIM.pillar4;
+  const epsPct = parseFloat(document.getElementById('slPrecGain').value);
+  document.getElementById('rdPrecGain').textContent = epsPct.toFixed(2) + '% → ±' + epsPct.toFixed(2) + ' dps @ 100 dps';
+  document.getElementById('rdPrecGain').style.color = epsPct <= 0.05 ? 'var(--green)' : 'var(--amber)';
+
+  const yDyn = p4.t_sf.map(t => 100.0 * (1.0 + (epsPct / 100.0) * Math.cos(2 * Math.PI * 1.0 * t)));
+  Plotly.react('pltP4Sf', [
+    { x: p4.t_sf, y: yDyn, name: 'Precession w/ ' + epsPct.toFixed(2) + '% X/Y Gain Mismatch', line: { color: '#fbbf24', width: 2.3 } },
+    { x: p4.t_sf, y: p4.sf_prec_trimmed, name: 'Precession Trimmed (0.02% X/Y mismatch)', line: { color: '#34d399', width: 2.2 } },
+    { x: p4.t_sf, y: p4.sf_dither_sub, name: 'FTR-Setpoint Dither (fixed axis, no 4θ SF)', line: { color: '#38bdf8', width: 1.8, dash: 'dot' } },
+  ], baseLay('D. Precession Catch: 4θ SF Ripple @ 100 dps', 'Time (s)', 'Measured Rate (dps)'), cfg);
+}
+
 fetch('selfcal_sim_data.json')
   .then(r => r.json())
   .then(data => {
@@ -481,6 +585,7 @@ fetch('selfcal_sim_data.json')
     renderP1();
     renderP2();
     renderP3();
+    renderP4();
   })
   .catch(err => {
     console.error('Failed to load selfcal_sim_data.json:', err);

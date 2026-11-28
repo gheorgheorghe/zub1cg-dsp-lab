@@ -88,9 +88,9 @@ async def tb_stage1_axil_and_axis_telemetry(dut):
     dut.aresetn.value = 1
     await RisingEdge(dut.aclk)
 
-    # 1. Verify Stage 1 v3 VERSION register (0xEC)
+    # 1. Verify Stage 1 v4 VERSION register (0xEC)
     ver = await axil_read(dut, 0xEC)
-    assert ver == 0x5A550103, f"Unexpected VERSION: 0x{ver:08X}"
+    assert ver == 0x5A550104, f"Unexpected VERSION: 0x{ver:08X}"
 
     # 2. Program DRG 11 kHz Q=100k parameters over AXI-Lite (fs = 1 MHz)
     fs = 1_000_000.0
@@ -218,6 +218,37 @@ async def tb_stage1_axil_and_axis_telemetry(dut):
     amp_rd7 = math.hypot(rd_words[56], rd_words[57]) / float(1 << 22)
     cocotb.log.info(f"Stage 1 v3 Turbo+Ringdown OK: elapsed={clk_elapsed_ns/1e3:.1f} us, |a| decay {amp_rd0:.5f} -> {amp_rd7:.5f}")
     assert amp_rd7 < amp_rd0 * 0.992, f"Expected >0.8% free ringdown decay! {amp_rd0:.5f} -> {amp_rd7:.5f}"
+
+    # 6. Verify Stage 1 v4 SelfCal/Dynamics registers (0xB0..0xBC) + Slew-Aware CLQ Freeze (CTRL[11])
+    phi_base_q22 = int(round((1.5 * math.pi / 180.0) * (1 << 22))) & 0xFFFFFF
+    phi_freqco = 5584  # ~ +0.020 deg/Hz
+    slew_thr_q22 = 400 # very sensitive threshold so a +500 dps kick immediately trips clq_slew_hold!
+    clq_dec_k = 0
+    await axil_write(dut, 0xB0, phi_base_q22)
+    await axil_write(dut, 0xB4, phi_freqco)
+    await axil_write(dut, 0xB8, slew_thr_q22)
+    await axil_write(dut, 0xBC, clq_dec_k)
+    assert (await axil_read(dut, 0xB0)) == phi_base_q22
+    assert (await axil_read(dut, 0xB4)) == phi_freqco
+    assert (await axil_read(dut, 0xB8)) == slew_thr_q22
+    assert (await axil_read(dut, 0xBC)) == clq_dec_k
+
+    # Re-enable loops with CTRL[11]=clq_slew_freeze_en=1 and inject a sharp +500 dps Coriolis kick
+    lo_q100k, hi_q100k = to_s36(0.5 * (w0 / 100_000.0) * dt, 42)
+    await axil_write(dut, 0x74, lo_q100k); await axil_write(dut, 0x78, hi_q100k)
+    lo_cor, hi_cor = to_s36(0.5 * (2.0 * ag * (500.0 * math.pi / 180.0)) * dt, 42)
+    await axil_write(dut, 0x94, lo_cor); await axil_write(dut, 0x98, hi_cor)
+    await axil_write(dut, 0x00, 0x081F)  # CTRL[11]=clq_slew_freeze_en, run=1, PLL/AGC/CLQ/FTR=1
+    slew_seen = False
+    for _ in range(40):
+        for _ in range(150):
+            await RisingEdge(dut.aclk)
+        st = await axil_read(dut, 0xE4)
+        if st & (1 << 4):
+            slew_seen = True
+            break
+    cocotb.log.info(f"Stage 1 v4 SelfCal/Slew-Freeze OK: STATUS=0x{st:08X}, slew_hold_seen={slew_seen}")
+    assert slew_seen, "Expected STATUS[4] (clq_slew_hold) to assert under +500 dps kick!"
 
 
 def test_runner():

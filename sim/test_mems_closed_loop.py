@@ -72,6 +72,11 @@ async def tb_drg_closed_loop_rtl(dut):
     dut.enable_clq.value = 1
     dut.enable_ftr.value = 1
     dut.mode_swap.value = 0
+    dut.clq_slew_freeze_en.value = 0
+    dut.drive_phi_base.value = 0
+    dut.drive_phi_freqco.value = 0
+    dut.slew_sx_thresh.value = 0
+    dut.clq_decouple_k.value = 0
 
     dut.dx_setpoint.value = 1 << 22  # 1.0 in Q2.22
     dut.sx_setpoint.value = 0
@@ -213,6 +218,11 @@ async def tb_v3_mode_reversal_cancels_anisodamping(dut):
     dut.enable_clq.value = 1
     dut.enable_ftr.value = 1
     dut.mode_swap.value = 0
+    dut.clq_slew_freeze_en.value = 0
+    dut.drive_phi_base.value = 0
+    dut.drive_phi_freqco.value = 0
+    dut.slew_sx_thresh.value = 0
+    dut.clq_decouple_k.value = 0
     dut.dx_setpoint.value = 1 << 22
     dut.sx_setpoint.value = 0
     dut.sy_setpoint.value = 0
@@ -286,6 +296,134 @@ async def tb_v3_mode_reversal_cancels_anisodamping(dut):
     assert abs(omega_1 - (-true_rate_dps + bias_dps)) < 1.0
     assert abs(omega_mr - true_rate_dps) < 1.0, f"Mode-reversal rate error: {omega_mr}"
     assert abs(bias_est - bias_dps) < 0.10, f"Anisodamping bias extraction error: {bias_est}"
+
+
+@cocotb.test()
+async def tb_v4_slew_clq_freeze_and_drive_phi(dut):
+    """Verify Stage 1 v4 Slew-Aware CLQ Freeze holds CLQAdj flat during a violent rate kick
+    and DRIVE_PHI_TEMPCO cleanly shifts FTR/CLQ phase projection!"""
+    cocotb.start_soon(Clock(dut.clk, 10, units="ns").start())
+
+    fs = 200_000.0
+    dt = 1.0 / fs
+    f0 = 11_000.0
+    w0 = 2.0 * math.pi * f0
+    ag = 0.40
+    q_res = 100_000.0
+    k_xy = 2.0 * ag * (120.0 * math.pi / 180.0)
+
+    async def run_kick(freeze_en: int, drive_phi_deg: float = 0.0, split_hz: float = 4.0) -> tuple[float, float, float, int]:
+        dut.rst_n.value = 0
+        dut.run_enable.value = 0
+        dut.tick_div_cfg.value = 58
+        dut.state_load.value = 0
+        dut.pi_load.value = 0
+
+        dut.cos_tx.value = to_fixed(math.cos(w0 * dt), 36, C_FRAC)
+        dut.sin_tx.value = to_fixed(math.sin(w0 * dt), 36, C_FRAC)
+        dut.cos_ty.value = to_fixed(math.cos(2 * math.pi * (f0 + split_hz) * dt), 36, C_FRAC)
+        dut.sin_ty.value = to_fixed(math.sin(2 * math.pi * (f0 + split_hz) * dt), 36, C_FRAC)
+        dut.half_gx_dt.value = to_fixed(0.5 * (w0 / q_res) * dt, 36, SMALL_FRAC)
+        dut.half_gy_dt.value = to_fixed(0.5 * (w0 / q_res) * dt, 36, SMALL_FRAC)
+        dut.half_kxy_dt.value = to_fixed(0.5 * k_xy * dt, 36, SMALL_FRAC)
+        dut.half_gxy_dt.value = 0
+        dut.half_cor_dt.value = 0
+        dut.half_dt_q36.value = to_fixed(0.5 * dt, 36, DT_FRAC)
+        dut.force_noise_amp.value = 0
+        dut.adc_noise_amp.value = 0
+        dut.rrw_step_amp.value = 0
+        dut.noise_seed.value = 0xA5A51337
+
+        dut.base_freq_word.value = int(round((f0 / fs) * (2**32)))
+        dut.lpf_shift.value = 6
+        dut.enable_pll.value = 1
+        dut.enable_agc.value = 1
+        dut.enable_clq.value = 1
+        dut.enable_ftr.value = 1
+        dut.mode_swap.value = 0
+        dut.clq_slew_freeze_en.value = freeze_en
+        dut.drive_phi_base.value = to_fixed(drive_phi_deg * math.pi / 180.0, 24, 22)
+        dut.drive_phi_freqco.value = 0
+        dut.slew_sx_thresh.value = 1200  # ~0.00029 norm |SX| threshold
+        dut.clq_decouple_k.value = 0
+
+        dut.dx_setpoint.value = 1 << 22
+        dut.sx_setpoint.value = 0
+        dut.sy_setpoint.value = 0
+
+        pll_scale = (2**40 / (2.0 * math.pi * fs)) / (2**22)
+        dut.pll_kp.value = to_fixed(600.0 * pll_scale, 24, 14)
+        dut.pll_ki.value = to_fixed(150_000.0 * dt * pll_scale, 24, 14)
+        dut.agc_kp.value = to_fixed(160.0, 24, 14)
+        dut.agc_ki.value = to_fixed(5_000.0 * dt, 24, 14)
+        dut.clq_kp.value = to_fixed(240.0, 24, 14)
+        dut.clq_ki.value = to_fixed(12_000.0 * dt, 24, 14)
+        dut.ftr_kp.value = to_fixed(240.0, 24, 14)
+        dut.ftr_ki.value = to_fixed(12_000.0 * dt, 24, 14)
+
+        dut.x_init.value = 0
+        dut.vx_init.value = to_fixed(1.0, 48, S_FRAC)
+        dut.y_init.value = 0
+        dut.vy_init.value = 0
+        dut.pll_init.value = 0
+        dut.agc_init.value = to_fixed(w0 / q_res, 32, 22)
+
+        for _ in range(4):
+            await RisingEdge(dut.clk)
+        dut.rst_n.value = 1
+        await RisingEdge(dut.clk)
+        dut.state_load.value = 1
+        dut.pi_load.value = 1
+        await RisingEdge(dut.clk)
+        dut.state_load.value = 0
+        dut.pi_load.value = 0
+        dut.run_enable.value = 1
+
+        steps = 0
+        clq_before = 0.0
+        max_clq_jump = 0.0
+        hold_ticks = 0
+        ftr_ss = []
+        clq_ss = []
+        while steps < 10_000:  # 35 ms settle + 15 ms violent +400 dps shock kick!
+            await RisingEdge(dut.clk)
+            if dut.step_done.value:
+                steps += 1
+                clq_v = from_signed(int(dut.clq_adj_out.value), 32) / float(1 << 22)
+                ftr_v = from_signed(int(dut.ftr_adj_out.value), 32) / float(1 << 22)
+                if steps == 7_000:
+                    clq_before = clq_v
+                    dut.half_cor_dt.value = to_fixed(
+                        0.5 * (2.0 * ag * (400.0 * math.pi / 180.0)) * dt, 36, SMALL_FRAC
+                    )
+                if steps > 7_000:
+                    if int(dut.clq_slew_hold.value):
+                        hold_ticks += 1
+                    max_clq_jump = max(max_clq_jump, abs(clq_v - clq_before))
+                if 6_500 <= steps < 7_000:
+                    dx_v = from_signed(int(dut.dx_out.value), 24) / float(1 << 22)
+                    dy_v = from_signed(int(dut.dy_out.value), 24) / float(1 << 22)
+                    amp = max(math.hypot(dx_v, dy_v), 0.1)
+                    cd, sd = dx_v / amp, dy_v / amp
+                    ftr_ss.append((ftr_v * cd - clq_v * sd) / amp)
+                    clq_ss.append((ftr_v * sd + clq_v * cd) / amp)
+        return max_clq_jump, (sum(ftr_ss) / len(ftr_ss)), (sum(clq_ss) / len(clq_ss)), hold_ticks
+
+    jump_no_freeze, _, _, _ = await run_kick(freeze_en=0, drive_phi_deg=0.0, split_hz=4.0)
+    jump_frozen, _, _, hold_cnt = await run_kick(freeze_en=1, drive_phi_deg=0.0, split_hz=4.0)
+    _, ftr_phi0, clq_phi0, _ = await run_kick(freeze_en=0, drive_phi_deg=0.0, split_hz=0.0)
+    _, ftr_phi2, _, _ = await run_kick(freeze_en=0, drive_phi_deg=2.0, split_hz=0.0)
+
+    scale = 180.0 / (math.pi * 2.0 * ag)
+    shift_dps = (ftr_phi2 - ftr_phi0) * scale
+    exp_shift_dps = -(clq_phi0 * scale) * math.sin(2.0 * math.pi / 180.0)
+    cocotb.log.info(
+        f"Stage 1 v4 RTL PASS: CLQ jump {jump_no_freeze:.4f} -> {jump_frozen:.4f} "
+        f"(hold_ticks={hold_cnt}) | DRIVE_PHI=+2.0 deg shifts FTR by {shift_dps:+.2f} dps (exp {exp_shift_dps:+.2f})"
+    )
+    assert hold_cnt > 50, f"Expected clq_slew_hold to trigger during 400 dps shock, got {hold_cnt}"
+    assert jump_frozen < jump_no_freeze * 0.65, f"Expected Slew-Freeze to slash CLQ jump: {jump_no_freeze} -> {jump_frozen}"
+    assert abs(shift_dps - exp_shift_dps) < 1.2, f"DRIVE_PHI=+2 deg FTR shift unexpected: {shift_dps:+.2f} vs {exp_shift_dps:+.2f}"
 
 
 def test_runner():

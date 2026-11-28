@@ -33,11 +33,18 @@ module mems_ctrl_top (
     input  logic               enable_agc,
     input  logic               enable_clq,
     input  logic               enable_ftr,
-    input  logic               mode_swap,      // 1 = Mode-Reversal (Virtual Carouseling: Drive Y, Sense X)
+    input  logic               mode_swap,          // 1 = Mode-Reversal (Virtual Carouseling: Drive Y, Sense X)
+    input  logic               clq_slew_freeze_en, // Stage 1 v4: freeze CLQ PI during high-alpha |SX| kicks
 
-    input  logic signed [23:0] dx_setpoint,    // Q2.22 (default 1.0 = 24'sd4194304)
-    input  logic signed [23:0] sx_setpoint,    // Q2.22 (default 0)
-    input  logic signed [23:0] sy_setpoint,    // Q2.22 (default 0)
+    input  logic signed [23:0] dx_setpoint,        // Q2.22 (default 1.0 = 24'sd4194304)
+    input  logic signed [23:0] sx_setpoint,        // Q2.22 (default 0; also supports FTR-setpoint sine dither!)
+    input  logic signed [23:0] sy_setpoint,        // Q2.22 (default 0)
+
+    // Stage 1 v4 SelfCal / Dynamics Registers (0 = bit-exact Stage 1 v3 behavior)
+    input  logic signed [23:0] drive_phi_base,     // Q1.22 rad (1 deg = 73,204 LSB)
+    input  logic signed [23:0] drive_phi_freqco,   // slope k_F: delta_phi_q22 = (pll_adj * k_F) >>> 22
+    input  logic [23:0]        slew_sx_thresh,     // Q2.22 unsigned threshold on |sx_setpoint - sx_out|
+    input  logic signed [15:0] clq_decouple_k,     // Q2.14 dynamic dW*SX decoupling gain subtracted from err_clq
 
     // Loop PI gains (signed 24-bit Q10.14, GAIN_FRAC = 14)
     input  logic signed [23:0] pll_kp, pll_ki,
@@ -65,7 +72,8 @@ module mems_ctrl_top (
     output logic signed [31:0] pll_adj_out,
     output logic signed [31:0] agc_adj_out,
     output logic signed [31:0] clq_adj_out,
-    output logic signed [31:0] ftr_adj_out
+    output logic signed [31:0] ftr_adj_out,
+    output logic               clq_slew_hold_out
 );
 
     // ------------------------------------------------------------------------
@@ -162,10 +170,24 @@ module mems_ctrl_top (
     logic               pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr;
     logic               sat_pll, sat_agc, sat_clq, sat_ftr;
 
+    // Stage 1 v4: Dynamic dW*SX decoupling + Slew-Aware CLQ Freeze (|SX - sx_setpoint| > thresh)
+    logic signed [39:0] clq_dec_prod;
+    logic signed [23:0] clq_dec_term;
+    logic signed [23:0] sx_err_raw;
+    logic [23:0]        sx_err_abs;
+    logic               clq_slew_hold;
+
+    assign clq_dec_prod      = 40'(sx_out) * 40'(clq_decouple_k);
+    assign clq_dec_term      = clq_dec_prod[37:14];
+    assign sx_err_raw        = sx_setpoint - sx_out;
+    assign sx_err_abs        = (sx_err_raw < 24'sd0) ? 24'(-sx_err_raw) : 24'(sx_err_raw);
+    assign clq_slew_hold     = clq_slew_freeze_en && (sx_err_abs > slew_sx_thresh);
+    assign clq_slew_hold_out = clq_slew_hold;
+
     assign err_pll = enable_pll ? dy_out : 24'sd0;
     assign err_agc = enable_agc ? (dx_setpoint - dx_out) : 24'sd0;
-    assign err_clq = enable_clq ? (sy_out - sy_setpoint) : 24'sd0;
-    assign err_ftr = enable_ftr ? (sx_setpoint - sx_out) : 24'sd0;
+    assign err_clq = enable_clq ? (sy_out - sy_setpoint - clq_dec_term) : 24'sd0;
+    assign err_ftr = enable_ftr ? sx_err_raw : 24'sd0;
 
     localparam logic signed [31:0] MAX_U_Q22   =  32'sd2046820352; // ~+488 in Q10.22
     localparam logic signed [31:0] MIN_U_Q22   = -32'sd2046820352;
@@ -207,7 +229,7 @@ module mems_ctrl_top (
     sv_pi_ctrl #(.DATA_W(24), .OUT_W(32), .GAIN_W(24), .GAIN_FRAC(14), .ACC_W(52)) u_pi_clq (
         .clk       (clk),
         .rst_n     (rst_n),
-        .tick_en   (lockin_valid_s && enable_clq),
+        .tick_en   (lockin_valid_s && enable_clq && !clq_slew_hold),
         .int_load  (pi_load),
         .int_init  (32'sd0),
         .err       (err_clq),
@@ -237,11 +259,39 @@ module mems_ctrl_top (
     );
 
     // ------------------------------------------------------------------------
-    // 4. Zero-Skew Carrier Re-Modulation (t_k and t_{k+1}):
+    // 4. Stage 1 v4 DRIVE_PHI_TEMPCO (Pipelined RotateDrive2) + Re-Modulation:
+    //      phi_eff_q22 = drive_phi_base + ((pll_adj_out * drive_phi_freqco) >>> 22)
+    //      ftr_rot = ftr_adj + ((clq_adj * phi_eff_q22) >>> 22)
+    //      clq_rot = clq_adj - ((ftr_adj * phi_eff_q22) >>> 22)
     //      u_x = AGCAdj * cos(phi)
-    //      u_y = FTRAdj * cos(phi) + CLQAdj * sin(phi)
-    //    Q10.22 (32b) * Q1.15 (16b) = Q11.37 (48b) -> >>> 15 -> Q10.22 (32b)
+    //      u_y = ftr_rot * cos(phi) + clq_rot * sin(phi)
+    //    When drive_phi_base=0 and drive_phi_freqco=0, ftr_rot==ftr_adj & clq_rot==clq_adj!
     // ------------------------------------------------------------------------
+    logic signed [55:0] phi_slope_prod;
+    logic signed [23:0] phi_eff_q22;
+    logic signed [55:0] clq_phi_prod, ftr_phi_prod;
+    logic signed [31:0] ftr_rot_q22, clq_rot_q22;
+    logic               remod_k_en, remod_k_en_d1;
+
+    assign phi_slope_prod = 56'(pll_adj_out) * 56'(drive_phi_freqco);
+    assign clq_phi_prod   = 56'(clq_adj_out) * 56'(phi_eff_q22);
+    assign ftr_phi_prod   = 56'(ftr_adj_out) * 56'(phi_eff_q22);
+    assign remod_k_en     = pi_valid_pll || pi_valid_agc || pi_valid_clq || pi_valid_ftr || lockin_valid_d;
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            phi_eff_q22   <= 24'sd0;
+            ftr_rot_q22   <= 32'sd0;
+            clq_rot_q22   <= 32'sd0;
+            remod_k_en_d1 <= 1'b0;
+        end else begin
+            phi_eff_q22   <= drive_phi_base + phi_slope_prod[45:22];
+            ftr_rot_q22   <= ftr_adj_out + clq_phi_prod[53:22];
+            clq_rot_q22   <= clq_adj_out - ftr_phi_prod[53:22];
+            remod_k_en_d1 <= remod_k_en;
+        end
+    end
+
     logic signed [15:0] cos_next_q15, sin_next_q15;
     assign cos_next_q15 = signed'(nco_tdata[15:0]);
     assign sin_next_q15 = signed'(nco_tdata[31:16]);
@@ -250,17 +300,14 @@ module mems_ctrl_top (
     logic signed [47:0] ux_k1_prod, uy_k1_ftr_prod, uy_k1_clq_prod, uy_k1_sum;
 
     assign ux_k_prod      = 48'(agc_adj_out) * 48'(cos_q15);
-    assign uy_k_ftr_prod  = 48'(ftr_adj_out) * 48'(cos_q15);
-    assign uy_k_clq_prod  = 48'(clq_adj_out) * 48'(sin_q15);
+    assign uy_k_ftr_prod  = 48'(ftr_rot_q22) * 48'(cos_q15);
+    assign uy_k_clq_prod  = 48'(clq_rot_q22) * 48'(sin_q15);
     assign uy_k_sum       = uy_k_ftr_prod + uy_k_clq_prod;
 
     assign ux_k1_prod     = 48'(agc_adj_out) * 48'(cos_next_q15);
-    assign uy_k1_ftr_prod = 48'(ftr_adj_out) * 48'(cos_next_q15);
-    assign uy_k1_clq_prod = 48'(clq_adj_out) * 48'(sin_next_q15);
+    assign uy_k1_ftr_prod = 48'(ftr_rot_q22) * 48'(cos_next_q15);
+    assign uy_k1_clq_prod = 48'(clq_rot_q22) * 48'(sin_next_q15);
     assign uy_k1_sum      = uy_k1_ftr_prod + uy_k1_clq_prod;
-
-    logic               remod_k_en;
-    assign remod_k_en = pi_valid_pll || pi_valid_agc || pi_valid_clq || pi_valid_ftr || lockin_valid_d;
 
     logic signed [47:0] ux_k_rnd, uy_k_rnd, ux_k1_rnd, uy_k1_rnd;
     assign ux_k_rnd  = (ux_k_prod  + 48'sd16384) >>> 15;
@@ -283,7 +330,7 @@ module mems_ctrl_top (
             plant_start <= 1'b0;
         end else begin
             plant_start <= 1'b0;
-            if (remod_k_en) begin
+            if (remod_k_en_d1) begin
                 u_x_k_out <= mode_swap ? u_sns_k : u_drv_k;
                 u_y_k_out <= mode_swap ? u_drv_k : u_sns_k;
             end
@@ -298,6 +345,10 @@ module mems_ctrl_top (
     logic unused_ok;
     assign unused_ok = &{1'b0, phase_acc, nco_fire, sat_pll, sat_agc, sat_clq, sat_ftr,
                          pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr,
+                         clq_dec_prod[39:38], clq_dec_prod[13:0],
+                         phi_slope_prod[55:46], phi_slope_prod[21:0],
+                         clq_phi_prod[55:54], clq_phi_prod[21:0],
+                         ftr_phi_prod[55:54], ftr_phi_prod[21:0],
                          ux_k_rnd[47:32], uy_k_rnd[47:32], ux_k1_rnd[47:32], uy_k1_rnd[47:32]};
 
 endmodule

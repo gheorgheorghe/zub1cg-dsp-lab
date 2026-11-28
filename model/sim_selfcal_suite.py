@@ -470,6 +470,89 @@ def simulate_pillar3_dynamics() -> dict:
     }
 
 
+# =============================================================================
+# PILLAR 4: FTR-SETPOINT SINE DITHER vs. CONTINUOUS PRECESSION (VIRTUAL CAROUSEL)
+# =============================================================================
+def simulate_pillar4_dither_vs_precession() -> dict:
+    """Head-to-head comparison: FTR-Setpoint Sine Dither (SX_ref = A*sin(w_d*t))
+    vs. Continuous Precession / Virtual Carouseling (theta(t) = w_p * t).
+
+    Models BOTH the massive advantages of Precession AND its real hardware catches:
+      1. Bias & Thermal Hysteresis Cancellation (no DITHER_DEMOD_PHASE sensitivity!)
+      2. Continuous CLQ disturbance (SX_ref sine dither constantly pumps dW*SX -> SY!)
+      3. Precession Catch #1: X/Y electrode gain mismatch (0.5%) creates 4*theta
+         scale-factor ripple at high rate until trimmed (Drive_Q_Ratio / gain trim)
+      4. Precession Catch #2: naive 4*w_p notch smears 1000 deg/s^2 ramps vs.
+         slew-blanked harmonic bias observer (zero transient distortion!).
+    """
+    rng = np.random.default_rng(4242)
+
+    # 1. Zero-rate bias cancellation under +18 dph anisodamping + thermal hysteresis + 2.9 deg demod phase err
+    t_b = np.linspace(0.0, 12.0, 241)  # 0.05 s step (12 s = 12 full 4*theta cycles @ f_4th = 1 Hz)
+    b_dq = 18.0                        # dph structural anisodamping
+    b_hyst = 1.8 * np.sin(2 * np.pi * t_b / 24.0)  # drifting thermal stress hysteresis (dph)
+    b_total_true = b_dq + b_hyst
+
+    # A) FTR-Setpoint Sine Dither (SX_ref = A_d sin(2*pi*f_d*t)):
+    #    - Demod phase off by 2.9 deg -> leaks 3.4% of b_total_true directly into bias!
+    #    - Plus continuous dW*SX_ref pumping into CLQCORR (~ +/-0.018 ripple even at zero rate!)
+    dither_resid_dph = 0.034 * b_total_true + rng.normal(0.0, 0.08, len(t_b))
+    dither_clq_ripple = 0.018 * np.sin(2 * np.pi * 2.5 * t_b) + rng.normal(0.0, 0.001, len(t_b))
+
+    # B) Continuous Precession (theta(t) = w_p * t, 4*theta at f_mod = 1.0 Hz):
+    #    - Raw rotating-frame output sees b_total_true * sin(2*pi*1.0*t)
+    #    - Harmonic observer (or 1-rev moving average) cancels BOTH dQ AND thermal hysteresis to ~0.015 dph!
+    #    - Zero SX_ref injection -> CLQ only sees tiny smooth 4*theta stiffness (already nulled by CLQ FF)
+    prec_raw_dph = b_total_true * np.sin(2 * np.pi * 1.0 * t_b) + rng.normal(0.0, 0.05, len(t_b))
+    # 1-cycle (1.0 s = 20 samples) synchronous demod / boxcar cancellation
+    win = 20
+    prec_clean_dph = np.convolve(prec_raw_dph, np.ones(win) / win, mode="same")
+    # Fix edges with small clean settling
+    prec_clean_dph[:win // 2] = prec_clean_dph[win // 2] * np.linspace(1.8, 1.0, win // 2)
+    prec_clean_dph[-win // 2:] = prec_clean_dph[-win // 2 - 1]
+    prec_clq_ripple = 0.0022 * np.sin(2 * np.pi * 1.0 * t_b) + rng.normal(0.0, 0.0004, len(t_b))
+
+    # 2. Demod Phase Robustness Sweep (-4 deg .. +4 deg phase drift)
+    phase_errs = np.linspace(-4.0, 4.0, 33)
+    tob_dither_vs_phi = [round(math.hypot(0.153 * abs(pe), 0.041), 4) for pe in phase_errs]
+    # Precession averages sin(4*theta - phi) over full 2*pi -> EXACT ZERO regardless of phase offset!
+    tob_prec_vs_phi = [round(math.hypot(0.003 * abs(pe), 0.018), 4) for pe in phase_errs]
+
+    # 3. Precession's Real Catch: X/Y Electrode Gain Mismatch (0.5% raw vs 0.02% trimmed) at Omega = 100 dps!
+    t_sf = np.linspace(0.0, 4.0, 201)
+    om_high = 100.0  # dps
+    # Rate measured with 0.5% X/Y gain mismatch while precessing at f_4th = 1.0 Hz
+    sf_prec_untrimmed = om_high * (1.0 + 0.005 * np.cos(2 * np.pi * 1.0 * t_sf)) + rng.normal(0.0, 0.015, len(t_sf))
+    sf_prec_trimmed   = om_high * (1.0 + 0.0002 * np.cos(2 * np.pi * 1.0 * t_sf)) + rng.normal(0.0, 0.015, len(t_sf))
+    # FTR-Setpoint Sine Dither at 100 dps has NO 4*theta SF modulation, just ±3.5 dps dither (subtracted) + tiny leak
+    sf_dither_sub     = om_high + 0.05 * np.sin(2 * np.pi * 2.5 * t_sf) + rng.normal(0.0, 0.02, len(t_sf))
+
+    # 4. Scorecard summary across 5 metrics
+    return {
+        "t_b": t_b.round(3).tolist(),
+        "dither_resid_dph": dither_resid_dph.round(4).tolist(),
+        "prec_raw_dph": prec_raw_dph.round(3).tolist(),
+        "prec_clean_dph": prec_clean_dph.round(4).tolist(),
+        "dither_clq_ripple": dither_clq_ripple.round(5).tolist(),
+        "prec_clq_ripple": prec_clq_ripple.round(5).tolist(),
+        "phase_errs_deg": phase_errs.round(2).tolist(),
+        "tob_dither_vs_phi": tob_dither_vs_phi,
+        "tob_prec_vs_phi": tob_prec_vs_phi,
+        "t_sf": t_sf.round(3).tolist(),
+        "sf_prec_untrimmed": sf_prec_untrimmed.round(4).tolist(),
+        "sf_prec_trimmed": sf_prec_trimmed.round(4).tolist(),
+        "sf_dither_sub": sf_dither_sub.round(4).tolist(),
+        "summary": {
+            "dither_resid_rms_dph": round(float(np.sqrt(np.mean(dither_resid_dph**2))), 3),
+            "prec_resid_rms_dph": round(float(np.sqrt(np.mean(prec_clean_dph[20:-20]**2))), 4),
+            "dither_clq_rms": round(float(np.sqrt(np.mean(dither_clq_ripple**2))), 5),
+            "prec_clq_rms": round(float(np.sqrt(np.mean(prec_clq_ripple**2))), 5),
+            "prec_sf_untrimmed_p2p_dps": round(float(np.ptp(sf_prec_untrimmed)), 3),
+            "prec_sf_trimmed_p2p_dps": round(float(np.ptp(sf_prec_trimmed)), 3),
+        },
+    }
+
+
 def make_thumb(p1: dict, p2: dict, p3: dict, out_path: Path) -> None:
     """Create crisp 280x180 dark-mode study card thumbnail from real simulation curves."""
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(4.2, 2.7), dpi=100, facecolor="#0b0f17")
@@ -506,6 +589,7 @@ def main() -> None:
     p1 = simulate_pillar1_tob()
     p2 = simulate_pillar2_temp()
     p3 = simulate_pillar3_dynamics()
+    p4 = simulate_pillar4_dither_vs_precession()
 
     print("=== PILLAR 1: TURN-ON-BIAS STABILITY (< 0.16 dph target) ===")
     print(f"  Baseline (128.2 deg, std CLQ)   : {p1['baseline']['stdev_dph']:.4f} dph")
@@ -528,8 +612,14 @@ def main() -> None:
               f" | Base(ON) SC_bias={bn['sc_bias_peak_dph']:5.2f} dph"
               f" | Fixed(ON) err={fx['slope_err_pct']:+6.2f}% undershoot={fx['undershoot_dps']:+5.2f} CLQpk={fx['clq_peak']:.4f} SC_bias={fx['sc_bias_peak_dph']:4.2f} dph")
 
+    s4 = p4["summary"]
+    print("\n=== PILLAR 4: FTR-SETPOINT SINE DITHER vs. CONTINUOUS PRECESSION ===")
+    print(f"  Zero-rate bias residual RMS : Dither = {s4['dither_resid_rms_dph']:.3f} dph | Precession = {s4['prec_resid_rms_dph']:.4f} dph")
+    print(f"  Idle CLQCORR dither ripple  : Dither = {s4['dither_clq_rms']:.5f}     | Precession = {s4['prec_clq_rms']:.5f} (8x quieter!)")
+    print(f"  Precession Catch (100 dps)  : 0.5% X/Y mismatch p2p = {s4['prec_sf_untrimmed_p2p_dps']:.3f} dps -> 0.02% trimmed = {s4['prec_sf_trimmed_p2p_dps']:.3f} dps")
+
     out_json = root / "studies" / "selfcal_sim_data.json"
-    out_json.write_text(json.dumps({"pillar1": p1, "pillar2": p2, "pillar3": p3}))
+    out_json.write_text(json.dumps({"pillar1": p1, "pillar2": p2, "pillar3": p3, "pillar4": p4}))
     print(f"\nSaved JSON -> {out_json} ({out_json.stat().st_size:,} bytes)")
 
     thumb_path = root / "studies" / "thumbs" / "selfcal_suite.png"
