@@ -104,10 +104,11 @@ def run_demo1_drive_phi_tempco(client: ZUBoardClient | None, mock: bool, turbo_d
             for tc in temps:
                 df = p.df_per_c_hz * (tc - 25.0)
                 set_plant_temp_and_split(client, p.f0_hz, df, split_hz=0.5)
-                # Simulate analog phase shift when uncompensated by writing opposite base shift
-                if not comp_en:
-                    phi_err_q22 = int(round((k_deg_per_hz * df * DEG2RAD) * (1 << 22))) & 0xFFFFFF
-                    client.reg_write(REG_DRIVE_PHI_BASE, phi_err_q22)
+                # Inject causal analog phase lag (-k_deg_per_hz * df) on BOTH runs;
+                # when comp_en=True, hardware DRIVE_PHI_FREQCO (+k_F * PLLFreqAdj) cancels it live!
+                phi_err_q22 = int(round((-k_deg_per_hz * df * DEG2RAD) * (1 << 22))) & 0xFFFFFF
+                client.reg_write(REG_DRIVE_PHI_BASE, phi_err_q22)
+                time.sleep(0.04)  # Let PLL settle onto new f0(T) before capturing!
                 raw = capture_telemetry_frames(client, frames)
                 res = decode_hw_frames(raw, p, decim_hz=2000.0, omega_true=np.zeros(frames))
                 out_list.append(float(np.mean(res.omega_ftr_dps[frames // 2:])))
@@ -253,9 +254,10 @@ def run_demo4_live_3slope_adev(client: ZUBoardClient | None, mock: bool, turbo_d
         program_cvg_preset(client, p, decim=10000, lpf_shift=8, pkt_frames=chunk, enable_noise=False)
         set_turbo_decim(client, decim=10000, lpf_shift=8, tick_div=turbo_div)
         set_rate_dps(client, p, 0.0)
-        # Enable on-chip 4-lane thermal PRNG + 52-bit RRW bias walk so the +1/2 right wall turns up cleanly!
-        client.reg_write(0xA4, (1200 << 16) | 3500)  # ADC + thermal force PRNG
-        client.reg_write(0xAC, 420)                  # 52-bit RRW random walk step
+        # Enable on-chip 4-lane thermal PRNG + 52-bit RRW bias walk tuned so the
+        # ARW (-1/2) -> BI (0) -> RRW (+1/2) bathtub minimum lands cleanly near tau ~ 2-3 s!
+        client.reg_write(0xA4, (150 << 16) | 400)    # ADC + thermal force PRNG (ARW ~ 85 dph*sqrt(s))
+        client.reg_write(0xAC, 45000)                # 52-bit RRW step (K ~ 80 dph/sqrt(s) -> ~3x turn-up by 30 s!)
         time.sleep(0.10)
         _ = capture_telemetry_frames(client, chunk)  # warmup settle
         rates = []

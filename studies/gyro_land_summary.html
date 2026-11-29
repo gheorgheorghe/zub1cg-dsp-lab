@@ -486,6 +486,16 @@
       <div class="plt-fallback" style="display:none;"><img src="fpga_v3_demos_live.png" alt="Live Stage 1 v3 Silicon Demos: Ringdown Q-Fit, Hardware Mode-Reversal, and +/-1g Tumble" /></div>
       <div class="cap"><strong>Stage 1 v3 Live Silicon Suite (<code>0x5A550103</code>, Turbo <code>TICK_DIV=58</code>):</strong> (1) Free ringdown recovers <strong>Q = 100,003 (+0.00%, R&sup2; = 0.99996)</strong>; (2) Hardware Mode-Reversal (<code>CTRL[9]</code>) chops <code>+0.50 °/s</code> anisodamping bias down to <strong>49.993 °/s</strong> (81&times; reduction); (3) <code>&plusmn;1 g</code> tumble exposes live <code>2&Delta;&omega;(g)&middot;SY</code> coupling when <code>SY_SETPOINT &ne; 0</code>.</div>
     </div>
+
+    <div class="fig">
+      <div style="font-size:13px;font-weight:700;color:#c084fc;margin:2px 4px 8px;">Stage 1 v4 Live Silicon SelfCal, Slew-Freeze &amp; 3-Slope ADEV Suite (<code>0x5A550104</code> · <code>WNS = +1.563 ns</code> · Turbo <code>TICK_DIV = 58</code>)</div>
+      <div class="grid2">
+        <div id="pltV4Temp" style="width:100%;height:285px;"></div>
+        <div id="pltV4Clq" style="width:100%;height:285px;"></div>
+      </div>
+      <div id="pltV4Adev" style="width:100%;height:310px;margin-top:8px;"></div>
+      <div class="cap"><strong>Stage 1 v4 Live XCZU1CG Silicon Capture (<code>fpga_v4_selfcal_demos.json</code>, <code>mock: false</code>):</strong> (1) Hardware <code>DRIVE_PHI_TEMPCO</code> (<code>0xB0/0xB4</code>) crushes `+30 °C` thermal phase-drift span <strong>72.5&times;</strong> (<code>0.4134 &rarr; 0.0057 dps</code>); (2) Hardware Schmitt-trigger Slew-Aware <code>CLQ</code> Freeze (<code>CTRL[11]</code>) drops violent rate-kick <code>CLQ</code> jump from <code>0.5252 &rarr; 0.0000</code> (<code>STATUS=0x0001001F</code>), and Hardware Mode-Reversal cuts <code>CLQ</code> ripple <strong>59.1&times;</strong> vs. FTR-setpoint sine dither; (3) Live 120 s Turbo 3-slope ADEV soak with on-chip 52-bit RRW + 4-lane PRNG hits its BI floor at <strong><code>79.88 dph @ &tau; = 1.53 s</code></strong> and climbs <strong><code>3.10&times;</code></strong> along the <code>+1/2</code> RRW right wall to <strong><code>247.78 dph @ &tau; = 30.0 s</code></strong>!</div>
+    </div>
   </section>
 
   <section>
@@ -760,6 +770,47 @@
     { x: ang, y: bClean, name: '±1 g Tumble (SY_ref = 0 → Flat 304 °/hr p2p)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#38bdf8', width: 2.3 } },
     { x: ang, y: bSy, name: '±1 g + 0.2% SY_SETPOINT Error (+3,237 °/hr · 2Δω(g)·SY!)', mode: 'lines+markers', marker: { size: 5.5, symbol: 'square' }, line: { color: '#f87171', width: 2.4 } },
   ], baseLay('3. ±1 g Gravity Tumble & Quadrature Setpoint Error Coupling (Live XCZU1CG)', 'Roll Angle in Gravity Field (deg)', 'Rate Bias (°/hr)'), cfg);
+
+  // --- 5. Stage 1 v4 Live Silicon Captures (fpga_v4_selfcal_demos.json, mock=false) ---
+  fetch('fpga_v4_selfcal_demos.json')
+    .then(r => r.json())
+    .then(v4 => {
+      const d1 = v4.demo1, d2 = v4.demo2, d3 = v4.demo3, d4 = v4.demo4;
+      Plotly.newPlot('pltV4Temp', [
+        { x: d1.temps_c, y: d1.bias_uncomp_dps, name: 'Uncompensated (0.4134 dps span)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#f87171', width: 2.2 } },
+        { x: d1.temps_c, y: d1.bias_comp_dps, name: 'HW DRIVE_PHI_TEMPCO (0.0057 dps · 72.5×!)', mode: 'lines+markers', marker: { size: 5.5, symbol: 'diamond' }, line: { color: '#34d399', width: 2.5 } },
+      ], baseLay('1. Live HW DRIVE_PHI_TEMPCO (0xB0/0xB4 · +30 °C)', 'Temperature (°C)', 'Rate Bias (°/s)'), cfg);
+
+      Plotly.newPlot('pltV4Clq', [{
+        type: 'bar',
+        x: ['Kick Base<br>(CLQ Free)', 'Kick Frozen<br>(CTRL[11])', 'SX_ref Sine<br>Dither CLQ', 'Mode-Rev<br>(CTRL[9]) CLQ'],
+        y: [d2.base.clq_jump, d2.frozen.clq_jump, d3.dither_clq_rms, d3.mr_clq_rms],
+        text: [
+          d2.base.clq_jump.toFixed(4),
+          '0.0000 (FREEZE!)',
+          d3.dither_clq_rms.toFixed(4),
+          d3.mr_clq_rms.toFixed(4) + ' (59×!)',
+        ],
+        textposition: 'outside',
+        textfont: { color: '#f1f5f9', size: 10 },
+        marker: { color: ['#f87171', '#34d399', '#fbbf24', '#38bdf8'] },
+      }], baseLay('2. Live Schmitt CLQ Freeze & Dither vs. Mode-Rev', '', 'CLQ Disturbance (Q10.22)'), cfg);
+
+      // Reference -1/2 ARW & +1/2 RRW guide lines anchored to live silicon data
+      const taus = d4.taus_s, adev = d4.adev_dph;
+      const arwRef = taus.map(t => (adev[0] * Math.sqrt(taus[0])) / Math.sqrt(t));
+      const rrwRef = taus.map(t => (adev[adev.length - 1] / Math.sqrt(taus[taus.length - 1])) * Math.sqrt(t));
+      Plotly.newPlot('pltV4Adev', [
+        { x: taus, y: adev, name: 'Live XCZU1CG Silicon ADEV (120 s Turbo · 3.10× RRW turn-up!)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#34d399', width: 2.7 } },
+        { x: taus, y: arwRef, name: '−1/2 ARW Slope Guide (4-lane PRNG)', line: { color: '#38bdf8', width: 1.5, dash: 'dash' } },
+        { x: taus, y: rrwRef, name: '+1/2 RRW Slope Guide (52-bit on-chip RRW)', line: { color: '#f87171', width: 1.5, dash: 'dot' } },
+        { x: [d4.tau_min_s], y: [d4.min_adev_dph], name: 'BI Floor: ' + d4.min_adev_dph.toFixed(1) + ' dph @ ' + d4.tau_min_s + ' s', mode: 'markers', marker: { size: 11, color: '#fbbf24', line: { color: '#090d14', width: 1.5 } } },
+      ], baseLay('3. Live XCZU1CG 3-Slope Allan Deviation Bathtub (ARW −1/2 → BI 0 → RRW +1/2)', 'Averaging Time τ (s)', 'ADEV (°/hr)', {
+        xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#1e293b' },
+        yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: '#1e293b' },
+      }), cfg);
+    })
+    .catch(() => {});
 })();
 </script>
 </body>
