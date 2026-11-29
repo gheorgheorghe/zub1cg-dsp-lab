@@ -85,11 +85,17 @@
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13.2px; }
-  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
   .ok { color: var(--green); font-weight: 700; }
   .warn { color: var(--amber); font-weight: 700; }
   .bad { color: var(--red); font-weight: 700; }
+
+  .gloss-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 10px 0 4px; }
+  @media (max-width: 720px) { .gloss-grid { grid-template-columns: 1fr; } }
+  .gcard { background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px; font-size: 13.2px; color: #cbd8ec; }
+  .gcard .gterm { font-weight: 800; color: #f8fafc; font-size: 13.6px; margin-bottom: 3px; }
+  .gcard .gterm code { font-size: 0.92em; }
 </style>
 </head>
 <body>
@@ -99,7 +105,7 @@
   <header>
     <div class="kicker">MEMS DRG SelfCal Deep Dive · Python ODE Golden Model + Interactive Plotly</div>
     <h1>SelfCal Performance Study: Turn-On Bias, Temperature Stability &amp; 1000 &deg;/s&sup2; Dynamics</h1>
-    <p>Reproducing the exact SelfCal problems from your 08/04/25 lab update (<code>CLQAdv</code>, <code>DITHER_DEMOD_PHASE</code>, <code>BT-Sweep</code>, <code>DRIVE_PHI_TEMPCO</code>, and the <code>1000 &deg;/s&sup2;</code> <code>CLQCORR</code> transient) &mdash; completing the unfinished <strong>SelfCal-ON angular-acceleration</strong> test and verifying concrete fixes for all three pillars in <code>model/sim_selfcal_suite.py</code>.</p>
+    <p>First-principles control analysis and nonlinear ODE validation of an autonomous MEMS Disk Resonator Gyro (DRG) SelfCal architecture across three navigation-grade frontiers &mdash; <strong>Turn-On Bias (TOB)</strong>, <strong>290&ndash;320 K Temperature Stability</strong>, and <strong>1000 &deg;/s&sup2; High-Dynamics Rate Ramps</strong> &mdash; with exact control-code specifications verified in <code>model/sim_selfcal_suite.py</code> and Zynq UltraScale+ RTL.</p>
   </header>
 
   <section>
@@ -182,6 +188,125 @@
         <path d="M 482 206 L 482 143" fill="none" stroke="#34d399" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#scG)"/>
       </svg>
       <div class="cap">How all 3 SelfCal improvements fit cleanly into the existing <code>RotateDrive2</code> / <code>FTR</code> / <code>CLQ</code> / <code>FFWD</code> control pipeline.</div>
+    </div>
+  </section>
+
+  <!-- GLOSSARY FOR NEWCOMERS -->
+  <section id="glossary">
+    <h2><span class="badge blue">Primer &amp; Glossary</span> Key DRG Signals, Control Loops &amp; SelfCal Parameters</h2>
+    <p style="font-size:14.1px; color:#cbd8ec; margin-top:0;">A <strong>Disk Resonator Gyroscope (DRG)</strong> vibrates a symmetric silicon ring in a 2-axis standing wave at resonance <code>f<sub>0</sub></code> (~10&ndash;15 kHz). Under rotation <code>&Omega;</code>, Coriolis acceleration transfers energy from the <strong>Drive axis</strong> into the orthogonal <strong>Sense axis</strong>. Every signal is lock-in demodulated at <code>f<sub>0</sub></code> into in-phase (<code>X</code>) and 90&deg;-quadrature (<code>Y</code>) baseband envelopes, controlled by four closed loops plus SelfCal:</p>
+
+    <div class="gloss-grid">
+      <div class="gcard">
+        <div class="gterm"><code>DX</code>, <code>DY</code> (Drive-Axis I/Q) &amp; <code>AGC</code> / <code>PLL</code></div>
+        In-phase (<code>DX</code>, vibration amplitude) and quadrature (<code>DY</code>, carrier phase error) envelopes of the primary drive mode. The <strong>AGC</strong> loop holds <code>DX</code> constant; the <strong>PLL</strong> nulls <code>DY &rarr; 0</code> to track the ring's resonant frequency <code>f<sub>0</sub></code>.
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>SX</code>, <code>SY</code> (Sense-Axis I/Q Envelopes)</div>
+        Demodulated motion of the orthogonal sense mode. <strong><code>SX</code></strong> (in-phase) is proportional to true Coriolis <strong>angular rate <code>&Omega;</code></strong>; <strong><code>SY</code></strong> (90&deg; quadrature) reflects fabrication stiffness asymmetry (<strong>quadrature error</strong>).
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>FTR</code> &amp; <code>FTRAdj</code> (Force-to-Rebalance Loop)</div>
+        Closed-loop PI controller that drives <code>SX &rarr; SX<sub>ref</sub></code> (normally <code>0</code>) via an electrostatic restoring force on the sense electrodes. The restoring effort <code>FTRAdj</code> is the gyro's raw angular-rate output.
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>CLQ</code> &amp; <code>CLQCORR</code> (Closed-Loop Quadrature Null)</div>
+        Dedicated PI loop driving <code>SY &rarr; 0</code> using an electrostatic quadrature-cancelling force (<code>CLQCORR</code> / <code>CLQAdj</code>) so residual stiffness asymmetry cannot leak into the <code>FTR</code> rate output.
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>SelfCal</code> &amp; <code>SX<sub>ref</sub></code> Sine Dither</div>
+        Online self-calibration: injects a small low-frequency sinewave (<code>&plusmn;3.5 dps</code> eq.) onto the <strong>FTR setpoint</strong> <code>SX<sub>ref</sub>(t) = A<sub>d</sub>sin(&omega;<sub>d</sub>t)</code>, gently rocking the standing wave to measure damping asymmetry (<code>dQ</code> / anisodamping) in real time and cancel zero-rate bias drift without stopping the gyro.
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>CLQAdv</code> (Advanced Dither-Decoupled <code>CLQ</code>)</div>
+        Control flag (<code>0 = standard</code>, <code>1 = advanced</code>) that inserts a dither-band notch / phase-advanced decoupling path inside the <code>CLQ</code> loop so <code>CLQ</code> stops fighting the intentional <code>SX<sub>ref</sub></code> SelfCal dither tone and stops converting it into turn-on bias scatter.
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>DITHER_DEMOD_PHASE</code></div>
+        Reference phase angle (degrees, e.g. <code>128.2&deg;</code> vs. optimal <code>131.1&deg;</code>) of the SelfCal lock-in demodulator that extracts the <code>dQ</code> bias signature from the <code>SX<sub>ref</sub></code> dither response. Even a <code>2&ndash;3&deg;</code> offset projects quadrature/mode-angle jitter straight into turn-on bias (<code>TOB</code>).
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>DRIVE_PHI</code> &amp; <code>RotateDrive2</code></div>
+        Fine electrical phase trim (<code>DRIVE_PHI</code>, degrees) inside the <code>RotateDrive2</code> output-modulation block that rotates the <code>(FTR, CLQ)</code> drive vector to cancel analog/digital carrier delay (<code>&minus;360&deg;&middot;&tau;<sub>d</sub>&middot;f<sub>0</sub></code>) as resonant frequency drifts.
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>PLLFreqAdj</code> &amp; <code>BT1/BT2</code> (<code>BT-Sweep</code>)</div>
+        <code>PLLFreqAdj</code> is the PLL's tracked frequency shift <code>&Delta;f<sub>0</sub></code> (<code>&minus;0.25 Hz/K</code> in silicon). Shifting bias-tuning voltages <code>BT1 &amp; BT2</code> together at fixed <code>300 K</code> (<code>BT-Sweep</code>) shifts <code>f<sub>0</sub></code> electrostatically while staying mode-matched (<code>f<sub>1</sub> = f<sub>2</sub></code>), serving as a room-temp proxy for a thermal ramp.
+      </div>
+      <div class="gcard">
+        <div class="gterm"><code>TOB</code> (Turn-On Bias) &amp; <code>FFWD</code> (Feedforward Rate)</div>
+        <strong><code>TOB</code></strong> is the power-cycle-to-power-cycle 1&sigma; repeatability of zero-rate bias (in <code>deg/hr</code>, <code>dph</code>). <strong><code>FFWD</code></strong> adds a high-bandwidth sense-derivative term (<code>&minus;2 dSX/dt &minus; &Delta;&omega;&middot;SY</code>) onto <code>FTRAdj</code> to track rapid <code>1000 &deg;/s&sup2;</code> ramps faster than the <code>FTR</code> PI loop alone.
+      </div>
+    </div>
+  </section>
+
+  <!-- EXACT CONTROL-CODE SPEC FOR EVERY FIX -->
+  <section id="fix-spec">
+    <h2><span class="badge green">Control-Code Spec</span> What Each Fix (1A&ndash;3C) Actually Changes in the Gyro Controller</h2>
+    <p style="font-size:14.1px; color:#cbd8ec; margin-top:0;">Every fix evaluated in the interactive plots below maps directly to a concrete modification in the Simulink / FPGA DSP control pipeline (and Stages 1 v4 RTL in <code>rtl/mems_hil/mems_ctrl_top.sv</code>):</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Fix ID</th><th>Control Block Modified</th><th>Exact Change in Gyro Control Code / Equations</th><th>Physical Mechanism Fixed</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Fix 1A</strong><br/><code>CLQAdv = 1</code></td>
+            <td><code>CLQ</code> PI Loop<br/>(<code>SY &rarr; CLQCORR</code>)</td>
+            <td>Switch <code>CLQAdv</code> flag from <code>0 &rarr; 1</code>, enabling a dither-frequency notch &amp; phase-advanced quadrature decoupling filter on <code>SY</code> ahead of the <code>CLQ</code> integrator.</td>
+            <td>Prevents <code>CLQ</code> from reacting to the intentional <code>SX<sub>ref</sub></code> SelfCal sine dither &rarr; cuts TOB STDEV <strong>~2&times;</strong> (<code>1.12 &rarr; 0.56 dph</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 1B</strong><br/><code>Opt Phase</code></td>
+            <td>SelfCal Lock-In Demodulator<br/>(<code>DitherCal_V1</code>)</td>
+            <td>Change static scalar <code>DITHER_DEMOD_PHASE</code> from nominal <code>128.2&deg;</code> to the V-curve null <code>131.1&deg;</code> inside the dither demodulator's <code>cos(&omega;<sub>d</sub>t + &phi;<sub>demod</sub>)</code> reference.</td>
+            <td>Aligns the SelfCal demod axis orthogonal to turn-on <code>SY</code> / mode-angle scatter &rarr; cuts TOB STDEV <strong>~20&times;</strong> (<code>&lt; 0.05 dph</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 1C</strong><br/><code>Auto-Track</code></td>
+            <td>Online SelfCal Phase Observer<br/>(R5F / Simulink)</td>
+            <td>Replace static scalar with slow closed-loop I/Q nulling update: <code>&phi;<sub>demod</sub>[k+1] = &phi;<sub>demod</sub>[k] &minus; &mu;&middot;Q<sub>dither</sub>[k]</code>, tracking <code>&phi;<sub>opt</sub>(t, T)</code> continuously on every turn-on.</td>
+            <td>Eliminates sensitivity to single-temperature factory calibration; locks within <code>&plusmn;0.12&deg;</code> automatically across turn-ons &amp; aging.</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 2A</strong><br/><code>300K BT-Sweep</code></td>
+            <td>Factory Room-Temp Calibration Script</td>
+            <td>Sweep <code>BT1/BT2</code> symmetrically at fixed <code>300 K</code> (keeping <code>f<sub>1</sub> = f<sub>2</sub></code>), call <code>measure_drive_basis()</code> to find <code>DRIVE_PHI<sub>opt</sub></code> at each <code>PLLFreqAdj</code>, and fit slope <code>k<sub>F</sub> = d(DRIVE_PHI)/dF</code> (<code>+0.0197 &deg;/Hz</code>).</td>
+            <td>Measures each die's frequency-driven phase slope at room temperature (matching a thermal oven sweep within <strong>2.5%</strong>) &mdash; no oven ramp needed!</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 2B</strong><br/><code>DRIVE_PHI_TEMPCO</code></td>
+            <td><code>RotateDrive2</code> Drive Remodulator<br/>(<code>0xB0</code> / <code>0xB4</code>)</td>
+            <td>Replace constant <code>DRIVE_PHI</code> with open-loop frequency law <code>&phi;<sub>eff</sub> = DRIVE_PHI_BASE + k<sub>F</sub>&middot;PLLFreqAdj</code>, then rotate actuation: <code>FTR<sub>rot</sub> = FTR + CLQ&middot;&phi;<sub>eff</sub></code>, <code>CLQ<sub>rot</sub> = CLQ &minus; FTR&middot;&phi;<sub>eff</sub></code>.</td>
+            <td>Tracks causal carrier phase lag (<code>&minus;0.020 &deg;/Hz</code>) as silicon <code>f<sub>0</sub>(T)</code> shifts at <code>&minus;0.25 Hz/K</code> &rarr; cuts <code>dBias/dT</code> <strong>88&times;</strong> (<code>&lt; 0.05 dph/K</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 2C</strong><br/><code>Phase(F) + Mode Rev</code></td>
+            <td>SelfCal Demod + Axis-Swap Mux<br/>(<code>CTRL[9]</code>)</td>
+            <td>Schedule <code>DITHER_DEMOD_PHASE(F) = &phi;<sub>0</sub> + k<sub>&phi;</sub>&middot;PLLFreqAdj</code> across temperature, and optionally toggle Drive/Sense axis swap (Mode Reversal) to chop low-frequency bias.</td>
+            <td>Flattens the <code>290 K / 315 K</code> temperature-corner TOB U-curve (<code>0.55 &rarr; 0.068 dph</code>) and cancels residual thermal-stress hysteresis.</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 3A</strong><br/><code>&Delta;&omega;&middot;SX MIMO</code></td>
+            <td><code>CLQ</code> Error Summing Node<br/>(<code>0xBC</code>)</td>
+            <td>Subtract residual mode-split cross-coupling directly from the <code>CLQ</code> error input: <code>err<sub>CLQ</sub> = SY &minus; SY<sub>ref</sub> &minus; k<sub>decouple</sub>&middot;SX</code> (plus <code>u<sub>FTR</sub>sin(&delta;&phi;)</code> term) before the <code>CLQ</code> PI block.</td>
+            <td>Stops transient <code>SX</code> excursions during <code>1000 &deg;/s&sup2;</code> kicks from rotating into <code>SY</code> and tricking <code>CLQ</code> into firing a false quadrature correction.</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 3B</strong><br/><code>Schmitt CLQ Freeze + FFWD</code></td>
+            <td><code>CLQ</code> Integrator Gate (<code>0xB8</code>, <code>CTRL[11]</code>) &amp; Rate Output</td>
+            <td>Freeze <code>u_pi_clq</code> whenever <code>|SX &minus; SX<sub>ref</sub>| &gt; T<sub>hi</sub></code>, releasing only after <code>|err| &lt; T<sub>hi</sub>/2</code> continuously for <code>2048</code> ticks (<code>~2 ms</code>); compute high-BW rate <code>&Omega;<sub>FFWD</sub> = FTRAdj &minus; 2 dSX/dt &minus; &Delta;&omega;&middot;SY</code>.</td>
+            <td>Mechanical <code>k<sub>xy</sub></code> cannot change in 15 ms &mdash; freezing <code>CLQ</code> cuts <code>CLQCORR</code> spikes <strong>18&times;</strong> and eliminates the <code>&minus;2.9 dps</code> rate undershoot.</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 3C</strong><br/><code>Slew-Blanked SelfCal</code></td>
+            <td>SelfCal <code>dQ</code> Bias Integrator &amp; Dither Gen</td>
+            <td>(1) Hold SelfCal <code>dQ</code> bias integrator when <code>|d&Omega;/dt| &gt; 25 &deg;/s&sup2;</code>; (2) subtract known <code>A<sub>d</sub>sin(&omega;<sub>d</sub>t)</code> synchronously ahead of <code>FTR/CLQ</code>; (3) taper dither amplitude smoothly above <code>100 dps</code>.</td>
+            <td>Prevents broadband ramp transients from poisoning SelfCal bias (<code>11.5 &rarr; 0.00 dph</code>) and extends linear dynamic range from <code>145</code> to <code>&gt;300 dps</code>.</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
