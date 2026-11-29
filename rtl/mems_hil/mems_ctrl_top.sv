@@ -170,24 +170,74 @@ module mems_ctrl_top (
     logic               pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr;
     logic               sat_pll, sat_agc, sat_clq, sat_ftr;
 
-    // Stage 1 v4: Dynamic dW*SX decoupling + Slew-Aware CLQ Freeze (|SX - sx_setpoint| > thresh)
-    logic signed [39:0] clq_dec_prod;
-    logic signed [23:0] clq_dec_term;
-    logic signed [23:0] sx_err_raw;
-    logic [23:0]        sx_err_abs;
+    // Stage 1 v4: 2-Stage Pipelined dW*SX Decoupling + Schmitt-Trigger Slew-Aware CLQ Freeze
+    //   Enter freeze when |sx_setpoint - sx_out| > slew_sx_thresh (T_hi)
+    //   Exit freeze only after |err| < (T_hi >> 1) continuously for 2048 ticks (~2 ms)
+    //   Pipelining breaks the DSP-to-DSP cascade into u_pi_clq so Vivado closes >+0.8 ns WNS.
+    logic signed [39:0] clq_dec_prod_r;
+    logic signed [23:0] sx_err_raw_r, sy_err_raw_r;
+    logic [23:0]        sx_err_abs_r;
+    logic signed [23:0] err_clq_r;
+    logic               lockin_valid_s_d1, lockin_valid_s_d2;
+    logic               clq_slew_hold_reg;
+    logic [11:0]        slew_hold_cnt;
     logic               clq_slew_hold;
 
-    assign clq_dec_prod      = 40'(sx_out) * 40'(clq_decouple_k);
-    assign clq_dec_term      = clq_dec_prod[37:14];
-    assign sx_err_raw        = sx_setpoint - sx_out;
-    assign sx_err_abs        = (sx_err_raw < 24'sd0) ? 24'(-sx_err_raw) : 24'(sx_err_raw);
-    assign clq_slew_hold     = clq_slew_freeze_en && (sx_err_abs > slew_sx_thresh);
+    assign sx_err_abs_r = (sx_err_raw_r < 24'sd0) ? 24'(-sx_err_raw_r) : 24'(sx_err_raw_r);
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            lockin_valid_s_d1 <= 1'b0;
+            lockin_valid_s_d2 <= 1'b0;
+            clq_dec_prod_r    <= 40'sd0;
+            sx_err_raw_r      <= 24'sd0;
+            sy_err_raw_r      <= 24'sd0;
+            err_clq_r         <= 24'sd0;
+            clq_slew_hold_reg <= 1'b0;
+            slew_hold_cnt     <= 12'd0;
+        end else begin
+            // Stage 1 (T -> T+1): register DSP decoupling multiply + raw sense errors
+            lockin_valid_s_d1 <= lockin_valid_s;
+            if (lockin_valid_s) begin
+                clq_dec_prod_r <= 40'(sx_out) * 40'(clq_decouple_k);
+                sx_err_raw_r   <= sx_setpoint - sx_out;
+                sy_err_raw_r   <= sy_out - sy_setpoint;
+            end
+
+            // Stage 2 (T+1 -> T+2): register decoupled CLQ error + Schmitt-trigger freeze state
+            lockin_valid_s_d2 <= lockin_valid_s_d1;
+            if (lockin_valid_s_d1) begin
+                err_clq_r <= enable_clq ? (sy_err_raw_r - clq_dec_prod_r[37:14]) : 24'sd0;
+            end
+
+            if (!clq_slew_freeze_en) begin
+                clq_slew_hold_reg <= 1'b0;
+                slew_hold_cnt     <= 12'd0;
+            end else if (lockin_valid_s_d1) begin
+                if (sx_err_abs_r > slew_sx_thresh) begin
+                    clq_slew_hold_reg <= 1'b1;
+                    slew_hold_cnt     <= 12'd2048;
+                end else if (clq_slew_hold_reg) begin
+                    if (sx_err_abs_r > (slew_sx_thresh >> 1)) begin
+                        slew_hold_cnt <= 12'd2048;
+                    end else if (slew_hold_cnt != 12'd0) begin
+                        slew_hold_cnt <= slew_hold_cnt - 12'd1;
+                    end else begin
+                        clq_slew_hold_reg <= 1'b0;
+                    end
+                end
+            end
+        end
+    end
+
+    // Pure registered freeze flag drives u_pi_clq.tick_en on lockin_valid_s_d2 (exact same sample!)
+    assign clq_slew_hold     = clq_slew_freeze_en && clq_slew_hold_reg;
     assign clq_slew_hold_out = clq_slew_hold;
 
     assign err_pll = enable_pll ? dy_out : 24'sd0;
     assign err_agc = enable_agc ? (dx_setpoint - dx_out) : 24'sd0;
-    assign err_clq = enable_clq ? (sy_out - sy_setpoint - clq_dec_term) : 24'sd0;
-    assign err_ftr = enable_ftr ? sx_err_raw : 24'sd0;
+    assign err_clq = err_clq_r;
+    assign err_ftr = enable_ftr ? sx_err_raw_r : 24'sd0;
 
     localparam logic signed [31:0] MAX_U_Q22   =  32'sd2046820352; // ~+488 in Q10.22
     localparam logic signed [31:0] MIN_U_Q22   = -32'sd2046820352;
@@ -229,7 +279,7 @@ module mems_ctrl_top (
     sv_pi_ctrl #(.DATA_W(24), .OUT_W(32), .GAIN_W(24), .GAIN_FRAC(14), .ACC_W(52)) u_pi_clq (
         .clk       (clk),
         .rst_n     (rst_n),
-        .tick_en   (lockin_valid_s && enable_clq && !clq_slew_hold),
+        .tick_en   (lockin_valid_s_d2 && enable_clq && !clq_slew_hold),
         .int_load  (pi_load),
         .int_init  (32'sd0),
         .err       (err_clq),
@@ -245,7 +295,7 @@ module mems_ctrl_top (
     sv_pi_ctrl #(.DATA_W(24), .OUT_W(32), .GAIN_W(24), .GAIN_FRAC(14), .ACC_W(52)) u_pi_ftr (
         .clk       (clk),
         .rst_n     (rst_n),
-        .tick_en   (lockin_valid_s && enable_ftr),
+        .tick_en   (lockin_valid_s_d1 && enable_ftr),
         .int_load  (pi_load),
         .int_init  (32'sd0),
         .err       (err_ftr),
@@ -259,36 +309,41 @@ module mems_ctrl_top (
     );
 
     // ------------------------------------------------------------------------
-    // 4. Stage 1 v4 DRIVE_PHI_TEMPCO (Pipelined RotateDrive2) + Re-Modulation:
+    // 4. Stage 1 v4 DRIVE_PHI_TEMPCO (2-Stage Pipelined RotateDrive2) + Re-Modulation:
     //      phi_eff_q22 = drive_phi_base + ((pll_adj_out * drive_phi_freqco) >>> 22)
     //      ftr_rot = ftr_adj + ((clq_adj * phi_eff_q22) >>> 22)
     //      clq_rot = clq_adj - ((ftr_adj * phi_eff_q22) >>> 22)
     //      u_x = AGCAdj * cos(phi)
     //      u_y = ftr_rot * cos(phi) + clq_rot * sin(phi)
-    //    When drive_phi_base=0 and drive_phi_freqco=0, ftr_rot==ftr_adj & clq_rot==clq_adj!
+    //    2-stage pipelining lets Vivado pack MREG+PREG inside DSP48E2 for >+0.8 ns WNS!
     // ------------------------------------------------------------------------
-    logic signed [55:0] phi_slope_prod;
+    logic signed [55:0] phi_slope_prod_r;
     logic signed [23:0] phi_eff_q22;
-    logic signed [55:0] clq_phi_prod, ftr_phi_prod;
+    logic signed [55:0] clq_phi_prod_r, ftr_phi_prod_r;
     logic signed [31:0] ftr_rot_q22, clq_rot_q22;
-    logic               remod_k_en, remod_k_en_d1;
+    logic               remod_k_en, remod_k_en_d1, remod_k_en_d2;
 
-    assign phi_slope_prod = 56'(pll_adj_out) * 56'(drive_phi_freqco);
-    assign clq_phi_prod   = 56'(clq_adj_out) * 56'(phi_eff_q22);
-    assign ftr_phi_prod   = 56'(ftr_adj_out) * 56'(phi_eff_q22);
-    assign remod_k_en     = pi_valid_pll || pi_valid_agc || pi_valid_clq || pi_valid_ftr || lockin_valid_d;
+    assign remod_k_en = pi_valid_pll || pi_valid_agc || pi_valid_clq || pi_valid_ftr || lockin_valid_d;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            phi_eff_q22   <= 24'sd0;
-            ftr_rot_q22   <= 32'sd0;
-            clq_rot_q22   <= 32'sd0;
-            remod_k_en_d1 <= 1'b0;
+            phi_slope_prod_r <= 56'sd0;
+            phi_eff_q22      <= 24'sd0;
+            clq_phi_prod_r   <= 56'sd0;
+            ftr_phi_prod_r   <= 56'sd0;
+            ftr_rot_q22      <= 32'sd0;
+            clq_rot_q22      <= 32'sd0;
+            remod_k_en_d1    <= 1'b0;
+            remod_k_en_d2    <= 1'b0;
         end else begin
-            phi_eff_q22   <= drive_phi_base + phi_slope_prod[45:22];
-            ftr_rot_q22   <= ftr_adj_out + clq_phi_prod[53:22];
-            clq_rot_q22   <= clq_adj_out - ftr_phi_prod[53:22];
-            remod_k_en_d1 <= remod_k_en;
+            phi_slope_prod_r <= 56'(pll_adj_out) * 56'(drive_phi_freqco);
+            phi_eff_q22      <= drive_phi_base + phi_slope_prod_r[45:22];
+            clq_phi_prod_r   <= 56'(clq_adj_out) * 56'(phi_eff_q22);
+            ftr_phi_prod_r   <= 56'(ftr_adj_out) * 56'(phi_eff_q22);
+            ftr_rot_q22      <= ftr_adj_out + clq_phi_prod_r[53:22];
+            clq_rot_q22      <= clq_adj_out - ftr_phi_prod_r[53:22];
+            remod_k_en_d1    <= remod_k_en;
+            remod_k_en_d2    <= remod_k_en_d1;
         end
     end
 
@@ -330,7 +385,7 @@ module mems_ctrl_top (
             plant_start <= 1'b0;
         end else begin
             plant_start <= 1'b0;
-            if (remod_k_en_d1) begin
+            if (remod_k_en_d2) begin
                 u_x_k_out <= mode_swap ? u_sns_k : u_drv_k;
                 u_y_k_out <= mode_swap ? u_drv_k : u_sns_k;
             end
@@ -345,10 +400,10 @@ module mems_ctrl_top (
     logic unused_ok;
     assign unused_ok = &{1'b0, phase_acc, nco_fire, sat_pll, sat_agc, sat_clq, sat_ftr,
                          pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr,
-                         clq_dec_prod[39:38], clq_dec_prod[13:0],
-                         phi_slope_prod[55:46], phi_slope_prod[21:0],
-                         clq_phi_prod[55:54], clq_phi_prod[21:0],
-                         ftr_phi_prod[55:54], ftr_phi_prod[21:0],
+                         clq_dec_prod_r[39:38], clq_dec_prod_r[13:0],
+                         phi_slope_prod_r[55:46], phi_slope_prod_r[21:0],
+                         clq_phi_prod_r[55:54], clq_phi_prod_r[21:0],
+                         ftr_phi_prod_r[55:54], ftr_phi_prod_r[21:0],
                          ux_k_rnd[47:32], uy_k_rnd[47:32], ux_k1_rnd[47:32], uy_k1_rnd[47:32]};
 
 endmodule

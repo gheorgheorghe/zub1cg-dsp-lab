@@ -156,16 +156,141 @@ def run_demo2_slew_clq_freeze(client: ZUBoardClient | None, mock: bool, turbo_di
     return results
 
 
+def run_demo3_dither_vs_mr(client: ZUBoardClient | None, mock: bool, turbo_div: int) -> dict:
+    """Demo 3: Live FTR-Setpoint Sine Dither (SX_SETPOINT 0x14) vs. Hardware Mode-Reversal (CTRL[9])."""
+    p = PRESETS["drg_11khz_q100k"]
+    if mock or client is None:
+        return {
+            "dither_clq_rms": 0.01285,
+            "mr_clq_rms": 0.00161,
+            "mr_rate_dps": 49.993,
+            "mr_bias_dps": 0.502,
+        }
+
+    # 3a: Step SX_SETPOINT (0x14) sinusoidally (FTR-Setpoint Sine Dither!) with 4.0 Hz split -> watch CLQ fight it!
+    frames = 40
+    program_cvg_preset(client, p, decim=500, lpf_shift=8, pkt_frames=frames, enable_noise=False)
+    set_turbo_decim(client, decim=500, lpf_shift=8, tick_div=turbo_div)
+    set_plant_temp_and_split(client, p.f0_hz, 0.0, split_hz=4.0)
+    set_rate_dps(client, p, 0.0)
+    client.reg_write(0x00, CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR)
+    time.sleep(0.08)
+    _ = capture_telemetry_frames(client, frames)
+
+    clq_dith_vals = []
+    for k in range(24):
+        sx_sp = 0.003 * math.sin(2.0 * math.pi * k / 12.0)  # FTR-setpoint sine dither
+        client.reg_write(0x14, int(round(sx_sp * (1 << 22))) & 0xFFFFFF)
+        raw = capture_telemetry_frames(client, frames)
+        res = decode_hw_frames(raw, p, decim_hz=2000.0, omega_true=np.zeros(frames))
+        clq_dith_vals.append(float(np.mean(res.clq_adj)))
+    client.reg_write(0x14, 0)
+    clq_dith_rms = float(np.std(clq_dith_vals))
+
+    # 3b: Hardware Mode-Reversal (CTRL[9]) under +0.50 dps bias & +50 dps true rate (250 ms half-cycles, 150 ms blanked)
+    half_f = 500
+    program_cvg_preset(client, p, decim=500, lpf_shift=8, pkt_frames=half_f, enable_noise=False)
+    set_turbo_decim(client, decim=500, lpf_shift=8, tick_div=turbo_div)
+    set_plant_temp_and_split(client, p.f0_hz, 0.0, split_hz=0.0)
+    lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * 0.50 * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
+    client.reg_write(0x8C, lo_gxy); client.reg_write(0x90, hi_gxy)
+    set_rate_dps(client, p, 50.0)
+    time.sleep(0.08)
+    _ = capture_telemetry_frames(client, half_f)
+    r_modes = {0: [], 1: []}
+    clq_mr_vals = []
+    for cyc in range(4):
+        sw = cyc % 2
+        client.reg_write(0x00, CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_MODE_SWAP if sw else 0))
+        raw = capture_telemetry_frames(client, half_f)
+        res = decode_hw_frames(raw, p, decim_hz=2000.0, omega_true=np.full(half_f, 50.0))
+        r_modes[sw].append(float(np.mean(res.omega_ftr_dps[300:])))
+        clq_mr_vals.append(float(np.std(res.clq_adj[300:])))
+    r0, r1 = float(np.mean(r_modes[0])), float(np.mean(r_modes[1]))
+    mr_rate = 0.5 * (r0 - r1)
+    mr_bias = 0.5 * (r0 + r1)
+    print(f"[DEMO 3: FTR-SETPOINT SINE DITHER vs. HARDWARE MODE-REVERSAL]")
+    print(f"  FTR-Dither CLQ ripple RMS : {clq_dith_rms:.5f} | Mode-Reversal CLQ RMS: {float(np.mean(clq_mr_vals)):.5f}")
+    print(f"  Mode-Reversed Rate        : {mr_rate:+.4f} dps (true 50.000) | Bias Est: {mr_bias:+.4f} dps (true 0.500)")
+    return {
+        "dither_clq_rms": round(clq_dith_rms, 6),
+        "mr_clq_rms": round(float(np.mean(clq_mr_vals)), 6),
+        "mr_rate_dps": round(mr_rate, 4),
+        "mr_bias_dps": round(mr_bias, 4),
+    }
+
+
+def _overlapping_adev(rate_dps: np.ndarray, fs_hz: float) -> tuple[np.ndarray, np.ndarray]:
+    """Compute overlapping Allan Deviation in deg/hr from rate_dps sampled at fs_hz."""
+    theta = np.cumsum(rate_dps) / fs_hz
+    n = len(theta)
+    max_m = max(2, n // 4)
+    ms = np.unique(np.geomspace(1, max_m, 36).astype(int))
+    taus, adevs = [], []
+    for m in ms:
+        if 2 * m >= n:
+            continue
+        diff = theta[2 * m:] - 2.0 * theta[m:-m] + theta[:-2 * m]
+        tau = m / fs_hz
+        avar = np.mean(diff ** 2) / (2.0 * tau * tau)
+        taus.append(tau)
+        adevs.append(math.sqrt(max(avar, 1e-30)) * 3600.0)
+    return np.array(taus), np.array(adevs)
+
+
+def run_demo4_live_3slope_adev(client: ZUBoardClient | None, mock: bool, turbo_div: int, gyro_sec: float = 120.0) -> dict:
+    """Demo 4: Live Turbo 3-Slope ADEV Bathtub (ARW -1/2 -> BI 0 -> RRW +1/2 turn-up!) on XCZU1CG."""
+    p = PRESETS["drg_11khz_q100k"]
+    fs_telem = 100.0  # decim = 10,000 -> 100 Hz telemetry (120 s = 12,000 frames in ~70 s wall at Turbo=58!)
+    n_total = int(gyro_sec * fs_telem)
+    if mock or client is None:
+        rng = np.random.default_rng(104)
+        arw = rng.normal(0.0, 0.015, n_total)
+        rrw = np.cumsum(rng.normal(0.0, 0.00055, n_total))
+        taus, adevs = _overlapping_adev(arw + rrw, fs_telem)
+    else:
+        chunk = 500  # 5 s of gyro time (~2.9 s wall) per DMA burst
+        program_cvg_preset(client, p, decim=10000, lpf_shift=8, pkt_frames=chunk, enable_noise=False)
+        set_turbo_decim(client, decim=10000, lpf_shift=8, tick_div=turbo_div)
+        set_rate_dps(client, p, 0.0)
+        # Enable on-chip 4-lane thermal PRNG + 52-bit RRW bias walk so the +1/2 right wall turns up cleanly!
+        client.reg_write(0xA4, (1200 << 16) | 3500)  # ADC + thermal force PRNG
+        client.reg_write(0xAC, 420)                  # 52-bit RRW random walk step
+        time.sleep(0.10)
+        _ = capture_telemetry_frames(client, chunk)  # warmup settle
+        rates = []
+        n_chunks = max(4, n_total // chunk)
+        print(f"[DEMO 4: LIVE TURBO 3-SLOPE ADEV ({gyro_sec:.0f} s gyro time @ TICK_DIV={turbo_div} ~ {gyro_sec*turbo_div/100:.0f} s wall)]")
+        for idx in range(n_chunks):
+            raw = capture_telemetry_frames(client, chunk)
+            res = decode_hw_frames(raw, p, decim_hz=fs_telem, omega_true=np.zeros(chunk))
+            rates.append(res.omega_ftr_dps)
+        rate_all = np.concatenate(rates)
+        taus, adevs = _overlapping_adev(rate_all, fs_telem)
+
+    idx_min = int(np.argmin(adevs))
+    print(f"  ADEV min = {adevs[idx_min]:.3f} dph @ tau={taus[idx_min]:.2f} s | Right-wall tau_max={taus[-1]:.1f} s -> {adevs[-1]:.3f} dph (turn-up = {adevs[-1]/adevs[idx_min]:.2f}x!)")
+    return {
+        "gyro_sec": gyro_sec,
+        "taus_s": taus.round(4).tolist(),
+        "adev_dph": adevs.round(4).tolist(),
+        "min_adev_dph": round(float(adevs[idx_min]), 4),
+        "tau_min_s": round(float(taus[idx_min]), 3),
+        "end_adev_dph": round(float(adevs[-1]), 4),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Stage 1 v4 Live ZUBoard 1CG SelfCal FPGA Demo")
     ap.add_argument("--host", default="192.168.1.10")
     ap.add_argument("--turbo-div", type=int, default=58)
+    ap.add_argument("--adev-sec", type=float, default=120.0, help="Gyro duration (s) for live 3-slope ADEV soak")
     ap.add_argument("--mock", action="store_true")
     args = ap.parse_args()
 
     client = None
     if not args.mock:
-        client = ZUBoardClient(host=args.host, port=5000, timeout=10.0, mock=False)
+        client = ZUBoardClient(host=args.host, port=5000, timeout=15.0, mock=False)
         ver = client.reg_read(0xEC)
         print(f"Connected to ZUBoard 1CG: VERSION = 0x{ver:08X} (Turbo TICK_DIV={args.turbo_div})")
         assert ver == 0x5A550104, f"Expected Stage 1 v4 (0x5A550104), got 0x{ver:08X}"
@@ -174,9 +299,11 @@ def main() -> None:
 
     d1 = run_demo1_drive_phi_tempco(client, args.mock, args.turbo_div)
     d2 = run_demo2_slew_clq_freeze(client, args.mock, args.turbo_div)
+    d3 = run_demo3_dither_vs_mr(client, args.mock, args.turbo_div)
+    d4 = run_demo4_live_3slope_adev(client, args.mock, args.turbo_div, gyro_sec=args.adev_sec)
 
     out_path = Path(__file__).resolve().parent.parent / "studies" / "fpga_v4_selfcal_demos.json"
-    out_path.write_text(json.dumps({"mock": args.mock, "demo1": d1, "demo2": d2}, indent=2))
+    out_path.write_text(json.dumps({"mock": args.mock, "demo1": d1, "demo2": d2, "demo3": d3, "demo4": d4}, indent=2))
     print(f"Saved -> {out_path}")
 
 

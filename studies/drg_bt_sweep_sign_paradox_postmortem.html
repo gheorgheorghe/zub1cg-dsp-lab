@@ -184,6 +184,12 @@
       3) Difference at FIXED DRIVE_PHI = 0:          (Row 1) &minus; (Row 3) = (+B) &minus; (0) = +B &ne; 0 &larr; HIDDEN V_BT COUPLING!
     </div>
 
+    <div class="callout blue" style="margin-top:12px;">
+      <strong>Corroborating Deconvolution &mdash; Why <code>CLQAdv = 1</code> Collapsed Standard BT-Sweep While <code>DITHER_DEMOD_PHASE</code> Flipped <code>dBias/dT</code>:</strong><br/>
+      1. With <code>CLQAdv = 0</code>, standard <code>BT-Sweep</code> showed a non-zero opposite-sign slope; enabling <code>CLQAdv = 1</code> nulled the quadrature phase leakage excited by <code>V<sub>BT</sub></code> and collapsed standard <code>BT-Sweep</code> <code>dBias/dF &rarr; 0</code> (Row 3), cleanly exposing the underlying <code>DRIVE_PHI(f<sub>0</sub>)</code> lever arm.<br/>
+      2. Switching between TOB-optimized <code>DITHER_DEMOD_PHASE</code> (<code>+1.80 dph/K</code>) and nominal <code>DITHER_DEMOD_PHASE</code> (<code>&minus;2.56 dph/K</code>) flipped the net sign of <code>dBias/dT</code> &mdash; proving that total thermal bias is a two-term sum of <code>DRIVE_PHI(f<sub>0</sub>)</code> drift plus <code>DITHER_DEMOD_PHASE</code> / <code>Q(T)</code> leakage (whose parabolic U-curve slope changes sign across its optimal vertex).
+    </div>
+
     <div class="fig fig-diagram" data-title="Signal Flow: Why DRIVE_PHI_TEMPCO Cancels T-Sweep While BT-Sweep Exposes V_BT Coupling">
       <svg viewBox="0 0 980 340" xmlns="http://www.w3.org/2000/svg">
         <defs>
@@ -294,6 +300,94 @@
           <li><strong>Phase 1 U-Curve at Temp Corners (Slide 4):</strong> Static <code>DITHER_DEMOD_PHASE = 131.6&deg;</code> held <code>&lt;0.14 dph</code> at <code>295&ndash;310 K</code>, but rose to <code>0.33&ndash;0.36 dph</code> at <code>290 K / 315 K</code> &mdash; needing the same <code>f(PLLFreqAdj)</code> scheduling as <code>DRIVE_PHI</code>!</li>
         </ul>
       </div>
+    </div>
+  </section>
+
+  <!-- MYSTERY 2: CHANGING MODE ANGLE ACROSS TURN-ONS -->
+  <section>
+    <h2><span class="badge red">Mystery #2</span> What Drives Changing Mode Angle (<code>&theta;<sub>&omega;</sub></code>) Across Turn-Ons?</h2>
+    <p style="font-size:14.3px; color:#cbd8ec; margin-top:0;">During design reviews of mode-matched SelfCal DRGs, one of the toughest physics questions is: <em>"If the silicon ring is a rigid etched crystal, why does the principal mode angle <code>&theta;<sub>&omega;</sub></code> shift from turn-on to turn-on?!"</em> The answer is a classic eigenvalue degeneracy effect amplified by <code>100 V</code> electrostatic biasing:</p>
+
+    <div class="eq">
+      Principal Mode Angle Law:       tan(4&theta;<sub>&omega;</sub>) = f<sub>quad</sub> / &Delta;f<sub>diag</sub><br/>
+      Mode-Match Singularity:         &delta;&theta;<sub>&omega;</sub> &approx; (1 / 4) &middot; (&delta;f<sub>&perp;</sub> / &Delta;f<sub>net</sub>)   where &Delta;f<sub>net</sub> = &radic;(&Delta;f<sub>diag</sub>&sup2; + f<sub>quad</sub>&sup2;)
+    </div>
+
+    <div class="callout amber">
+      <strong>The "Compass Needle at the Magnetic Pole" Effect:</strong> On an untuned DRG (<code>&Delta;f<sub>net</sub> = 5 Hz</code>), a tiny <code>0.5 mHz</code> turn-on stiffness perturbation rotates the mode angle by only <code>0.0014&deg;</code> (invisible). On a mode-matched DRG trimmed to <strong><code>&Delta;f<sub>net</sub> = 5 mHz</code></strong>, that <em>exact same</em> <code>0.5 mHz</code> perturbation (<code>0.045 ppm</code> of 11 kHz!) is amplified <strong>1,000&times;</strong> into a <strong><code>1.43&deg;</code> mode-angle rotation</strong>! And at <code>&Delta;f<sub>net</sub> = 1 mHz</code>, it rotates by <strong><code>7.2&deg;</code></strong>!
+    </div>
+
+    <div class="ctrl-grid">
+      <div class="ctrl">
+        <label><span>Residual Mode Split <code>&Delta;f<sub>net</sub></code> (mHz)</span><span id="vMaDf" style="color:var(--blue)">5.0 mHz</span></label>
+        <input type="range" id="slMaDf" min="1" max="100" step="1" value="5" oninput="renderModeAngle()" />
+      </div>
+      <div class="ctrl">
+        <label><span>Turn-On Perturbation <code>&delta;f<sub>&perp;</sub></code> (mHz, charging/stress)</span><span id="vMaPert" style="color:var(--red)">0.8 mHz</span></label>
+        <input type="range" id="slMaPert" min="0.1" max="5.0" step="0.1" value="0.8" oninput="renderModeAngle()" />
+      </div>
+    </div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltModeAngleSing" style="width:100%;height:285px;"></div>
+        <div id="pltChargingRelax" style="width:100%;height:285px;"></div>
+      </div>
+      <div class="cap"><strong>Left:</strong> Eigenvalue degeneracy curve <code>&delta;&theta;<sub>&omega;</sub> = &frac14;(&delta;f<sub>&perp;</sub>/&Delta;f<sub>net</sub>)</code> &mdash; tighter mode matching makes <code>&theta;<sub>&omega;</sub></code> hyper-sensitive to sub-mHz perturbations! <strong>Right:</strong> Simulated <code>100 V</code> dielectric charging &amp; stretched-exponential turn-on relaxation across power cycles with different off-times (<code>10 s</code> vs. <code>5 min</code> vs. <code>1 hr</code>).</div>
+    </div>
+
+    <h3>The 5 Physical Mechanisms Producing That <code>0.2&ndash;5 mHz</code> Turn-On Perturbation</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Rank</th><th>Physical Culprit</th><th>Mechanism (Why It Varies Across Power Cycles)</th><th>Typical <code>&delta;f</code> &rarr; <code>&delta;&theta;<sub>&omega;</sub></code> @ 5 mHz</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>#1</strong></td>
+            <td><strong>100 V Dielectric Charging &amp; Trapped Oxide Charge</strong></td>
+            <td>Power-cycling <code>0 V &rarr; 100 V</code> injects/releases trapped charges in SOI BOX, native SiO<sub>2</sub>, and anchor dielectrics with stretched-exponential relaxation (<code>&tau; ~ 10 s &ndash; 10<sup>4</sup> s</code>). Because softening sensitivity scales as <code>&part;f/&part;V &prop; 2 V<sub>bias</sub></code>, at <code>100 V</code> even <strong><code>1&ndash;3 mV</code></strong> of asymmetric trapped charge shifts <code>f<sub>xy</sub></code> by <code>1&ndash;4 mHz</code> depending on power-off dwell time!</td>
+            <td class="bad"><code>1&ndash;4 mHz</code> &rarr; <code>2.8&deg;&ndash;11&deg;</code></td>
+          </tr>
+          <tr>
+            <td><strong>#2</strong></td>
+            <td><strong>Power-Cycle Self-Heating &amp; Anchor Stress Gradient</strong></td>
+            <td>ASIC/TIA, HV boost, and TEC self-heat the ceramic package on startup. Even if average thermistor <code>T = 300.00 K</code>, the <strong>spatial thermal gradient</strong> (<code>&nabla;T</code>) &amp; AuSn/epoxy die-attach creep stress differ between cold and warm turn-ons, perturbing the stiffness tensor <code>(k<sub>xx</sub>&minus;k<sub>yy</sub>, k<sub>xy</sub>)</code>.</td>
+            <td class="warn"><code>0.5&ndash;2 mHz</code> &rarr; <code>1.4&deg;&ndash;5.7&deg;</code></td>
+          </tr>
+          <tr>
+            <td><strong>#3</strong></td>
+            <td><strong>HV Bias / Tuning DAC Turn-On Repeatability</strong></td>
+            <td><code>5&ndash;20 ppm</code> reference drift on a <code>100 V</code> rail is <code>0.5&ndash;2 mV</code>, and startup auto-tuning landing 1 DAC LSB away on <code>BT1/BT2/Q1/Q2</code> shifts <code>&Delta;f<sub>diag</sub></code> / <code>f<sub>quad</sub></code> by <code>0.5&ndash;3 mHz</code>.</td>
+            <td class="warn"><code>0.5&ndash;3 mHz</code> &rarr; <code>1.4&deg;&ndash;8.5&deg;</code></td>
+          </tr>
+          <tr>
+            <td><strong>#4</strong></td>
+            <td><strong>Closed-Loop <code>CLQ</code> / Dither Convergence State</strong></td>
+            <td><code>CLQAdj</code> applies an electrical quadrature force that acts as an effective mode-angle rotation. If standard <code>CLQ</code> interacts with startup transients or <code>SX<sub>ref</sub></code> dither phase (why <code>CLQAdv</code> cut TOB STDEV <strong>2&times;</strong> on Slide 2!), the apparent closed-loop mode angle shifts across turn-ons.</td>
+            <td class="warn"><code>0.3&ndash;1.5 mHz eq.</code></td>
+          </tr>
+          <tr>
+            <td><strong>#5</strong></td>
+            <td><strong>Asymmetric Duffing Softening (<code>DX</code> Amplitude Drift)</strong></td>
+            <td>In FTR mode, Drive vibrates at full amplitude <code>A</code> while Sense is nulled at <code>0</code>. At <code>100 V</code>, a <code>0.1%</code> turn-on shift in <code>DX</code> or TIA gain shifts <code>f<sub>x</sub></code> relative to <code>f<sub>y</sub></code> via cubic softening <code>&Delta;f &prop; &beta;<sub>3</sub>(V) A&sup2;</code>.</td>
+            <td><code>0.1&ndash;0.5 mHz</code> &rarr; <code>0.3&deg;&ndash;1.4&deg;</code></td>
+          </tr>
+          <tr>
+            <td><strong>#6</strong></td>
+            <td><strong><code>1/Q(&theta;)</code> Damping-Axis Observer / Cal Noise</strong></td>
+            <td>On an ultra-symmetric high-<code>Q</code> DRG, damping anisotropy <code>&Delta;(1/Q)</code> is tiny, so fitting principal axes via mode rotation has estimation variance <code>&sigma;(&theta;&#770;<sub>&tau;</sub>) &prop; &sigma;(1/Q) / &Delta;(1/Q)</code>. Re-running full <code>DriveAngle/SenseAngle</code> cal across turn-ons or temperatures injects observer jitter that cascades into <code>BT/BX</code>, <code>CLQSetPt</code>, and <code>DRIVE_PHI</code> &mdash; which is why <strong>isolated single-parameter DOE</strong> (holding <code>Drive/SenseAngle</code> fixed while sweeping one knob) cleanly deconvolved the true lever arms.</td>
+            <td class="warn"><code>0.5&deg;&ndash;3&deg;</code> apparent jitter (observer layer)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <strong>How to Isolate the #1 Culprit on the Bench in 30 Minutes:</strong><br/>
+      1. <strong>Power-Off Dwell-Time Test</strong> (off for <code>5 s</code> vs. <code>5 min</code> vs. <code>1 hr</code> at fixed <code>300 K</code> TEC): logarithmic growth in <code>&Delta;&theta;<sub>&omega;</sub></code> proves <strong>100 V dielectric charging (#1)</strong>.<br/>
+      2. <strong>Soft-Reboot vs. Hard-Power-Cycle</strong> (keep <code>100 V</code> HV + TEC continuously ON, only reset FPGA/loops): isolates <strong>control/CLQ convergence (#4)</strong> from <strong>HV charging &amp; thermal stress (#1/#2)</strong>.<br/>
+      3. <strong>Deliberate Mode-Split Scaling Test</strong> (<code>&Delta;f<sub>net</sub> = 5 mHz</code> vs. <code>50 mHz</code> vs. <code>500 mHz</code>): if turn-on <code>&delta;&theta;<sub>&omega;</sub></code> drops cleanly as <code>1 / &Delta;f<sub>net</sub></code>, you have smoking-gun proof of the <strong>Mode-Match Degeneracy Singularity</strong>!
     </div>
   </section>
 
@@ -448,9 +542,56 @@ function renderLeverArm() {
   }), cfg);
 }
 
+function renderModeAngle() {
+  if (typeof Plotly === 'undefined') return;
+  const dfCur = parseFloat(document.getElementById('slMaDf').value);
+  const pert = parseFloat(document.getElementById('slMaPert').value);
+  const dthCur = 0.25 * Math.atan2(pert, dfCur) * (180 / Math.PI);
+  document.getElementById('vMaDf').textContent = dfCur.toFixed(1) + ' mHz';
+  document.getElementById('vMaPert').textContent = pert.toFixed(1) + ' mHz → ' + dthCur.toFixed(2) + '° shift!';
+
+  // Panel 1: Mode-angle sensitivity vs residual mode split (1..100 mHz)
+  const dfs = [], dthLow = [], dthCurArr = [], dthHi = [];
+  for (let i = 0; i <= 100; i++) {
+    const df = 1.0 + i * 0.99;
+    dfs.push(df);
+    dthLow.push(0.25 * Math.atan2(0.3, df) * (180 / Math.PI));
+    dthCurArr.push(0.25 * Math.atan2(pert, df) * (180 / Math.PI));
+    dthHi.push(0.25 * Math.atan2(2.5, df) * (180 / Math.PI));
+  }
+  Plotly.react('pltModeAngleSing', [
+    { x: dfs, y: dthHi, name: '2.5 mHz perturbation (100V charging)', line: { color: '#f87171', width: 1.8, dash: 'dot' } },
+    { x: dfs, y: dthCurArr, name: 'Active δf = ' + pert.toFixed(1) + ' mHz', line: { color: '#38bdf8', width: 2.5 } },
+    { x: dfs, y: dthLow, name: '0.3 mHz perturbation (quiet)', line: { color: '#34d399', width: 1.8, dash: 'dash' } },
+    { x: [dfCur], y: [dthCur], name: 'Operating Pt (' + dfCur.toFixed(0) + ' mHz → ' + dthCur.toFixed(2) + '°)', mode: 'markers', marker: { size: 11, color: '#fbbf24', line: { color: '#090d14', width: 1.5 } } },
+  ], lay('A. Mode-Match Degeneracy Singularity (δθ_ω ∝ 1/Δf_net)', 'Residual Mode Split Δf_net (mHz)', 'Mode-Angle Shift δθ_ω (deg)', {
+    xaxis: { title: 'Residual Mode Split Δf_net (mHz)', type: 'log', gridcolor: '#1e293b' },
+    yaxis: { title: 'Mode-Angle Shift δθ_ω (deg)', gridcolor: '#1e293b' },
+  }), cfg);
+
+  // Panel 2: 100V Dielectric Charging Turn-On Drift for 3 Power-Off Dwell Times
+  const tMin = [], th10s = [], th5m = [], th1h = [];
+  for (let i = 0; i <= 120; i++) {
+    const tm = i * 0.25; // 0..30 min after turn-on
+    tMin.push(tm);
+    // Stretched exponential exp(-(t/tau)^0.55) scaled by off-time discharge fraction
+    const relax = (amp) => amp * (1.0 - Math.exp(-Math.pow((tm + 0.05) / 5.5, 0.58)));
+    const scaleDeg = 0.25 * (pert / Math.max(dfCur, 0.5)) * (180 / Math.PI);
+    th10s.push(scaleDeg * (0.22 - 0.14 * relax(1.0)));
+    th5m.push(scaleDeg * (0.78 - 0.58 * relax(1.0)));
+    th1h.push(scaleDeg * (1.45 - 1.15 * relax(1.0)));
+  }
+  Plotly.react('pltChargingRelax', [
+    { x: tMin, y: th10s, name: 'Short Off-Time (10 s off → small jump)', line: { color: '#34d399', width: 2.2 } },
+    { x: tMin, y: th5m, name: 'Medium Off-Time (5 min off)', line: { color: '#fbbf24', width: 2.2 } },
+    { x: tMin, y: th1h, name: 'Cold Turn-On (1 hr off → large 100V re-charge!)', line: { color: '#f87171', width: 2.4 } },
+  ], lay('B. 100 V Dielectric Charging Relaxation vs. Off-Time', 'Time Since Turn-On (min)', 'Mode-Angle Offset δθ_ω (deg)'), cfg);
+}
+
 renderSignProof();
 renderParadox();
 renderLeverArm();
+renderModeAngle();
 </script>
 </body>
 </html>
