@@ -201,7 +201,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">16 / 16</div>
+    <div class="count" id="countBadge">17 / 17</div>
   </div>
 
   <div class="list-hdr">
@@ -236,7 +236,14 @@ const STUDIES = [
     title: "MEMS DRG SelfCal: Turn-On Bias, Temp Stability & 1000 °/s² Dynamics",
     desc: "3-pillar golden ODE simulation reproducing CLQAdv + DITHER_DEMOD_PHASE (39× TOB drop), 300 K BT-Sweep + DRIVE_PHI_TEMPCO (88× dBias/dT drop), and 1–1000 °/s² CLQCORR / SelfCal-ON dynamic range fixes.",
     category: "Control Theory", catClass: "green", date: "2026-11-27", featured: "featured-green",
-    keywords: "selfcal turn-on bias tob clqadv dither demod phase bt-sweep drive_phi tempco temperature 1000 deg/s2 angular acceleration clqcorr dynamic range plotly"
+    keywords: "selfcal turn-on bias tob clqadv dither demod phase bt-sweep drive_phi tempco temperature 1000 deg/s2 angular acceleration clqcorr dynamic range plotly precession"
+  },
+  {
+    order: 2.6, href: "drg_bt_sweep_sign_paradox_postmortem.html", thumb: "thumbs/bt_sweep_postmortem.png",
+    title: "Technical Postmortem: BT-Sweep vs. Temp-Sweep Sign Paradox & Lever-Arm Audit",
+    desc: "First-principles proof that DRIVE_PHI_TEMPCO had the right sign, 2×2 matrix solving Standard BT = 0 vs. Retuned BT = −1×, 320× F-split lever-arm check, and 3-test closure protocol.",
+    category: "Control Theory", catClass: "gold", date: "2026-11-28", featured: "",
+    keywords: "postmortem bt-sweep temperature sweep sign paradox drive_phi tempco lever arm clqsetpt f-split dac quantization s-curve review audit"
   },
   {
     order: 3, href: "cloverleaf_64probe_pinning.html", thumb: "thumbs/cloverleaf64.png",

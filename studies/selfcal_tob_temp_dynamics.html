@@ -230,6 +230,13 @@
       </div>
       <div class="cap"><strong>A:</strong> 300 K electrostatic <code>BT-Sweep</code> (<code>0.01973 deg/Hz</code>) replicates a full thermal chamber sweep (<code>0.02025 deg/Hz</code>) within <strong>2.58%</strong>! <strong>B:</strong> Stepped <code>290 &harr; 320 K</code> profile &amp; <code>PLLFreqAdj</code>. <strong>C:</strong> <code>DRIVE_PHI_TEMPCO</code> cuts <code>dBias/dT</code> 88&times; (<code>0.477 &rarr; 0.0054 dph/K</code>), and Mode Reversal wipes out residual thermal stress hysteresis. <strong>D:</strong> Scheduling <code>DITHER_DEMOD_PHASE(PLLFreqAdj)</code> flattens Slide 4's <code>290 K / 315 K</code> U-curve below <code>0.07 dph</code> everywhere!</div>
     </div>
+
+    <div class="callout">
+      <strong>Resolving the "Apparent Sign Error" in <code>BT-Sweep</code> (2&times;2 Truth Table from 08/04/25 Review):</strong><br/>
+      &bull; <strong>T-Sweep (No Corr)</strong> &rarr; <code>+B</code> (<code>&minus;2.56 dph/K</code>); <strong>T-Sweep + OL <code>DRIVE_PHI(+&alpha;&Delta;f)</code></strong> &rarr; <code>0</code> (lever arm = <strong><code>&minus;B</code></strong>).<br/>
+      &bull; <strong>Standard BT-Sweep (fixed <code>DRIVE_PHI</code>)</strong> &rarr; <code>0</code>; <strong>Upgraded BT-Sweep (retuned <code>+&alpha;&Delta;f</code>)</strong> &rarr; <code>&minus;B</code> (lever arm = <strong><code>&minus;B</code></strong>!).<br/>
+      Both sweeps agree <strong>100% on the sign and magnitude of the <code>DRIVE_PHI</code> lever arm (<code>&minus;B</code>)</strong>, proving <code>DRIVE_PHI_TEMPCO</code> had the exact right sign! The <code>Row 1 &minus; Row 3 = +B</code> discrepancy indicates a hidden electrostatic <code>V<sub>BT</sub></code> coupling (and discrete <code>BT1/BT2</code> DAC quantization residual, explaining the repeatable RHS S-curve) that cancels <code>+B</code> at fixed <code>DRIVE_PHI</code> and gets exposed when <code>DRIVE_PHI</code> is retuned. Adding a thermal-lag <code>d(PLLFreqAdj)/dt</code> feedforward term also suppresses the transient <code>T<sub>ring</sub> &minus; T<sub>elec</sub></code> TEC step spikes!
+    </div>
   </section>
 
   <!-- PILLAR 3 -->
@@ -255,7 +262,7 @@
     </div>
 
     <div class="callout amber">
-      <strong>Key Insight for Task 9 (Why Freezing CLQ Works So Cleanly):</strong> Mechanical fabrication quadrature stiffness <code>k<sub>xy</sub></code> is a structural silicon property that drifts over <em>minutes</em> (with temperature), NEVER in <code>15 ms</code>! Whenever <code>|SX|</code> detects a high-<code>&alpha;</code> Coriolis kick, freezing the <code>CLQ</code> integrator + feeding forward <code>&minus;&Delta;&omega;&middot;SX</code> keeps <code>CLQCORR</code> rock-solid and stops quadrature-to-rate kickback cold.
+      <strong>Key Insight for Task 9 (Why Schmitt-Trigger CLQ Freeze Works So Cleanly):</strong> Mechanical fabrication quadrature stiffness <code>k<sub>xy</sub></code> is a structural silicon property that drifts over <em>minutes</em> (with temperature), NEVER in <code>15 ms</code>! In <strong>Stage 1 v4 RTL (<code>0x5A550104</code>)</strong>, a hardware <strong>Schmitt trigger</strong> enters freeze when <code>|SX &minus; SX<sub>ref</sub>| &gt; T<sub>hi</sub></code> and releases only after <code>|err| &lt; T<sub>hi</sub>/2</code> continuously for <code>2048</code> ticks (<code>~2 ms</code>) &mdash; preventing chatter during ring-down while stopping <code>CLQCORR</code> windup cold.
     </div>
   </section>
 
