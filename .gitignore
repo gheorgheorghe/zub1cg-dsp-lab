@@ -25,6 +25,10 @@ hw/*.str
 sw/build/
 sw/vitis_ws/
 
+# Video build cache & large MP4 binaries (hosted via GitHub Releases)
+video/build/
+video/*.mp4
+
 # OS & editor junk
 .DS_Store
 *.swp

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gyro-Land: 3Blue1Brown-Style Video Summary (Stage 1 Retrospective)</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --purple: #c084fc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.56; font-size: 15.5px; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 14px 64px; }
+  a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  header {
+    padding: 20px 20px;
+    background: linear-gradient(135deg, #0d2238 0%, #1a1536 55%, #0d2a23 100%);
+    border: 1px solid #2e4b6e; border-radius: 18px; margin-bottom: 16px;
+  }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
+  h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 32px); line-height: 1.15; }
+  header p { margin: 0; color: #c7d5e8; font-size: 14.8px; }
+
+  .theater {
+    background: #070a10; border: 1px solid #304c70; border-radius: 16px;
+    overflow: hidden; margin-bottom: 16px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  }
+  video {
+    display: block; width: 100%; aspect-ratio: 16 / 9; background: #070a10;
+  }
+  .vid-bar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    padding: 11px 16px; background: var(--card); border-top: 1px solid var(--border);
+    font-size: 13.2px; color: var(--muted);
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(56,189,248,0.14); color: #bae6fd; border: 1px solid rgba(56,189,248,0.4);
+    padding: 6px 12px; border-radius: 9px; text-decoration: none; font-weight: 700; font-size: 13px;
+  }
+  .btn:hover { background: rgba(56,189,248,0.24); }
+  .btn.green { background: rgba(52,211,153,0.14); color: #a7f3d0; border-color: rgba(52,211,153,0.4); }
+
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 17px; margin-bottom: 16px; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
+  }
+  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
+
+  .chapters { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+  .ch-row {
+    display: flex; align-items: center; gap: 12px; padding: 10px 13px;
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px;
+    cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .ch-row:hover { border-color: var(--blue); }
+  .ch-row.active { border-color: var(--green); background: rgba(52,211,153,0.10); }
+  .ch-time {
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-weight: 800; font-size: 13.5px;
+    color: var(--amber); min-width: 52px; padding: 3px 8px; border-radius: 7px;
+    background: rgba(251,191,36,0.12); text-align: center;
+  }
+  .ch-body { flex: 1; min-width: 0; }
+  .ch-title { font-weight: 700; color: #f8fafc; font-size: 14.5px; }
+  .ch-desc { font-size: 12.8px; color: var(--muted); margin-top: 2px; }
+  .ch-link {
+    font-size: 12.2px; font-weight: 700; color: var(--blue); text-decoration: none; white-space: nowrap;
+    padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(56,189,248,0.32);
+  }
+  .ch-link:hover { background: rgba(56,189,248,0.16); }
+  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+
+  <header>
+    <div class="kicker">Stage 1 Retrospective · Animated Visual Explainer (1080p · 14:55)</div>
+    <h1>Gyro-Land: A 3Blue1Brown-Style Visual Summary</h1>
+    <p>From a flexing crystal wineglass and <em>"PI, but no D!"</em> to the <strong>BT-Sweep 2&times;2 Sign Paradox</strong>, the <strong>Mode-Match Degeneracy Singularity</strong>, <strong>1000 &deg;/s&sup2; Schmitt CLQ Freeze</strong>, and live <strong>Avnet ZUBoard 1CG (<code>XCZU1CG</code>)</strong> silicon proof.</p>
+  </header>
+
+  <div class="theater">
+    <video id="gyroVid" controls preload="metadata" playsinline poster="thumbs/gyro_land_video.png">
+      <source src="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" type="video/mp4" />
+      Your browser does not support HTML5 video. You can <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" style="color:#38bdf8;">download the 1080p MP4 directly</a>.
+    </video>
+    <div class="vid-bar">
+      <span><strong>1920&times;1080 @ 30 fps</strong> &middot; H.264 High + 48 kHz Stereo AAC &middot; Streamed via GitHub Releases CDN (<code>84.1 MB</code>)</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn green" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" download>Download 1080p MP4</a>
+        <a class="btn" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" target="_blank" rel="noopener">View Python Render Code</a>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <h2><span class="badge amber">9 Chapters</span> Click Any Chapter to Jump Straight There</h2>
+    <p style="font-size:13.8px; color:var(--muted); margin-top:0;">Every plot in Chapters 5&ndash;9 is animated directly from our Python ODE model (<code>selfcal_sim_data.json</code>) and real hardware telemetry captured over Gigabit Ethernet from the ZUBoard 1CG (<code>fpga_v4_selfcal_demos.json</code>, <code>mock: false</code>).</p>
+
+    <div class="chapters" id="chapterList">
+      <div class="ch-row active" data-sec="0" onclick="seekTo(0)">
+        <div class="ch-time">0:00</div>
+        <div class="ch-body">
+          <div class="ch-title">1. The Silicon Wineglass</div>
+          <div class="ch-desc">Animated <code>n=2</code> flexural mode, <code>Q = 100,000+</code> vacuum ringing, Bryan's factor <code>A_g</code>, Coriolis energy transfer &amp; FTR rebalance.</div>
+        </div>
+        <a class="ch-link" href="cvg_crash_course.html" onclick="event.stopPropagation()">Deep Dive &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="89.4" onclick="seekTo(89.4)">
+        <div class="ch-time">1:29</div>
+        <div class="ch-body">
+          <div class="ch-title">2. Lock-In Demodulation &amp; The Four Loops</div>
+          <div class="ch-desc">Stripping the <code>11.2 kHz</code> carrier into <code>(DX, DY, SX, SY)</code>, why CVG loops use <strong>PI with no D</strong>, and the <code>+100 &deg;/s</code> Feedforward step.</div>
+        </div>
+        <a class="ch-link" href="pi_vs_pid_cvg_explainer.html" onclick="event.stopPropagation()">PI vs PID &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="198.1" onclick="seekTo(198.1)">
+        <div class="ch-time">3:18</div>
+        <div class="ch-body">
+          <div class="ch-title">3. Building a Digital Twin on Zynq Silicon</div>
+          <div class="ch-desc">ZUBoard 1CG PL + R5F + A53 architecture, <code>v1 &rarr; v2</code> fixed-point floor (<code>0.0274 &deg;/hr</code>), DDR4 collision &amp; KSZ9131 RGMII eye fix.</div>
+        </div>
+        <a class="ch-link" href="fpga_fixed_point_vs_float64.html" onclick="event.stopPropagation()">Fixed-Point &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="303.5" onclick="seekTo(303.5)">
+        <div class="ch-time">5:03</div>
+        <div class="ch-body">
+          <div class="ch-title">4. Quadrature, 100 V Electrostatics &amp; Mode Pinning</div>
+          <div class="ch-desc">64-electrode mode pinning, live silicon <code>Q = 100,003</code> ringdown fit, and the <code>&plusmn;1 g</code> tumble <code>2&Delta;&omega;(g)&middot;SY</code> explosion.</div>
+        </div>
+        <a class="ch-link" href="ringdown_qfit_and_bias_realism.html" onclick="event.stopPropagation()">Ringdown Lab &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="371.1" onclick="seekTo(371.1)">
+        <div class="ch-time">6:11</div>
+        <div class="ch-body">
+          <div class="ch-title">5. SelfCal Pillar 1: Turn-On Bias &amp; Demod Phase</div>
+          <div class="ch-desc"><code>SX_ref</code> sine dither, <code>CLQAdv</code> (<code>2&times;</code>), and the <code>DITHER_DEMOD_PHASE</code> V-curve collapsing TOB <strong>39&times;</strong> (<code>1.12 &rarr; 0.028 dph</code>).</div>
+        </div>
+        <a class="ch-link" href="selfcal_tob_temp_dynamics.html" onclick="event.stopPropagation()">SelfCal Study &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="456.0" onclick="seekTo(456.0)">
+        <div class="ch-time">7:36</div>
+        <div class="ch-body">
+          <div class="ch-title">6. SelfCal Pillar 2: The BT-Sweep Sign Paradox</div>
+          <div class="ch-desc">Isolated lever-arm DOE, <code>300 K</code> <code>BT-Sweep</code> proxy (<code>2.5%</code> match), and the animated <strong>2&times;2 Experimental Truth Table</strong> sign proof.</div>
+        </div>
+        <a class="ch-link" href="drg_bt_sweep_sign_paradox_postmortem.html" onclick="event.stopPropagation()">Postmortem &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="601.1" onclick="seekTo(601.1)">
+        <div class="ch-time">10:01</div>
+        <div class="ch-body">
+          <div class="ch-title">7. Mystery #2: The Mode-Match Singularity</div>
+          <div class="ch-desc">Eigenvalue singularity <code>&delta;&theta;<sub>&omega;</sub> &prop; 1/&Delta;f<sub>net</sub></code>, <code>100 V</code> dielectric charging dwell curves, and <code>1/Q(&theta;)</code> observer jitter.</div>
+        </div>
+        <a class="ch-link" href="drg_bt_sweep_sign_paradox_postmortem.html" onclick="event.stopPropagation()">Mystery #2 &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="672.2" onclick="seekTo(672.2)">
+        <div class="ch-time">11:12</div>
+        <div class="ch-body">
+          <div class="ch-title">8. SelfCal Pillar 3: Surviving 1000 &deg;/s&sup2; &amp; Precession</div>
+          <div class="ch-desc"><code>15 ms</code> kick &amp; <code>11.5 dph</code> SelfCal bias poisoning &rarr; <strong>18&times; Schmitt CLQ Freeze</strong> + Sine Dither vs. <code>360&deg;</code> Continuous Precession.</div>
+        </div>
+        <a class="ch-link" href="selfcal_tob_temp_dynamics.html" onclick="event.stopPropagation()">Dynamics &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="766.1" onclick="seekTo(766.1)">
+        <div class="ch-time">12:46</div>
+        <div class="ch-body">
+          <div class="ch-title">9. Closing the Loop on Real Silicon (Stage 1 v4)</div>
+          <div class="ch-desc">Pipelined RTL (<code>+1.563 ns WNS</code>), live <code>72.5&times;</code> <code>DRIVE_PHI_TEMPCO</code>, <code>0.0000</code> Schmitt freeze, <code>59.1&times;</code> Mode-Reversal, and the live <strong>3.10&times; 3-Slope ADEV Bathtub</strong>.</div>
+        </div>
+        <a class="ch-link" href="gyro_land_summary.html" onclick="event.stopPropagation()">Full Summary &rarr;</a>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="badge green">Reproducible Pipeline</span> How This Video Was Built</h2>
+    <p style="font-size:13.8px; color:#cbd8ec; margin:0;">Rendered programmatically in Python using native <strong>PyCairo</strong> vector animation, <strong>240-DPI Computer Modern LaTeX</strong> equations, <strong>Microsoft Neural TTS</strong> narration synchronized to the exact millisecond per beat, a synthesized warm Dmaj9 ambient pad, and 18-core parallel <code>ffmpeg</code> H.264 encoding (<code>84.7 s</code> full render). All generator scripts live in <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" style="color:#7dd3fc;font-weight:700;"><code>video/</code></a>; the <code>84.1 MB</code> MP4 is hosted via GitHub Releases to keep git history lightweight.</p>
+  </section>
+</div>
+
+<script>
+const vid = document.getElementById('gyroVid');
+const rows = Array.from(document.querySelectorAll('#chapterList .ch-row'));
+
+function seekTo(sec) {
+  vid.currentTime = sec;
+  vid.play().catch(() => {});
+  highlightChapter(sec);
+}
+
+function highlightChapter(cur) {
+  let activeIdx = 0;
+  for (let i = 0; i < rows.length; i++) {
+    if (cur >= parseFloat(rows[i].dataset.sec) - 0.25) activeIdx = i;
+  }
+  rows.forEach((r, i) => r.classList.toggle('active', i === activeIdx));
+}
+
+vid.addEventListener('timeupdate', () => highlightChapter(vid.currentTime));
+</script>
+</body>
+</html>
