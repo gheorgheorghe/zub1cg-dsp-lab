@@ -1,0 +1,672 @@
+{
+  "symbolic_audit": {
+    "carrier_projection_err": 2.220446049250313e-16,
+    "tau_d_us": 55.6,
+    "dphi_e_df_deg_per_hz": -0.020016,
+    "k_f_opt_deg_per_hz": 0.020016,
+    "k_f_times_tcf_deg_per_k": -0.005004,
+    "dOm_dphi_dph_per_deg": -511.451,
+    "dOm_df_uncomp_dph_per_hz": 10.2372,
+    "dOm_df_comp_dph_per_hz": 0.0,
+    "dOm_df_inverted_dph_per_hz": 20.4744
+  },
+  "hypotheses_2x2": {
+    "H1_lti_delay_plus_vbt": {
+      "row1_t_uncomp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          -26.3895,
+          -0.7965,
+          24.7965,
+          37.593
+        ],
+        "slope_dph_per_hz": 10.2372,
+        "slope_dph_per_k": -2.5593,
+        "intercept_dph": 12.0
+      },
+      "row2_t_comp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "slope_dph_per_hz": 0.0,
+        "slope_dph_per_k": -0.0,
+        "intercept_dph": 12.0
+      },
+      "row3_bt_std": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          12.0033,
+          12.0017,
+          12.0,
+          11.9983,
+          11.9967
+        ],
+        "slope_dph_per_hz": -0.0028,
+        "slope_dph_per_k": 0.0007,
+        "intercept_dph": 12.0
+      },
+      "row4_bt_upg": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          24.288,
+          18.144,
+          12.0,
+          5.856,
+          -0.288
+        ],
+        "slope_dph_per_hz": -10.24,
+        "slope_dph_per_k": 2.56,
+        "intercept_dph": 12.0
+      },
+      "t_inverted_kf": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          -64.779,
+          -13.593,
+          37.593,
+          63.186
+        ],
+        "slope_dph_per_hz": 20.4744,
+        "slope_dph_per_k": -5.1186,
+        "intercept_dph": 12.0
+      }
+    },
+    "H4_direct_temp_zero_vbt": {
+      "row1_t_uncomp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          -26.4,
+          -0.8,
+          24.8,
+          37.6
+        ],
+        "slope_dph_per_hz": 10.24,
+        "slope_dph_per_k": -2.56,
+        "intercept_dph": 12.0
+      },
+      "row2_t_comp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          11.9895,
+          11.9965,
+          12.0035,
+          12.007
+        ],
+        "slope_dph_per_hz": 0.0028,
+        "slope_dph_per_k": -0.0007,
+        "intercept_dph": 12.0
+      },
+      "row3_bt_std": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "slope_dph_per_hz": -0.0,
+        "slope_dph_per_k": 0.0,
+        "intercept_dph": 12.0
+      },
+      "row4_bt_upg": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          24.2846,
+          18.1423,
+          12.0,
+          5.8577,
+          -0.2847
+        ],
+        "slope_dph_per_hz": -10.2372,
+        "slope_dph_per_k": 2.5593,
+        "intercept_dph": 12.0
+      },
+      "t_inverted_kf": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          -64.7895,
+          -13.5965,
+          37.5965,
+          63.193
+        ],
+        "slope_dph_per_hz": 20.4772,
+        "slope_dph_per_k": -5.1193,
+        "intercept_dph": 12.0
+      }
+    }
+  },
+  "discriminant_neg_q": {
+    "H1_q_indep_vbt": {
+      "row1_t_uncomp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          50.3895,
+          24.7965,
+          -0.7965,
+          -13.593
+        ],
+        "slope_dph_per_hz": -10.2372,
+        "slope_dph_per_k": 2.5593,
+        "intercept_dph": 12.0
+      },
+      "row2_t_comp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "slope_dph_per_hz": 0.0,
+        "slope_dph_per_k": -0.0,
+        "intercept_dph": 12.0
+      },
+      "row3_bt_std": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          36.5726,
+          24.2863,
+          12.0,
+          -0.2863,
+          -12.5727
+        ],
+        "slope_dph_per_hz": -20.4772,
+        "slope_dph_per_k": 5.1193,
+        "intercept_dph": 12.0
+      },
+      "row4_bt_upg": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          24.288,
+          18.144,
+          12.0,
+          5.856,
+          -0.288
+        ],
+        "slope_dph_per_hz": -10.24,
+        "slope_dph_per_k": 2.56,
+        "intercept_dph": 12.0
+      }
+    },
+    "H1b_q_prop_vbt": {
+      "row1_t_uncomp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          50.3895,
+          24.7965,
+          -0.7965,
+          -13.593
+        ],
+        "slope_dph_per_hz": -10.2372,
+        "slope_dph_per_k": 2.5593,
+        "intercept_dph": 12.0
+      },
+      "row2_t_comp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "slope_dph_per_hz": 0.0,
+        "slope_dph_per_k": -0.0,
+        "intercept_dph": 12.0
+      },
+      "row3_bt_std": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          11.9967,
+          11.9983,
+          12.0,
+          12.0017,
+          12.0033
+        ],
+        "slope_dph_per_hz": 0.0028,
+        "slope_dph_per_k": -0.0007,
+        "intercept_dph": 12.0
+      },
+      "row4_bt_upg": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          -0.288,
+          5.856,
+          12.0,
+          18.144,
+          24.288
+        ],
+        "slope_dph_per_hz": 10.24,
+        "slope_dph_per_k": -2.56,
+        "intercept_dph": 12.0
+      }
+    },
+    "H4_direct_temp": {
+      "row1_t_uncomp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          -26.4,
+          -0.8,
+          24.8,
+          37.6
+        ],
+        "slope_dph_per_hz": 10.24,
+        "slope_dph_per_k": -2.56,
+        "intercept_dph": 12.0
+      },
+      "row2_t_comp": {
+        "df_hz": [
+          -3.75,
+          -1.25,
+          1.25,
+          2.5
+        ],
+        "bias_dph": [
+          -64.7895,
+          -13.5965,
+          37.5965,
+          63.193
+        ],
+        "slope_dph_per_hz": 20.4772,
+        "slope_dph_per_k": -5.1193,
+        "intercept_dph": 12.0
+      },
+      "row3_bt_std": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "slope_dph_per_hz": -0.0,
+        "slope_dph_per_k": 0.0,
+        "intercept_dph": 12.0
+      },
+      "row4_bt_upg": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          -0.2847,
+          5.8577,
+          12.0,
+          18.1423,
+          24.2846
+        ],
+        "slope_dph_per_hz": 10.2372,
+        "slope_dph_per_k": -2.5593,
+        "intercept_dph": 12.0
+      }
+    }
+  },
+  "selfcal_H3": {
+    "clqadv_bt_std": {
+      "clq_adv_0": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          20.6659,
+          14.4613,
+          8.2548,
+          2.0501,
+          -4.1493
+        ],
+        "slope_dph_per_hz": -10.3402,
+        "slope_dph_per_k": 2.5851,
+        "intercept_dph": 8.2566
+      },
+      "clq_adv_1": {
+        "df_hz": [
+          -1.2,
+          -0.6,
+          0.0,
+          0.6,
+          1.2
+        ],
+        "bias_dph": [
+          11.6448,
+          11.9406,
+          12.0308,
+          11.9144,
+          11.5905
+        ],
+        "slope_dph_per_hz": -0.0225,
+        "slope_dph_per_k": 0.0056,
+        "intercept_dph": 11.8242
+      }
+    },
+    "demod_phases_deg": [
+      127.0,
+      127.95,
+      128.9,
+      129.85,
+      130.8,
+      131.75,
+      132.7,
+      133.65,
+      134.6,
+      135.55,
+      136.5
+    ],
+    "demod_dbdt_uncomp_dph_per_k": [
+      -6.2482,
+      -5.3932,
+      -4.5382,
+      -3.6832,
+      -2.8282,
+      -1.9731,
+      -1.1181,
+      -0.2631,
+      0.5919,
+      1.4469,
+      2.3019
+    ],
+    "demod_dbdt_comp_dph_per_k": [
+      -3.69,
+      -2.835,
+      -1.98,
+      -1.125,
+      -0.27,
+      0.585,
+      1.44,
+      2.295,
+      3.15,
+      4.005,
+      4.86
+    ]
+  },
+  "vbt_ohmic_budget": {
+    "f0_hz": 11000.0,
+    "c0_pf": 8.0,
+    "asym_pct": 5.0,
+    "selfcal_resid_pct": 10.0,
+    "rows": [
+      {
+        "r_tune_kohm": 0.1,
+        "w0_c0_r": 5.5e-05,
+        "d_invQ_per_hz": 1.005e-08,
+        "raw_dph_per_hz": 4.48,
+        "selfcal_resid_dph_per_hz": 0.45
+      },
+      {
+        "r_tune_kohm": 1.0,
+        "w0_c0_r": 0.000553,
+        "d_invQ_per_hz": 1.005e-07,
+        "raw_dph_per_hz": 44.79,
+        "selfcal_resid_dph_per_hz": 4.48
+      },
+      {
+        "r_tune_kohm": 5.0,
+        "w0_c0_r": 0.002765,
+        "d_invQ_per_hz": 5.027e-07,
+        "raw_dph_per_hz": 223.93,
+        "selfcal_resid_dph_per_hz": 22.39
+      },
+      {
+        "r_tune_kohm": 10.0,
+        "w0_c0_r": 0.005529,
+        "d_invQ_per_hz": 1.005e-06,
+        "raw_dph_per_hz": 447.87,
+        "selfcal_resid_dph_per_hz": 44.79
+      },
+      {
+        "r_tune_kohm": 50.0,
+        "w0_c0_r": 0.027646,
+        "d_invQ_per_hz": 5.027e-06,
+        "raw_dph_per_hz": 2239.33,
+        "selfcal_resid_dph_per_hz": 223.93
+      }
+    ]
+  },
+  "open_loop_vna_oracle": {
+    "df_hz": [
+      -10.0,
+      -9.0,
+      -8.0,
+      -7.0,
+      -6.0,
+      -5.0,
+      -4.0,
+      -3.0,
+      -2.0,
+      -1.0,
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+    ],
+    "phi_deg_tau55_6us": [
+      0.2002,
+      0.1801,
+      0.1601,
+      0.1401,
+      0.1201,
+      0.1001,
+      0.0801,
+      0.06,
+      0.04,
+      0.02,
+      -0.0,
+      -0.02,
+      -0.04,
+      -0.06,
+      -0.0801,
+      -0.1001,
+      -0.1201,
+      -0.1401,
+      -0.1601,
+      -0.1801,
+      -0.2002
+    ],
+    "phi_deg_tau0us": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "live_silicon_demo1": {
+    "temps_c": [
+      25.0,
+      27.0,
+      29.0,
+      31.0,
+      33.0,
+      35.0,
+      37.0,
+      39.0,
+      41.0,
+      43.0,
+      45.0,
+      47.0,
+      49.0,
+      51.0,
+      53.0,
+      55.0
+    ],
+    "bias_uncomp_dps": [
+      0.04735,
+      0.02112,
+      -0.00231,
+      -0.03536,
+      -0.05979,
+      -0.08583,
+      -0.11396,
+      -0.14473,
+      -0.17141,
+      -0.19912,
+      -0.22427,
+      -0.25226,
+      -0.27977,
+      -0.31087,
+      -0.33582,
+      -0.36608
+    ],
+    "bias_comp_dps": [
+      0.04722,
+      0.04876,
+      0.05291,
+      0.04725,
+      0.05061,
+      0.05229,
+      0.05208,
+      0.04865,
+      0.04991,
+      0.04928,
+      0.05203,
+      0.05204,
+      0.05105,
+      0.04874,
+      0.05086,
+      0.04867
+    ]
+  }
+}

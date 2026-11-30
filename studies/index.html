@@ -201,7 +201,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">21 / 21</div>
+    <div class="count" id="countBadge">27 / 27</div>
   </div>
 
   <div class="list-hdr">
@@ -246,6 +246,27 @@ const STUDIES = [
     keywords: "build fpga sim vivado 2024.2 install vitis linux tutorial systemverilog cocotb verilator tcl block design timing utilization xsa lpddr4 ksz9131"
   },
   {
+    order: 1.35, href: "fpga_3d_architecture.html", thumb: "thumbs/fpga_3d_arch.png",
+    title: "Interactive 3D FPGA & SoC Architecture Explorer (XCZU1CG)",
+    desc: "3D WebGL walkthrough of the live ZUBoard 1CG design parsed directly from all 11 RTL files and Vivado 2024.2 reports (31 nodes, 52 edges, 5 clock domains, Stage 0 vs Stage 1 LUT/FF/DSP/BRAM & WNS).",
+    category: "FPGA Guide", catClass: "blue", date: "2026-11-30", featured: "featured-blue",
+    keywords: "3d webgl fpga soc architecture explorer xczu1cg zuboard rtl systemverilog ps pl smartconnect axi dma vivado utilization timing wns clock domains"
+  },
+  {
+    order: 1.4, href: "pl_ps_devicetree_crash_course.html", thumb: "thumbs/pl_ps_devicetree.png",
+    title: "PS, PL, AXI, .xsa & Device Tree Crash Course (Zynq UltraScale+)",
+    desc: "Visual primer anchored to real ZUBoard 1CG files: Cortex-A53/R5F vs PL fabric, AXI-Lite/AXI-Stream/DMA paths, .xsa ZIP anatomy, SDT/BSP .dtsi/.dtb walkthrough, interactive hex decoder, and 6-question mastery quiz.",
+    category: "FPGA Guide", catClass: "blue", date: "2026-11-30", featured: "featured-blue",
+    keywords: "ps pl axi xsa device tree dts dtsi dtb zynq ultrascale cortex a53 r5f vitis sdt bsp xparameters memory map crash course quiz"
+  },
+  {
+    order: 1.45, href: "mems_gyro_hardware_startup_feasibility.html", thumb: "thumbs/mems_startup_feasibility.png",
+    title: "From FPGA HIL to a Real MEMS Gyro / IMU Control Node & Startup Feasibility",
+    desc: "Full physical hardware stack (DRG die, 15.2 zF TIA/AFE, 100 V HV DACs, FPGA DSP48E2 headroom), foundry/fab paths, NRE & unit BOM cost models, and startup sizing roadmap.",
+    category: "Noise & Roadmap", catClass: "gold", date: "2026-11-30", featured: "featured-purple",
+    keywords: "mems gyro hardware real die tia afe hv dac foundry fab nre bom startup feasibility roadmap imu control node"
+  },
+  {
     order: 2, href: "cvg_crash_course.html", thumb: "thumbs/cvg_crash.png",
     title: "CVG Crash Course: 2D Resonator Physics, DX/DY/SX/SY & ADEV",
     desc: "Zero-jargon intuition for DRG/HRG wineglass standing waves (animated), strobe-light demodulation, 4 loop forces, block diagrams, and ADEV bathtub.",
@@ -267,11 +288,25 @@ const STUDIES = [
     keywords: "postmortem bt-sweep temperature sweep sign paradox drive_phi tempco lever arm clqsetpt f-split dac quantization s-curve mode angle turn-on degeneracy charging 100v"
   },
   {
+    order: 2.65, href: "drg_sign_flip_physics_brief.html", thumb: "thumbs/sign_flip_brief.png",
+    title: "Physics Brief for Matt: First-Principles Sign-Flip Audit (H1–H4 & −q Discriminant)",
+    desc: "Peer-level gyro-physics & SelfCal brief auditing all competing sign-flip hypotheses (H1 LTI+V_BT, H2 sign bug, H3 CLQAdv/demod, H4 direct E_T) via non-circular 2-DOF ODE and opposite-quadrature (−q) falsification matrix.",
+    category: "Control Theory", catClass: "gold", date: "2026-11-30", featured: "featured-blue",
+    keywords: "matt sign flip bt-sweep temperature sweep selfcal drive_phi rotatedrive2 clqadv dither_demod_phase opposite quadrature falsification ohmic q-loading ode"
+  },
+  {
     order: 2.7, href: "drg_gauss_newton_tuning.html", thumb: "thumbs/gauss_newton_tuning.png",
     title: "Interactive Electrostatic DRG Tuning via Gauss-Newton (BT1/BT2/BX1/BX2)",
     desc: "Live nonlinear mode-matching simulator: poke BT1/BT2/BX1/BX2 to measure the 4×4 Jacobian ∂(LoopAdj)/∂V, step damped Gauss-Newton / LM, and explore V² softening, tilt crosstalk, gap asymmetry & DAC quantization.",
     category: "Control Theory", catClass: "green", date: "2026-11-30", featured: "featured-blue",
     keywords: "gauss newton levenberg marquardt jacobian bt1 bt2 bx1 bx2 electrostatic tuning mode match clqadj pllfreqadj loopadj nonlinear optimization dac quantization"
+  },
+  {
+    order: 2.8, href: "r5f_autonomous_selfcal_gn.html", thumb: "thumbs/r5f_selfcal_gn.png",
+    title: "Autonomous Cortex-R5F DRG Self-Calibration & Gauss-Newton HIL Firmware",
+    desc: "Deterministic heap-free C99 Cortex-R5F engine (drg_selfcal_gn.c) combining Hadamard-nullspace 4-electrode GN (16.8 Hz → 0.98 mHz in 3 iters) with Fix 1A–3C SelfCal on Stage 1 v4 RTL, verified against Python golden model & 120 s ADEV.",
+    category: "Live Silicon", catClass: "green", date: "2026-11-30", featured: "featured-green",
+    keywords: "r5f cortex autonomous selfcal gauss newton hadamard nullspace bt1 bt2 bx1 bx2 fix 1a 1b 1c 2a 2b 2c 3a 3b 3c adev hil c99 firmware stage1 v4"
   },
   {
     order: 2.8, href: "hil_imu_ins_startracker.html", thumb: "thumbs/hil_imu_benchmark.png",
@@ -356,6 +391,13 @@ const STUDIES = [
     desc: "DC mode-matching tuning curve (12.25 V), bent Duffing shark-fin bifurcation & thermometry pull, plus Lynch E/Q Whole-Angle Micro-HRG surviving +500 / −300 °/s.",
     category: "MEMS Physics", catClass: "gold", date: "2026-11-24", featured: "",
     keywords: "electrostatic softening duffing shark fin bifurcation whole angle lynch hrg"
+  },
+  {
+    order: 13.5, href: "bugs/bug03_36bit_split_reg_tear.html", thumb: "thumbs/bug03_split_reg_tear.png",
+    title: "36-Bit Split-Register Zero-Crossing Tear (0x94 / 0x98 · Bug #03)",
+    desc: "How bipolar 6-DOF HIL streaming exposed a live ±2³² (±139,882 °/s) AXI-Lite tear across 0.34 ms UDP RTTs, interactive bit-field/tick replay, and the CTRL[0] atomic fix (49,037 → 0.229 dps).",
+    category: "Bring-Up Bug", catClass: "red", date: "2026-11-30", featured: "",
+    keywords: "bug03 36-bit split register tear 0x94 0x98 half_cor_dt axi-lite udp rtt set_rate_dps_atomic st_vib 49037 0.229 ctrl shadow latch postmortem"
   },
   {
     order: 14, href: "bugs/bug02_ksz9131_rgmii_txc_dll.html", thumb: "thumbs/bug02_rgmii.png",

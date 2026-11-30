@@ -1,0 +1,1693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Zynq UltraScale+ Architecture Crash Course · PL, PS, AXI, .xsa &amp; Device Tree on ZUBoard 1CG</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #a78bfa;
+    --pink: #f472b6;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.58;
+    font-size: 15.5px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 18px 14px 72px; }
+  .top-nav {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 10px; margin-bottom: 12px;
+  }
+  .nav-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  a.back { color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; }
+  a.back:hover { text-decoration: underline; }
+  a.companion {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.38);
+    color: #bae6fd; padding: 5px 11px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 700; text-decoration: none;
+  }
+  a.companion.green {
+    background: rgba(52,211,153,0.12); border-color: rgba(52,211,153,0.40); color: #a7f3d0;
+  }
+  a.companion:hover { filter: brightness(1.15); }
+
+  header {
+    padding: 22px 20px;
+    background: linear-gradient(135deg, #0d2138 0%, #171636 52%, #0d2822 100%);
+    border: 1px solid #2d4c70; border-radius: 18px; margin-bottom: 16px;
+  }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); margin-bottom: 6px; }
+  h1 { margin: 0 0 8px; font-size: clamp(23px, 5vw, 33px); line-height: 1.15; color: #fff; }
+  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+
+  .toc { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+  .toc a {
+    text-decoration: none; font-size: 12.2px; font-weight: 700; color: #cbd5e1;
+    background: rgba(11,15,23,0.68); border: 1px solid #2b3c58;
+    padding: 5px 10px; border-radius: 9px;
+  }
+  .toc a:hover { border-color: var(--blue); color: #fff; }
+
+  section {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 18px; margin-bottom: 16px;
+  }
+  h2 {
+    margin: 0 0 10px; font-size: 19.5px; color: #fff;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  h3 { margin: 16px 0 8px; font-size: 15.8px; color: #e2e8f0; }
+  p { margin: 8px 0; color: #d5e0f0; }
+  ul, ol { margin: 8px 0 10px; padding-left: 20px; color: #d5e0f0; }
+  li { margin: 5px 0; }
+
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
+    flex-shrink: 0;
+  }
+  .badge.green  { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
+  .badge.amber  { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.purple { background: rgba(167,139,250,0.16); color: var(--purple); border-color: rgba(167,139,250,0.38); }
+  .badge.red    { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
+
+  code {
+    background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px;
+    border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em;
+  }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 6px; }
+  @media (max-width: 720px) { .kpis { grid-template-columns: 1fr 1fr; } }
+  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; }
+  .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi .val { font-size: 17px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0; }
+  @media (max-width: 720px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+  .mini-card {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+  }
+  .mini-card .t { font-weight: 800; color: #fff; font-size: 14.8px; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .mini-card .sub { font-size: 11.8px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; color: var(--muted); margin-bottom: 6px; }
+  .mini-card p { font-size: 13.4px; margin: 4px 0 0; color: #cbd5e1; }
+
+  .callout {
+    border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 14px;
+    background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.34);
+    border-left: 4px solid var(--blue); color: #dbeafe;
+  }
+  .callout.warn   { background: rgba(251,191,36,0.09); border-color: rgba(251,191,36,0.38); border-left-color: var(--amber); color: #fef3c7; }
+  .callout.danger { background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.42); border-left-color: var(--red); color: #fee2e2; }
+  .callout.good   { background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.36); border-left-color: var(--green); color: #d1fae5; }
+  .callout strong { color: #fff; }
+
+  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig svg { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .cap { font-size: 12.6px; color: var(--muted); margin-top: 8px; text-align: center; }
+
+  .code-box {
+    position: relative; background: #090d14; border: 1px solid #26354d;
+    border-radius: 11px; margin: 10px 0; overflow: hidden;
+  }
+  .code-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #111827; border-bottom: 1px solid #223047; padding: 6px 11px;
+    font-size: 11.8px; color: var(--muted); font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  .copy-btn {
+    background: #1b273b; color: #cbd5e1; border: 1px solid #334766; border-radius: 6px;
+    padding: 3px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+  }
+  .copy-btn:hover { border-color: var(--blue); color: #fff; }
+  .copy-btn.copied { background: rgba(52,211,153,0.18); border-color: var(--green); color: var(--green); }
+  pre {
+    margin: 0; padding: 11px 13px; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.4px;
+    line-height: 1.5; color: #dbeafe;
+  }
+  .c-dim { color: #64748b; }
+  .c-kw  { color: #93c5fd; }
+  .c-ok  { color: #34d399; }
+  .c-hi  { color: #fbbf24; }
+  .c-pu  { color: #c4b5fd; }
+  .c-rd  { color: #fca5a5; }
+
+  .tbl-wrap { overflow-x: auto; margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.2px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #101724; }
+  tr:hover td { background: rgba(56,189,248,0.04); }
+
+  /* Interactive Tab & Control Bars */
+  .tab-bar { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+  button.tab-btn {
+    background: var(--card2); border: 1px solid var(--border); color: #cbd5e1;
+    padding: 7px 12px; border-radius: 9px; font-size: 12.8px; font-weight: 700; cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  button.tab-btn:hover { border-color: var(--blue); color: #fff; }
+  button.tab-btn.active { background: rgba(56,189,248,0.16); border-color: var(--blue); color: #bae6fd; }
+  button.tab-btn.active-g { background: rgba(52,211,153,0.16); border-color: var(--green); color: #a7f3d0; }
+  button.tab-btn.active-a { background: rgba(251,191,36,0.16); border-color: var(--amber); color: #fde68a; }
+  button.tab-btn.active-p { background: rgba(167,139,250,0.16); border-color: var(--purple); color: #ddd6fe; }
+
+  .trace-panel {
+    background: #0d1422; border: 1px solid #2b3f5e; border-radius: 12px; padding: 12px 14px;
+    margin-top: 8px; font-size: 13.6px;
+  }
+  .trace-panel .tp-title { font-weight: 800; color: #fff; margin-bottom: 4px; font-size: 14.5px; }
+  .trace-panel .tp-meta { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; color: var(--blue); margin-bottom: 6px; }
+
+  /* Interactive Memory & Address Decoder */
+  .mem-vis { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin: 12px 0; }
+  .mem-bar { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .mem-row {
+    display: grid; grid-template-columns: 195px 1fr 185px; gap: 10px; align-items: center;
+    background: #111827; border: 1px solid #25334a; border-radius: 9px; padding: 8px 11px;
+    cursor: pointer; transition: border-color 0.14s ease, transform 0.1s ease;
+  }
+  .mem-row:hover { border-color: var(--blue); transform: translateX(2px); }
+  .mem-row.sel { border-color: var(--green); background: #0f221d; }
+  .mem-addr { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; font-weight: 700; color: var(--amber); }
+  .mem-name { font-weight: 700; font-size: 13.5px; color: #fff; }
+  .mem-owner { font-size: 11.8px; text-align: right; font-family: "SFMono-Regular", Menlo, Consolas, monospace; color: var(--muted); }
+  @media (max-width: 680px) {
+    .mem-row { grid-template-columns: 1fr; gap: 3px; }
+    .mem-owner { text-align: left; }
+  }
+
+  .addr-probe {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--card2); border: 1px solid #2e4263; border-radius: 11px; padding: 10px 12px; margin-top: 10px;
+  }
+  .addr-probe input {
+    flex: 1 1 180px; background: #090d14; color: #fff; border: 1px solid #354b6e;
+    border-radius: 8px; padding: 7px 10px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13.5px;
+  }
+  .addr-probe input:focus { outline: none; border-color: var(--blue); }
+
+  /* XSA File Tree */
+  .xsa-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 12px; margin: 10px 0; }
+  @media (max-width: 720px) { .xsa-grid { grid-template-columns: 1fr; } }
+  .xsa-list { display: flex; flex-direction: column; gap: 6px; }
+  .xsa-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--card2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 11px;
+    cursor: pointer; font-size: 13px; transition: border-color 0.14s ease;
+  }
+  .xsa-item:hover { border-color: var(--blue); }
+  .xsa-item.sel { border-color: var(--purple); background: #1c1633; }
+  .xsa-item .fn { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-weight: 700; color: #e2e8f0; }
+  .xsa-item .sz { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 11.5px; color: var(--muted); }
+
+  /* Quiz / Mental Model Checks */
+  .quiz-card {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 13px; padding: 14px; margin: 10px 0;
+  }
+  .quiz-q { font-weight: 700; color: #fff; font-size: 14.6px; margin-bottom: 9px; }
+  .quiz-opts { display: grid; gap: 6px; }
+  button.qopt {
+    text-align: left; background: #0f1624; border: 1px solid #2b3c58; color: #d5e0f0;
+    padding: 8px 11px; border-radius: 9px; font-size: 13.3px; cursor: pointer; line-height: 1.4;
+  }
+  button.qopt:hover { border-color: var(--blue); color: #fff; }
+  button.qopt.correct { background: rgba(52,211,153,0.16); border-color: var(--green); color: #d1fae5; font-weight: 600; }
+  button.qopt.wrong   { background: rgba(248,113,113,0.16); border-color: var(--red); color: #fecaca; }
+  .quiz-exp {
+    margin-top: 8px; padding: 9px 11px; border-radius: 9px; font-size: 13px;
+    background: #090d14; border-left: 3px solid var(--green); color: #cbd5e1; display: none;
+  }
+  .quiz-exp.show { display: block; }
+  .quiz-score {
+    display: inline-block; font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 12.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+    background: rgba(52,211,153,0.15); border: 1px solid rgba(52,211,153,0.4); color: var(--green);
+    margin-left: auto;
+  }
+
+  .cheat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 10px 0; }
+  @media (max-width: 700px) { .cheat-grid { grid-template-columns: 1fr; } }
+  .cheat-box { background: #0c121e; border: 1px solid var(--border); border-radius: 11px; padding: 12px; }
+  .cheat-box h4 { margin: 0 0 7px; font-size: 13.5px; color: var(--blue); text-transform: uppercase; letter-spacing: 0.05em; }
+  .cheat-box ul { margin: 0; padding-left: 17px; font-size: 13px; }
+  .cheat-box li { margin: 4px 0; }
+
+  /* Mobile & CSS-Grid Overflow Safety */
+  .kpis > *, .grid2 > *, .grid3 > *, .xsa-grid > *, .cheat-grid > * { min-width: 0; }
+  section, header, .mini-card, .callout, .fig, .code-box, .mem-vis, .trace-panel, .tbl-wrap, .cheat-box {
+    min-width: 0; max-width: 100%;
+  }
+  .tbl-wrap { display: block; width: 100%; -webkit-overflow-scrolling: touch; }
+  code { overflow-wrap: break-word; }
+  pre { max-width: 100%; }
+  pre code { overflow-wrap: normal; word-break: normal; }
+  .code-hdr { gap: 8px; flex-wrap: wrap; }
+  .code-hdr span { min-width: 0; overflow-wrap: anywhere; }
+  .addr-probe input { min-width: 0; }
+  .xsa-item .fn { min-width: 0; overflow-wrap: anywhere; }
+  .xsa-item .sz { flex-shrink: 0; }
+  @media (max-width: 600px) {
+    .wrap { padding: 12px 10px 56px; }
+    header { padding: 16px 14px; }
+    section { padding: 14px 12px; }
+    .mem-vis { padding: 10px; }
+    .addr-probe input { flex: 1 1 100%; }
+    code { overflow-wrap: anywhere; word-break: break-word; }
+    th, td { padding: 6px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-nav">
+    <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+    <div class="nav-pills">
+      <a class="companion" href="fpga_build_from_scratch_guide.html">Build Guide (Vivado &rarr; Vitis)</a>
+      <a class="companion green" href="fpga_run_and_flash_guide.html">Run &amp; Flash Operator Guide</a>
+    </div>
+  </div>
+
+  <header>
+    <div class="kicker">Zynq UltraScale+ MPSoC Crash Course &middot; Anchored to Live ZUBoard 1CG Silicon</div>
+    <h1>PS, PL, AXI, <code>.xsa</code> &amp; Device Tree: Zero to Fluent in One Sitting</h1>
+    <p>An illustrated, interactive architectural guide explaining how the AMD <code>XCZU1CG</code> Processing System (Cortex-A53 &amp; Cortex-R5F), Programmable Logic fabric, AXI interconnects, <code>.xsa</code> hardware handoffs, and <code>.dts/.dtb</code> Device Trees work together in <code>zub1cg-dsp-lab</code>&mdash;and how bare-metal Vitis differs from Linux on the A53.</p>
+    <div class="toc">
+      <a href="#mental-model">0. The 60-Second Mental Model</a>
+      <a href="#ps-pl">1. PS vs. PL Anatomy</a>
+      <a href="#axi">2. AXI Interconnects</a>
+      <a href="#memmap">3. Live Memory &amp; Address Map</a>
+      <a href="#xsa">4. Inside the .xsa Handoff</a>
+      <a href="#devicetree">5. Device Tree (.dts / .dtb)</a>
+      <a href="#boot">6. Boot &amp; Isolation Sequence</a>
+      <a href="#matrix">7. PS vs. PL vs. DT Table</a>
+      <a href="#cheatsheet">8. Cheat Sheet &amp; Self-Check</a>
+    </div>
+  </header>
+
+  <!-- SECTION 0: 60-SECOND MENTAL MODEL -->
+  <section id="mental-model">
+    <h2><span class="badge">0. Mental Model</span> Two Completely Different Chips Sharing One Package</h2>
+    <p>When you pick up the <strong>Avnet ZUBoard 1CG</strong>, the main square chip (<code>XCZU1CG-1SBVA484E</code>) is not just an FPGA and not just an ARM processor. It is a <strong>System-on-Chip (SoC)</strong> that fuses two worlds onto the same die:</p>
+
+    <div class="grid2">
+      <div class="mini-card" style="border-top: 3px solid var(--purple);">
+        <div class="t">1. PS &mdash; Processing System <span class="badge purple">Fixed ASIC Silicon</span></div>
+        <div class="sub">Always exists at power-on &middot; Runs C / C++ / Linux</div>
+        <p>Hardened ARM CPUs (Dual <strong>Cortex-A53</strong> @ 1.2 GHz + Dual <strong>Cortex-R5F</strong> @ 500 MHz), LPDDR4 controller, Gigabit Ethernet (<code>GEM2</code>), UART, QSPI, SD, USB, and boot/power controllers (<code>CSU</code> + <code>PMU</code>). You cannot add a third A53 core or move <code>GEM2</code>'s address&mdash;it is etched into silicon.</p>
+      </div>
+      <div class="mini-card" style="border-top: 3px solid var(--green);">
+        <div class="t">2. PL &mdash; Programmable Logic <span class="badge green">Reconfigurable FPGA</span></div>
+        <div class="sub">Blank RAM at power-on &middot; Runs SystemVerilog (.bit)</div>
+        <p>A sea of <strong>37,440 LUTs</strong>, <strong>74,880 Flip-Flops</strong>, <strong>216 DSP48E2 slices</strong>, and <strong>3.8 Mb BRAM</strong>. Empty until you flash a bitstream! In Stage 1 v4 (<code>VERSION = 0x5A550104</code>), we turn this blank fabric into a 100 MHz 48-bit MEMS gyro physics twin, lock-in/PI controller, and AXI-DMA engine.</p>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>How the Five Pieces Fit in One Sentence:</strong><br/>
+      <strong>1)</strong> You build custom circuits in the <strong>PL</strong> and wire them to the <strong>PS</strong> using <strong>AXI</strong> buses in Vivado (<code>hw/scripts/create_bd.tcl</code>).<br/>
+      <strong>2)</strong> Vivado packs the PL bitstream plus a complete hardware blueprint (addresses, clocks, IRQs, MIO pins) into a single ZIP file called <strong><code>.xsa</code></strong>.<br/>
+      <strong>3)</strong> Software tools (Vitis 2024.2 or PetaLinux) unpack that <code>.xsa</code> into a <strong>Device Tree (<code>.dts</code>)</strong>&mdash;a structured map telling C headers (<code>xparameters.h</code>) at build time, or the Linux kernel (<code>.dtb</code>) at boot time, exactly which IP blocks exist at which physical addresses.
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="lbl">APU (Cortex-A53 &times;2)</div>
+        <div class="val" style="color:var(--blue)">1200 MHz</div>
+        <div class="sub">64-bit ARMv8 &middot; lwIP UDP Bridge</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">RPU (Cortex-R5F &times;2)</div>
+        <div class="val" style="color:var(--purple)">500 MHz</div>
+        <div class="sub">32-bit ARMv7-R &middot; 1 kHz SelfCal</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">PL Fabric (Stage 1 v4)</div>
+        <div class="val" style="color:var(--green)">100 MHz</div>
+        <div class="sub">30.8% LUT &middot; 53 DSP48E2 &middot; +1.56 ns</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Shared LPDDR4 RAM</div>
+        <div class="val" style="color:var(--amber)">1024 MB</div>
+        <div class="sub">768 MB A53 + 255 MB R5F + 1 MB PMU</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 1: PS VS PL ARCHITECTURE + INTERACTIVE TRACER -->
+  <section id="ps-pl">
+    <h2><span class="badge">1. Silicon Anatomy</span> PS vs. PL in <code>zub1cg-dsp-lab</code> (Interactive Tracer)</h2>
+    <p>Why does Zynq UltraScale+ have <em>both</em> Cortex-A53 and Cortex-R5F cores next to FPGA logic? Because each compute tier solves a different time scale. Click any operation below to trace the exact hardware path, memory buses, and source files across the ZUBoard 1CG die:</p>
+
+    <div class="tab-bar" id="traceTabs">
+      <button type="button" class="tab-btn active" onclick="setTrace('overview', this)">Full Architecture</button>
+      <button type="button" class="tab-btn" onclick="setTrace('regwr', this)">1. Host UDP &rarr; PL Reg Write</button>
+      <button type="button" class="tab-btn" onclick="setTrace('r5f', this)">2. R5F 1 kHz Closed-Loop</button>
+      <button type="button" class="tab-btn" onclick="setTrace('dma', this)">3. PL &rarr; AXI-DMA &rarr; LPDDR4</button>
+      <button type="button" class="tab-btn" onclick="setTrace('boot', this)">4. PMU/CSU PS&ndash;PL Unlock</button>
+    </div>
+
+    <div class="fig fig-diagram" data-title="XCZU1CG Architecture in zub1cg-dsp-lab (PS, PL, AXI Bridges & Peripherals)">
+      <svg id="archSvg" viewBox="0 0 980 540" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#38bdf8"/></marker>
+          <marker id="arG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#34d399"/></marker>
+          <marker id="arA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#fbbf24"/></marker>
+          <marker id="arP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#a78bfa"/></marker>
+          <marker id="arR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#f87171"/></marker>
+        </defs>
+        <rect x="0" y="0" width="980" height="540" rx="12" fill="#090d14"/>
+
+        <!-- Outer Die Container -->
+        <rect x="160" y="14" width="806" height="512" rx="14" fill="#0c121e" stroke="#2a3a54" stroke-width="1.5"/>
+        <text x="563" y="34" text-anchor="middle" fill="#93a4be" font-size="11.5" font-weight="800" font-family="monospace">AMD ZYNQ ULTRASCALE+ XCZU1CG-1SBVA484E SILICON DIE (Avnet ZUBoard 1CG)</text>
+
+        <!-- External Board Hardware (Left Column) -->
+        <g id="grp-ext">
+          <rect x="12" y="46" width="132" height="104" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
+          <text x="78" y="68" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800">HOST LINUX PC</text>
+          <text x="78" y="86" text-anchor="middle" fill="#cbd5e1" font-size="10.5" font-family="monospace">192.168.1.100</text>
+          <text x="78" y="102" text-anchor="middle" fill="#93a4be" font-size="10">zuboard_client.py</text>
+          <text x="78" y="118" text-anchor="middle" fill="#93a4be" font-size="10">UDP Port 5000</text>
+          <text x="78" y="136" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-family="monospace">0.34 ms RTT</text>
+
+          <rect x="12" y="168" width="132" height="82" rx="10" fill="#181628" stroke="#fbbf24" stroke-width="1.5"/>
+          <text x="78" y="190" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800">KSZ9131RNX PHY</text>
+          <text x="78" y="207" text-anchor="middle" fill="#cbd5e1" font-size="10" font-family="monospace">MDIO Addr 7</text>
+          <text x="78" y="223" text-anchor="middle" fill="#a7f3d0" font-size="9.8">MMD2 0x4C/4D DLL</text>
+          <text x="78" y="239" text-anchor="middle" fill="#93a4be" font-size="9.8">1000BASE-T RGMII</text>
+
+          <rect x="12" y="268" width="132" height="72" rx="10" fill="#161b26" stroke="#64748b" stroke-width="1.4"/>
+          <text x="78" y="290" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="800">FTDI J16 USB</text>
+          <text x="78" y="307" text-anchor="middle" fill="#bae6fd" font-size="10" font-family="monospace">ttyUSB0: JTAG</text>
+          <text x="78" y="323" text-anchor="middle" fill="#bae6fd" font-size="10" font-family="monospace">ttyUSB1: UART0</text>
+
+          <rect x="12" y="358" width="132" height="148" rx="10" fill="#151e2c" stroke="#34d399" stroke-width="1.6"/>
+          <text x="78" y="382" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800">1 GB LPDDR4</text>
+          <text x="78" y="399" text-anchor="middle" fill="#93a4be" font-size="9.8" font-family="monospace">32-bit @ 533 MHz</text>
+          <rect x="20" y="410" width="116" height="36" rx="5" fill="#0f2922" stroke="#34d399"/>
+          <text x="78" y="425" text-anchor="middle" fill="#a7f3d0" font-size="9.8" font-weight="700">A53: 0x0000_0000</text>
+          <text x="78" y="439" text-anchor="middle" fill="#cbd5e1" font-size="9.2" font-family="monospace">768 MB + dma_rx_buf</text>
+          <rect x="20" y="452" width="116" height="34" rx="5" fill="#21163d" stroke="#a78bfa"/>
+          <text x="78" y="467" text-anchor="middle" fill="#ddd6fe" font-size="9.8" font-weight="700">R5F: 0x3000_0000</text>
+          <text x="78" y="481" text-anchor="middle" fill="#cbd5e1" font-size="9.2" font-family="monospace">255 MB (+1MB PMU)</text>
+        </g>
+
+        <!-- PS REGION -->
+        <rect x="174" y="46" width="356" height="466" rx="12" fill="#121427" stroke="#a78bfa" stroke-width="2"/>
+        <text x="352" y="67" text-anchor="middle" fill="#c4b5fd" font-size="12.5" font-weight="800" font-family="monospace">PS &middot; PROCESSING SYSTEM (Hardened ASIC)</text>
+
+        <!-- APU Box -->
+        <g id="blk-a53">
+          <rect x="188" y="80" width="160" height="126" rx="9" fill="#132338" stroke="#38bdf8" stroke-width="1.8"/>
+          <text x="268" y="99" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800">APU: Cortex-A53 &times;2</text>
+          <text x="268" y="114" text-anchor="middle" fill="#bae6fd" font-size="10" font-family="monospace">1200 MHz &middot; 64b ARMv8</text>
+          <text x="268" y="129" text-anchor="middle" fill="#cbd5e1" font-size="10">L1/L2 Cache + MMU</text>
+          <text x="268" y="145" text-anchor="middle" fill="#a7f3d0" font-size="10" font-family="monospace">a53_net_bridge.elf</text>
+          <text x="268" y="161" text-anchor="middle" fill="#93a4be" font-size="9.6">lwIP 2.2.0 UDP &harr; DMA</text>
+          <text x="268" y="177" text-anchor="middle" fill="#93a4be" font-size="9.6">GIC-400 @ 0xF901_0000</text>
+          <text x="268" y="195" text-anchor="middle" fill="#fbbf24" font-size="9.4" font-family="monospace">(or Linux Kernel EL1)</text>
+        </g>
+
+        <!-- RPU Box -->
+        <g id="blk-r5f">
+          <rect x="358" y="80" width="160" height="126" rx="9" fill="#1f1638" stroke="#a78bfa" stroke-width="1.8"/>
+          <text x="438" y="99" text-anchor="middle" fill="#c4b5fd" font-size="11.5" font-weight="800">RPU: Cortex-R5F &times;2</text>
+          <text x="438" y="114" text-anchor="middle" fill="#ddd6fe" font-size="10" font-family="monospace">500 MHz &middot; 32b ARMv7-R</text>
+          <text x="438" y="129" text-anchor="middle" fill="#cbd5e1" font-size="10">64K ATCM + 64K BTCM</text>
+          <text x="438" y="145" text-anchor="middle" fill="#a7f3d0" font-size="10" font-family="monospace">r5f_realtime.elf</text>
+          <text x="438" y="161" text-anchor="middle" fill="#93a4be" font-size="9.6">1 kHz SelfCal + GN FSM</text>
+          <text x="438" y="177" text-anchor="middle" fill="#93a4be" font-size="9.6">GIC_R5 @ 0xF900_0000</text>
+          <text x="438" y="195" text-anchor="middle" fill="#fbbf24" font-size="9.4" font-family="monospace">Hard FPU, zero heap</text>
+        </g>
+
+        <!-- LPD / FPD Interconnect & Peripherals -->
+        <g id="blk-ps-periph">
+          <rect x="188" y="220" width="160" height="92" rx="9" fill="#171f30" stroke="#475569" stroke-width="1.4"/>
+          <text x="268" y="239" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">IOP &amp; Clocks (LPD)</text>
+          <text x="268" y="256" text-anchor="middle" fill="#fbbf24" font-size="9.8" font-family="monospace">GEM2:  0xFF0D_0000</text>
+          <text x="268" y="271" text-anchor="middle" fill="#bae6fd" font-size="9.8" font-family="monospace">UART0: 0xFF00_0000</text>
+          <text x="268" y="286" text-anchor="middle" fill="#93a4be" font-size="9.5" font-family="monospace">SD1/QSPI/I2C1/SPI0/USB1</text>
+          <text x="268" y="301" text-anchor="middle" fill="#93a4be" font-size="9.5" font-family="monospace">CRL_APB: 0xFF5E_0000</text>
+
+          <rect x="358" y="220" width="160" height="92" rx="9" fill="#1b1826" stroke="#f87171" stroke-width="1.4"/>
+          <text x="438" y="239" text-anchor="middle" fill="#fca5a5" font-size="11" font-weight="800">PMU + CSU (Platform)</text>
+          <text x="438" y="256" text-anchor="middle" fill="#cbd5e1" font-size="9.6">PMU MicroBlaze @ FFD8</text>
+          <text x="438" y="272" text-anchor="middle" fill="#cbd5e1" font-size="9.6">CSU/PCAP loads .bit</text>
+          <text x="438" y="288" text-anchor="middle" fill="#fde68a" font-size="9.4">PS&ndash;PL Isolation Gate</text>
+          <text x="438" y="303" text-anchor="middle" fill="#93a4be" font-size="9.4">OCM: 256K @ FFFC_0000</text>
+        </g>
+
+        <!-- DDR Controller & PS-PL Bridge Ports -->
+        <g id="blk-ddrc">
+          <rect x="188" y="328" width="160" height="72" rx="9" fill="#0f2520" stroke="#34d399" stroke-width="1.6"/>
+          <text x="268" y="348" text-anchor="middle" fill="#34d399" font-size="11" font-weight="800">DDRC (MC @ FD07)</text>
+          <text x="268" y="365" text-anchor="middle" fill="#a7f3d0" font-size="9.8" font-family="monospace">XMPU0..5 &middot; Non-Coherent</text>
+          <text x="268" y="382" text-anchor="middle" fill="#cbd5e1" font-size="9.6">Shared by A53, R5F &amp; HP0</text>
+        </g>
+
+        <g id="blk-ps-axi">
+          <rect x="358" y="328" width="160" height="170" rx="9" fill="#171f33" stroke="#38bdf8" stroke-width="1.6"/>
+          <text x="438" y="347" text-anchor="middle" fill="#fff" font-size="11" font-weight="800">PS &harr; PL Interfaces</text>
+          <rect x="368" y="356" width="140" height="30" rx="6" fill="#112840" stroke="#38bdf8"/>
+          <text x="438" y="375" text-anchor="middle" fill="#bae6fd" font-size="9.8" font-family="monospace">M_AXI_HPM0_LPD (32b)</text>
+          <rect x="368" y="393" width="140" height="30" rx="6" fill="#0d2922" stroke="#34d399"/>
+          <text x="438" y="412" text-anchor="middle" fill="#a7f3d0" font-size="9.8" font-family="monospace">S_AXI_HP0_FPD (128b)</text>
+          <rect x="368" y="430" width="140" height="27" rx="6" fill="#231c0e" stroke="#fbbf24"/>
+          <text x="438" y="447" text-anchor="middle" fill="#fde68a" font-size="9.8" font-family="monospace">pl_clk0 = 100 MHz</text>
+          <rect x="368" y="463" width="140" height="27" rx="6" fill="#261318" stroke="#f87171"/>
+          <text x="438" y="480" text-anchor="middle" fill="#fecaca" font-size="9.8" font-family="monospace">pl_ps_irq0[1:0]</text>
+        </g>
+
+        <!-- Isolation Wall Bar between PS and PL -->
+        <rect id="iso-wall" x="536" y="46" width="14" height="466" rx="5" fill="#1e293b" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="5 3"/>
+        <text x="543" y="280" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-weight="800" font-family="monospace" transform="rotate(-90 543 280)">PS&ndash;PL ISOLATION BOUNDARY (psu_ps_pl_isolation_removal)</text>
+
+        <!-- PL REGION -->
+        <rect x="556" y="46" width="398" height="466" rx="12" fill="#0c1b18" stroke="#34d399" stroke-width="2"/>
+        <text x="755" y="67" text-anchor="middle" fill="#34d399" font-size="12.5" font-weight="800" font-family="monospace">PL &middot; PROGRAMMABLE LOGIC (.bit @ 100 MHz pl_clk0)</text>
+
+        <!-- SmartConnect Ctrl -->
+        <g id="blk-smc-ctrl">
+          <rect x="572" y="86" width="142" height="90" rx="9" fill="#122136" stroke="#38bdf8" stroke-width="1.6"/>
+          <text x="643" y="107" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">smc_ctrl</text>
+          <text x="643" y="123" text-anchor="middle" fill="#cbd5e1" font-size="10">SmartConnect 1&rarr;2</text>
+          <text x="643" y="141" text-anchor="middle" fill="#bae6fd" font-size="9.5" font-family="monospace">M00: 0x8000_0000</text>
+          <text x="643" y="156" text-anchor="middle" fill="#bae6fd" font-size="9.5" font-family="monospace">M01: 0x8001_0000</text>
+        </g>
+
+        <!-- SmartConnect DMA -->
+        <g id="blk-smc-dma">
+          <rect x="572" y="266" width="142" height="86" rx="9" fill="#102923" stroke="#34d399" stroke-width="1.6"/>
+          <text x="643" y="287" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">smc_dma</text>
+          <text x="643" y="303" text-anchor="middle" fill="#cbd5e1" font-size="10">SmartConnect 2&rarr;1</text>
+          <text x="643" y="320" text-anchor="middle" fill="#a7f3d0" font-size="9.5" font-family="monospace">S00: MM2S &middot; S01: S2MM</text>
+          <text x="643" y="335" text-anchor="middle" fill="#a7f3d0" font-size="9.5" font-family="monospace">64b &rarr; 128b HP0_FPD</text>
+        </g>
+
+        <!-- rst_pl_100m & xlconcat_irq -->
+        <g id="blk-rst-irq">
+          <rect x="572" y="370" width="142" height="128" rx="9" fill="#1c1811" stroke="#fbbf24" stroke-width="1.4"/>
+          <text x="643" y="391" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800" font-family="monospace">rst_pl_100m</text>
+          <text x="643" y="407" text-anchor="middle" fill="#cbd5e1" font-size="9.8">proc_sys_reset</text>
+          <text x="643" y="422" text-anchor="middle" fill="#93a4be" font-size="9.3">pl_resetn0 &rarr; aresetn</text>
+          <line x1="586" y1="434" x2="700" y2="434" stroke="#334155"/>
+          <text x="643" y="452" text-anchor="middle" fill="#f87171" font-size="11" font-weight="800" font-family="monospace">xlconcat_irq</text>
+          <text x="643" y="468" text-anchor="middle" fill="#fecaca" font-size="9.5" font-family="monospace">In0: MM2S (GIC 89)</text>
+          <text x="643" y="483" text-anchor="middle" fill="#fecaca" font-size="9.5" font-family="monospace">In1: S2MM (GIC 90)</text>
+        </g>
+
+        <!-- AXI DMA 0 -->
+        <g id="blk-dma">
+          <rect x="742" y="256" width="198" height="114" rx="10" fill="#132235" stroke="#34d399" stroke-width="1.8"/>
+          <text x="841" y="276" text-anchor="middle" fill="#34d399" font-size="12" font-weight="800" font-family="monospace">axi_dma_0 (v7.1)</text>
+          <text x="841" y="293" text-anchor="middle" fill="#fff" font-size="10.5">Simple Reg Mode (no SG)</text>
+          <text x="841" y="310" text-anchor="middle" fill="#bae6fd" font-size="9.8" font-family="monospace">S_AXI_LITE @ 0x8000_0000</text>
+          <text x="841" y="326" text-anchor="middle" fill="#a7f3d0" font-size="9.8" font-family="monospace">MM2S &rarr; 32b AXI-Stream</text>
+          <text x="841" y="342" text-anchor="middle" fill="#a7f3d0" font-size="9.8" font-family="monospace">S2MM &larr; 32b AXI-Stream</text>
+          <text x="841" y="358" text-anchor="middle" fill="#93a4be" font-size="9.4">TLAST finishes burst</text>
+        </g>
+
+        <!-- SWAPPABLE DSP SLOT -->
+        <g id="blk-slot">
+          <rect x="742" y="86" width="198" height="148" rx="10" fill="#0d2d23" stroke="#fbbf24" stroke-width="2"/>
+          <text x="841" y="106" text-anchor="middle" fill="#fbbf24" font-size="11.2" font-weight="800" font-family="monospace">dsp_slot_0 (SWAPPABLE)</text>
+          <text x="841" y="122" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">stage1_bd_wrap.v</text>
+          <text x="841" y="138" text-anchor="middle" fill="#bae6fd" font-size="9.8" font-family="monospace">s_axi @ 0x8001_0000 (4K)</text>
+          <line x1="756" y1="146" x2="926" y2="146" stroke="#24574a"/>
+          <text x="841" y="162" text-anchor="middle" fill="#a7f3d0" font-size="9.8">48-bit Strang MEMS Plant</text>
+          <text x="841" y="177" text-anchor="middle" fill="#a7f3d0" font-size="9.8">40b NCO + Lock-in + 4&times;PI</text>
+          <text x="841" y="192" text-anchor="middle" fill="#fde68a" font-size="9.6" font-family="monospace">0xEC = 0x5A550104 (v4)</text>
+          <text x="841" y="208" text-anchor="middle" fill="#93a4be" font-size="9.3">8-word telemetry frames</text>
+          <text x="841" y="223" text-anchor="middle" fill="#93a4be" font-size="9.3">(or Stage 0 NCO / Stage 2)</text>
+        </g>
+
+        <!-- WIRES / ARROWS (Grouped by path ID for interactive tracing) -->
+        <!-- Host <-> PHY <-> GEM2 -->
+        <line id="w-host-phy" x1="78" y1="150" x2="78" y2="165" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arB)" marker-start="url(#arB)"/>
+        <line id="w-phy-gem" x1="144" y1="226" x2="186" y2="255" stroke="#fbbf24" stroke-width="2.2" marker-end="url(#arA)" marker-start="url(#arA)"/>
+        <line id="w-ftdi-ps" x1="144" y1="294" x2="186" y2="275" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3"/>
+        <line id="w-ddrc-ram" x1="188" y1="382" x2="146" y2="412" stroke="#34d399" stroke-width="2.4" marker-end="url(#arG)" marker-start="url(#arG)"/>
+
+        <!-- PS Internal buses -->
+        <line id="w-a53-lpd" x1="268" y1="206" x2="268" y2="218" stroke="#38bdf8" stroke-width="2"/>
+        <line id="w-a53-ddr" x1="210" y1="206" x2="210" y2="326" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 3"/>
+        <line id="w-r5f-ddr" x1="358" y1="175" x2="318" y2="326" stroke="#a78bfa" stroke-width="1.8" stroke-dasharray="4 3"/>
+        <path id="w-a53-hpm0" d="M 332 206 L 332 368 L 366 368" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arB)"/>
+        <path id="w-r5f-hpm0" d="M 488 206 L 488 320 L 348 320 L 348 374 L 366 374" fill="none" stroke="#a78bfa" stroke-width="2" marker-end="url(#arP)"/>
+        <line id="w-hp0-ddr" x1="368" y1="408" x2="350" y2="368" stroke="#34d399" stroke-width="2.4" marker-end="url(#arG)"/>
+
+        <!-- PS <-> PL AXI Bridges -->
+        <path id="w-hpm0-ctrl" d="M 508 371 L 550 371 L 550 130 L 570 130" fill="none" stroke="#38bdf8" stroke-width="2.3" marker-end="url(#arB)"/>
+        <line id="w-ctrl-slot" x1="714" y1="126" x2="739" y2="126" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arB)"/>
+        <path id="w-ctrl-dma" d="M 643 176 L 643 212 L 732 212 L 732 308 L 740 308" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arB)"/>
+
+        <!-- AXI-Stream Slot <-> DMA -->
+        <line id="w-slot-dma" x1="816" y1="234" x2="816" y2="253" stroke="#fbbf24" stroke-width="2.4" marker-end="url(#arA)"/>
+        <line id="w-dma-slot" x1="866" y1="256" x2="866" y2="237" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arB)"/>
+
+        <!-- DMA -> smc_dma -> HP0 -->
+        <line id="w-dma-smcdma" x1="742" y1="322" x2="717" y2="322" stroke="#34d399" stroke-width="2.4" marker-end="url(#arG)"/>
+        <path id="w-smcdma-hp0" d="M 572 310 L 558 310 L 558 408 L 511 408" fill="none" stroke="#34d399" stroke-width="2.4" marker-end="url(#arG)"/>
+
+        <!-- Clock/Reset & IRQ -->
+        <line id="w-clk-rst" x1="508" y1="444" x2="570" y2="410" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arA)"/>
+        <path id="w-dma-irq" d="M 841 370 L 841 464 L 717 464" fill="none" stroke="#f87171" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arR)"/>
+        <line id="w-irq-ps" x1="572" y1="476" x2="511" y2="476" stroke="#f87171" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arR)"/>
+      </svg>
+      <div class="cap">Complete XCZU1CG SoC architecture matching <code>hw/scripts/create_bd.tcl</code>, <code>sw/build_vitis.py</code>, and <code>sw/a53_net_bridge/src/main.c</code>.</div>
+    </div>
+
+    <div class="trace-panel" id="tracePanel">
+      <div class="tp-title" id="tpTitle">Full Architecture View &mdash; Why Split Work Across A53, R5F, and PL?</div>
+      <div class="tp-meta" id="tpMeta">A53 (Networking/DMA) &middot; R5F (1 kHz Deterministic Control) &middot; PL (100 MHz Fixed-Point DSP)</div>
+      <div id="tpBody">
+        <strong>Cortex-A53 #0</strong> owns Gigabit Ethernet + lwIP UDP + bulk AXI-DMA transfers because networking needs large packet buffers and big throughput, not microsecond jitter guarantees. <strong>Cortex-R5F #0</strong> runs deterministic 1 kHz closed-loop bring-up and Gauss-Newton tuning from private 64 KB TCMs and isolated DDR (<code>0x3000_0000</code>). The <strong>PL fabric</strong> solves the stiff 11 kHz ODE at 1 MHz (up to 2.9&times; Turbo) in deterministic DSP48E2 hardware. Click tabs 1&ndash;4 above to trace each live bus transaction!
+      </div>
+    </div>
+
+    <div class="callout warn">
+      <strong>Repo Documentation Quirk Spotted in the Real Files:</strong> Some comments in <code>create_bd.tcl</code> and <code>boot_jtag.tcl</code> loosely say <code>GEM3</code> / <code>UART1</code>, whereas the actual Avnet ZUBoard 1CG board preset (<code>preset.xml</code>), generated DTS (<code>pcw.dtsi</code>), BSP (<code>bsp.yaml</code>), and JTAG forensic scripts (<code>diag_jtag.tcl</code>, <code>mdio_ksz9131.tcl</code>) prove the hardware uses <strong><code>GEM2</code> (<code>0xFF0D_0000</code>, MIO 52&ndash;63 &amp; 76&ndash;77)</strong> and <strong><code>UART0</code> (<code>0xFF00_0000</code>, MIO 10&ndash;11)</strong>! Why did <code>ttyUSB1</code> confuse people? Because on the board's FTDI USB-UART/JTAG chip, Channel A (<code>/dev/ttyUSB0</code>) is JTAG and Channel B (<code>/dev/ttyUSB1</code>) wires to PS <code>UART0</code>. Always trust <code>xparameters.h</code> and <code>pcw.dtsi</code> over comments!
+    </div>
+  </section>
+
+  <!-- SECTION 2: AXI INTERCONNECTS -->
+  <section id="axi">
+    <h2><span class="badge blue">2. AXI Buses</span> How PS &amp; PL Talk: AXI4-Lite, AXI4-Full &amp; AXI4-Stream</h2>
+    <p>Every connection inside the ZUBoard 1CG block design speaks <strong>AXI (Advanced eXtensible Interface)</strong>, an ARM standard based on one simple rule: <strong>nothing moves until <code>VALID</code> (sender) and <code>READY</code> (receiver) are both HIGH on the same rising clock edge</strong>. This project uses all three AXI flavors, each for a distinct job:</p>
+
+    <div class="grid3">
+      <div class="mini-card" style="border-top: 3px solid var(--blue);">
+        <div class="t">AXI4-Lite <span class="badge">Control Plane</span></div>
+        <div class="sub">zynq_ps/M_AXI_HPM0_LPD &rarr; smc_ctrl</div>
+        <p>Single 32-bit register reads/writes (no bursts). Used by A53 &amp; R5F CPUs to read/write <code>axi_dma_0</code> (<code>0x8000_0000</code>) and <code>dsp_slot_0</code> (<code>0x8001_0000</code>). Five independent channels: <code>AW</code>, <code>W</code>, <code>B</code>, <code>AR</code>, <code>R</code>.</p>
+      </div>
+      <div class="mini-card" style="border-top: 3px solid var(--green);">
+        <div class="t">AXI4 (Full MM) <span class="badge green">DDR4 DMA Plane</span></div>
+        <div class="sub">axi_dma_0 &rarr; smc_dma &rarr; S_AXI_HP0_FPD</div>
+        <p>High-throughput burst transfers (8 or 16 beats &times; 64-bit) straight into 1 GB LPDDR4 at hundreds of MB/s. <strong>Non-cache-coherent</strong> on <code>HP0_FPD</code>&mdash;CPU must invalidate D-Cache!</p>
+      </div>
+      <div class="mini-card" style="border-top: 3px solid var(--amber);">
+        <div class="t">AXI4-Stream <span class="badge amber">DSP Pipe</span></div>
+        <div class="sub">MM2S &harr; dsp_slot_0 &harr; S2MM</div>
+        <p><strong>No addresses at all!</strong> Pure unidirectional point-to-point flow: <code>tdata[31:0]</code>, <code>tvalid</code>, <code>tready</code>, plus <code>tlast</code> marking end-of-burst for AXI-DMA S2MM.</p>
+      </div>
+    </div>
+
+    <div class="fig fig-diagram" data-title="AXI4-Lite Independent AW/W Handshake vs. AXI4-Stream TLAST Burst Framing">
+      <svg viewBox="0 0 960 272" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="axB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#38bdf8"/></marker>
+          <marker id="axG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#34d399"/></marker>
+          <marker id="axA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#fbbf24"/></marker>
+        </defs>
+        <rect x="0" y="0" width="960" height="272" rx="10" fill="#090d14"/>
+
+        <!-- Left: AXI4-Lite 5 channels -->
+        <rect x="14" y="14" width="440" height="244" rx="10" fill="#111927" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="234" y="38" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="800" font-family="monospace">1. AXI4-LITE WRITE/READ (smc_ctrl &rarr; dsp_slot_0)</text>
+
+        <rect x="24" y="54" width="92" height="190" rx="8" fill="#172338" stroke="#38bdf8"/>
+        <text x="70" y="76" text-anchor="middle" fill="#fff" font-size="11.2" font-weight="700">Master</text>
+        <text x="70" y="93" text-anchor="middle" fill="#93a4be" font-size="9.2" font-family="monospace">smc_ctrl M01</text>
+        <text x="70" y="115" text-anchor="middle" fill="#bae6fd" font-size="9.2">CPU writes</text>
+        <text x="70" y="130" text-anchor="middle" fill="#bae6fd" font-size="9.2" font-family="monospace">0x8001_0000</text>
+        <text x="70" y="158" text-anchor="middle" fill="#fbbf24" font-size="9">AW &amp; W may</text>
+        <text x="70" y="172" text-anchor="middle" fill="#fbbf24" font-size="9">arrive on</text>
+        <text x="70" y="186" text-anchor="middle" fill="#fbbf24" font-size="9">diff cycles!</text>
+
+        <rect x="322" y="54" width="122" height="190" rx="8" fill="#0f2520" stroke="#34d399"/>
+        <text x="383" y="76" text-anchor="middle" fill="#fff" font-size="11.2" font-weight="700">Slave</text>
+        <text x="383" y="93" text-anchor="middle" fill="#a7f3d0" font-size="9" font-family="monospace">mems_hil_axis_wrap</text>
+        <text x="383" y="117" text-anchor="middle" fill="#cbd5e1" font-size="9.2" font-family="monospace">aw_latched</text>
+        <text x="383" y="133" text-anchor="middle" fill="#cbd5e1" font-size="9.2" font-family="monospace">w_latched</text>
+        <text x="383" y="153" text-anchor="middle" fill="#34d399" font-size="9" font-weight="700">wr_fire when both!</text>
+        <text x="383" y="176" text-anchor="middle" fill="#cbd5e1" font-size="9.2" font-family="monospace">rw_regs[0..47]</text>
+        <text x="383" y="192" text-anchor="middle" fill="#93a4be" font-size="9.2" font-family="monospace">RO: 0xC0..0xEC</text>
+
+        <line x1="116" y1="78" x2="318" y2="78" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#axB)"/>
+        <text x="219" y="72" text-anchor="middle" fill="#bae6fd" font-size="8.6" font-family="monospace">AW: awaddr[7:0], awvalid/ready</text>
+
+        <line x1="116" y1="111" x2="318" y2="111" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#axB)"/>
+        <text x="219" y="105" text-anchor="middle" fill="#bae6fd" font-size="8.6" font-family="monospace">W: wdata[31:0], wstrb, valid/rdy</text>
+
+        <line x1="322" y1="144" x2="120" y2="144" stroke="#34d399" stroke-width="1.8" marker-end="url(#axG)"/>
+        <text x="219" y="138" text-anchor="middle" fill="#a7f3d0" font-size="8.6" font-family="monospace">B: bresp=OKAY, bvalid/ready</text>
+
+        <line x1="116" y1="177" x2="318" y2="177" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#axA)"/>
+        <text x="219" y="171" text-anchor="middle" fill="#fde68a" font-size="8.6" font-family="monospace">AR: araddr[7:0], arvalid/ready</text>
+
+        <line x1="322" y1="210" x2="120" y2="210" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#axA)"/>
+        <text x="219" y="204" text-anchor="middle" fill="#fde68a" font-size="8.6" font-family="monospace">R: rdata[31:0], rresp, valid/rdy</text>
+
+        <!-- Right: AXI4-Stream 8-word Frame -->
+        <rect x="466" y="14" width="480" height="244" rx="10" fill="#131914" stroke="#fbbf24" stroke-width="1.6"/>
+        <text x="706" y="38" text-anchor="middle" fill="#fbbf24" font-size="12" font-weight="800" font-family="monospace">2. AXI4-STREAM TELEMETRY FRAME (dsp_slot_0 &rarr; DMA S2MM)</text>
+
+        <text x="484" y="64" fill="#93a4be" font-size="10.2" font-family="monospace">8 words / decimated frame (W0..W7) &times; pkt_frames (Reg 0x08):</text>
+
+        <!-- 8 word boxes -->
+        <g font-family="monospace" font-size="10" text-anchor="middle">
+          <rect x="486" y="76" width="50" height="42" rx="5" fill="#172338" stroke="#38bdf8"/><text x="511" y="95" fill="#fff" font-weight="700">W0</text><text x="511" y="110" fill="#38bdf8">DX</text>
+          <rect x="541" y="76" width="50" height="42" rx="5" fill="#172338" stroke="#38bdf8"/><text x="566" y="95" fill="#fff" font-weight="700">W1</text><text x="566" y="110" fill="#38bdf8">DY</text>
+          <rect x="596" y="76" width="50" height="42" rx="5" fill="#102923" stroke="#34d399"/><text x="621" y="95" fill="#fff" font-weight="700">W2</text><text x="621" y="110" fill="#34d399">SX</text>
+          <rect x="651" y="76" width="50" height="42" rx="5" fill="#102923" stroke="#34d399"/><text x="676" y="95" fill="#fff" font-weight="700">W3</text><text x="676" y="110" fill="#34d399">SY</text>
+          <rect x="706" y="76" width="50" height="42" rx="5" fill="#1f1638" stroke="#a78bfa"/><text x="731" y="95" fill="#fff" font-weight="700">W4</text><text x="731" y="110" fill="#a78bfa">PLL</text>
+          <rect x="761" y="76" width="50" height="42" rx="5" fill="#1f1638" stroke="#a78bfa"/><text x="786" y="95" fill="#fff" font-weight="700">W5</text><text x="786" y="110" fill="#a78bfa">AGC</text>
+          <rect x="816" y="76" width="50" height="42" rx="5" fill="#1f1638" stroke="#a78bfa"/><text x="841" y="95" fill="#fff" font-weight="700">W6</text><text x="841" y="110" fill="#a78bfa">CLQ</text>
+          <rect x="871" y="76" width="50" height="42" rx="5" fill="#291d0e" stroke="#fbbf24" stroke-width="2"/><text x="896" y="95" fill="#fff" font-weight="700">W7</text><text x="896" y="110" fill="#fbbf24">FTR</text>
+        </g>
+
+        <!-- TLAST highlight -->
+        <path d="M 896 120 L 896 142" stroke="#fbbf24" stroke-width="2"/>
+        <rect x="484" y="142" width="444" height="102" rx="8" fill="#1a140d" stroke="#fbbf24" stroke-width="1.2"/>
+        <text x="496" y="164" fill="#fde68a" font-size="9.5" font-weight="700" font-family="monospace">m_axis_tlast = (word_idx == 7) &amp;&amp; (burst_frame_cnt == pkt_frames - 1)</text>
+        <text x="496" y="185" fill="#cbd5e1" font-size="10.2">AXI-DMA S2MM (64-bit &rarr; smc_dma &rarr; 128-bit HP0_FPD) writes payload words</text>
+        <text x="496" y="203" fill="#cbd5e1" font-size="10.2">into A53 dma_rx_buf[] in LPDDR4 and ends the transfer ONLY when</text>
+        <text x="496" y="221" fill="#fca5a5" font-size="10.2">TLAST arrives on the exact byte count passed to XAxiDma_SimpleTransfer()!</text>
+      </svg>
+      <div class="cap">Real AXI4-Lite &amp; AXI4-Stream mechanics from <code>rtl/mems_hil/mems_hil_axis_wrap.sv</code> and <code>sw/a53_net_bridge/src/main.c</code>.</div>
+    </div>
+
+    <div class="grid2">
+      <div class="code-box" style="margin:0;">
+        <div class="code-hdr"><span>SystemVerilog &middot; Independent AW/W Latch (rtl/common/axil_regfile.sv)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim">// Vivado SmartConnect may assert AWVALID &amp; WVALID on different cycles!</span>
+<span class="c-kw">assign</span> s_axi_awready = !aw_latched &amp;&amp; !s_axi_bvalid;
+<span class="c-kw">assign</span> s_axi_wready  = !w_latched  &amp;&amp; !s_axi_bvalid;
+<span class="c-kw">assign</span> wr_fire = (aw_latched || (s_axi_awvalid &amp;&amp; s_axi_awready)) &amp;&amp;
+                 (w_latched  || (s_axi_wvalid  &amp;&amp; s_axi_wready));</pre>
+      </div>
+      <div class="code-box" style="margin:0;">
+        <div class="code-hdr"><span>C &middot; Non-Coherent HP0 Cache Guard (sw/a53_net_bridge/src/main.c)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim">/* S_AXI_HP0_FPD has dma-coherent = 0; align buffer to 64B cache line! */</span>
+<span class="c-kw">static</span> uint32_t dma_rx_buf[MAX_CAPTURE_SAMPLES] __attribute__((aligned(64)));
+<span class="c-ok">Xil_DCacheInvalidateRange</span>((INTPTR)dma_rx_buf, nbytes); <span class="c-dim">// before DMA</span>
+XAxiDma_SimpleTransfer(&amp;axi_dma, (UINTPTR)dma_rx_buf, nbytes, XAXIDMA_DEVICE_TO_DMA);
+<span class="c-kw">while</span> (XAxiDma_Busy(&amp;axi_dma, XAXIDMA_DEVICE_TO_DMA)) {}
+<span class="c-ok">Xil_DCacheInvalidateRange</span>((INTPTR)dma_rx_buf, nbytes); <span class="c-dim">// after DMA</span></pre>
+      </div>
+    </div>
+
+    <div class="callout danger">
+      <strong>Two Classic AXI Traps Caught in This Lab:</strong>
+      <ol style="margin:5px 0 0;padding-left:18px;">
+        <li><strong>Verilog-2001 Wrapper for IP Integrator (<code>stage1_bd_wrap.v</code>):</strong> Vivado's <code>create_bd_cell -type module</code> needs flat Verilog ports with <code>(* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 aclk CLK" *)</code> and <code>ASSOCIATED_BUSIF s_axi:s_axis:m_axis</code> attributes so SmartConnect and AXI-DMA infer the buses automatically, plus <code>synth_checkpoint_mode None</code> so SystemVerilog slots don't drop to unresolved black boxes (DRC <code>INBB-3</code>).</li>
+        <li><strong>36-Bit Split-Register Zero-Crossing Tear (<a href="bugs/bug03_36bit_split_reg_tear.html" style="color:#fecaca">Bug #03</a>):</strong> AXI4-Lite is 32 bits wide, but Stage 1 plant rates (<code>0x94/0x98</code> <code>half_cor_dt</code>) are 36-bit signed. Writing <code>lo</code> then <code>hi</code> across a sign flip while <code>CTRL[0]=1</code> momentarily tears the rate to <code>&plusmn;2&sup3;&sup2;</code> (<code>&plusmn;139,882 dps</code>)! Always use <code>set_rate_dps_atomic()</code> (clear <code>CTRL[0]</code> if <code>hi</code> changed, write <code>0x94</code> &amp; <code>0x98</code>, re-enable <code>CTRL[0]</code>).</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- SECTION 3: INTERACTIVE MEMORY & ADDRESS MAP -->
+  <section id="memmap">
+    <h2><span class="badge green">3. Address Space</span> Live ZUBoard 1CG Physical Memory &amp; MMIO Visualizer</h2>
+    <p>How does a line of C like <code>Xil_In32(0x800100EC)</code> actually talk to SystemVerilog? Because Zynq UltraScale+ maps <strong>RAM, PS peripherals, and PL AXI slaves into one unified physical address space</strong>. Switch views below and click any block (or type any hex address) to inspect its exact bus path and real repo source:</p>
+
+    <div class="tab-bar" id="memTabs">
+      <button type="button" class="tab-btn active-g" onclick="setMemView('soc', this)">SoC Global Map (0x0000_0000 .. 0xFFFF_FFFF)</button>
+      <button type="button" class="tab-btn" onclick="setMemView('ddr', this)">1 GB LPDDR4 AMP Split (Bug #01 Fix)</button>
+      <button type="button" class="tab-btn" onclick="setMemView('pl', this)">Stage 1 v4 PL Slot (0x8001_0000 .. 0xEC)</button>
+      <button type="button" class="tab-btn" onclick="setMemView('tcm', this)">R5F Local vs. Global TCM Aliasing</button>
+    </div>
+
+    <div class="mem-vis">
+      <div id="memBar" class="mem-bar"></div>
+      <div class="trace-panel" id="memDetail" style="margin-top:10px;">
+        <div class="tp-title">Click any memory/register row above to inspect it</div>
+        <div class="tp-meta">Source verified against hw/scripts/create_bd.tcl, xparameters.h, and lscript.ld</div>
+        <div>Every region shows the exact physical base address, length, owner CPU, and cacheability/bus attributes used on ZUBoard 1CG.</div>
+      </div>
+
+      <div class="addr-probe">
+        <label for="hexAddr" style="font-size:12.8px;font-weight:700;color:#cbd5e1;">Decode Any ZUBoard 1CG Hex Address:</label>
+        <input id="hexAddr" type="text" value="0x800100EC" placeholder="e.g. 0x800100EC, 0xFF0D0034, 0x30001000" oninput="decodeHexAddr()" />
+        <button type="button" class="tab-btn" onclick="tryAddr('0x800100EC')">0x800100EC</button>
+        <button type="button" class="tab-btn" onclick="tryAddr('0x80000034')">0x80000034</button>
+        <button type="button" class="tab-btn" onclick="tryAddr('0xFF0D0034')">0xFF0D0034</button>
+        <button type="button" class="tab-btn" onclick="tryAddr('0x30004000')">0x30004000</button>
+        <button type="button" class="tab-btn" onclick="tryAddr('0xFFD80118')">0xFFD80118</button>
+      </div>
+      <div id="addrOut" class="trace-panel" style="margin-top:8px;"></div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: THE .XSA HARDWARE HANDOFF -->
+  <section id="xsa">
+    <h2><span class="badge purple">4. Hardware Handoff</span> Inside <code>hw/build/zub1cg_stage1_mems.xsa</code></h2>
+    <p>In Vivado, you never send raw Verilog files to your C firmware or Linux build. Instead, <code>hw/scripts/build_bit.tcl</code> runs <code>write_hw_platform -fixed -include_bit -force -file zub1cg_stage1_mems.xsa</code>. An <code>.xsa</code> (<strong>Xilinx Support Archive</strong>) is literally a standard <code>.zip</code> file bridging the hardware world (Vivado) to the software world (Vitis / PetaLinux).</p>
+
+    <div class="fig fig-diagram" data-title="Two-World Boundary: Vivado .xsa Export -> Vitis 2024.2 SDT/Lopper -> ELF / PetaLinux">
+      <svg viewBox="0 0 920 220" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="xB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#38bdf8"/></marker>
+          <marker id="xP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#a78bfa"/></marker>
+          <marker id="xG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#34d399"/></marker>
+        </defs>
+        <rect x="0" y="0" width="920" height="220" rx="10" fill="#090d14"/>
+
+        <!-- Box 1: Vivado -->
+        <rect x="16" y="28" width="212" height="164" rx="10" fill="#121e31" stroke="#38bdf8" stroke-width="1.8"/>
+        <text x="122" y="50" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">1. VIVADO HARDWARE</text>
+        <text x="122" y="72" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">make bit</text>
+        <text x="122" y="92" text-anchor="middle" fill="#cbd5e1" font-size="10.5">create_bd.tcl + build_bit.tcl</text>
+        <text x="122" y="110" text-anchor="middle" fill="#93a4be" font-size="10">Synthesizes RTL + IP</text>
+        <text x="122" y="126" text-anchor="middle" fill="#93a4be" font-size="10">Assigns 0x8000 / 0x8001</text>
+        <text x="122" y="142" text-anchor="middle" fill="#93a4be" font-size="10">Applies zub1cg presets</text>
+        <rect x="34" y="156" width="176" height="24" rx="6" fill="#0b1320" stroke="#38bdf8"/>
+        <text x="122" y="172" text-anchor="middle" fill="#bae6fd" font-size="10" font-family="monospace">write_hw_platform</text>
+
+        <line x1="228" y1="110" x2="262" y2="110" stroke="#a78bfa" stroke-width="2.4" marker-end="url(#xP)"/>
+
+        <!-- Box 2: XSA -->
+        <rect x="268" y="18" width="218" height="184" rx="10" fill="#1d1536" stroke="#a78bfa" stroke-width="2.2"/>
+        <text x="377" y="40" text-anchor="middle" fill="#c4b5fd" font-size="11.5" font-weight="800" font-family="monospace">2. THE .XSA HANDOFF ZIP</text>
+        <text x="377" y="59" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="700" font-family="monospace">zub1cg_stage1_mems.xsa</text>
+        <text x="377" y="80" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="monospace">zub1cg_stage1_mems.bit (1.95 MB)</text>
+        <text x="377" y="98" text-anchor="middle" fill="#bae6fd" font-size="10.5" font-family="monospace">zub1cg_bd.hwh (XML graph)</text>
+        <text x="377" y="116" text-anchor="middle" fill="#bae6fd" font-size="10.5" font-family="monospace">zub1cg_bd.bda (Addr JSON)</text>
+        <text x="377" y="134" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-family="monospace">psu_init.tcl / .c / .h</text>
+        <text x="377" y="152" text-anchor="middle" fill="#cbd5e1" font-size="10.5" font-family="monospace">xsa.json / sysdef.xml</text>
+        <text x="377" y="176" text-anchor="middle" fill="#93a4be" font-size="9.8">Single source of truth between</text>
+        <text x="377" y="190" text-anchor="middle" fill="#93a4be" font-size="9.8">Hardware &amp; Software teams</text>
+
+        <line x1="486" y1="75" x2="522" y2="62" stroke="#34d399" stroke-width="2.2" marker-end="url(#xG)"/>
+        <line x1="486" y1="145" x2="522" y2="158" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#xB)"/>
+
+        <!-- Box 3A: Vitis Bare Metal -->
+        <rect x="528" y="18" width="376" height="86" rx="10" fill="#0f2520" stroke="#34d399" stroke-width="1.8"/>
+        <text x="544" y="39" fill="#34d399" font-size="11.2" font-weight="800" font-family="monospace">3A. THIS REPO (VITIS 2024.2 BARE-METAL)</text>
+        <text x="544" y="58" fill="#fff" font-size="11.8" font-weight="700">XSA &rarr; SDT (.dts) &rarr; Lopper &rarr; xparameters.h + lscript.ld</text>
+        <text x="544" y="76" fill="#cbd5e1" font-size="10.5">Builds a53_net_bridge.elf, r5f_realtime.elf, fsbl.elf (no .dtb on board)</text>
+        <text x="544" y="92" fill="#a7f3d0" font-size="10" font-family="monospace">make sw &rarr; sw/boot_jtag.tcl uses .bit + psu_init.tcl + ELFs</text>
+
+        <!-- Box 3B: Linux / PetaLinux -->
+        <rect x="528" y="116" width="376" height="86" rx="10" fill="#131d31" stroke="#38bdf8" stroke-width="1.8"/>
+        <text x="544" y="137" fill="#38bdf8" font-size="11.2" font-weight="800" font-family="monospace">3B. PETALINUX / YOCTO (LINUX ON A53, STAGE 2+)</text>
+        <text x="544" y="156" fill="#fff" font-size="11.8" font-weight="700">XSA &rarr; system-top.dts + pl.dtsi + pcw.dtsi &rarr; dtc &rarr; system.dtb</text>
+        <text x="544" y="174" fill="#cbd5e1" font-size="10.5">U-Boot passes binary system.dtb in register x0 to Linux Kernel at boot</text>
+        <text x="544" y="190" fill="#bae6fd" font-size="10" font-family="monospace">Kernel probes gem2, uart0, axi_dma_0, dsp_slot_0 from .dtb</text>
+      </svg>
+      <div class="cap">How one <code>.xsa</code> file feeds both our current bare-metal Vitis flow (top right) and a Linux/PetaLinux flow (bottom right).</div>
+    </div>
+
+    <h3>Inspect the Actual 15 Files Inside <code>zub1cg_stage1_mems.xsa</code></h3>
+    <p>We ran <code>unzip -l hw/build/zub1cg_stage1_mems.xsa</code> on the real build artifact. Click any entry below to see its exact size and role:</p>
+    <div class="xsa-grid">
+      <div class="xsa-list" id="xsaList"></div>
+      <div class="trace-panel" id="xsaDetail" style="margin-top:0;">
+        <div class="tp-title" id="xsaTitle">zub1cg_stage1_mems.bit (1,952,251 bytes)</div>
+        <div class="tp-meta" id="xsaMeta">Type: FULL_BIT &middot; Target: xczu1cg-sbva484-1-e</div>
+        <div id="xsaBody">The compiled FPGA configuration bitstream loaded into PL fabric via JTAG (<code>fpga -file</code>) or FSBL/PCAP. Note that <code>sw/boot_jtag.tcl</code> loads the <code>.bit</code> straight from <code>hw/build/zub1cg_stage1_mems/zub1cg_stage1_mems.runs/impl_1/zub1cg_bd_wrapper.bit</code>, while Vitis extracts a copy into <code>zub1cg_stage1_mems_plat/hw/</code>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: DEVICE TREE (.DTS / .DTB) -->
+  <section id="devicetree">
+    <h2><span class="badge amber">5. Device Tree</span> <code>.dts</code>, <code>.dtb</code>, Vitis SDT/Lopper &amp; Linux Contrast</h2>
+    <p>If you come from x86 PCs, you're used to PCIe and USB hardware announcing itself at boot (<em>"Hi OS, I'm an Intel NIC at Vendor 0x8086!"</em>). On an ARM embedded SoC + FPGA, <strong>AXI buses have zero hardware auto-discovery</strong>. If software guesses and reads <code>0x8001_0000</code> when nothing is mapped there, the CPU stalls forever or faults.</p>
+    <p>The <strong>Device Tree</strong> solves this by providing a canonical tree of every CPU, memory bank, clock, interrupt controller, PS peripheral, and PL IP block.</p>
+
+    <div class="grid3">
+      <div class="mini-card">
+        <div class="t"><code>.dts</code> / <code>.dtsi</code></div>
+        <div class="sub">Human-Readable Source / Include</div>
+        <p>Plain-text hardware tree. <code>.dtsi</code> files are shared includes (like <code>zynqmp.dtsi</code> for the chip, <code>pcw.dtsi</code> for PS pins, <code>pl.dtsi</code> for PL IP); <code>system-top.dts</code> combines them.</p>
+      </div>
+      <div class="mini-card">
+        <div class="t"><code>.dtb</code> / <code>.dtbo</code></div>
+        <div class="sub">Compiled Binary Blob / Overlay</div>
+        <p>Compiled by <code>dtc</code> (Device Tree Compiler) into a compact binary tree read at runtime by U-Boot, Linux, or Vitis's Lopper engine. <code>.dtbo</code> adds PL nodes dynamically after boot!</p>
+      </div>
+      <div class="mini-card">
+        <div class="t">SDT + Lopper</div>
+        <div class="sub">Vitis 2024.2 Unified Pipeline</div>
+        <p>Wait&mdash;<strong>even bare-metal Vitis 2024.2 uses Device Trees!</strong> Under <code>sw/build/ws_stage1_mems/.rigel_lopper/</code>, AMD's <em>System Device Tree</em> + <code>lopper</code> slices one <code>sdt.dts</code> per CPU into <code>xparameters.h</code>!</p>
+      </div>
+    </div>
+
+    <h3>Interactive Inspector: Real Project DTS Files vs. Bare-Metal C vs. Linux Overlay</h3>
+    <p>Explore the <strong>actual files generated inside <code>sw/build/ws_stage1_mems/</code></strong> from our Stage 1 v4 <code>.xsa</code>, and compare them directly against how Linux uses the same nodes on Cortex-A53:</p>
+
+    <div class="tab-bar" id="dtsTabs">
+      <button type="button" class="tab-btn active-a" onclick="setDtsTab('pl', this)">Real pl.dtsi (PL IP)</button>
+      <button type="button" class="tab-btn" onclick="setDtsTab('pcw', this)">Real pcw.dtsi (PS GEM2 &amp; UART0)</button>
+      <button type="button" class="tab-btn" onclick="setDtsTab('systop', this)">Real system-top.dts (A53 vs R5F)</button>
+      <button type="button" class="tab-btn" onclick="setDtsTab('xpar', this)">Generated xparameters.h (Bare-Metal)</button>
+      <button type="button" class="tab-btn" onclick="setDtsTab('linux', this)">Linux / PetaLinux .dtsi (Contrast)</button>
+    </div>
+
+    <div class="code-box" id="dtsCodeBox">
+      <div class="code-hdr"><span id="dtsHdr">sw/build/ws_stage1_mems/.../hw/sdt/pl.dtsi</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+      <pre id="dtsPre"></pre>
+    </div>
+
+    <div class="callout good" id="dtsCallout"></div>
+
+    <h3>How Bare-Metal Vitis vs. PetaLinux / Linux Consumes the Device Tree</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Aspect</th><th>Bare-Metal Vitis 2024.2 (Used in Stages 0&ndash;1 Here)</th><th>Linux / PetaLinux on Cortex-A53 (Planned Stage 2+)</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>When is <code>.dts</code> read?</strong></td>
+            <td><strong>Compile time only</strong> on host Linux: Vitis SDT + Lopper reads <code>psu_cortexa53_0_baremetal.dts</code> &amp; <code>psu_cortexr5_0_baremetal.dts</code> to generate <code>xparameters.h</code>, <code>bsp.yaml</code>, and <code>lscript.ld</code>.</td>
+            <td><strong>Boot time &amp; runtime</strong> on the board: U-Boot loads <code>system.dtb</code> into DDR4 and passes its address in ARM64 register <code>x0</code> to the Linux kernel.</td>
+          </tr>
+          <tr>
+            <td><strong>Does <code>.dtb</code> go onto the board?</strong></td>
+            <td><strong>No!</strong> Only compiled <code>.elf</code> binaries (<code>a53_net_bridge.elf</code>, <code>r5f_realtime.elf</code>) + <code>.bit</code> + <code>psu_init</code> go to silicon.</td>
+            <td><strong>Yes!</strong> <code>system.dtb</code> (inside <code>image.ub</code> or FIT image) + optional <code>pl.dtbo</code> live on the SD card / flash and are parsed by Linux.</td>
+          </tr>
+          <tr>
+            <td><strong>How <code>dsp_slot_0</code> (<code>0x8001_0000</code>) is accessed</strong></td>
+            <td>Direct physical MMIO: <code>Xil_In32(0x800100EC)</code> (no MMU translation needed in EL3 / R5F). Zero kernel-to-user overhead (<code>0.34 ms</code> UDP RTT!).</td>
+            <td>Virtual memory + MMU: kernel driver calls <code>of_iomap()</code> / <code>platform_get_resource()</code>, or user-space uses <code>compatible = "generic-uio"</code> &rarr; <code>mmap(/dev/uio0)</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>How <code>KSZ9131RNX</code> PHY works</strong></td>
+            <td><code>sw/build_vitis.py</code> patches <code>lwip220</code> (<code>xemacpsif_physpeed.c</code>) for OUI <code>0x0022</code> + MMD2 <code>0x4C/4D</code> bit 12.</td>
+            <td><code>gem2@ff0d0000</code> in DTS sets <code>phy-mode = "rgmii-id"</code> and a child <code>phy@7</code> node; Linux's built-in <code>micrel.c</code> driver configures DLL delays automatically!</td>
+          </tr>
+          <tr>
+            <td><strong>How A53 &amp; R5F share 1 GB LPDDR4</strong></td>
+            <td><code>sw/build_vitis.py</code> edits both <code>lscript.ld</code> files: A53 gets <code>0x0..0x2FFF_FFFF</code>, R5F gets <code>0x3000_0000..0x3FEF_FFFF</code>.</td>
+            <td>Linux DT adds <code>reserved-memory { rproc_0_reserved@30000000 { no-map; }; }</code> so Linux's page allocator never hands R5F RAM to user apps, and <code>remoteproc</code> boots R5F!</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 6: BOOT & HANDOFF SEQUENCE -->
+  <section id="boot">
+    <h2><span class="badge red">6. Boot Sequence</span> JTAG Bring-Up (<code>sw/boot_jtag.tcl</code>) vs. Standalone <code>BOOT.BIN</code> vs. Linux</h2>
+    <p>Understanding <em>who wakes up whom</em> at power-on explains why JTAG scripts have very strict ordering rules&mdash;and why accessing <code>0x8001_0000</code> before programming the FPGA hangs the entire ARM chip.</p>
+
+    <div class="fig fig-diagram" data-title="Three Ways to Boot ZUBoard 1CG: JTAG Dev (boot_jtag.tcl) vs. SD BOOT.BIN vs. PetaLinux">
+      <svg viewBox="0 0 940 330" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="bB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#38bdf8"/></marker>
+          <marker id="bG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#34d399"/></marker>
+          <marker id="bA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" fill="#fbbf24"/></marker>
+        </defs>
+        <rect x="0" y="0" width="940" height="330" rx="10" fill="#090d14"/>
+
+        <!-- Row 1: JTAG Dev Boot -->
+        <text x="18" y="26" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">MODE A &middot; JTAG DEV BOOT (make boot &rarr; sw/boot_jtag.tcl &middot; SW2 = ON-ON-ON-ON)</text>
+
+        <rect x="18" y="38" width="166" height="68" rx="8" fill="#131c2e" stroke="#38bdf8"/>
+        <text x="101" y="57" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-weight="800" font-family="monospace">1. PSU RESET + INIT</text>
+        <text x="101" y="74" text-anchor="middle" fill="#fff" font-size="10.5" font-family="monospace">rst -system</text>
+        <text x="101" y="90" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-family="monospace">psu_init (DDR, MIO, PLL)</text>
+
+        <line x1="184" y1="72" x2="202" y2="72" stroke="#fbbf24" stroke-width="2" marker-end="url(#bA)"/>
+
+        <rect x="206" y="38" width="174" height="68" rx="8" fill="#21180d" stroke="#fbbf24" stroke-width="2"/>
+        <text x="293" y="57" text-anchor="middle" fill="#fbbf24" font-size="10.5" font-weight="800" font-family="monospace">2. FLASH PL FIRST!</text>
+        <text x="293" y="74" text-anchor="middle" fill="#fff" font-size="10.5" font-family="monospace">fpga -file *.bit</text>
+        <text x="293" y="90" text-anchor="middle" fill="#fde68a" font-size="9.5">Before removing isolation!</text>
+
+        <line x1="380" y1="72" x2="398" y2="72" stroke="#38bdf8" stroke-width="2" marker-end="url(#bB)"/>
+
+        <rect x="402" y="38" width="184" height="68" rx="8" fill="#131c2e" stroke="#38bdf8"/>
+        <text x="494" y="57" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-weight="800" font-family="monospace">3. UNLOCK PS&harr;PL</text>
+        <text x="494" y="74" text-anchor="middle" fill="#fff" font-size="10" font-family="monospace">psu_ps_pl_isolation_removal</text>
+        <text x="494" y="90" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-family="monospace">psu_ps_pl_reset_config</text>
+
+        <line x1="586" y1="72" x2="604" y2="72" stroke="#34d399" stroke-width="2" marker-end="url(#bG)"/>
+
+        <rect x="608" y="38" width="150" height="68" rx="8" fill="#1e1536" stroke="#a78bfa"/>
+        <text x="683" y="57" text-anchor="middle" fill="#c4b5fd" font-size="10.5" font-weight="800" font-family="monospace">4. START R5F #0</text>
+        <text x="683" y="74" text-anchor="middle" fill="#fff" font-size="10" font-family="monospace">dow r5f_realtime.elf</text>
+        <text x="683" y="90" text-anchor="middle" fill="#ddd6fe" font-size="9.5" font-family="monospace">con (0x3000_0000)</text>
+
+        <line x1="758" y1="72" x2="774" y2="72" stroke="#34d399" stroke-width="2" marker-end="url(#bG)"/>
+
+        <rect x="778" y="38" width="146" height="68" rx="8" fill="#0e2620" stroke="#34d399" stroke-width="1.8"/>
+        <text x="851" y="57" text-anchor="middle" fill="#34d399" font-size="10.5" font-weight="800" font-family="monospace">5. START A53 #0</text>
+        <text x="851" y="74" text-anchor="middle" fill="#fff" font-size="10" font-family="monospace">dow a53_net_bridge.elf</text>
+        <text x="851" y="90" text-anchor="middle" fill="#a7f3d0" font-size="9.5" font-family="monospace">con (192.168.1.10)</text>
+
+        <!-- Row 2: SD1 Standalone Bare-Metal BOOT.BIN -->
+        <text x="18" y="138" fill="#a78bfa" font-size="11.5" font-weight="800" font-family="monospace">MODE B &middot; STANDALONE SD1 / QSPI BOOT (BOOT.BIN via bootgen &middot; SW2 = OFF-ON-OFF-ON)</text>
+
+        <rect x="18" y="150" width="166" height="62" rx="8" fill="#181b28" stroke="#64748b"/>
+        <text x="101" y="170" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-weight="800">1. CSU BootROM</text>
+        <text x="101" y="187" text-anchor="middle" fill="#93a4be" font-size="9.6">Reads SW2 mode pins</text>
+        <text x="101" y="202" text-anchor="middle" fill="#93a4be" font-size="9.6">Loads PMUFW + FSBL</text>
+
+        <line x1="184" y1="181" x2="202" y2="181" stroke="#38bdf8" stroke-width="2" marker-end="url(#bB)"/>
+
+        <rect x="206" y="150" width="214" height="62" rx="8" fill="#171632" stroke="#a78bfa"/>
+        <text x="313" y="170" text-anchor="middle" fill="#c4b5fd" font-size="10.5" font-weight="800">2. PMUFW + zynqmp_fsbl.elf</text>
+        <text x="313" y="187" text-anchor="middle" fill="#cbd5e1" font-size="9.6">Runs psu_init.c (from .xsa)</text>
+        <text x="313" y="202" text-anchor="middle" fill="#cbd5e1" font-size="9.6">PCAP loads .bit + unlocks isolation</text>
+
+        <line x1="420" y1="181" x2="438" y2="181" stroke="#34d399" stroke-width="2" marker-end="url(#bG)"/>
+
+        <rect x="442" y="150" width="240" height="62" rx="8" fill="#0e2620" stroke="#34d399"/>
+        <text x="562" y="170" text-anchor="middle" fill="#34d399" font-size="10.5" font-weight="800">3. FSBL Hands Off to Apps</text>
+        <text x="562" y="187" text-anchor="middle" fill="#fff" font-size="10" font-family="monospace">r5f_realtime.elf + a53_net_bridge.elf</text>
+        <text x="562" y="202" text-anchor="middle" fill="#a7f3d0" font-size="9.5">Zero host PC or JTAG required!</text>
+
+        <!-- Row 3: Linux / PetaLinux on A53 -->
+        <text x="18" y="246" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">MODE C &middot; LINUX / PETALINUX ON A53 (Stage 2+ USB SDR / Python on Board)</text>
+
+        <rect x="18" y="258" width="166" height="56" rx="8" fill="#181b28" stroke="#64748b"/>
+        <text x="101" y="278" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-weight="800">1. BootROM + PMUFW</text>
+        <text x="101" y="297" text-anchor="middle" fill="#93a4be" font-size="9.6">+ FSBL (psu_init.c)</text>
+
+        <line x1="184" y1="286" x2="202" y2="286" stroke="#38bdf8" stroke-width="2" marker-end="url(#bB)"/>
+
+        <rect x="206" y="258" width="166" height="56" rx="8" fill="#131c2e" stroke="#38bdf8"/>
+        <text x="289" y="278" text-anchor="middle" fill="#bae6fd" font-size="10.5" font-weight="800">2. ATF (bl31.elf)</text>
+        <text x="289" y="297" text-anchor="middle" fill="#93a4be" font-size="9.6">EL3 SMC &amp; PSCI Power</text>
+
+        <line x1="372" y1="286" x2="390" y2="286" stroke="#38bdf8" stroke-width="2" marker-end="url(#bB)"/>
+
+        <rect x="394" y="258" width="174" height="56" rx="8" fill="#131c2e" stroke="#38bdf8"/>
+        <text x="481" y="278" text-anchor="middle" fill="#bae6fd" font-size="10.5" font-weight="800">3. U-Boot (EL2)</text>
+        <text x="481" y="297" text-anchor="middle" fill="#cbd5e1" font-size="9.6">Loads Image + system.dtb</text>
+
+        <line x1="568" y1="286" x2="586" y2="286" stroke="#34d399" stroke-width="2" marker-end="url(#bG)"/>
+
+        <rect x="590" y="258" width="334" height="56" rx="8" fill="#0d2922" stroke="#34d399" stroke-width="1.8"/>
+        <text x="757" y="278" text-anchor="middle" fill="#34d399" font-size="10.5" font-weight="800">4. Linux Kernel (EL1) + Device Tree (.dtb)</text>
+        <text x="757" y="297" text-anchor="middle" fill="#a7f3d0" font-size="9.6">Probes drivers from .dtb &middot; Optional .bit.bin + .dtbo + R5F remoteproc</text>
+      </svg>
+      <div class="cap">Notice why <code>sw/boot_jtag.tcl</code> replaces BootROM + FSBL during development: <code>xsdb</code> executes <code>psu_init.tcl</code> directly over JTAG instead of compiling FSBL/U-Boot!</div>
+    </div>
+
+    <div class="callout danger">
+      <strong>Why Step 2 (<code>fpga -file</code>) MUST Happen Before Step 3 (<code>psu_ps_pl_isolation_removal</code>):</strong><br/>
+      Until a bitstream is loaded, the PL side of <code>M_AXI_HPM0_LPD</code> has uninitialized/floating handshake lines (<code>AWREADY</code>/<code>ARREADY</code>/<code>RVALID</code>). Zynq UltraScale+ includes hardware <strong>PS&ndash;PL level-shifter &amp; bus isolation gates</strong> controlled via PMU Global registers <code>0xFFD8_0118</code> &amp; <code>0xFFD8_0120</code> (<code>psu_ps_pl_isolation_removal_data</code> in <code>psu_init.tcl</code>). If you remove isolation <em>before</em> programming the PL&mdash;or read <code>0x8001_00EC</code> while PL is blank&mdash;the AXI transaction hangs waiting for an acknowledgment that will never arrive!
+    </div>
+  </section>
+
+  <!-- SECTION 7: SIDE-BY-SIDE COMPARISON TABLE -->
+  <section id="matrix">
+    <h2><span class="badge purple">7. Ownership Matrix</span> What Lives in PS vs. PL vs. Device Tree vs. Firmware?</h2>
+    <p>When debugging an issue, always ask: <em>"Which layer owns this?"</em> Here is the exact map for every major subsystem in <code>zub1cg-dsp-lab</code>:</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Subsystem / Concept</th>
+            <th>PS (ARM Silicon)</th>
+            <th>PL (FPGA Fabric)</th>
+            <th><code>.xsa</code> &amp; Device Tree (<code>.dts</code>)</th>
+            <th>Firmware / Software (<code>sw/</code> &amp; <code>host/</code>)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Cortex-A53 &amp; R5F CPUs</strong></td>
+            <td>Hardened silicon @ 1200 MHz (A53) &amp; 500 MHz (R5F)</td>
+            <td>Not involved</td>
+            <td>Declared in <code>psu_cortexa53_0</code> / <code>psu_cortexr5_0</code> nodes &rarr; Lopper <code>cpulist.yaml</code></td>
+            <td>Runs <code>a53_net_bridge.elf</code> &amp; <code>r5f_realtime.elf</code></td>
+          </tr>
+          <tr>
+            <td><strong>1 GB LPDDR4 Controller</strong></td>
+            <td>Hardened <code>mc @ 0xFD07_0000</code> + PHY</td>
+            <td>Accesses DDR4 via <code>S_AXI_HP0_FPD</code></td>
+            <td><code>psu_init.tcl</code> sets 533 MHz timings; DTS <code>psu_ddr_0</code> gives <code>0x0..0x3FF0_0000</code></td>
+            <td><code>build_vitis.py</code> splits <code>lscript.ld</code> (A53 768M / R5F 255M)</td>
+          </tr>
+          <tr>
+            <td><strong>100 MHz Fabric Clock</strong></td>
+            <td><code>IOPLL / 15</code> inside <code>CRL_APB</code> generates <code>pl_clk0</code></td>
+            <td>Feeds <code>rst_pl_100m</code>, <code>axi_dma_0</code>, <code>dsp_slot_0</code></td>
+            <td><code>pl.dtsi</code>: <code>clocking0</code> (<code>&lt;&amp;zynqmp_clk 71&gt;</code>, 100 MHz)</td>
+            <td><code>TICK_DIV</code> (<code>0x04[31:24]</code>) sets 1 MHz or 1.72&times; Turbo</td>
+          </tr>
+          <tr>
+            <td><strong>MEMS Twin &amp; Control Loops</strong></td>
+            <td>Not involved in 1 MHz ODE math</td>
+            <td><strong>Lives here!</strong> <code>mems_plant_2dof.sv</code> + <code>mems_ctrl_top.sv</code> (53 DSP48E2)</td>
+            <td><code>pl.dtsi</code> exposes wrapper node <code>dsp_slot_0: stage1_bd_wrap@80010000</code></td>
+            <td>Host (<code>gyro_dashboard.py</code>) &amp; R5F tune <code>0x00..0xBC</code> &amp; read <code>0xC0..0xEC</code></td>
+          </tr>
+          <tr>
+            <td><strong>Base Addresses (<code>0x8000_0000</code>, <code>0x8001_0000</code>)</strong></td>
+            <td><code>M_AXI_HPM0_LPD</code> decodes <code>0x8000_0000+</code> out to PL</td>
+            <td><code>smc_ctrl</code> routes M00 (DMA) &amp; M01 (DSP Slot)</td>
+            <td><code>create_bd.tcl</code> &rarr; <code>zub1cg_bd.bda</code> &rarr; <code>pl.dtsi</code> &rarr; <code>xparameters.h</code></td>
+            <td><code>DSP_SLOT_BASEADDR = 0x80010000U</code> in A53 &amp; R5F <code>main.c</code></td>
+          </tr>
+          <tr>
+            <td><strong>AXI-DMA Burst Engine</strong></td>
+            <td>Receives S2MM bursts on <code>S_AXI_HP0_FPD</code></td>
+            <td><strong>Lives here!</strong> <code>axi_dma_0</code> (Simple Mode) + <code>smc_dma</code></td>
+            <td><code>pl.dtsi</code> lists <code>reg</code>, 64b width, IRQs <code>&lt;0 89 4 0 90 4&gt;</code> &rarr; <code>axidma</code> driver</td>
+            <td>A53 invalidates D-Cache + runs <code>XAxiDma_SimpleTransfer()</code></td>
+          </tr>
+          <tr>
+            <td><strong>Gigabit Ethernet (<code>GEM2</code>)</strong></td>
+            <td>Hardened MAC @ <code>0xFF0D_0000</code> (MIO 52&ndash;63 &amp; 76&ndash;77)</td>
+            <td>Not used (pure PS MIO!)</td>
+            <td><code>pcw.dtsi</code> sets <code>phy-mode = "rgmii-id"</code>; <code>system-top.dts</code> aliases <code>ethernet0</code></td>
+            <td>A53 <code>lwip220</code> patched for KSZ9131 OUI <code>0x0022</code> + MMD2 <code>0x4C/4D</code> DLL</td>
+          </tr>
+          <tr>
+            <td><strong>Serial Console (<code>UART0</code>)</strong></td>
+            <td>Hardened UART @ <code>0xFF00_0000</code> (MIO 10&ndash;11)</td>
+            <td>Not used</td>
+            <td><code>system-top.dts</code>: <code>serial0 = &amp;uart0</code>; <code>bsp.yaml</code>: <code>stdout: psu_uart_0</code></td>
+            <td><code>xil_printf()</code> prints over FTDI <code>/dev/ttyUSB1 @ 115200</code></td>
+          </tr>
+          <tr>
+            <td><strong>1 kHz SelfCal &amp; Gauss-Newton</strong></td>
+            <td><strong>Lives on Cortex-R5F #0!</strong> (<code>500 MHz</code>, hard FPU)</td>
+            <td>Hardware actuators in PL (<code>0x14</code>, <code>0xB0..0xBC</code>, <code>CTRL[9,11]</code>)</td>
+            <td><code>psu_cortexr5_0_baremetal.dts</code> gives R5F <code>0x8001_0000</code> &amp; <code>gic_r5</code></td>
+            <td><code>sw/r5f_realtime/src/drg_selfcal_gn.c</code> runs <code>drg_selfcal_step()</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 8: CHEAT SHEET & MENTAL-MODEL CHECKS -->
+  <section id="cheatsheet">
+    <h2><span class="badge green">8. Quick Reference</span> One-Page Cheat Sheet &amp; Mental-Model Checks</h2>
+
+    <div class="cheat-grid">
+      <div class="cheat-box">
+        <h4>File Extensions Decoded</h4>
+        <ul>
+          <li><code>.sv</code> / <code>.v</code> &mdash; SystemVerilog / Verilog-2001 RTL source (PL circuits).</li>
+          <li><code>.xdc</code> &mdash; Vivado physical pins, I/O standards &amp; clock constraints.</li>
+          <li><code>.tcl</code> &mdash; Reproducible Vivado BD/build or XSDB JTAG boot scripts.</li>
+          <li><code>.bit</code> &mdash; Compiled FPGA PL bitstream binary (loaded into fabric).</li>
+          <li><code>.hwh</code> / <code>.bda</code> &mdash; XML hardware handoff &amp; JSON address graph inside <code>.xsa</code>.</li>
+          <li><code>.xsa</code> &mdash; ZIP archive bundling <code>.bit</code> + <code>.hwh</code> + <code>.bda</code> + <code>psu_init</code>.</li>
+          <li><code>.dts</code> / <code>.dtsi</code> &mdash; Human-readable Device Tree source / include.</li>
+          <li><code>.dtb</code> / <code>.dtbo</code> &mdash; Compiled binary Device Tree / runtime PL overlay.</li>
+          <li><code>lscript.ld</code> &mdash; GNU linker script pinning ELF sections to RAM regions.</li>
+          <li><code>.elf</code> / <code>BOOT.BIN</code> &mdash; Compiled ARM executable / SD-card boot bundle.</li>
+        </ul>
+      </div>
+      <div class="cheat-box">
+        <h4>Exact ZUBoard 1CG Commands &amp; Endpoints</h4>
+        <ul>
+          <li><code>make lint &amp;&amp; make sim</code> &mdash; Verilator + cocotb check (~18 s, no board).</li>
+          <li><code>make bit PROJECT=stage1_mems</code> &mdash; Vivado BD &rarr; synth &rarr; <code>.bit</code> + <code>.xsa</code>.</li>
+          <li><code>make sw PROJECT=stage1_mems</code> &mdash; Vitis SDT/Lopper &rarr; A53 + R5F ELFs + fixes.</li>
+          <li><code>make boot</code> &mdash; <code>xsdb sw/boot_jtag.tcl</code> (PSU init &rarr; <code>.bit</code> &rarr; unlock &rarr; R5F &rarr; A53).</li>
+          <li><code>xsdb sw/diag_jtag.tcl</code> &mdash; Dump A53/R5F PC, backtrace, GEM2, PL <code>0xEC</code>.</li>
+          <li><code>xsdb sw/mdio_ksz9131.tcl</code> &mdash; Inspect PHY addr 7 &amp; MMD2 <code>0x4C/4D</code> DLL.</li>
+          <li><strong>Board IP / Port:</strong> <code>192.168.1.10:5000</code> UDP (Host <code>192.168.1.100/24</code>).</li>
+          <li><strong>PL Slot ID:</strong> Stage 0 <code>0x38 = 0x5A550001</code> &middot; Stage 1 v4 <code>0xEC = 0x5A550104</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Mental-Model Self-Check <span class="quiz-score" id="quizScore">0 / 6 Checked</span></h3>
+    <p>Test your intuition on real scenarios from this ZUBoard 1CG codebase:</p>
+
+    <div id="quizContainer"></div>
+  </section>
+</div>
+
+<script src="diagram_zoom.js"></script>
+<script>
+function copyCode(btn) {
+  const pre = btn.closest('.code-box').querySelector('pre');
+  navigator.clipboard.writeText(pre.innerText).then(() => {
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
+  });
+}
+
+/* ============================================================================
+ * 1. Interactive Architecture Tracer
+ * ============================================================================ */
+const TRACES = {
+  overview: {
+    title: "Full Architecture View — Why Split Work Across A53, R5F, and PL?",
+    meta: "A53 (Networking/DMA) · R5F (1 kHz Deterministic Control) · PL (100 MHz Fixed-Point DSP)",
+    body: "<strong>Cortex-A53 #0</strong> owns Gigabit Ethernet + lwIP UDP + bulk AXI-DMA transfers because networking needs large buffers and throughput, not microsecond determinism. <strong>Cortex-R5F #0</strong> runs deterministic 1 kHz closed-loop bring-up and Gauss-Newton tuning from private TCMs and isolated DDR (<code>0x3000_0000</code>). The <strong>PL fabric</strong> solves the stiff 11 kHz ODE at 1 MHz (up to 2.9&times; Turbo) in DSP48E2 hardware.",
+    active: []
+  },
+  regwr: {
+    title: "Trace 1: Host PC UDP Write (CMD_REG_WRITE 0x02) → PL Register 0x8001_0000",
+    meta: "Host Python → KSZ9131 PHY → GEM2 (0xFF0D_0000) → A53 #0 → M_AXI_HPM0_LPD → smc_ctrl → dsp_slot_0",
+    body: "1) <code>host/zuboard_client.py</code> sends UDP <code>[0x02, offset, val]</code> to <code>192.168.1.10:5000</code>.<br/>2) Microchip <code>KSZ9131RNX</code> receives the RGMII Ethernet frame into PS <code>GEM2</code> (<code>0xFF0D_0000</code>) and DMAs it into A53 DDR (<code>0x0000_0000+</code>).<br/>3) <code>udp_recv_cb()</code> in <code>sw/a53_net_bridge/src/main.c</code> executes <code>Xil_Out32(0x80010000U + offset, val)</code>.<br/>4) That single CPU store travels out PS <code>M_AXI_HPM0_LPD</code> (32-bit AXI4-Lite), across the PS&ndash;PL boundary into <code>smc_ctrl</code> M01, and latches into <code>rw_regs[offset/4]</code> inside <code>mems_hil_axis_wrap.sv</code>.",
+    active: ["grp-ext", "blk-a53", "blk-ps-periph", "blk-ps-axi", "blk-smc-ctrl", "blk-slot", "w-host-phy", "w-phy-gem", "w-a53-lpd", "w-a53-hpm0", "w-hpm0-ctrl", "w-ctrl-slot"]
+  },
+  r5f: {
+    title: "Trace 2: Cortex-R5F 1 kHz Deterministic SelfCal & Gauss-Newton Loop",
+    meta: "R5F #0 (500 MHz, ATCM + 0x3000_0000 DDR) → M_AXI_HPM0_LPD → smc_ctrl → dsp_slot_0 (0x8001_0000)",
+    body: "1) Every 1.000 ms (paced by ARM Generic Timer via <code>XTime_GetTime()</code>), <code>sw/r5f_realtime/src/main.c</code> wakes with zero OS preemption.<br/>2) R5F reads <code>0xC0..0xE4</code> (<code>DX/DY/SX/SY</code>, <code>PLL/AGC/CLQ/FTR_ADJ</code>, <code>STATUS</code>) over <code>M_AXI_HPM0_LPD</code>.<br/>3) <code>drg_selfcal_step()</code> runs Fix 1A&ndash;3C + 4&times;4 Levenberg-Marquardt in zero-heap C99, then writes <code>0x14</code> (<code>SX_REF</code> dither), <code>0xB0/0xB4</code> (<code>DRIVE_PHI_TEMPCO</code>), <code>0xB8</code> (Schmitt threshold), and <code>CTRL[11]</code>.",
+    active: ["blk-r5f", "blk-ps-axi", "blk-smc-ctrl", "blk-slot", "w-r5f-ddr", "w-r5f-hpm0", "w-hpm0-ctrl", "w-ctrl-slot"]
+  },
+  dma: {
+    title: "Trace 3: PL Telemetry Burst → AXI4-Stream → AXI-DMA S2MM → LPDDR4 + Cache Invalidate",
+    meta: "dsp_slot_0 m_axis (32b AXIS) → axi_dma_0 S2MM → smc_dma (64b) → S_AXI_HP0_FPD (128b) → LPDDR4 (A53)",
+    body: "1) A53 calls <code>Xil_DCacheInvalidateRange(dma_rx_buf, nbytes)</code> and arms <code>XAxiDma_SimpleTransfer(..., XAXIDMA_DEVICE_TO_DMA)</code>.<br/>2) Each decimated HIL tick, <code>mems_hil_axis_wrap.sv</code> emits 8&times;32-bit words on <code>m_axis</code>, asserting <code>m_axis_tlast</code> on word 7 of the final frame.<br/>3) <code>axi_dma_0</code> packs streams into 64-bit AXI4 bursts through <code>smc_dma</code> into 128-bit <code>S_AXI_HP0_FPD</code> and writes directly to A53's <code>dma_rx_buf</code> in LPDDR4 (and raises GIC IRQ <code>90</code> via <code>xlconcat_irq</code>).<br/>4) A53 invalidates D-Cache again and streams chunks back as UDP <code>0x83</code> packets.",
+    active: ["grp-ext", "blk-a53", "blk-ddrc", "blk-ps-axi", "blk-slot", "blk-dma", "blk-smc-dma", "blk-rst-irq", "w-slot-dma", "w-dma-smcdma", "w-smcdma-hp0", "w-hp0-ddr", "w-ddrc-ram", "w-dma-irq", "w-irq-ps", "w-a53-ddr", "w-phy-gem", "w-host-phy"]
+  },
+  boot: {
+    title: "Trace 4: PMU / CSU Bitstream Programming & PS–PL Isolation Unlock",
+    meta: "FTDI JTAG (ttyUSB0) → CSU/PCAP (.bit) → PMU Global (0xFFD8_0118/0120) → pl_clk0 & pl_resetn0",
+    body: "1) <code>sw/boot_jtag.tcl</code> resets the PSU and runs <code>psu_init.tcl</code> (programming LPDDR4, APLL/IOPLL, MIOs, and 100 MHz <code>pl_clk0</code> dividers).<br/>2) <code>fpga -file zub1cg_bd_wrapper.bit</code> streams the 1.95 MB bitstream into PL configuration SRAM via CSU/JTAG <strong>while PS&ndash;PL AXI isolation is still active</strong>.<br/>3) <code>psu_ps_pl_isolation_removal</code> writes PMU Global registers <code>0xFFD8_0118</code> &amp; <code>0xFFD8_0120</code>, then <code>psu_ps_pl_reset_config</code> de-asserts <code>pl_resetn0</code> into <code>rst_pl_100m</code> so PL AXI slaves wake cleanly.",
+    active: ["grp-ext", "blk-ps-periph", "blk-ps-axi", "blk-rst-irq", "iso-wall", "w-ftdi-ps", "w-clk-rst"]
+  }
+};
+
+const ALL_TRACE_IDS = [
+  "grp-ext","blk-a53","blk-r5f","blk-ps-periph","blk-ddrc","blk-ps-axi","iso-wall",
+  "blk-smc-ctrl","blk-smc-dma","blk-rst-irq","blk-dma","blk-slot",
+  "w-host-phy","w-phy-gem","w-ftdi-ps","w-ddrc-ram","w-a53-lpd","w-a53-ddr","w-r5f-ddr",
+  "w-a53-hpm0","w-r5f-hpm0","w-hp0-ddr","w-hpm0-ctrl","w-ctrl-slot","w-ctrl-dma",
+  "w-slot-dma","w-dma-slot","w-dma-smcdma","w-smcdma-hp0","w-clk-rst","w-dma-irq","w-irq-ps"
+];
+
+function setTrace(key, btn) {
+  document.querySelectorAll('#traceTabs .tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const t = TRACES[key];
+  document.getElementById('tpTitle').textContent = t.title;
+  document.getElementById('tpMeta').textContent = t.meta;
+  document.getElementById('tpBody').innerHTML = t.body;
+
+  const isAll = t.active.length === 0;
+  ALL_TRACE_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (isAll) {
+      el.style.opacity = '1';
+      el.style.filter = '';
+    } else if (t.active.includes(id)) {
+      el.style.opacity = '1';
+      el.style.filter = 'drop-shadow(0 0 6px rgba(56,189,248,0.55))';
+    } else {
+      el.style.opacity = '0.20';
+      el.style.filter = '';
+    }
+  });
+}
+
+/* ============================================================================
+ * 2. Interactive Memory Map & Hex Address Decoder
+ * ============================================================================ */
+const MEM_VIEWS = {
+  soc: [
+    { addr: "0xFFFC_0000 – 0xFFFF_FFFF", name: "PS On-Chip Memory (OCM)", owner: "256 KB · Shared SRAM", detail: "Low-latency 256 KB PS SRAM (<code>psu_ocm_0</code>). Used by BootROM/FSBL during early boot before LPDDR4 is initialized." },
+    { addr: "0xFF00_0000 – 0xFFDF_FFFF", name: "PS LPD Peripherals & System Ctrl", owner: "UART0, GEM2, PMU, CRL", detail: "Fixed PS I/O and control blocks: <code>UART0 @ 0xFF00_0000</code>, <code>I2C1 @ 0xFF03_0000</code>, <code>SPI0 @ 0xFF04_0000</code>, <code>GPIO @ 0xFF0A_0000</code>, <code>GEM2 @ 0xFF0D_0000</code>, <code>QSPI @ 0xFF0F_0000</code>, <code>SDHCI1 @ 0xFF17_0000</code>, <code>CRL_APB @ 0xFF5E_0000</code>, <code>PMU_GLOBAL @ 0xFFD8_0000</code>." },
+    { addr: "0xFD00_0000 – 0xFEFF_FFFF", name: "PS FPD Peripherals, DDRC, USB1 & GIC", owner: "MC, CRF_APB, GIC, DWC3", detail: "Includes <code>GIC_R5 @ 0xF900_0000</code>, <code>GIC_A53 @ 0xF901_0000</code>, DDR Memory Controller <code>MC @ 0xFD07_0000</code>, <code>CRF_APB @ 0xFD1A_0000</code>, <code>USB1 DWC3 @ 0xFE30_0000</code>." },
+    { addr: "0xC000_0000 – 0xDFFF_FFFF", name: "QSPI Linear XIP Flash Aperture", owner: "512 MB · Read-Only Flash", detail: "Memory-mapped window into onboard QSPI NOR flash (<code>psu_qspi_linear_0</code> in <code>lscript.ld</code>)." },
+    { addr: "0x8001_0000 – 0x8001_0FFF", name: "PL Custom DSP Slot (dsp_slot_0)", owner: "4 KB · M_AXI_HPM0_LPD M01", detail: "Stage 0 (<code>stage0_bd_wrap</code>) or Stage 1 v4 (<code>stage1_bd_wrap</code>) AXI4-Lite slave. Defined in <code>hw/scripts/create_bd.tcl:180</code> and <code>DSP_SLOT_BASEADDR</code> in A53/R5F <code>main.c</code>." },
+    { addr: "0x8000_0000 – 0x8000_FFFF", name: "PL AXI-DMA 0 Control Registers", owner: "64 KB · M_AXI_HPM0_LPD M00", detail: "<code>axi_dma_0/S_AXI_LITE</code> (MM2S control/status <code>0x00..0x28</code>, S2MM control/status <code>0x30..0x58</code>). Driven by <code>XAxiDma</code> in <code>sw/a53_net_bridge/src/main.c</code>." },
+    { addr: "0x0000_0000 – 0x3FFF_FFFF", name: "1 GB LPDDR4 External DRAM", owner: "A53 (768M) + R5F (255M) + PMU (1M)", detail: "32-bit LPDDR4 @ 533.33 MHz. Partitioned disjointly by <code>sw/build_vitis.py</code> so A53 and R5F never collide! Switch to the <strong>1 GB LPDDR4 AMP Split</strong> tab for exact boundaries." }
+  ],
+  ddr: [
+    { addr: "0x3FF0_0000 – 0x3FFF_FFFF", name: "PMU Reserved DDR4 Window", owner: "1 MB · psu_pmu_0", detail: "Reserved in <code>pcw.dtsi</code> (<code>microblaze_ddr_reserve_sa = 0x3ff00000</code>) and excluded from A53/R5F linker scripts." },
+    { addr: "0x3000_0000 – 0x3FEF_FFFF", name: "Cortex-R5F #0 Partition (r5f_realtime.elf)", owner: "255 MB · Patched lscript.ld", detail: "Holds R5F <code>.text</code>, <code>.data</code>, <code>.bss</code>, <code>.stack</code>, and static <code>g_selfcal_ctx</code> / <code>g_selfcal_out</code>. Patched in <code>sw/build_vitis.py:224</code> from default <code>0x100000</code> (which caused Bug #01!)." },
+    { addr: "0x0000_0000 – 0x2FFF_FFFF", name: "Cortex-A53 #0 Partition (a53_net_bridge.elf)", owner: "768 MB · Patched lscript.ld", detail: "Holds A53 <code>.text</code>, MMU tables, <code>6.4 MB</code> of <code>lwip220</code> <code>.bss</code> + RX/TX BD rings (<code>0x600280 / 0x610000</code>), and 64-byte aligned <code>dma_rx_buf[16384]</code>." },
+    { addr: "0x0010_0000 – 0x0062_5000", name: "BUG #01 TRAP ZONE (Historical)", owner: "Why Default Vitis Crashed", detail: "Before our <code>build_vitis.py</code> patch, Vitis put R5F at <code>0x0010_0000</code> right inside A53's <code>lwip220</code> buffers (<code>0x0..0x0062_5000</code>). A53 startup zeroed <code>.bss</code> straight over R5F's instructions! Fixed permanently by moving R5F to <code>0x3000_0000</code>." }
+  ],
+  pl: [
+    { addr: "0x8001_00EC (RO)", name: "VERSION_ID", owner: "Stage 1 v4 = 0x5A55_0104", detail: "Magic <code>\"ZU\" (0x5A55)</code> + Stage <code>0x01</code> + Version <code>0x04</code>. First register read by both A53 and R5F to auto-detect Stage 0 vs. Stage 1 bitstream (Stage 0 uses <code>0x38 = 0x5A55_0001</code>)." },
+    { addr: "0x8001_00E4 – 0xE8 (RO)", name: "STATUS & FRAME_CNT", owner: "STATUS[4] = clq_slew_hold", detail: "<code>0xE4</code>: <code>[0]=ready, [1]=step_done, [2]=run, [3]=stream_ovf, [4]=clq_slew_hold</code> (Schmitt CLQ freeze active!). <code>0xE8</code> counts emitted 8-word AXI-Stream frames." },
+    { addr: "0x8001_00C0 – 0xDC (RO)", name: "Demod (DX/DY/SX/SY) & Loop Outputs", owner: "Q2.22 & 40b/Q10.22 RO", detail: "<code>0xC0..0xCC</code>: <code>DX, DY, SX, SY</code> (24-bit Q2.22 sign-extended). <code>0xD0..0xDC</code>: <code>PLL_ADJ</code> (40-bit NCO LSBs), <code>AGC_ADJ</code>, <code>CLQ_ADJ</code>, <code>FTR_ADJ</code> (32-bit Q10.22)." },
+    { addr: "0x8001_00B0 – 0xBC (RW)", name: "Stage 1 v4 SelfCal / Dynamics Regs", owner: "Programmed by R5F / Host", detail: "<code>0xB0</code>: <code>DRIVE_PHI_BASE</code> (Q1.22 rad); <code>0xB4</code>: <code>DRIVE_PHI_FREQCO</code> (k_F slope); <code>0xB8</code>: <code>SLEW_SX_THRESH</code> (default 1200 LSB); <code>0xBC</code>: <code>CLQ_DECOUPLE_K</code> (Q2.14)." },
+    { addr: "0x8001_0054 – 0xA0 (RW)", name: "36-Bit Split Plant Matrices & Rate", owner: "Bug #03 Guarded (0x94/0x98)", detail: "Strang-split plant coefficients in <code>lo</code> (32b) + <code>hi</code> (4b) pairs. <code>0x94/0x98</code> = <code>half_cor_dt</code> (&Omega;_z rotation). Always use <code>set_rate_dps_atomic()</code> across sign changes!" },
+    { addr: "0x8001_0000 – 0x18 (RW)", name: "CTRL, DECIM_LPF, PKT_FRAMES, FTW, Refs", owner: "Core Control Plane", detail: "<code>0x00</code> <code>CTRL</code>: <code>[0]=run,[1..4]=PLL/AGC/CLQ/FTR,[5]=soft_rst,[9]=mode_swap,[10]=raw_host,[11]=clq_slew_freeze</code>. <code>0x04</code>: <code>[31:24]=tick_div</code> (58 = 1.72&times; Turbo). <code>0x08</code>: <code>pkt_frames</code> for DMA <code>TLAST</code>. <code>0x14</code>: <code>SX_REF</code> sine dither." }
+  ],
+  tcm: [
+    { addr: "0xFFE2_0000 – 0xFFE2_FFFF", name: "R5F #0 BTCM (Global System Alias)", owner: "64 KB · A53 / DMA / JTAG View", detail: "System-bus global alias of Cortex-R5F #0's tightly-coupled data SRAM. A53 or XSDB can inspect R5F's BTCM at <code>0xFFE2_0000</code>, while R5F #0 accesses the exact same RAM locally at <code>0x0002_0000</code>!" },
+    { addr: "0xFFE0_0000 – 0xFFE0_FFFF", name: "R5F #0 ATCM (Global System Alias)", owner: "64 KB · A53 / DMA / JTAG View", detail: "System-bus global alias of Cortex-R5F #0's ATCM. Compare <code>psu_cortexa53_0_baremetal.dts</code> (lists <code>0xFFE0_0000</code>) vs. <code>psu_cortexr5_0_baremetal.dts</code> (lists <code>0x0</code> local AND <code>0xFFE0_0000</code>)." },
+    { addr: "0x0002_0000 – 0x0002_FFFF", name: "R5F #0 BTCM (Local CPU View)", owner: "64 KB · Zero-Wait R5F Local", detail: "Declared in <code>r5f_realtime/src/lscript.ld</code> as <code>psu_r5_0_btcm_MEM_0</code>. Zero-wait deterministic SRAM private to R5F #0's local bus." },
+    { addr: "0x0000_0000 – 0x0000_FFFF", name: "R5F #0 ATCM (Local CPU View)", owner: "64 KB · .vectors & .boot", detail: "R5F #0 resets to address <code>0x0000_0000</code>! Wait&mdash;notice why R5F's <code>0x0000_0000</code> does NOT collide with A53's <code>0x0000_0000</code> (LPDDR4): R5F maps <code>0x0..0xFFFF</code> to local <strong>ATCM</strong>, whereas <code>0x3000_0000+</code> goes out AXI to LPDDR4!" }
+  ]
+};
+
+let currentMemView = 'soc';
+function renderMemView() {
+  const rows = MEM_VIEWS[currentMemView];
+  const bar = document.getElementById('memBar');
+  bar.innerHTML = '';
+  rows.forEach((r, idx) => {
+    const div = document.createElement('div');
+    div.className = 'mem-row' + (idx === 0 ? ' sel' : '');
+    div.innerHTML = `<div class="mem-addr">${r.addr}</div><div class="mem-name">${r.name}</div><div class="mem-owner">${r.owner}</div>`;
+    div.onclick = () => {
+      bar.querySelectorAll('.mem-row').forEach(x => x.classList.remove('sel'));
+      div.classList.add('sel');
+      showMemDetail(r);
+    };
+    bar.appendChild(div);
+  });
+  showMemDetail(rows[0]);
+}
+
+function showMemDetail(r) {
+  document.getElementById('memDetail').innerHTML = `
+    <div class="tp-title">${r.name} &nbsp;<span style="color:var(--amber);font-family:monospace;font-size:13px">${r.addr}</span></div>
+    <div class="tp-meta">${r.owner}</div>
+    <div>${r.detail}</div>
+  `;
+}
+
+function setMemView(view, btn) {
+  currentMemView = view;
+  document.querySelectorAll('#memTabs .tab-btn').forEach(b => b.classList.remove('active-g'));
+  btn.classList.add('active-g');
+  renderMemView();
+}
+
+function tryAddr(val) {
+  document.getElementById('hexAddr').value = val;
+  decodeHexAddr();
+}
+
+function decodeHexAddr() {
+  const raw = document.getElementById('hexAddr').value.trim();
+  const clean = raw.replace(/_/g, '');
+  const v = Number(clean);
+  const out = document.getElementById('addrOut');
+  if (!Number.isFinite(v) || v < 0 || v > 0xFFFFFFFF || clean === '') {
+    out.innerHTML = '<div class="tp-title" style="color:var(--amber)">Enter a 32-bit hex address like 0x800100EC or 0xFF0D0034</div>';
+    return;
+  }
+  const hex = '0x' + v.toString(16).toUpperCase().padStart(8, '0');
+  let title = '', meta = '', desc = '';
+
+  if (v >= 0x80010000 && v <= 0x80010FFF) {
+    const off = v - 0x80010000;
+    const offHex = '0x' + off.toString(16).toUpperCase().padStart(2, '0');
+    const regs = {
+      0x00: 'CTRL (run, pll, agc, clq, ftr, soft_rst, mode_swap, raw_host, clq_slew_freeze)',
+      0x04: 'DECIM_LPF ([31:24]=tick_div_cfg, [19:16]=lpf_shift, [15:0]=decim)',
+      0x08: 'PKT_FRAMES (burst frames per AXI-DMA TLAST)',
+      0x0C: 'BASE_FTW (32-bit nominal NCO frequency tuning word)',
+      0x14: 'SX_REF (Q2.22 FTR-setpoint sine dither)',
+      0x38: 'Stage 0 VERSION_ID (0x5A55_0001)',
+      0x94: 'half_cor_dt_lo (32-bit LSB of 36-bit rotation rate — see Bug #03!)',
+      0x98: 'half_cor_dt_hi (bits [3:0] MSB of 36-bit rotation rate)',
+      0xB0: 'DRIVE_PHI_BASE (Q1.22 rad, Stage 1 v4)',
+      0xB4: 'DRIVE_PHI_FREQCO (k_F slope, Stage 1 v4)',
+      0xB8: 'SLEW_SX_THRESH (Q2.22 Schmitt freeze threshold)',
+      0xBC: 'CLQ_DECOUPLE_K (Q2.14 dW*SX decoupling gain)',
+      0xC0: 'DX_RO (Q2.22 Drive In-Phase)',
+      0xC4: 'DY_RO (Q2.22 Drive Quadrature)',
+      0xC8: 'SX_RO (Q2.22 Sense In-Phase)',
+      0xCC: 'SY_RO (Q2.22 Sense Quadrature)',
+      0xD0: 'PLL_ADJ_RO (40-bit NCO LSB delta)',
+      0xDC: 'FTR_ADJ_RO (Q10.22 Gyro Rate Readout)',
+      0xE4: 'STATUS ([4]=clq_slew_hold, [3]=ovf, [2]=run, [1]=step_done, [0]=ready)',
+      0xE8: 'FRAME_CNT (total 8-word frames emitted)',
+      0xEC: 'Stage 1 VERSION_ID (0x5A55_0104)'
+    };
+    title = `${hex} &rarr; PL dsp_slot_0 Register Offset ${offHex}`;
+    meta = 'Bus: PS M_AXI_HPM0_LPD &rarr; smc_ctrl M01 &rarr; stage1_bd_wrap/s_axi (Uncached Device MMIO)';
+    desc = regs[off & ~0x3] ? `Matched register: <code>${regs[off & ~0x3]}</code>.` : 'Inside the 4 KB <code>dsp_slot_0</code> AXI4-Lite window (<code>mems_hil_axis_wrap.sv</code> maps <code>0x00..0xEC</code>).';
+  } else if (v >= 0x80000000 && v <= 0x8000FFFF) {
+    const off = v - 0x80000000;
+    title = `${hex} &rarr; PL axi_dma_0 Control/Status (Offset 0x${off.toString(16).toUpperCase()})`;
+    meta = 'Bus: PS M_AXI_HPM0_LPD &rarr; smc_ctrl M00 &rarr; axi_dma_0/S_AXI_LITE';
+    desc = off >= 0x30 ? 'S2MM (PL &rarr; LPDDR4) register bank (<code>0x30</code> DMACR, <code>0x34</code> DMASR, <code>0x48</code> DA, <code>0x58</code> LENGTH).' : 'MM2S (LPDDR4 &rarr; PL) register bank (<code>0x00</code> DMACR, <code>0x04</code> DMASR, <code>0x18</code> SA, <code>0x28</code> LENGTH).';
+  } else if (v < 0x30000000) {
+    title = `${hex} &rarr; 1 GB LPDDR4 (Cortex-A53 #0 Partition)`;
+    meta = 'Owner: a53_net_bridge.elf (0x0000_0000 .. 0x2FFF_FFFF, 768 MB) · Cacheable WB/WA';
+    desc = (v < 0x10000) ? 'Note: on Cortex-R5F #0, <code>0x0000_0000..0xFFFF</code> hits local <strong>ATCM</strong>, NOT LPDDR4! On A53 &amp; AXI-DMA HP0, this is A53 LPDDR4.' : 'Owned exclusively by Cortex-A53 #0 (code, lwIP buffers, and 64B-aligned <code>dma_rx_buf</code>).';
+  } else if (v >= 0x30000000 && v <= 0x3FEFFFFF) {
+    title = `${hex} &rarr; 1 GB LPDDR4 (Cortex-R5F #0 Partition)`;
+    meta = 'Owner: r5f_realtime.elf (0x3000_0000 .. 0x3FEF_FFFF, 255 MB) · Disjoint from A53';
+    desc = 'Patched by <code>sw/build_vitis.py</code> to prevent Bug #01 collision. Holds R5F code, stack, and <code>g_selfcal_ctx</code>.';
+  } else if (v >= 0x3FF00000 && v <= 0x3FFFFFFF) {
+    title = `${hex} &rarr; PMU Reserved LPDDR4 (Top 1 MB)`;
+    meta = 'Reserved by psu_pmu_0 (pcw.dtsi ddr-reserve-sa = 0x3FF0_0000)';
+    desc = 'Excluded from both A53 and R5F linker scripts.';
+  } else if (v >= 0xFF0D0000 && v <= 0xFF0DFFFF) {
+    const off = v - 0xFF0D0000;
+    title = `${hex} &rarr; PS GEM2 Gigabit Ethernet Controller (Offset 0x${off.toString(16).toUpperCase()})`;
+    meta = 'Hardened PS LPD Peripheral · MIO 52–63 RGMII + MIO 76–77 MDIO → KSZ9131 @ Addr 7';
+    desc = off === 0x34 ? '<code>GEM2 PHY_MAINT</code>! Used in <code>sw/mdio_ksz9131.tcl</code> to read/write Clause 45 MMD2 <code>0x4C/0x4D</code> RGMII DLL registers.' : 'Cadence GEM2 MAC registers (<code>0x108</code> TX_FRAMES, <code>0x158</code> RX_FRAMES, <code>0x190</code> RX_FCS_ERR in <code>diag_jtag.tcl</code>).';
+  } else if (v >= 0xFF000000 && v <= 0xFF00FFFF) {
+    title = `${hex} &rarr; PS UART0 Serial Controller`;
+    meta = 'Hardened PS LPD · MIO 10–11 · 115200 8N1 → FTDI /dev/ttyUSB1';
+    desc = 'Used as <code>stdin/stdout</code> by both A53 &amp; R5F <code>xil_printf()</code> (<code>standalone_stdout: psu_uart_0</code> in <code>bsp.yaml</code>).';
+  } else if (v >= 0xFFD80000 && v <= 0xFFDBFFFF) {
+    title = `${hex} &rarr; PS PMU Global Control Registers`;
+    meta = 'Platform Management Unit (MicroBlaze) · 0xFFD8_0000 .. 0xFFDB_FFFF';
+    desc = (v === 0xFFD80118 || v === 0xFFD80120) ? 'Exact register hit from <code>psu_ps_pl_isolation_removal_data</code>! <code>0xFFD8_0118</code> (<code>REQ_PWRUP_INT_EN</code>) &amp; <code>0xFFD8_0120</code> (<code>REQ_PWRUP_TRIG</code>) power up &amp; un-isolate the PL.' : 'Controls ZynqMP power islands, PL isolation, and error status.';
+  } else if (v >= 0xF9000000 && v <= 0xF907FFFF) {
+    title = `${hex} &rarr; ARM GIC-400 Interrupt Controller (${v < 0xF9010000 ? 'RPU gic_r5' : 'APU gic_a53'})`;
+    meta = v < 0xF9010000 ? 'Cortex-R5F GIC @ 0xF900_0000' : 'Cortex-A53 GIC @ 0xF901_0000';
+    desc = 'Routes SPIs (including PL DMA IRQs 89 &amp; 90, GEM2 IRQ 61, UART0 IRQ 21) to CPU cores.';
+  } else if (v >= 0xFFE00000 && v <= 0xFFE3FFFF) {
+    title = `${hex} &rarr; R5F #0 TCM Global System Alias`;
+    meta = v < 0xFFE20000 ? 'ATCM Global (0xFFE0_0000..0xFFE0_FFFF)' : 'BTCM Global (0xFFE2_0000..0xFFE2_FFFF)';
+    desc = 'Global AXI alias allowing A53 or JTAG to inspect Cortex-R5F #0 tightly coupled SRAM.';
+  } else if (v >= 0xFFFC0000) {
+    title = `${hex} &rarr; PS On-Chip Memory (OCM, 256 KB)`;
+    meta = 'psu_ocm_0 · 0xFFFC_0000 .. 0xFFFF_FFFF';
+    desc = 'Fast internal 256 KB SRAM on the PS interconnect.';
+  } else if (v >= 0xC0000000 && v <= 0xDFFFFFFF) {
+    title = `${hex} &rarr; QSPI Linear XIP Flash Window (512 MB)`;
+    meta = 'psu_qspi_linear_0 · Mapped via QSPI @ 0xFF0F_0000';
+    desc = 'Read-only linear memory aperture onto onboard QSPI NOR flash.';
+  } else {
+    title = `${hex} &rarr; ZynqMP SoC Space`;
+    meta = 'Check system-top.dts / pcw.dtsi for peripheral bounds';
+    desc = 'Valid 32-bit address; see the table rows above for PS LPD (<code>0xFF00_0000+</code>), PS FPD (<code>0xFD00_0000+</code>), PL (<code>0x8000_0000+</code>), and LPDDR4 (<code>0x0000_0000..0x3FFF_FFFF</code>).';
+  }
+  out.innerHTML = `<div class="tp-title">${title}</div><div class="tp-meta">${meta}</div><div>${desc}</div>`;
+}
+
+/* ============================================================================
+ * 3. Inside the .xsa Archive Interactive Explorer
+ * ============================================================================ */
+const XSA_FILES = [
+  { name: "zub1cg_stage1_mems.bit", size: "1,952,251 B", meta: "Type: FULL_BIT · PL Bitstream", desc: "Compiled FPGA configuration bitstream for <code>xczu1cg-sbva484-1-e</code> (11,514 LUTs, 12,101 FFs, 53 DSP48E2, 3 BRAM). Loaded via JTAG (<code>fpga -file</code>) or PCAP during SD/QSPI boot." },
+  { name: "zub1cg_bd.hwh", size: "335,456 B", meta: "Type: HW_HANDOFF XML · Full BD Topology", desc: "XML Hardware Handoff describing every IP instance (<code>zynq_ps</code>, <code>axi_dma_0</code>, <code>dsp_slot_0</code>), port width (<code>M_AXI_HPM0_LPD=32b</code>, <code>S_AXI_HP0_FPD=128b</code>), clock (<code>pl_clk0=100 MHz</code>), and IRQ (<code>89, 90</code>). Input to Vitis SDTGen!" },
+  { name: "zub1cg_bd.bda", size: "11,447 B", meta: "Type: BDA JSON · Address Graph", desc: "Block Design Address JSON graph recording exact master&rarr;slave windows: <code>zynq_ps/M_AXI_HPM0_LPD &rarr; 0x8000_0000 (axi_dma_0) &amp; 0x8001_0000 (dsp_slot_0)</code>, and <code>axi_dma_0 &rarr; HP0_DDR_LOW (0x0..0x7FFF_FFFF)</code>." },
+  { name: "psu_init.tcl", size: "766,092 B", meta: "Type: PS_XMD_INIT · XSDB Boot Init", desc: "Tcl register-write script sourced by <code>sw/boot_jtag.tcl</code>! Programs LPDDR4 @ 533 MHz, APLL/IOPLL, MIO pins (UART0, GEM2, SD1, QSPI), 100 MHz <code>pl_clk0</code>, and defines <code>psu_ps_pl_isolation_removal</code>." },
+  { name: "psu_init.c / .h (+_gpl)", size: "792 KB + 1.48 MB", meta: "Type: PS_FSBL_INIT · Compiled into FSBL", desc: "Exact C equivalent of <code>psu_init.tcl</code>, automatically compiled into <code>zynqmp_fsbl.elf</code> so standalone SD/QSPI <code>BOOT.BIN</code> initializes the PS identically without JTAG." },
+  { name: "xsa.json &amp; sysdef.xml", size: "2,875 B / 1,797 B", meta: "Type: Platform Metadata &amp; Resource Signoff", desc: "Declares board <code>avnet.com:zuboard_1cg:part0:1.0</code>, Vivado <code>2024.2</code>, <code>topModuleName: zub1cg_bd_wrapper</code>, and routed resource summary (<code>LUT=11514 FF=12101 BRAM=3 DSP=53</code>)." },
+  { name: "smc_ctrl/smc_dma .hwh", size: "926 KB + 869 KB", meta: "Type: SCOPED_BD · SmartConnect Internals", desc: "Sub-block hardware handoffs for <code>smc_ctrl</code> (AXI-Lite 1&rarr;2 crossbar) and <code>smc_dma</code> (64b&rarr;128b HP0 width converter &amp; arbiter)." }
+];
+
+function renderXsaList() {
+  const list = document.getElementById('xsaList');
+  list.innerHTML = '';
+  XSA_FILES.forEach((f, idx) => {
+    const div = document.createElement('div');
+    div.className = 'xsa-item' + (idx === 0 ? ' sel' : '');
+    div.innerHTML = `<span class="fn">${f.name}</span><span class="sz">${f.size}</span>`;
+    div.onclick = () => {
+      list.querySelectorAll('.xsa-item').forEach(x => x.classList.remove('sel'));
+      div.classList.add('sel');
+      document.getElementById('xsaTitle').innerHTML = `${f.name} (${f.size})`;
+      document.getElementById('xsaMeta').innerHTML = f.meta;
+      document.getElementById('xsaBody').innerHTML = f.desc;
+    };
+    list.appendChild(div);
+  });
+}
+
+/* ============================================================================
+ * 4. Interactive Device Tree Code Inspector
+ * ============================================================================ */
+const DTS_SNIPPETS = {
+  pl: {
+    hdr: "sw/build/ws_stage1_mems/zub1cg_stage1_mems_plat/hw/sdt/pl.dtsi (Actual File!)",
+    code: `<span class="c-dim">/* Generated directly from zub1cg_stage1_mems.xsa by Vitis 2024.2 SDT */</span>
+amba_pl: amba_pl {
+    ranges;
+    compatible = <span class="c-ok">"simple-bus"</span>;
+    #address-cells = &lt;2&gt;;   <span class="c-dim">// 64-bit base addresses: &lt;hi32 lo32&gt;</span>
+    #size-cells = &lt;2&gt;;      <span class="c-dim">// 64-bit sizes:          &lt;hi32 lo32&gt;</span>
+    firmware-name = <span class="c-hi">"zub1cg_stage1_mems.bit.bin"</span>;
+
+    clocking0: clocking0 {
+        compatible = <span class="c-ok">"xlnx,fclk"</span>;
+        assigned-clocks = &lt;&amp;zynqmp_clk 71&gt;;
+        assigned-clock-rates = &lt;100000000&gt;; <span class="c-dim">// zynq_ps/pl_clk0 = 100 MHz</span>
+    };
+
+    axi_dma_0: dma@80000000 {
+        compatible = <span class="c-ok">"xlnx,axi-dma-7.1"</span>, <span class="c-ok">"xlnx,axi-dma-1.00.a"</span>;
+        reg = &lt;0x0 <span class="c-hi">0x80000000</span> 0x0 <span class="c-hi">0x10000</span>&gt;;
+        interrupt-parent = &lt;&amp;imux&gt;;
+        interrupts = &lt;0 <span class="c-pu">89</span> 4 0 <span class="c-pu">90</span> 4&gt;; <span class="c-dim">// MM2S=SPI89, S2MM=SPI90, high-level</span>
+        clocks = &lt;&amp;zynqmp_clk 71&gt;, &lt;&amp;zynqmp_clk 71&gt;, &lt;&amp;zynqmp_clk 71&gt;;
+        xlnx,include-sg = &lt;0&gt;;       <span class="c-dim">// Simple Register Mode!</span>
+        xlnx,m-axi-s2mm-data-width = &lt;64&gt;;
+        xlnx,s-axis-s2mm-tdata-width = &lt;32&gt;;
+    };
+
+    dsp_slot_0: stage1_bd_wrap@80010000 {
+        compatible = <span class="c-ok">"xlnx,stage1-bd-wrap-1.0"</span>;
+        status = <span class="c-ok">"okay"</span>;
+        reg = &lt;0x0 <span class="c-hi">0x80010000</span> 0x0 <span class="c-hi">0x1000</span>&gt;;  <span class="c-dim">// 4 KB window from create_bd.tcl</span>
+        clocks = &lt;&amp;zynqmp_clk 71&gt;;
+        xlnx,ip-name = <span class="c-ok">"stage1_bd_wrap"</span>;
+    };
+};`,
+    note: "<strong>Read <code>reg = &lt;0x0 0x80010000 0x0 0x1000&gt;;</code> carefully:</strong> Because <code>#address-cells = &lt;2&gt;</code> and <code>#size-cells = &lt;2&gt;</code> on <code>amba_pl</code>, each address and size uses two 32-bit cells (64-bit). That line literally says: base <code>0x00000000_80010000</code>, length <code>0x00000000_00001000</code> (4 KB). Notice <code>interrupts = &lt;0 89 4 0 90 4&gt;</code> means GIC SPI #89 &amp; #90, active-high level-sensitive (<code>4</code>)."
+  },
+  pcw: {
+    hdr: "sw/build/ws_stage1_mems/zub1cg_stage1_mems_plat/hw/sdt/pcw.dtsi (Actual File!)",
+    code: `<span class="c-dim">/* PS peripheral configuration extracted from Avnet ZUBoard 1CG board preset */</span>
+&amp;gem2 {
+    status = <span class="c-ok">"okay"</span>;
+    phy-mode = <span class="c-ok">"rgmii-id"</span>;               <span class="c-dim">// RGMII with internal 2ns PHY delays!</span>
+    xlnx,has-mdio = &lt;50000000&gt;;
+    xlnx,enet-clk-freq-hz = &lt;125000000&gt;; <span class="c-dim">// 125 MHz for 1000BASE-T</span>
+    xlnx,is-cache-coherent = &lt;0&gt;;
+    xlnx,ip-name = <span class="c-ok">"psu_ethernet"</span>;
+    xlnx,name = <span class="c-ok">"psu_ethernet_2"</span>;
+};
+
+&amp;uart0 {
+    status = <span class="c-ok">"okay"</span>;
+    port-number = &lt;0&gt;;
+    xlnx,baudrate = &lt;115200&gt;;
+    xlnx,clock-freq = &lt;100000000&gt;;
+    xlnx,ip-name = <span class="c-ok">"psu_uart"</span>;
+    xlnx,name = <span class="c-ok">"psu_uart_0"</span>;
+};
+
+&amp;mc {
+    status = <span class="c-ok">"okay"</span>;
+    xlnx,ddrc-memory-type = &lt;5&gt;;         <span class="c-dim">// LPDDR4</span>
+    xlnx,ddr-freq = &lt;533333313&gt;;         <span class="c-dim">// 533.33 MHz DDR rate</span>
+    xlnx,has-ecc = &lt;0&gt;;
+};`,
+    note: "<strong>Why <code>&amp;gem2</code> and <code>&amp;uart0</code> use ampersand overrides:</strong> The base chip description <code>zynqmp.dtsi</code> defines <em>all</em> ZynqMP PS blocks (GEM0..3, UART0..1) as <code>status = \"disabled\"</code>. Then <code>pcw.dtsi</code> enables and configures only the peripherals actually wired on the ZUBoard 1CG PCB (<code>gem2 @ 0xff0d0000</code>, <code>uart0 @ 0xff000000</code>, <code>sdhci1</code>, <code>qspi</code>, <code>usb1</code>, <code>i2c1</code>, <code>spi0</code>)."
+  },
+  systop: {
+    hdr: "sw/build/ws_stage1_mems/zub1cg_stage1_mems_plat/hw/sdt/system-top.dts (Actual File!)",
+    code: `/dts-v1/;
+#include <span class="c-ok">"zynqmp.dtsi"</span>
+#include <span class="c-ok">"zynqmp-clk-ccf.dtsi"</span>
+#include <span class="c-ok">"pl.dtsi"</span>
+#include <span class="c-ok">"pcw.dtsi"</span>
+/ {
+    board = <span class="c-ok">"zuboard_1cg"</span>;
+    compatible = <span class="c-ok">"xlnx,zuboard_1cg"</span>;
+    device_id = <span class="c-ok">"xczu1cg"</span>;
+
+    psu_ddr_0_memory: memory@0 {
+        reg = &lt;0x0 <span class="c-hi">0x0</span> 0x0 <span class="c-hi">0x3FF00000</span>&gt;, &lt;0x0 0x3FF00000 0x0 0x100000&gt;;
+    };
+    cpus-a53@0 {
+        /delete-node/ cpu@2;   <span class="c-dim">// XCZU1CG has 2 A53 cores (not 4 like ZU3EG!)</span>
+        /delete-node/ cpu@3;
+    };
+    aliases {
+        serial0 = &amp;uart0;
+        ethernet0 = &amp;gem2;
+    };
+    cpus_a53: cpus-a53@0 {     <span class="c-dim">// 64-bit address-map (#ranges-address-cells = 2)</span>
+        address-map = &lt;0x0 0x80000000 &amp;axi_dma_0  0x0 0x80000000 0x0 0x10000&gt;,
+                      &lt;0x0 0x80010000 &amp;dsp_slot_0 0x0 0x80010000 0x0 0x1000&gt;, ...
+    };
+    cpus_r5_0: cpus-r5@0 {     <span class="c-dim">// 32-bit address-map (#ranges-address-cells = 1)</span>
+        address-map = &lt;0x80000000 &amp;axi_dma_0  0x80000000 0x10000&gt;,
+                      &lt;0x80010000 &amp;dsp_slot_0 0x80010000 0x1000&gt;,
+                      &lt;0x0        &amp;psu_r5_0_atcm 0x0     0x10000&gt;,
+                      &lt;0x20000    &amp;psu_r5_0_btcm 0x20000 0x10000&gt;, ...
+    };
+};`,
+    note: "<strong>Spot the Lopper Magic:</strong> Notice how <code>system-top.dts</code> deletes <code>cpu@2</code> &amp; <code>cpu@3</code> (because <code>XCZU1CG</code> is dual-core A53, unlike quad-core ZU3/ZU7 parts!) and carries separate <code>address-map</code> nodes for <code>cpus_a53</code> (64-bit cells) and <code>cpus_r5_0</code> (32-bit cells + local TCMs). Lopper prunes this into <code>psu_cortexa53_0_baremetal.dts</code> and <code>psu_cortexr5_0_baremetal.dts</code>."
+  },
+  xpar: {
+    hdr: "sw/build/.../psu_cortexa53_0/.../bsp/include/xparameters.h (Generated from SDT)",
+    code: `<span class="c-dim">/* Lopper translated pl.dtsi + pcw.dtsi into C #defines for bare-metal */</span>
+<span class="c-kw">#define</span> XPAR_AXI_DMA_0_COMPATIBLE        <span class="c-ok">"xlnx,axi-dma-7.1"</span>
+<span class="c-kw">#define</span> XPAR_AXI_DMA_0_BASEADDR          <span class="c-hi">0x80000000</span>
+<span class="c-kw">#define</span> XPAR_AXI_DMA_0_HIGHADDR          0x8000ffff
+<span class="c-kw">#define</span> XPAR_FABRIC_AXI_DMA_0_INTR       <span class="c-pu">89</span>
+<span class="c-kw">#define</span> XPAR_FABRIC_AXI_DMA_0_INTR_1     <span class="c-pu">90</span>
+<span class="c-kw">#define</span> XPAR_AXI_DMA_0_INTERRUPT_PARENT  0xf9010000  <span class="c-dim">// 0xf9000000 in R5F xparameters.h!</span>
+
+<span class="c-kw">#define</span> XPAR_DSP_SLOT_0_BASEADDR         <span class="c-hi">0x80010000</span>
+<span class="c-kw">#define</span> XPAR_DSP_SLOT_0_HIGHADDR         0x80010fff
+<span class="c-kw">#define</span> XPAR_STAGE1_BD_WRAP_0_BASEADDR   <span class="c-hi">0x80010000</span>
+
+<span class="c-kw">#define</span> XPAR_XEMACPS_0_BASEADDR          <span class="c-hi">0xff0d0000</span>  <span class="c-dim">// GEM2</span>
+<span class="c-kw">#define</span> XPAR_XEMACPS_0_PHY_MODE          <span class="c-ok">"rgmii-id"</span>
+<span class="c-kw">#define</span> XPAR_XUARTPS_0_BASEADDR          <span class="c-hi">0xff000000</span>  <span class="c-dim">// UART0</span>
+<span class="c-kw">#define</span> XPAR_CPU_CORE_CLOCK_FREQ_HZ      1200000000  <span class="c-dim">// 500000000 in R5F xparameters.h!</span>`,
+    note: "<strong>Compare A53 vs. R5F <code>xparameters.h</code>:</strong> Both share the exact same PL addresses (<code>0x80000000</code>, <code>0x80010000</code>), but Lopper automatically emits <code>INTERRUPT_PARENT = 0xf9010000</code> and <code>CORE_CLOCK = 1.2 GHz</code> for A53, vs. <code>0xf9000000</code> and <code>500 MHz</code> for R5F! And because <code>dsp_slot_0</code> has <code>driver: None</code> in <code>ip_drv_map.yaml</code>, our firmware writes straight to <code>0x80010000U</code>."
+  },
+  linux: {
+    hdr: "How PetaLinux / Linux Uses system-user.dtsi on A53 (Stage 2+ Reference)",
+    code: `<span class="c-dim">/* PetaLinux / Linux Device Tree additions for ZUBoard 1CG Stage 2+ */</span>
+/ {
+    reserved-memory {
+        #address-cells = &lt;2&gt;;
+        #size-cells = &lt;2&gt;;
+        ranges;
+        <span class="c-dim">/* Keep Linux kernel out of Cortex-R5F's 0x3000_0000 RAM! */</span>
+        <span class="c-pu">rproc_0_reserved</span>: rproc@30000000 {
+            no-map;
+            reg = &lt;0x0 <span class="c-hi">0x30000000</span> 0x0 <span class="c-hi">0x0ff00000</span>&gt;;
+        };
+    };
+};
+
+&amp;gem2 {
+    status = <span class="c-ok">"okay"</span>;
+    phy-mode = <span class="c-ok">"rgmii-id"</span>;
+    phy-handle = &lt;&amp;phy0&gt;;
+    mdio {
+        #address-cells = &lt;1&gt;; #size-cells = &lt;0&gt;;
+        phy0: ethernet-phy@7 {
+            reg = &lt;7&gt;;   <span class="c-dim">// Microchip KSZ9131RNX @ MDIO addr 7 (Bug #02!)</span>
+        };
+    };
+};
+
+<span class="c-dim">/* Expose custom PL dsp_slot_0 to Linux user-space via /dev/uio0 */</span>
+&amp;dsp_slot_0 {
+    compatible = <span class="c-ok">"generic-uio"</span>;  <span class="c-dim">// Boot kernel with uio_pdrv_genirq.of_id=generic-uio</span>
+};`,
+    note: "<strong>Why this makes Linux + FPGA click:</strong> Notice how every single bare-metal hack we needed has a 1-to-1 Device Tree counterpart in Linux: <code>lscript.ld</code> DDR partitioning becomes <code>reserved-memory { no-map; }</code>; patching <code>lwip220</code> for KSZ9131 addr 7 becomes <code>ethernet-phy@7</code> + Linux's <code>micrel</code> PHY driver; and direct <code>Xil_In32(0x80010000)</code> becomes <code>compatible = \"generic-uio\"</code> mapped via <code>mmap(/dev/uio0)</code>!"
+  }
+};
+
+function setDtsTab(key, btn) {
+  document.querySelectorAll('#dtsTabs .tab-btn').forEach(b => b.classList.remove('active-a'));
+  btn.classList.add('active-a');
+  const d = DTS_SNIPPETS[key];
+  document.getElementById('dtsHdr').textContent = d.hdr;
+  document.getElementById('dtsPre').innerHTML = d.code;
+  document.getElementById('dtsCallout').innerHTML = d.note;
+}
+
+/* ============================================================================
+ * 5. Mental-Model Check Quiz
+ * ============================================================================ */
+const QUIZ = [
+  {
+    q: "1. You edit <code>hw/scripts/create_bd.tcl</code> to move <code>dsp_slot_0</code> from <code>0x8001_0000</code> to <code>0x8002_0000</code> and run <code>make bit</code>. You forget <code>make sw</code>, then run <code>make boot</code>. What happens when A53 reads <code>DSP_SLOT_BASEADDR</code>?",
+    opts: [
+      "It still works because the FPGA automatically routes AXI addresses by module name.",
+      "A53 reads <code>0x8001_0000</code> (still hardcoded / in stale <code>xparameters.h</code>), which has no PL slave mapped&mdash;causing an AXI bus hang or decode error!",
+      "Device Tree updates <code>xparameters.h</code> dynamically on the ZUBoard at boot time."
+    ],
+    ans: 1,
+    exp: "Correct! In bare-metal Vitis, addresses are baked into ELFs at compile time via <code>xparameters.h</code> and <code>DSP_SLOT_BASEADDR</code>. After changing BD addresses and regenerating <code>.xsa</code>, you MUST update firmware constants and re-run <code>make sw</code>."
+  },
+  {
+    q: "2. Why did <code>sw/boot_jtag.tcl</code> strictly program <code>fpga -file zub1cg_bd_wrapper.bit</code> BEFORE calling <code>psu_ps_pl_isolation_removal</code>?",
+    opts: [
+      "Because removing PS&ndash;PL isolation while PL fabric is blank exposes floating AXI handshake signals to PS, risking an immediate bus lockup on first access.",
+      "Because XSDB cannot transfer files over JTAG after PS&ndash;PL isolation is removed.",
+      "Because Cortex-R5F needs the bitstream loaded into its ATCM before boot."
+    ],
+    ans: 0,
+    exp: "Exact! While PL is unconfigured, its AXI pins are undefined. PMU Global isolation gates (<code>0xFFD8_0118 / 0xFFD8_0120</code>) keep PS safe until the <code>.bit</code> configures the PL circuit and <code>rst_pl_100m</code> holds clean reset."
+  },
+  {
+    q: "3. In <code>sw/a53_net_bridge/src/main.c</code>, <code>dma_rx_buf</code> is <code>aligned(64)</code> and wrapped in <code>Xil_DCacheInvalidateRange()</code> before AND after <code>XAxiDma_SimpleTransfer()</code>. Why?",
+    opts: [
+      "AXI-DMA runs on Cortex-R5F, which shares L1 cache with Cortex-A53.",
+      "<code>S_AXI_HP0_FPD</code> is non-cache-coherent (<code>dma-coherent = 0</code>), so A53's D-Cache can hold stale lines or dirty evictions that hide or overwrite fresh LPDDR4 samples written by PL DMA.",
+      "AXI4-Lite requires 64-byte cache alignment for register reads."
+    ],
+    ans: 1,
+    exp: "Spot on! <code>axi_dma_0</code> writes directly into LPDDR4 via <code>smc_dma &rarr; S_AXI_HP0_FPD</code>, bypassing A53's L1/L2 caches. Invalidating before prevents dirty line writeback during DMA, and invalidating after forces A53 to fetch the fresh DRAM bytes."
+  },
+  {
+    q: "4. Both A53's default <code>lscript.ld</code> and R5F's <code>lscript.ld</code> put code in <code>0x0..0x3FFF_FFFF</code>. Why didn't R5F's <code>.vectors</code> at <code>0x0000_0000</code> collide with A53, while <code>.text</code> at <code>0x0010_0000</code> DID (Bug #01)?",
+    opts: [
+      "R5F has a private 64 KB ATCM mapped at local <code>0x0000_0000</code> (globally <code>0xFFE0_0000</code>), whereas <code>0x0010_0000</code> goes to shared external LPDDR4 right inside A53's lwIP <code>.bss</code>!",
+      "<code>0x0000_0000</code> is inside PL BRAM, which only R5F can access.",
+      "A53 runs at 1200 MHz so its writes happen before R5F reads."
+    ],
+    ans: 0,
+    exp: "Exactly! R5F local <code>0x0..0xFFFF</code> is dedicated ATCM SRAM (global alias <code>0xFFE0_0000</code>). Only addresses targeting <code>psu_ddr_0</code> hit shared LPDDR4&mdash;which is why <code>sw/build_vitis.py</code> moves R5F's <code>psu_ddr_0</code> to <code>0x3000_0000</code>."
+  },
+  {
+    q: "5. Under PetaLinux on Cortex-A53, you flash a new bitstream with an extra PL IP block at <code>0x8002_0000</code>, but you don't update the <code>.dtb</code> or load a <code>.dtbo</code>. What happens?",
+    opts: [
+      "Linux scans all AXI addresses from <code>0x8000_0000</code> to <code>0x8FFF_FFFF</code> at boot to find it.",
+      "The Linux kernel has no idea the IP exists and won't probe any driver or <code>/dev/uio*</code> node for it, because AXI buses have no hardware auto-discovery.",
+      "The <code>.xsa</code> file inside <code>/boot</code> automatically patches the kernel at runtime."
+    ],
+    ans: 1,
+    exp: "Bingo! Unlike PCIe or USB, AXI memory-mapped IP has zero hardware enumeration. Linux relies entirely on the Device Tree (<code>.dtb</code> / <code>.dtbo</code>) to know <code>compatible</code>, <code>reg</code>, <code>clocks</code>, and <code>interrupts</code>."
+  },
+  {
+    q: "6. Why do <code>sw/a53_net_bridge/src/main.c</code> and <code>mems_hil_axis_wrap.sv</code> both care so much about <code>PKT_FRAMES</code> (reg <code>0x08</code>) matching <code>n_words</code> in <code>XAxiDma_SimpleTransfer()</code>?",
+    opts: [
+      "Because AXI4-Stream has no addresses or length headers; AXI-DMA S2MM (Simple Mode) only knows a capture burst is finished when <code>m_axis_tlast</code> pulses on the exact expected word.",
+      "Because <code>0x08</code> configures the RGMII Ethernet MTU on GEM2.",
+      "Because <code>SmartConnect</code> drops packets whose length isn't written to <code>0x08</code>."
+    ],
+    ans: 0,
+    exp: "Correct! In AXI4-Stream, framing is carried solely by <code>TLAST</code>. If <code>m_axis_tlast</code> arrives early or never arrives relative to the S2MM byte count, AXI-DMA halts or raises an error in <code>S2MM_DMASR</code>."
+  }
+];
+
+const answered = new Set();
+function renderQuiz() {
+  const box = document.getElementById('quizContainer');
+  box.innerHTML = '';
+  QUIZ.forEach((item, qi) => {
+    const card = document.createElement('div');
+    card.className = 'quiz-card';
+    card.innerHTML = `<div class="quiz-q">${item.q}</div><div class="quiz-opts" id="qo_${qi}"></div><div class="quiz-exp" id="qe_${qi}">${item.exp}</div>`;
+    const optsEl = card.querySelector(`#qo_${qi}`);
+    item.opts.forEach((opt, oi) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'qopt';
+      btn.innerHTML = opt;
+      btn.onclick = () => {
+        optsEl.querySelectorAll('button.qopt').forEach((b, bi) => {
+          b.classList.remove('correct', 'wrong');
+          if (bi === item.ans) b.classList.add('correct');
+          else if (bi === oi) b.classList.add('wrong');
+        });
+        card.querySelector(`#qe_${qi}`).classList.add('show');
+        if (oi === item.ans) answered.add(qi);
+        document.getElementById('quizScore').textContent = `${answered.size} / ${QUIZ.length} Mastered`;
+      };
+      optsEl.appendChild(btn);
+    });
+    box.appendChild(card);
+  });
+}
+
+/* Init interactive panels */
+renderMemView();
+decodeHexAddr();
+renderXsaList();
+setDtsTab('pl', document.querySelector('#dtsTabs .tab-btn'));
+renderQuiz();
+</script>
+</body>
+</html>

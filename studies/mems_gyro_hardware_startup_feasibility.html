@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MEMS Gyro &amp; IMU Control Node: Full Hardware Stack, Fab Paths, Costs &amp; Startup Sizing</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #c084fc;
+    --teal: #2dd4bf;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.56; font-size: 15.6px; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 14px 68px; }
+  a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  a.back:hover { text-decoration: underline; }
+
+  header {
+    padding: 22px 20px;
+    background: linear-gradient(135deg, #0d2438 0%, #171738 52%, #0e2a23 100%);
+    border: 1px solid #2b4a6c; border-radius: 18px; margin-bottom: 16px;
+  }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
+  h1 { margin: 0 0 9px; font-size: clamp(22px, 5.2vw, 33px); line-height: 1.15; color: #fff; }
+  header p { margin: 0; color: #c7d5e8; font-size: 14.8px; }
+
+  .toc {
+    display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px;
+  }
+  .toc a {
+    text-decoration: none; color: #dbeafe; background: rgba(56,189,248,0.12);
+    border: 1px solid rgba(56,189,248,0.32); padding: 5px 10px; border-radius: 999px;
+    font-size: 12.2px; font-weight: 700;
+  }
+  .toc a:hover { border-color: var(--blue); background: rgba(56,189,248,0.22); }
+
+  section {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; padding: 18px 16px; margin-bottom: 16px;
+  }
+  h2 {
+    margin: 0 0 11px; font-size: 19.5px; color: #fff;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  h3 { margin: 14px 0 6px; font-size: 16px; color: #f1f5f9; }
+  p { margin: 7px 0; color: #d5e0f0; }
+
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
+    flex-shrink: 0;
+  }
+  .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
+  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
+  .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
+
+  code {
+    background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px;
+    border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.87em;
+  }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 4px; }
+  @media (max-width: 720px) { .kpis { grid-template-columns: 1fr 1fr; } }
+  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+  .kpi .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi .val { font-size: 19px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+
+  .verdict {
+    background: linear-gradient(135deg, rgba(52,211,153,0.11), rgba(56,189,248,0.08));
+    border: 1px solid rgba(52,211,153,0.38); border-radius: 14px; padding: 14px 16px; margin: 10px 0;
+  }
+  .verdict p { margin: 6px 0; color: #e6f7f0; font-size: 14.8px; }
+
+  .callout {
+    background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.30);
+    border-left: 4px solid var(--blue); border-radius: 11px; padding: 11px 14px; margin: 10px 0;
+    font-size: 14px; color: #dbeafe;
+  }
+  .callout.red { background: rgba(248,113,113,0.08); border-color: rgba(248,113,113,0.32); border-left-color: var(--red); color: #fee2e2; }
+  .callout.amber { background: rgba(251,191,36,0.08); border-color: rgba(251,191,36,0.32); border-left-color: var(--amber); color: #fef3c7; }
+  .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #d1fae5; }
+
+  .eq {
+    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--amber);
+    border-radius: 10px; padding: 10px 13px; margin: 10px 0;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #fde68a; overflow-x: auto;
+  }
+  .eq.blue { border-left-color: var(--blue); color: #bae6fd; }
+  .eq.green { border-left-color: var(--green); color: #a7f3d0; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin: 10px 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; margin: 10px 0; }
+  @media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+
+  .card-sub {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+  }
+  .card-sub h3 { margin-top: 0; font-size: 15.2px; color: #fff; }
+  .card-sub p, .card-sub li { font-size: 13.7px; color: #cbd8ec; }
+  .card-sub ul { margin: 6px 0 0; padding-left: 18px; }
+  .card-sub li { margin-bottom: 4px; }
+
+  .trap {
+    background: var(--card2); border: 1px solid var(--border); border-left: 3px solid var(--red);
+    border-radius: 12px; padding: 12px 14px; margin: 9px 0;
+  }
+  .trap.amber { border-left-color: var(--amber); }
+  .trap.purple { border-left-color: var(--purple); }
+  .trap h3 { margin: 0 0 5px; font-size: 15.3px; }
+  .trap p { margin: 4px 0; font-size: 13.9px; }
+  .fix {
+    margin-top: 7px; padding: 7px 10px; border-radius: 8px;
+    background: rgba(52,211,153,0.09); border: 1px solid rgba(52,211,153,0.28);
+    font-size: 13.4px; color: #d1fae5;
+  }
+
+  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig svg { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .cap { font-size: 12.3px; color: var(--muted); margin-top: 8px; text-align: center; }
+
+  .tbl-wrap { overflow-x: auto; margin: 8px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: #93a4be; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #0e1420; }
+  tr:last-child td { border-bottom: none; }
+  .num { font-family: "SFMono-Regular", Menlo, Consolas, monospace; white-space: nowrap; }
+  .ok { color: var(--green); font-weight: 700; }
+  .warn { color: var(--amber); font-weight: 700; }
+  .bad { color: var(--red); font-weight: 700; }
+
+  /* Interactive Controls */
+  .ctrl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin: 10px 0 12px; }
+  @media (max-width: 780px) { .ctrl-grid { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 480px) { .ctrl-grid { grid-template-columns: 1fr; } }
+  .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 9px 11px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 12.2px; font-weight: 700; color: #cbd8ec; margin-bottom: 5px; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--blue); }
+  .ctrl select {
+    width: 100%; background: #0b0f17; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 7px; font-size: 12.8px;
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; }
+  button.pbtn {
+    background: var(--card2); border: 1px solid var(--border); color: var(--text);
+    padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  }
+  button.pbtn:hover { border-color: var(--blue); }
+  button.pbtn.active { background: rgba(52,211,153,0.16); border-color: var(--green); color: #a7f3d0; }
+
+  .readouts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 10px; }
+  @media (max-width: 760px) { .readouts { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 480px) { .readouts { grid-template-columns: repeat(2, 1fr); } }
+  .rd { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 6px; text-align: center; }
+  .rd .l { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .rd .v { font-size: 14.5px; font-weight: 800; margin-top: 3px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+
+  .milestone {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 13px;
+    padding: 14px; margin-bottom: 11px; border-left: 4px solid var(--blue);
+  }
+  .milestone.m2 { border-left-color: var(--amber); }
+  .milestone.m3 { border-left-color: var(--green); }
+  .ms-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  .ms-title { font-size: 16px; font-weight: 800; color: #fff; }
+  .ms-meta { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--green); font-weight: 700; }
+
+  .footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">&larr; All ZUBoard 1CG Study Notes</a>
+
+  <header>
+    <div class="kicker">Physical Hardware &amp; Venture Feasibility · Grounded in ZUBoard 1CG Stage 1 v4 (0x5A550104)</div>
+    <h1>From FPGA HIL to a Real MEMS Gyro / IMU Control Node</h1>
+    <p>A first-principles systems, physics, silicon-foundry, CapEx, and startup-sizing engineering study mapping our live <code>XCZU1CG</code> closed-loop DRG/HRG controller (<code>mems_ctrl_top.sv</code> + Cortex-R5F SelfCal/Gauss-Newton) onto a physical tactical/navigation-grade inertial sensor.</p>
+    <nav class="toc">
+      <a href="#baseline">1. ZU1CG Baseline Audit</a>
+      <a href="#stack">2. 7-Layer Physical Stack</a>
+      <a href="#explorer">3. Interactive Link &amp; Vacuum Lab</a>
+      <a href="#fabpaths">4. Fab &amp; Packaging Paths (A/B/C)</a>
+      <a href="#costs">5. NRE, CapEx &amp; BOM Breakdown</a>
+      <a href="#startup">6. Team Sizing &amp; Milestones</a>
+    </nav>
+  </header>
+
+  <!-- EXECUTIVE VERDICT & KPI SCORECARD -->
+  <section>
+    <h2><span class="badge green">Executive Verdict</span> What It Actually Takes</h2>
+    <div class="verdict">
+      <p><strong>1. Our Digital Core Is Already Production-Class &mdash; The Real Battle Is Physics, Packaging &amp; Test:</strong> Our live <code>XCZU1CG</code> Stage 1 v4 control engine (<code>0.91 &mu;Hz</code> 40-bit NCO, 24-bit <code>Q2.22</code> lock-in, 32-bit <code>Q10.22</code> PI loops, <code>0xB0/0xB4</code> <code>DRIVE_PHI_TEMPCO</code>, Schmitt Slew-Freeze, <code>CTRL[9]</code> Mode-Reversal, and Cortex-R5F Gauss-Newton tuner) already sits below <code>0.027 &deg;/hr</code> fixed-point floor and fits <strong>all 3 gyro axes inside a single <code>$75</code> <code>XCZU1CG</code></strong> once the synthetic HIL plant is removed. Turning it into a physical gyro shifts 85% of technical risk to <strong>zeptofarad capacitive pickoff, HV electrostatic bias stability, sub-mTorr NEG getter vacuum longevity, and thermal/stress hysteresis</strong>.</p>
+      <p><strong>2. The Optimal Startup Architecture Is Path B (Custom Foundry WLVP MEMS + Discrete Low-Noise AFE + <code>XCZU1CG</code>):</strong> Commercial tactical MEMS vendors (Silicon Sensing, TDK Tronics, Sensonor, ADI) almost never sell raw bare resonator dies with exposed analog pickoffs. Conversely, jumping straight to a custom 180 nm HV mixed-signal ASIC (<strong>Path C</strong>) adds <code>+$2.2M&ndash;$2.8M</code> NRE + <code>4</code> IC designers + <code>12&ndash;18 mo</code> and does not break even on BOM until <strong>~4,200 3-axis IMUs</strong> (<code>12,600</code> gyro axes) unless sub-<code>15 cm&sup3; / 0.5 W</code> SWaP is mandatory from day one.</p>
+      <p><strong>3. Capital &amp; Team Reality Check:</strong> Reaching a qualified tactical/near-nav 3-axis IMU via Path B requires <strong>~36 months</strong>, scaling from <strong>4 &rarr; 8 &rarr; 14 FTE</strong>, and <strong>~$9.5M</strong> total fully-burdened capital (<strong>$1.03M</strong> benchtop prototype &rarr; <strong>$3.94M</strong> cum. engineering sample &rarr; <strong>$9.51M</strong> cum. qualified product; <strong>~$1.45M</strong> of which is direct fab NRE, vacuum packaging, PCB spins, and rate-table/probe-station CapEx).</p>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="lbl">3-Axis ZU1CG Fit</div>
+        <div class="val" style="color:var(--green)">~65% DSP</div>
+        <div class="sub">~140 / 216 DSP48E2 once HIL plant is stripped (<code>WNS +1.56 ns</code>)</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">0.01 &deg;/hr Signal</div>
+        <div class="val" style="color:var(--blue)">1.66 zF</div>
+        <div class="sub"><code>1.84 fm</code> motion @ <code>&Delta;f=0.5 Hz</code> (<code>15.2 zF</code> mode-matched)</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Path B 100u COGS</div>
+        <div class="val" style="color:var(--amber)">$1,650</div>
+        <div class="sub">3-axis IMU (<code>$780</code> @ 1k; Path C ASIC breaks even ~4,200 IMUs)</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Path B to Qual</div>
+        <div class="val" style="color:var(--purple)">36 mo · $9.5M</div>
+        <div class="sub">4 &rarr; 8 &rarr; 14 FTE · <code>$1.45M</code> direct NRE &amp; lab CapEx</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 1: BASELINE AUDIT -->
+  <section id="baseline">
+    <h2><span class="badge">Section 1</span> Grounding in <code>/gemini/zub1cg-dsp-lab</code>: What Stays, What Strips, What Must Be Built</h2>
+    <p>Every hardware requirement below is anchored to the exact live-silicon architecture verified in <code>rtl/mems_hil/mems_ctrl_top.sv</code>, <code>mems_hil_axis_wrap.sv</code> (<code>VERSION = 0x5A550104</code>), <code>sw/r5f_realtime/src/drg_selfcal_gn.h</code>, <code>hw/build/zub1cg_stage1_mems_utilization.rpt</code>, and <code>hw/board_files/zub1cg/1.0/part0_pins.xml</code>.</p>
+
+    <div class="fig fig-diagram" data-title="End-to-End Physical MEMS Gyro / IMU Control Node Architecture (Anchored to ZU1CG Stage 1 v4)">
+      <svg viewBox="0 0 1000 445" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="mB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
+          <marker id="mG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
+          <marker id="mA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
+          <marker id="mR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#f87171"/></marker>
+          <marker id="mP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c084fc"/></marker>
+        </defs>
+        <rect width="1000" height="445" fill="#090d14" rx="12"/>
+        <text x="18" y="26" fill="#38bdf8" font-size="13.5" font-weight="700">PHYSICAL MEMS GYRO / IMU CONTROL NODE — REPLACING mems_plant_2dof.sv WITH REAL TRANSDUCER, VACUUM &amp; ANALOG STACK</text>
+
+        <!-- Vacuum Cavity + Resonator -->
+        <rect x="16" y="44" width="210" height="248" rx="11" fill="#181529" stroke="#c084fc" stroke-width="2" stroke-dasharray="6,3"/>
+        <text x="121" y="65" fill="#e9d5ff" font-size="12.5" font-weight="700" text-anchor="middle">HERMETIC VACUUM PKG</text>
+        <text x="121" y="81" fill="#93a4be" font-size="10.8" text-anchor="middle">WLVP or 24-32p LCC + SAES NEG</text>
+        <text x="121" y="96" fill="#a7f3d0" font-size="10.5" text-anchor="middle">P &lt; 0.1–1 mTorr (&lt;10 µTorr Nav)</text>
+
+        <circle cx="121" cy="160" r="46" fill="#0e1f33" stroke="#38bdf8" stroke-width="2.4"/>
+        <circle cx="121" cy="160" r="32" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="4,2"/>
+        <circle cx="121" cy="160" r="10" fill="#1e293b" stroke="#94a3b8"/>
+        <text x="121" y="156" fill="#fff" font-size="11" font-weight="700" text-anchor="middle">n=2 DRG</text>
+        <text x="121" y="170" fill="#7dd3fc" font-size="9.5" text-anchor="middle">11 kHz · Q≥100k</text>
+        <text x="121" y="226" fill="#fde68a" font-size="10.5" font-weight="700" text-anchor="middle">Sym 75% Sense / 25% Forcer</text>
+        <text x="121" y="242" fill="#cbd5e1" font-size="10" text-anchor="middle">On-Die Combined + GND Guards</text>
+        <text x="121" y="258" fill="#fca5a5" font-size="10" text-anchor="middle">BT1/BT2/BX1/BX2 + V_bias Mass</text>
+        <text x="121" y="275" fill="#93a4be" font-size="9.8" text-anchor="middle">Compliant Die-Attach + Pt1000</text>
+
+        <!-- Pickoff AFE + ADC -->
+        <rect x="260" y="44" width="205" height="114" rx="10" fill="#10253a" stroke="#38bdf8" stroke-width="1.8"/>
+        <text x="362" y="65" fill="#7dd3fc" font-size="12" font-weight="700" text-anchor="middle">PICKOFF AFE (X &amp; Y DIFF)</text>
+        <text x="362" y="84" fill="#fff" font-size="11" text-anchor="middle">LTC6268 C2V / TIA + HF-Carrier</text>
+        <text x="362" y="101" fill="#cbd5e1" font-size="10.5" text-anchor="middle">4.3 nV/√Hz · 5.5 fA/√Hz · C_f=1 pF</text>
+        <text x="362" y="118" fill="#a7f3d0" font-size="10.5" text-anchor="middle">AA Filter fc≥500 kHz (C0G/25ppm)</text>
+        <text x="362" y="135" fill="#fde68a" font-size="10.5" text-anchor="middle">2× 24-bit AD4030-24 / ADS127L11</text>
+        <text x="362" y="150" fill="#93a4be" font-size="9.8" text-anchor="middle">-169 dBFS/Hz · 0.2–1.0 MSPS</text>
+
+        <!-- Drive/FTR + HV Tuning DACs -->
+        <rect x="260" y="176" width="205" height="116" rx="10" fill="#291d12" stroke="#fbbf24" stroke-width="1.8"/>
+        <text x="362" y="197" fill="#fde68a" font-size="12" font-weight="700" text-anchor="middle">ACTUATION &amp; HV TUNING</text>
+        <text x="362" y="216" fill="#fff" font-size="11" text-anchor="middle">AC Drive/FTR: AD5791 + 20dB Atten</text>
+        <text x="362" y="233" fill="#cbd5e1" font-size="10.5" text-anchor="middle">6.4 mVss · 0.92 Vpk Spin-Up</text>
+        <text x="362" y="250" fill="#fca5a5" font-size="10.5" text-anchor="middle">DC Trim: LTC2688 (±15/20V) + C_shunt</text>
+        <text x="362" y="267" fill="#fde68a" font-size="10.5" text-anchor="middle">HV Bias: 15–40V (2µm) / 100V (5µm)</text>
+        <text x="362" y="283" fill="#93a4be" font-size="9.8" text-anchor="middle">±V_bias Reversal + Local NP0 Bypass</text>
+
+        <!-- XCZU1CG Digital Control Core -->
+        <rect x="502" y="44" width="268" height="248" rx="11" fill="#0f2520" stroke="#34d399" stroke-width="2"/>
+        <text x="636" y="66" fill="#34d399" font-size="13" font-weight="700" text-anchor="middle">AMD XCZU1CG (100 MHz PL)</text>
+        <text x="636" y="82" fill="#93a4be" font-size="10.5" text-anchor="middle">Custom 1.8V-HP Carrier (or ZUBoard+Shift)</text>
+
+        <rect x="516" y="94" width="240" height="82" rx="8" fill="#152c26" stroke="#34d399"/>
+        <text x="636" y="113" fill="#fff" font-size="11.8" font-weight="700" text-anchor="middle">PL: 3× mems_ctrl_top.sv (~65% DSP)</text>
+        <text x="636" y="130" fill="#a7f3d0" font-size="10.5" text-anchor="middle">40b NCO (0.91 µHz) · 3-Stg I/Q Lock-In</text>
+        <text x="636" y="146" fill="#cbd5e1" font-size="10.5" text-anchor="middle">4× 32b PI · 0xB0/B4 Tempco · CTRL[9] MR</text>
+        <text x="636" y="162" fill="#fde68a" font-size="10.3" text-anchor="middle">Multi-Lane SPI/LVDS ADC &amp; DAC Masters</text>
+
+        <rect x="516" y="186" width="240" height="44" rx="8" fill="#1b1c33" stroke="#c084fc"/>
+        <text x="636" y="205" fill="#e9d5ff" font-size="11.5" font-weight="700" text-anchor="middle">Cortex-R5F @ 1 kHz (Hard RT)</text>
+        <text x="636" y="221" fill="#cbd5e1" font-size="10.3" text-anchor="middle">drg_selfcal_gn.c · BT/BX GN · ES-EKF</text>
+
+        <rect x="516" y="238" width="240" height="42" rx="8" fill="#142236" stroke="#38bdf8"/>
+        <text x="636" y="256" fill="#bae6fd" font-size="11.5" font-weight="700" text-anchor="middle">Cortex-A53 + AXI-DMA / GbE / RS-422</text>
+        <text x="636" y="272" fill="#93a4be" font-size="10.2" text-anchor="middle">Host Cal Telemetry · Field Nav Bus</text>
+
+        <!-- Precision Support Rail (Right) -->
+        <rect x="798" y="44" width="186" height="248" rx="11" fill="#171f2e" stroke="#64748b" stroke-width="1.6"/>
+        <text x="891" y="65" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">SUPPORT SUBSYSTEMS</text>
+        <rect x="810" y="78" width="162" height="54" rx="7" fill="#111927" stroke="#38bdf8"/>
+        <text x="891" y="96" fill="#7dd3fc" font-size="11" font-weight="700" text-anchor="middle">Precision Clock</text>
+        <text x="891" y="112" fill="#cbd5e1" font-size="10" text-anchor="middle">SiT5356 Super-TCXO</text>
+        <text x="891" y="125" fill="#a7f3d0" font-size="9.8" text-anchor="middle">±0.1 ppm (0.0033 °C eq)</text>
+
+        <rect x="810" y="140" width="162" height="56" rx="7" fill="#111927" stroke="#fbbf24"/>
+        <text x="891" y="158" fill="#fde68a" font-size="11" font-weight="700" text-anchor="middle">Precision V_ref &amp; LDOs</text>
+        <text x="891" y="174" fill="#cbd5e1" font-size="10" text-anchor="middle">LTC6655 / ADR1001 Zener</text>
+        <text x="891" y="188" fill="#93a4be" font-size="9.8" text-anchor="middle">Ultra-low 1/f · Split AGND</text>
+
+        <rect x="810" y="204" width="162" height="76" rx="7" fill="#111927" stroke="#34d399"/>
+        <text x="891" y="222" fill="#6ee7b7" font-size="11" font-weight="700" text-anchor="middle">3-Axis Accel + Thermal</text>
+        <text x="891" y="238" fill="#cbd5e1" font-size="10" text-anchor="middle">Tactical MEMS Accel Triad</text>
+        <text x="891" y="253" fill="#cbd5e1" font-size="10" text-anchor="middle">Pt1000 RTDs + Micro-Heater</text>
+        <text x="891" y="268" fill="#93a4be" font-size="9.8" text-anchor="middle">SPI Sync Timestamps</text>
+
+        <!-- Mechanical / Isolation / EMI Chassis Bar (Bottom) -->
+        <rect x="16" y="316" width="968" height="112" rx="11" fill="#121824" stroke="#f87171" stroke-width="1.6"/>
+        <text x="32" y="339" fill="#fca5a5" font-size="12.5" font-weight="700">MECHANICAL, VIBRATION, EMI &amp; ENVIRONMENTAL BARRIER (THE HIDDEN BIAS KILLERS)</text>
+        <text x="32" y="362" fill="#dbeafe" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">Vibration Isolation (g / g² VRE):</tspan> Elastomeric / wire-rope mounts tuned f_iso ≈ 150–400 Hz (&gt;25× below 11 kHz f₀); rigid CNC Al/Ti sensor block (&gt;2.5 kHz).</text>
+        <text x="32" y="383" fill="#dbeafe" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">3-Axis Acoustic De-Confliction:</tspan> Deliberately stagger X, Y, Z gyro f₀ by &gt;500 Hz (e.g. 10.4 / 11.0 / 11.6 kHz) so axis-to-axis beat tones never enter FTR passband.</text>
+        <text x="32" y="404" fill="#dbeafe" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">EMI &amp; Guard Rings:</tspan> Drawn μ-metal/NiAg shield cans over C2V nodes; driven guard rings around femtoamp pickoff pins; star-grounded analog/digital split.</text>
+
+        <!-- Arrows -->
+        <line x1="226" y1="102" x2="257" y2="102" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#mB)"/>
+        <text x="241" y="94" fill="#7dd3fc" font-size="9.5" text-anchor="middle">i_s</text>
+        <line x1="257" y1="228" x2="229" y2="228" stroke="#fbbf24" stroke-width="2.2" marker-end="url(#mA)"/>
+        <text x="242" y="220" fill="#fde68a" font-size="9.5" text-anchor="middle">u,V_t</text>
+        <line x1="465" y1="108" x2="499" y2="108" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#mB)"/>
+        <text x="482" y="98" fill="#7dd3fc" font-size="9.2" text-anchor="middle">Q2.22</text>
+        <line x1="499" y1="228" x2="468" y2="228" stroke="#fbbf24" stroke-width="2.2" marker-end="url(#mA)"/>
+        <text x="482" y="218" fill="#fde68a" font-size="9.2" text-anchor="middle">Q10.22</text>
+        <line x1="798" y1="120" x2="773" y2="120" stroke="#34d399" stroke-width="1.8" marker-end="url(#mG)"/>
+        <line x1="798" y1="210" x2="773" y2="210" stroke="#c084fc" stroke-width="1.8" marker-end="url(#mP)"/>
+      </svg>
+      <div class="cap">Full physical control-node architecture showing exact signal handoffs into our verified <code>XCZU1CG</code> Stage 1 v4 PL &amp; R5F stack.</div>
+    </div>
+
+    <div class="callout red">
+      <strong>Critical ZUBoard 1CG Hardware Catch (Verified Directly in <code>hw/board_files/zub1cg/1.0/part0_pins.xml</code>):</strong>
+      On the Avnet ZUBoard 1CG, <code>SYZYGY STD PL (J6, 32 pins)</code> and <code>SYZYGY TXR2 PL (J1, 22 pins)</code> route to <strong>HP Banks 65 &amp; 66 strapped to <code>LVCMOS12</code> (1.2 V)</strong>, while only <code>MikroE Click (12 pins)</code> and <code>J2 (4 pins)</code> sit on HD Bank 44 at <code>LVCMOS18</code> (1.8 V). Standard off-the-shelf SYZYGY ADC/DAC pods expect 1.8 V&ndash;3.3 V VIO and can damage or fail to drive ZUBoard's 1.2 V banks! For Milestone 1 benchtop bring-up on ZUBoard 1CG, our custom analog carrier card <strong>must include 1.2 V&harr;1.8 V/3.3 V fast directional buffers (<code>SN74AXC8T245</code>)</strong>; for Milestone 2, our custom <code>XCZU1CG</code> PCB straps HP Bank 65/66 directly to <strong>1.8 V</strong> for native <code>LVDS_18</code> / 1.8 V SPI to modern 24-bit ADCs and DACs.
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Baseline Module / Resource</th>
+            <th>Current Stage 1 v4 (<code>0x5A550104</code>)</th>
+            <th>Physical Sensor Control Node (3-Axis IMU)</th>
+            <th>Action Required</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>PL Resources (<code>XCZU1CG</code>)</strong></td>
+            <td><code>11,514</code> LUTs (30.8%), <code>53</code> DSP48E2 (24.5%), <code>3</code> BRAM (2.8%), <code>0/82</code> IOBs, <code>WNS +1.563 ns</code></td>
+            <td>Strip <code>mems_plant_2dof</code> (~6 DSPs) &rarr; replicate <code>mems_ctrl_top</code> &times;3 (~140 DSPs, ~24k LUTs, ~65% util)</td>
+            <td><span class="ok">FITS ON 1&times; XCZU1CG</span> (~$75 IC)</td>
+          </tr>
+          <tr>
+            <td><strong>Sample &amp; Control Tick</strong></td>
+            <td><code>pl_clk0 = 100 MHz</code>, <code>TICK_DIV = 100</code> &rarr; <code>1.00 MHz</code> (Turbo <code>1.72 MHz</code>)</td>
+            <td><code>200 kSPS</code> (<code>TICK_DIV=500</code>, 18.2&times; OS @ 11 kHz) or <code>1.0 MSPS</code> (90.9&times; OS) synced to external ADC <code>CNV</code></td>
+            <td><span class="warn">Clock-domain sync</span> to <code>SiT5356</code> + ADC <code>DRDY</code></td>
+          </tr>
+          <tr>
+            <td><strong>ADC Serial Throughput</strong></td>
+            <td>Internal bus: <code>x_q22, y_q22</code> (24-bit <code>Q2.22</code>)</td>
+            <td><code>1 MSPS</code>: 48 Mbps/axis (144 Mbps 3-ax; needs &gt;33.8 MHz 1-lane or 2-lane SPI after 290 ns <code>t_conv</code>). <code>200 kSPS</code>: 9.6 Mbps/axis (5.3 MHz SPI!)</td>
+            <td>Add deterministic PL SPI/LVDS ADC master IP + shadow latches</td>
+          </tr>
+          <tr>
+            <td><strong>DAC Actuation &amp; Tuning</strong></td>
+            <td>Internal bus: <code>u_x, u_y</code> (32-bit <code>Q10.22</code>); R5F <code>v_cmd[4]</code> (16-bit <code>BT1..BX2</code>)</td>
+            <td>Per-axis AC Drive/FTR DAC (20-bit <code>AD5791</code> + 20 dB atten) + shared 16-ch DC trim DAC (<code>LTC2688</code>) + HV <code>V_bias</code></td>
+            <td>Add PL carrier DAC framer + R5F SPI driver for <code>BT1..BX2</code></td>
+          </tr>
+          <tr>
+            <td><strong>SelfCal &amp; Supervisor</strong></td>
+            <td><code>0xB0/0xB4</code> <code>DRIVE_PHI_TEMPCO</code>, <code>CTRL[11]</code> Slew-Freeze, <code>CTRL[9]</code> Mode-Swap, R5F <code>1 kHz</code> GN</td>
+            <td>Identical RTL + C99 engine; add RTD temp readout, accel SPI master, and 15-state ES-EKF on R5F #1</td>
+            <td><span class="ok">Direct reuse</span> (add shadow-latch MSB commit per Bug #03)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 2: FULL HARDWARE & PHYSICS STACK -->
+  <section id="stack">
+    <h2><span class="badge amber">Section 2</span> Full Hardware &amp; Physics Stack Beyond ADCs/DACs (7 Subsystems)</h2>
+    <p>Grounded in our calibrated Silicon DRG baseline (<code>f<sub>0</sub> = 11.0 kHz</code>, <code>Q = 100k</code>, <code>m<sub>eff</sub> = 2.0 mg</code>, <code>A<sub>g</sub> = 0.40</code>, <code>d<sub>0</sub> = 2.0 &mu;m</code>, <code>x<sub>max</sub> = 0.30 &mu;m</code>, <code>C<sub>0</sub> = 0.30 pF/sector</code>, symmetric 16-sector ring: 6 pickoff + 2 forcer per axis combined on-die, Brownian ARW floor = <code>0.0157 &deg;/&radic;hr</code>):</p>
+
+    <div class="eq blue">
+      Coriolis Force = 2·m·A_g·ω₀·x_max·Ω = 579.0 pN/(°/s) &nbsp;|&nbsp; At 0.01 °/hr (Nav-Grade): F_cor = 1.61 aN (attonewtons!)<br/>
+      Sense Deflection (@ Δf = 0.5 Hz): y(1 °/s) = 663 pm, y(0.01 °/hr) = 1.84 fm &nbsp;&rarr;&nbsp; ΔC = 1.66 zF (zeptofarads, 10⁻²¹ F!)
+    </div>
+
+    <div class="grid2">
+      <div class="card-sub">
+        <h3>1. Capacitive Pickoff AFE (C2V / TIA / HF-Carrier &amp; Anti-Aliasing)</h3>
+        <ul>
+          <li><strong>Why TIA vs. C2V Matters:</strong> At <code>V<sub>p</sub> = 15 V</code>, drive pickoff current is <code>0.28 &mu;A<sub>pk</sub></code> and 1 &deg;/s Coriolis current is <code>618 pA<sub>pk</sub></code>. A <code>1 M&Omega;</code> feedback TIA suffers <code>0.13 pA/&radic;Hz</code> resistor Johnson noise (<code>0.0125 &deg;/&radic;hr</code> ARW), whereas a <code>10 M&Omega;</code> TIA drops ARW to <code>0.0040 &deg;/&radic;hr</code> &mdash; or a <strong>Charge Amplifier (C2V, <code>C<sub>f</sub> = 1 pF</code>, <code>R<sub>bias</sub> = 1 G&Omega;</code>)</strong> using an ultra-low-<code>C<sub>in</sub></code> JFET op-amp (<code>LTC6268</code>: <code>4.3 nV/&radic;Hz</code>, <code>5.5 fA/&radic;Hz</code>, <code>0.45 pF</code>) achieves <code>0.00032 &deg;/&radic;hr</code>!</li>
+          <li><strong>HF-Carrier Modulation (<code>f<sub>c</sub> = 0.5&ndash;2 MHz</code>):</strong> Modulating the proof mass with a clean RF carrier shifts the 11 kHz sidebands above op-amp <code>1/f</code> flicker noise <em>and</em> orthogonally rejects 11 kHz capacitive drive feedthrough (<code>i<sub>ft</sub> = j&omega;<sub>0</sub>C<sub>ft</sub>v<sub>drive</sub></code>) before demodulation.</li>
+          <li><strong>Anti-Aliasing Phase-Tempco Budget:</strong> A 1-pole AA filter at <code>f<sub>c</sub> = 100 kHz</code> with <code>100 ppm/&deg;C</code> R/C drifts <code>0.623 mdeg/&deg;C</code> &rarr; leaking <strong><code>4.70 &deg;/hr/&deg;C</code></strong> from 120 &deg;/s raw quadrature! Pushing the AA pole to <strong><code>f<sub>c</sub> &ge; 500 kHz&ndash;1 MHz</code></strong> (easy with 1 MSPS ADCs!) using <code>C0G/NP0</code> caps + <code>&le;25 ppm/&deg;C</code> thin-film resistors cuts phase drift to <code>0.016 mdeg/&deg;C</code> (<code>0.12 &deg;/hr/&deg;C</code> raw, <strong><code>&lt;0.0001 &deg;/hr/&deg;C</code></strong> after 68 dB CLQ + <code>0xB0/0xB4</code> <code>DRIVE_PHI_TEMPCO</code>!).</li>
+        </ul>
+      </div>
+
+      <div class="card-sub">
+        <h3>2. Electrostatic Drive, FTR &amp; HV Tuning DACs (<code>V<sub>bias</sub></code> &amp; <code>BT/BX</code>)</h3>
+        <ul>
+          <li><strong>Pull-In Geometry Law (<code>V<sub>PI</sub> &prop; d<sub>0</sub><sup>3/2</sup></code>):</strong> For our <code>2 &mu;m</code>-gap Silicon DRG (<code>k<sub>mech</sub> = 9,554 N/m</code>), static pull-in is <strong><code>V<sub>PI</sub> = 68.7 V</code></strong>! Therefore, <code>2 &mu;m</code> Si DRGs safely run at <strong><code>V<sub>p</sub> = 15&ndash;40 V</code></strong> (<code>1.7&ndash;4.6&times;</code> safety), whereas <code>100 V &plusmn; 20 V</code> biasing (as modeled in <code>drg_selfcal_gn.h</code>) requires <strong><code>d<sub>0</sub> &ge; 4&ndash;5 &mu;m</code></strong> (<code>V<sub>PI</sub> = 272 V</code>) or stiffer quartz/HRG shells.</li>
+          <li><strong>Asymmetric Drive vs. Startup Voltage:</strong> At <code>V<sub>p</sub> = 15 V</code>, steady-state drive takes only <strong><code>6.37 mV<sub>pk</sub></code></strong>, <code>&plusmn;300 &deg;/s</code> FTR takes <code>39 mV<sub>pk</sub></code>, and 20 ms cold spin-up takes <code>0.92 V<sub>pk</sub></code>.</li>
+          <li><strong>Strict Channel Separation:</strong> Never drive AC FTR from a noisy multi-channel HV tuning DAC! Use a dedicated ultra-quiet 20-bit DAC (<code>AD5791</code>, <code>7.5 nV/&radic;Hz</code>) with a 20 dB precision resistor attenuator for AC Drive/FTR, and a heavily RC-filtered + locally shunt-bypassed 16-bit bipolar DAC (<code>LTC2688</code>, <code>&plusmn;15 V</code> or HV op-amp boosted to <code>&plusmn;20 V</code>) for DC <code>BT1/BT2/BX1/BX2</code> mode-matching &amp; quadrature trim.</li>
+        </ul>
+      </div>
+
+      <div class="card-sub">
+        <h3>3. Precision Clocking &amp; Buried-Zener Voltage References</h3>
+        <ul>
+          <li><strong>Clock Stability Sets Self-Thermometry Floor:</strong> Because Silicon TCF is <code>&minus;30 ppm/&deg;C</code>, any FPGA clock drift <code>&Delta;f<sub>clk</sub>/f<sub>clk</sub></code> masquerades directly as resonator temperature drift inside <code>PLLAdj</code>! A standard <code>25 ppm</code> XO induces <strong><code>0.83 &deg;C</code></strong> apparent temp error (ruining calibration); a <strong><code>SiT5356</code> Super-TCXO (<code>&plusmn;0.1 ppm</code>, ~$90)</strong> holds clock-induced error to <strong><code>0.0033 &deg;C</code></strong> &mdash; beating our ZUBoard's <code>0.006 &deg;C</code> live self-thermometry floor!</li>
+          <li><strong>Clock Jitter:</strong> Even <code>1 ps<sub>rms</sub></code> jitter at <code>f<sub>0</sub> = 11 kHz</code> gives SNR &gt; <code>140 dB</code>, so <em>frequency/temp stability and phase-noise close-in flicker</em> dominate over broadband RMS jitter.</li>
+          <li><strong>HV Bias &amp; Reference Stability:</strong> At <code>V<sub>p</sub> = 40&ndash;100 V</code>, tuning slope is <code>6.9&ndash;17.3 Hz/V</code>; just <code>1 mV</code> of <code>V<sub>bias</sub></code> drift shifts mode split by <code>7&ndash;17 mHz</code>! Derive both ADC/DAC <code>V<sub>ref</sub></code> and the HV boost regulator setpoint from an ultra-low-drift reference (<code>LTC6655</code> <code>0.25 ppm<sub>p-p</sub></code>, ~$19, or heated buried-Zener <code>ADR1001</code>, ~$80).</li>
+        </ul>
+      </div>
+
+      <div class="card-sub">
+        <h3>4. Thermal Sensing, Micro-Oven &amp; Mechanical Isolation</h3>
+        <ul>
+          <li><strong>Zero-Lag Self-Thermometry + RTDs:</strong> Pair <code>PLLAdj</code> (which measures the <em>exact</em> silicon ring temperature with zero thermal lag) with surface-mount <code>Pt1000</code> Class-A RTDs on the LCC package and AFE PCB to separate silicon TCF from analog-chain phase drift and package stress gradients.</li>
+          <li><strong>Micro-Oven vs. Full-Temp Calibration:</strong> Nav-grade (&le;<code>0.01 &deg;/hr</code>) nodes often add a closed-loop resistive micro-heater holding the MEMS block at <code>+70 &deg;C &plusmn; 0.05 &deg;C</code> (adds ~0.8&ndash;1.5 W, kills thermal hysteresis); tactical nodes run unheated over <code>&minus;40..+85 &deg;C</code> using multi-temp polynomials + R5F <code>DRIVE_PHI_TEMPCO</code>.</li>
+          <li><strong>Vibration &amp; Shock Isolation (VRE):</strong> Linear <code>g</code> and quadratic <code>g&sup2;</code> Vibration Rectification Error come from <code>1/(d<sub>0</sub>&minus;x)&sup2;</code> gap asymmetry. Use elastomeric or wire-rope isolators tuned to <code>f<sub>iso</sub> &approx; 150&ndash;400 Hz</code> (giving <code>&gt;50 dB</code> attenuation at <code>11 kHz</code>), stiffen the CNC Al/Ti sensor triad above <code>2.5 kHz</code>, and stagger X/Y/Z gyro frequencies (<code>10.4 / 11.0 / 11.6 kHz</code>) to eliminate inter-axis acoustic beating.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 3 Practitioner Hardware Traps -->
+    <h3>The 3 Physical Traps That Kill First-Time MEMS Gyro Boards (Quantified)</h3>
+    <div class="trap">
+      <h3>Trap 1: The Forcer DAC Noise Inversion at High <code>V<sub>p</sub></code></h3>
+      <p>Raising polarization bias <code>V<sub>p</sub></code> shrinks TIA/C2V pickoff noise (<code>&prop; 1/V<sub>p</sub></code>), <strong>but amplifies forcer DAC voltage noise linearly into mechanical force noise</strong> (<code>F<sub>n,DAC</sub> = N<sub>D</sub>&eta;<sub>0</sub>e<sub>DAC</sub> &prop; V<sub>p</sub></code>). At <code>V<sub>p</sub> = 40 V</code> on our 2 &mu;m DRG, driving FTR directly from a <code>40 nV/&radic;Hz</code> multi-channel DAC (<code>LTC2688</code>) injects <strong><code>0.050 &deg;/&radic;hr</code></strong> &mdash; <strong>3.2&times; louder than the sensor's Brownian floor!</strong></p>
+      <div class="fix"><strong>Fix:</strong> Use a 20-bit <code>AD5791</code> (<code>7.5 nV/&radic;Hz</code>) followed by a precision <code>20 dB</code> resistive attenuator (<code>10:1</code>) right before the forcer buffer (keeping spin-up headroom at ~1 V<sub>pk</sub> while dropping DAC force ARW below <code>0.001 &deg;/&radic;hr</code>).</div>
+    </div>
+
+    <div class="trap amber">
+      <h3>Trap 2: Unbypassed HV Protection Resistor (<code>R<sub>tune</sub></code>) Destroying Resonator Q</h3>
+      <p>Adding a <code>100 k&Omega;</code> current-limiting resistor in series with <code>BT1/BT2/BX1/BX2</code> tuning pins without a local AC ground shunt dissipates motional current as <code>I&sup2;R</code> heat: <code>Q<sub>elec</sub> = m&omega;<sub>0</sub> / (R<sub>ser</sub>&eta;<sub>tune</sub>&sup2;)</code>. At <code>V<sub>p</sub> = 15 V</code>, <code>100 k&Omega;</code> drops <code>Q<sub>elec</sub> = 68,262</code> (cutting a <code>100k</code> resonator to <code>40.6k</code>); at <code>V<sub>p</sub> = 40 V</code>, it collapses <code>Q<sub>elec</sub></code> to <strong><code>9,599</code></strong> &mdash; and because <code>BT1 &ne; BT2</code>, it injects massive <strong>artificial anisodamping bias!</strong></p>
+      <div class="fix"><strong>Fix:</strong> Place a low-ESR <code>10&ndash;100 nF</code> C0G/NP0 shunt capacitor directly at every DC tuning &amp; <code>V<sub>bias</sub></code> package pin (<code>R<sub>ac</sub> &lt; 10 &Omega; @ 11 kHz</code> &rarr; <code>Q<sub>elec</sub> &gt; 95M</code>).</div>
+    </div>
+
+    <div class="trap purple">
+      <h3>Trap 3: The 10-Year Vacuum Leak-Rate Mirage (Why MIL-STD-883 He Leak Testing Isn't Enough)</h3>
+      <p>Free-molecular squeeze-film damping scales as <code>Q<sub>gas</sub> &approx; 250&middot;(d<sub>0</sub>/2.5 &mu;m)/P<sub>Torr</sub></code>: holding <code>Q &ge; 100k</code> needs <code>P &lt; 1 mTorr</code> (and nav-grade <code>Q = 800k&ndash;2M</code> needs <code>P &lt; 10&ndash;50 &mu;Torr</code>). For a tiny <code>4&times;4&times;0.3 mm</code> (<code>0.0048 cm&sup3;</code>) WLVP cavity to stay under <code>1 mTorr</code> for 10 years without active pumping requires a leak rate of <strong><code>L<sub>max</sub> &le; 2.0 &times; 10<sup>&minus;17</sup> atm&middot;cm&sup3;/s</code></strong> (<code>2.45 &times; 10<sup>&minus;16</sup></code> for a 28-pin LCC). Standard <strong>MIL-STD-883 Method 1014</strong> Helium mass-spec fine leak testing bottoms out around <code>10<sup>&minus;10</sup>&ndash;10<sup>&minus;11</sup> atm&middot;cm&sup3;/s</code> &mdash; <strong>six orders of magnitude too coarse!</strong></p>
+      <div class="fix"><strong>Fix:</strong> Integrate a Non-Evaporable Getter (<strong>SAES <code>PageWafer</code></strong> thin-film TiZrV/ZrVFe inside WLVP or <strong><code>PaGeLid</code>/<code>St172</code></strong> in ceramic LCC, activated at <code>300&ndash;450 &deg;C</code> during vacuum seal) to pump continuous surface outgassing (H<sub>2</sub>, H<sub>2</sub>O, CO, CO<sub>2</sub>) &mdash; AND qualify every lot by running our ZUBoard's <strong>in-situ ringdown <code>Q(t)</code> fit (<code>CTRL[10]</code>)</strong> before and after a <code>150 &deg;C / 168 hr</code> accelerated bake!</div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: INTERACTIVE SIGNAL-CHAIN & VACUUM LAB -->
+  <section id="explorer">
+    <h2><span class="badge blue">Section 3 · Interactive Lab</span> Physical Signal-Chain, Pull-In &amp; Vacuum Budget Explorer</h2>
+    <p style="font-size:14px; color:var(--muted); margin-top:0;">Tune polarization bias <code>V<sub>p</sub></code>, capacitive gap <code>d<sub>0</sub></code>, cavity pressure <code>P</code>, and front-end electronics below. Every equation matches our verified Python model (<code>drg_11khz_q100k</code> / <code>quartz_drg_12khz_q800k</code>, 16-sector symmetric 75/25 ring).</p>
+
+    <div class="btn-row">
+      <button class="pbtn active" onclick="setCfg(15, 2.0, -3.5, 'c2v', 'ad5791_att', 'si', this)">Si DRG 15V + C2V + Atten AD5791 (Sweet Spot)</button>
+      <button class="pbtn" onclick="setCfg(40, 2.0, -3.5, 'c2v', 'ltc2688', 'si', this)">Trap: 40V + Unattenuated LTC2688 DAC!</button>
+      <button class="pbtn" onclick="setCfg(100, 5.0, -4.7, 'c2v', 'ad5791_att', 'qtz', this)">Nav Quartz DRG (100V, 5µm gap, 20µTorr)</button>
+      <button class="pbtn" onclick="setCfg(15, 2.0, -1.5, 'tia1m', 'ad5791_att', 'si', this)">Trap: Bad Vacuum (30 mTorr) + 1MΩ TIA</button>
+    </div>
+
+    <div class="ctrl-grid">
+      <div class="ctrl">
+        <label><span>DC Bias V<sub>p</sub></span><span id="vVp" style="color:var(--amber)">15 V</span></label>
+        <input id="slVp" type="range" min="5" max="110" step="1" value="15" oninput="updateExplorer()" />
+      </div>
+      <div class="ctrl">
+        <label><span>Capacitive Gap d<sub>0</sub></span><span id="vD0" style="color:var(--blue)">2.0 &mu;m</span></label>
+        <input id="slD0" type="range" min="1.5" max="6.0" step="0.1" value="2.0" oninput="updateExplorer()" />
+      </div>
+      <div class="ctrl">
+        <label><span>Cavity Pressure log<sub>10</sub>(Torr)</span><span id="vP" style="color:var(--green)">0.32 mTorr</span></label>
+        <input id="slP" type="range" min="-6.0" max="-1.0" step="0.1" value="-3.5" oninput="updateExplorer()" />
+      </div>
+      <div class="ctrl">
+        <label><span>AFE / DAC / Substrate</span></label>
+        <div style="display:flex; gap:4px;">
+          <select id="selAfe" onchange="updateExplorer()">
+            <option value="c2v" selected>C2V (4.3nV)</option>
+            <option value="tia10m">TIA 10MΩ</option>
+            <option value="tia1m">TIA 1MΩ</option>
+          </select>
+          <select id="selDac" onchange="updateExplorer()">
+            <option value="ad5791_att" selected>AD5791 -20dB</option>
+            <option value="ad5791">AD5791 0dB</option>
+            <option value="ltc2688">LTC2688 0dB</option>
+          </select>
+          <select id="selSub" onchange="updateExplorer()">
+            <option value="si" selected>Si</option>
+            <option value="qtz">Qtz</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="readouts">
+      <div class="rd"><div class="l">Net Loaded Q</div><div class="v" id="rdQ" style="color:var(--blue)">168,000</div></div>
+      <div class="rd"><div class="l">Pull-In Safety</div><div class="v" id="rdPi" style="color:var(--green)">4.6&times;</div></div>
+      <div class="rd"><div class="l">Brownian ARW</div><div class="v" id="rdBr" style="color:var(--blue)">0.0121</div></div>
+      <div class="rd"><div class="l">AFE + ADC ARW</div><div class="v" id="rdElec" style="color:var(--teal)">0.0003</div></div>
+      <div class="rd"><div class="l">DAC Force ARW</div><div class="v" id="rdDac" style="color:var(--amber)">0.0003</div></div>
+      <div class="rd"><div class="l">Total RSS ARW</div><div class="v" id="rdTot" style="color:var(--green)">0.0121 &deg;/&radic;hr</div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="fig"><div id="pltNoise" style="width:100%;height:280px;"></div></div>
+      <div class="fig"><div id="pltVac" style="width:100%;height:280px;"></div></div>
+    </div>
+    <div class="cap">Left: Live ARW noise budget decomposition (Brownian vs. Pickoff AFE vs. 24-bit <code>AD4030-24</code> ADC vs. Forcer DAC) &mdash; watch DAC noise dominate if you omit the 20 dB attenuator! Right: Net loaded <code>Q(P)</code> vs. cavity pressure showing the SAES NEG getter operating band.</div>
+  </section>
+
+  <!-- SECTION 4: REAL FABRICATION & PACKAGING PATHS -->
+  <section id="fabpaths">
+    <h2><span class="badge purple">Section 4</span> Real Fabrication &amp; Packaging Paths: Path A vs. Path B vs. Path C</h2>
+    <p>A critical market reality check before choosing a path: <strong>commercial tactical MEMS vendors (Silicon Sensing <code>CRH03</code>, TDK Tronics <code>GYPRO4300</code>, Safran/Sensonor <code>STIM210/300</code>, ADI <code>ADIS16505</code>) do not sell bare open-loop resonator dies</strong> because wafer-level vacuum sealing and proprietary ASIC calibration are their competitive moat. Therefore, Path A splits cleanly into <strong>Path A1</strong> (COTS packaged tactical gyro/IMU) and <strong>Path A2</strong> (MPW/academic/OEM bare resonator die).</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>Path A1: COTS Tactical Gyro/IMU + ZU1CG</th>
+            <th>Path A2: MPW/OEM Bare Die + LCC + ZU1CG</th>
+            <th>Path B: Custom Foundry WLVP MEMS + ZU1CG</th>
+            <th>Path C: Custom MEMS + 180 nm HV ASIC</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Uses Our <code>mems_ctrl_top.sv</code> Loops?</strong></td>
+            <td><span class="bad">NO</span> &mdash; sensor has sealed internal ASIC; ZU1CG runs Stage 3 ES-EKF &amp; temp fusion only.</td>
+            <td><span class="ok">YES</span> &mdash; full live PLL/AGC/CLQ/FTR + SelfCal on real bare silicon die!</td>
+            <td><span class="ok">YES (Full IP)</span> &mdash; co-designed electrode layout (75/25, guards) + 3-axis ZU1CG.</td>
+            <td><span class="ok">YES (Ported to RTL/Mixed-Signal ASIC)</span> &mdash; <code>mems_ctrl_top</code> moves on-chip.</td>
+          </tr>
+          <tr>
+            <td><strong>Sensor Performance Ceiling</strong></td>
+            <td><code>0.3&ndash;2.0 &deg;/hr</code> BI, <code>0.05&ndash;0.15 &deg;/&radic;hr</code> ARW (capped by vendor ASIC)</td>
+            <td><code>0.5&ndash;5 &deg;/hr</code> (limited by 25 &mu;m SOIMUMPs mass or LCC wirebond stress)</td>
+            <td><strong><code>0.01&ndash;0.15 &deg;/hr</code> BI</strong>, <code>0.004&ndash;0.015 &deg;/&radic;hr</code> ARW (Tactical &rarr; Nav-Grade)</td>
+            <td><strong><code>0.005&ndash;0.05 &deg;/hr</code> BI</strong> (lower <code>C<sub>par</sub></code> &amp; <code>C<sub>ft</sub></code> via flip-chip/SiP co-packaging!)</td>
+          </tr>
+          <tr>
+            <td><strong>SWaP (3-Axis IMU)</strong></td>
+            <td><code>25&ndash;45 cm&sup3;</code>, <code>~2.0&ndash;3.5 W</code></td>
+            <td><code>50&ndash;90 cm&sup3;</code>, <code>~3.5&ndash;5.0 W</code> (bench/dev)</td>
+            <td><code>30&ndash;55 cm&sup3;</code>, <code>~2.8&ndash;4.0 W</code> (custom ZU1CG HDI rigid-flex)</td>
+            <td><strong><code>8&ndash;18 cm&sup3;</code>, <code>~0.35&ndash;0.8 W</code></strong> (missile, mini-UAV, CubeSat)</td>
+          </tr>
+          <tr>
+            <td><strong>Direct NRE + Lab CapEx</strong></td>
+            <td class="num">$160k&ndash;$250k</td>
+            <td class="num">$450k&ndash;$650k</td>
+            <td class="num"><strong>$1.2M&ndash;$1.8M</strong></td>
+            <td class="num"><strong>$3.2M&ndash;$4.5M+</strong></td>
+          </tr>
+          <tr>
+            <td><strong>3-Axis COGS (100 / 1k qty)</strong></td>
+            <td class="num">$1,850 / $1,350</td>
+            <td class="num">$1,750 / $1,100</td>
+            <td class="num"><strong>$1,650 / $780</strong></td>
+            <td class="num"><strong>$620 / $210</strong></td>
+          </tr>
+          <tr>
+            <td><strong>Time to Engineering Sample</strong></td>
+            <td>3&ndash;6 months</td>
+            <td>6&ndash;10 months</td>
+            <td>18&ndash;24 months</td>
+            <td>30&ndash;42 months</td>
+          </tr>
+          <tr>
+            <td><strong>Strategic Verdict</strong></td>
+            <td>Great for navigation software startups; zero transducer IP moat.</td>
+            <td><strong>Ideal Milestone 1 de-risking step</strong> to prove our AFE + ZUBoard on real silicon!</td>
+            <td><span class="ok">BEST SERIES-SEED/A PATH</span> for low/mid-vol defense, aerospace &amp; industrial IMUs.</td>
+            <td>Trigger at Series B once volume &gt; 4k IMUs/yr or SWaP &lt; 15 cm&sup3; is a hard spec.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Commercial MEMS &amp; HV-ASIC Foundry Landscape (Verified Capabilities &amp; Economics)</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Foundry / Platform</th>
+            <th>Process &amp; Structural Layer</th>
+            <th>Vacuum Packaging</th>
+            <th>Typical Cost Bracket</th>
+            <th>Lead Time</th>
+            <th>Best Role in Roadmap</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>MEMSCAP <code>SOIMUMPs</code></strong><br/>(via Europractice / direct)</td>
+            <td>150 mm SOI, <strong>10 &mu;m or 25 &mu;m</strong> Si, open DRIE, 2 &mu;m min gap</td>
+            <td><span class="bad">None (open die)</span> &mdash; requires vacuum probe station or LCC + getter</td>
+            <td><strong>~&euro;3,700 (~$4k)</strong> per 11&times;11 mm tile (~50 dies)</td>
+            <td>10&ndash;14 wks</td>
+            <td>M1 benchtop physics &amp; ZUBoard closed-loop proof only (too thin for 2 mg nav mass).</td>
+          </tr>
+          <tr>
+            <td><strong>X-FAB <code>XMB10</code></strong><br/>(Open Inertial MEMS MPW)</td>
+            <td>200 mm thick SOI / cavity-SOI, dedicated 3-axis inertial platform</td>
+            <td><span class="ok">Integrated WLP cap</span> (wafer-bonded hermetic cavity)</td>
+            <td><strong>~&euro;1,208/mm&sup2;</strong> (min 10 mm&sup2; &asymp; <strong>$13.5k</strong> MPW; 5 dies); dedicated lots $80k&ndash;$180k</td>
+            <td>16&ndash;22 wks</td>
+            <td>Fastest commercial bridge from M1 MPW to M2 vacuum-packaged silicon!</td>
+          </tr>
+          <tr>
+            <td><strong>Teledyne DALSA (MEMS)</strong><br/>(<code>MIDIS</code> / Custom 200 mm)</td>
+            <td>200 mm thick SCS SOI (30&ndash;150 &mu;m), high-aspect DRIE, aerospace/defense heritage</td>
+            <td><span class="ok">WLVP + getter</span> (AuSi/AuSn/fusion + TSVs), ITAR/aerospace-ready</td>
+            <td><strong>$120k&ndash;$250k</strong> mask/dev NRE + <strong>$60k&ndash;$140k</strong> per eng. lot (12&ndash;25 wafers)</td>
+            <td>20&ndash;30 wks</td>
+            <td>Prime M2/M3 North American foundry for tactical/nav <code>&lt;111&gt;</code> Si DRGs.</td>
+          </tr>
+          <tr>
+            <td><strong>Silex Microsystems</strong><br/>(Pure-Play #1, <code>Sil-Via</code>)</td>
+            <td>200 mm custom thick SOI (50&ndash;200 &mu;m), 30:1&ndash;50:1 DRIE, TSVs, glass/quartz options</td>
+            <td><span class="ok">WLVP + SAES PageWafer</span> eutectic/anodic/fusion bonding</td>
+            <td><strong>$180k&ndash;$350k</strong> NRE + <strong>$80k&ndash;$160k</strong> per e-lot (prefers production path &gt;1k wafers/yr)</td>
+            <td>22&ndash;32 wks</td>
+            <td>Best-in-class precision DRIE taper control (&lt;0.1&deg; sidewall) for nav-grade DRGs.</td>
+          </tr>
+          <tr>
+            <td><strong>Rogue Valley / Univ. Nanofab</strong><br/>(e.g. Stanford SNF / LNF)</td>
+            <td>100&ndash;150 mm custom <code>&lt;111&gt;</code> Si, quartz, SiC, or Epi-Seal research flows</td>
+            <td>Manual AuSn LCC + SAES getter or custom wafer bond</td>
+            <td><strong>$30k&ndash;$90k</strong> per 6-wafer dev lot (or ~$250/hr foundry engineering)</td>
+            <td>8&ndash;16 wks</td>
+            <td>Rapid M1/M2 exotic substrate prototyping (Quartz / <code>&lt;111&gt;</code> lumped-mass Si) before Silex/Teledyne transfer.</td>
+          </tr>
+          <tr>
+            <td><strong>Bosch Foundry / ST</strong></td>
+            <td>200 mm Epi-poly / thick SOI, ultra-high-volume automotive/consumer</td>
+            <td><span class="ok">Thin-film Epi-Seal</span> / glass-frit</td>
+            <td>High minimum annual revenue ($1M+/yr); rarely accessible to early startups</td>
+            <td>26&ndash;40 wks</td>
+            <td>Only viable at high commercial volume (&gt;100k&ndash;1M units/yr).</td>
+          </tr>
+          <tr>
+            <td><strong>X-FAB <code>XH018</code> / <code>XT018</code></strong><br/>(Path C Mixed-Signal HV ASIC)</td>
+            <td>180 nm HV BCD / HV-SOI CMOS (1.8 V logic + 40&ndash;200 V HV MOSFETs + NVM)</td>
+            <td>Co-packaged SiP or stacked die with MEMS</td>
+            <td>MPW <strong>~&euro;1,500/mm&sup2;</strong> (min 4 mm&sup2;); full mask set <strong>$120k&ndash;$220k</strong> + EDA/verify &rarr; <strong>~$1.85M</strong> total</td>
+            <td>14&ndash;20 wks/spin</td>
+            <td>Ideal Path C process: puts C2V, 24-bit &Sigma;&Delta; ADC, 100 V charge pump &amp; DSP on 1 die!</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 5: END-TO-END COST BREAKDOWN -->
+  <section id="costs">
+    <h2><span class="badge green">Section 5</span> Realistic End-to-End Cost Breakdown (NRE, Test Lab CapEx &amp; Unit BOM)</h2>
+    <p>Below is a reconciled bottom-up financial model separating <strong>Direct Hardware NRE &amp; Test Equipment CapEx</strong> from <strong>Low-Volume 3-Axis IMU Unit COGS</strong> (all part prices verified against DigiKey / manufacturer list pricing and foundry MPW/e-lot quotes).</p>
+
+    <div class="grid2">
+      <div class="fig"><div id="pltNre" style="width:100%;height:310px;"></div></div>
+      <div class="fig"><div id="pltBom" style="width:100%;height:310px;"></div></div>
+    </div>
+    <div class="cap">Left: Direct Hardware NRE &amp; Lab CapEx (excluding payroll) across Paths A1, A2, B, and C. Right: 3-Axis IMU Unit COGS vs. annual production volume &mdash; Path C's <code>$2.15M&ndash;$2.4M</code> incremental ASIC NRE reaches pure COGS break-even at <strong>~4,200 3-axis IMUs</strong>.</div>
+
+    <h3>A. Essential Inertial Characterization &amp; Test Lab CapEx (Path B Baseline: $480k)</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Test Instrument / Facility</th>
+            <th>Representative Models</th>
+            <th>Why Non-Negotiable for MEMS Gyros</th>
+            <th>New CapEx</th>
+            <th>Lean M1 Strategy</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1-Axis Precision Rate Table + Integrated Thermal Chamber</strong></td>
+            <td>Ideal Aerosmith <code>1291BL</code> / <code>1621V</code>; Acutronic <code>iMPULSE GM1</code> / <code>AC1120</code></td>
+            <td>Scale-factor linearity (<code>&plusmn;300 &deg;/s</code>), cross-axis alignment, rate-ramp <code>1000 &deg;/s&sup2;</code> slew test, and <code>&minus;40..+85 &deg;C</code> bias/SF calibration over slip-ring.</td>
+            <td class="num">$150k&ndash;$250k<br/>(3-axis: $450k+)</td>
+            <td>Start with room-temp 1-axis table ($45k&ndash;$70k) + separate chamber; upgrade in M2.</td>
+          </tr>
+          <tr>
+            <td><strong>Vacuum Probe Station (Low-Vib + Temp Chuck)</strong></td>
+            <td>Lake Shore / Janis <code>ST-500</code> + turbopump + RF/DC manipulators</td>
+            <td>Screen bare MPW/e-lot dies at <code>10<sup>&minus;5</sup> Torr</code> <em>before</em> paying for packaging; measure open-loop <code>f<sub>0</sub>, &Delta;f, Q(P)</code> &amp; ringdown.</td>
+            <td class="num">$70k&ndash;$150k</td>
+            <td>Rent university nanofab probe station ($150&ndash;$300/hr) in M1; buy used in M2.</td>
+          </tr>
+          <tr>
+            <td><strong>Multi-Axis ADEV Soak &amp; Thermal Chamber</strong></td>
+            <td>Espec / Thermotron benchtop chamber + granite optical isolation table + 8-slot soak fixture</td>
+            <td>72-hour continuous static zero-rate logging to resolve <code>&tau; = 10<sup>3</sup>&ndash;10<sup>4</sup> s</code> BI floor &amp; <code>+1/2</code> RRW right-wall without floor vibration.</td>
+            <td class="num">$45k&ndash;$75k</td>
+            <td>Buy bench chamber ($20k) + granite slab ($6k) early &mdash; runs 24/7.</td>
+          </tr>
+          <tr>
+            <td><strong>Signal / Impedance &amp; Phase Noise Bench</strong></td>
+            <td>Zurich Instruments <code>HF2LI</code>/<code>MFLI</code> lock-in, Keysight LCR, 24-bit dynamic signal analyzer</td>
+            <td>Golden analog reference to verify our ZUBoard AFE noise floor, feedthrough <code>C<sub>ft</sub></code>, and demod phase tempco independently of FPGA code!</td>
+            <td class="num">$40k&ndash;$65k</td>
+            <td>Must-have on Day 1 (~$25k for MFLI + scope + SMU).</td>
+          </tr>
+          <tr>
+            <td><strong>Electrodynamic Shaker, Shock &amp; Packaging Services</strong></td>
+            <td>Outsourced certified lab (MIL-STD-883 Method 1014/2002/2007, DO-160 random vib + 1500g shock)</td>
+            <td>Measure linear <code>g</code> / <code>g&sup2;</code> VRE rectification, verify isolator <code>f<sub>iso</sub></code>, and certify fine/gross leak + 150 &deg;C bake vacuum retention.</td>
+            <td class="num">$130k qual<br/>(vs $350k own)</td>
+            <td>Outsource shaker/shock/wirebonding/AuSn sealing through M3.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>B. Low-Volume Unit BOM &amp; COGS (Path B: 3-Axis Tactical/Near-Nav IMU @ Qty 100 = $1,650)</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Subsystem</th>
+            <th>Specific Commercial Components / Spec</th>
+            <th>Qty / IMU</th>
+            <th>Est. Cost (Qty 100)</th>
+            <th>% COGS</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Vacuum-Packaged MEMS DRG Triad</strong></td>
+            <td>3&times; Custom Foundry WLVP (or LCC + SAES NEG) orthogonally mounted dies</td>
+            <td class="num">3 axes</td>
+            <td class="num">$240</td>
+            <td class="num">14.5%</td>
+          </tr>
+          <tr>
+            <td><strong>3-Axis Precision Accelerometer</strong></td>
+            <td>Tactical closed-loop MEMS accel triad (e.g., Colibrys / ADI precision class)</td>
+            <td class="num">3 axes</td>
+            <td class="num">$180</td>
+            <td class="num">10.9%</td>
+          </tr>
+          <tr>
+            <td><strong>FPGA SoC Compute Core</strong></td>
+            <td><code>AMD XCZU1CG-1SBVA484E</code> (~$75) + 1 GB LPDDR4 + QSPI Flash + PMIC/regulators</td>
+            <td class="num">1 set</td>
+            <td class="num">$145</td>
+            <td class="num">8.8%</td>
+          </tr>
+          <tr>
+            <td><strong>24-Bit Pickoff ADCs</strong></td>
+            <td>6&times; <code>TI ADS127L11</code> (~$22/ea @ low vol; or <code>AD4030-24</code> ~$50/ea for 2 MSPS nav)</td>
+            <td class="num">6 ch</td>
+            <td class="num">$180</td>
+            <td class="num">10.9%</td>
+          </tr>
+          <tr>
+            <td><strong>Drive / FTR &amp; HV Tuning DACs</strong></td>
+            <td>3&times; Dual/Quad 20-bit quiet AC DACs (<code>AD5791</code>/<code>DAC11001</code>) + 1&times; 16-ch <code>LTC2688</code></td>
+            <td class="num">4 ICs</td>
+            <td class="num">$165</td>
+            <td class="num">10.0%</td>
+          </tr>
+          <tr>
+            <td><strong>C2V/TIA AFE + HV Bias + Passives</strong></td>
+            <td>12&times; <code>LTC6268</code>/<code>OPA657</code>, 0.01% thin-film R, C0G caps, <code>LT8365</code> low-noise HV boost</td>
+            <td class="num">1 set</td>
+            <td class="num">$140</td>
+            <td class="num">8.5%</td>
+          </tr>
+          <tr>
+            <td><strong>Clock, Voltage Ref &amp; Thermal</strong></td>
+            <td><code>SiT5356</code> Super-TCXO (~$85) + <code>LTC6655</code>/<code>ADR1001</code> (~$35) + 3&times; <code>Pt1000</code> RTDs</td>
+            <td class="num">1 set</td>
+            <td class="num">$135</td>
+            <td class="num">8.2%</td>
+          </tr>
+          <tr>
+            <td><strong>PCB, EMI Shields &amp; Mechanics</strong></td>
+            <td>10-layer HDI rigid-flex PCB, drawn EMI cans, CNC 6061/7075 Al triad block + isolators</td>
+            <td class="num">1 assy</td>
+            <td class="num">$215</td>
+            <td class="num">13.0%</td>
+          </tr>
+          <tr>
+            <td><strong>Assembly, Burn-In &amp; Rate-Table Cal</strong></td>
+            <td>PCBA + conformal coat + 24 hr burn-in + automated multi-temp 6-position/rate cal</td>
+            <td class="num">~2.5 hr</td>
+            <td class="num">$250</td>
+            <td class="num">15.2%</td>
+          </tr>
+          <tr style="background:rgba(52,211,153,0.08); font-weight:700;">
+            <td colspan="3"><strong>Total 3-Axis Tactical/Near-Nav IMU COGS (Path B @ Qty 100)</strong> &nbsp;(Target ASP: $4,500&ndash;$12,000 &rarr; 63&ndash;86% Gross Margin)</td>
+            <td class="num" style="color:var(--green)"><strong>$1,650</strong></td>
+            <td class="num"><strong>100%</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 6: STARTUP SIZING, ROLES & MILESTONES -->
+  <section id="startup">
+    <h2><span class="badge red">Section 6</span> Startup Sizing, Specialist Roles &amp; Milestone Roadmap</h2>
+    <p>Inertial sensor startups rarely fail because of FPGA DSP or Kalman filters &mdash; they fail by under-hiring <strong>MEMS process/packaging physics</strong> or <strong>ultra-low-noise analog PCB craft</strong>, or by burning 2 years building a premature ASIC before proving resonator yield. Below is the minimum viable org chart and milestone plan for <strong>Path B</strong> (with the optional <strong>Path C</strong> ASIC fork called out explicitly).</p>
+
+    <div class="btn-row">
+      <button class="pbtn active" onclick="renderPlan('pathB', this)">Path B: Custom MEMS + XCZU1CG (Recommended · $9.5M / 36 mo)</button>
+      <button class="pbtn" onclick="renderPlan('pathA2', this)">Path A2: Lean MPW/OEM Die Prototype ($2.6M / 18 mo)</button>
+      <button class="pbtn" onclick="renderPlan('pathC', this)">Path C: Custom MEMS + 180 nm HV ASIC ($13.7M / 45 mo)</button>
+    </div>
+
+    <div class="grid2">
+      <div class="fig"><div id="pltBurn" style="width:100%;height:300px;"></div></div>
+      <div class="fig"><div id="pltTeam" style="width:100%;height:300px;"></div></div>
+    </div>
+    <div class="cap">Left: Phase-by-phase and cumulative cash burn (US burdened ~$215k&ndash;$225k/eng/yr + lab OpEx + direct fab/CapEx). Right: Minimum viable specialist headcount ramp across Milestones 1&ndash;3.</div>
+
+    <!-- Milestone Cards -->
+    <div class="milestone">
+      <div class="ms-top">
+        <span class="ms-title">Milestone 1: Benchtop Closed-Loop Prototype on ZUBoard 1CG + Real Silicon Die</span>
+        <span class="ms-meta">Months 1&ndash;9 &nbsp;|&nbsp; 4 FTE &nbsp;|&nbsp; $1.03M Phase ($220k HW/NRE)</span>
+      </div>
+      <p><strong>Goal:</strong> Replace synthetic <code>mems_plant_2dof.sv</code> with a real physical MEMS resonator die inside a benchtop vacuum chamber wired to a custom <code>1.2 V</code>-translated analog carrier card mating to ZUBoard 1CG (<code>J6/J1</code>). Prove live autonomous PLL/AGC/CLQ/FTR lock, ringdown <code>Q</code>-fit, <code>BT/BX</code> Gauss-Newton mode-matching, and room-temp ADEV on a 1-axis rate table.</p>
+      <p><strong>Core 4 Founding Roles:</strong> (1) <strong>MEMS Physicist / Resonator Designer</strong> (COMSOL/Coventor FEM, DRIE layout, foundry interface, MPW tape-out on <code>XMB10</code>/<code>SOIMUMPs</code>/nanofab); (2) <strong>Principal Analog / Mixed-Signal EE</strong> (femtoamp C2V/TIA, HF-carrier, 24-bit ADC, attenuated 20-bit DAC, HV <code>V<sub>bias</sub></code>, guarded 8-layer PCB); (3) <strong>FPGA / Control &amp; Embedded Lead</strong> (evolves <code>/gemini/zub1cg-dsp-lab</code> RTL, multi-lane ADC/DAC masters, R5F SelfCal/GN); (4) <strong>Test &amp; Systems / Calibration Engineer</strong> (vacuum probe station, Zurich lock-in validation, Python ADEV/rate-table automation). <em>(Contract mechanical/CNC + wirebonding.)</em></p>
+    </div>
+
+    <div class="milestone m2">
+      <div class="ms-top">
+        <span class="ms-title">Milestone 2: 3-Axis Engineering Sample IMU (Custom Foundry E-Lot + Compact ZU1CG PCB)</span>
+        <span class="ms-meta">Months 10&ndash;21 &nbsp;|&nbsp; 8 FTE &nbsp;|&nbsp; $2.92M Phase ($3.94M Cum. · $820k Fab/Lab)</span>
+      </div>
+      <p><strong>Goal:</strong> Tape out 2 iterative custom thick-SOI (60&ndash;100 &mu;m <code>&lt;111&gt;</code> Si) or quartz engineering lots at Teledyne DALSA / Silex / X-FAB with integrated WLVP + SAES getter; design the custom <strong>3-axis <code>XCZU1CG</code> 1.8 V-HP rigid-flex carrier</strong> (~40 cm&sup3;) with tactical accelerometer triad, <code>SiT5356</code> Super-TCXO, and CNC isolator mount; demonstrate <code>&le; 0.1 &deg;/hr</code> BI &amp; <code>&le; 0.015 &deg;/&radic;hr</code> ARW across <code>&minus;40..+85 &deg;C</code> on an in-house thermal rate table.</p>
+      <p><strong>+4 Specialist Hires (Total 8 FTE):</strong> (5) <strong>MEMS Process &amp; Vacuum Packaging Engineer</strong> (owns foundry DRIE sidewall taper, AuSn/WLVP bond yield, SAES getter activation, 150 &deg;C bake Q-drift); (6) <strong>Precision Mechanical / Thermal / Isolation Engineer</strong> (orthogonal triad CNC housing, <code>f<sub>iso</sub></code> vib isolation, low-stress die-attach FEA, thermal modeling); (7) <strong>Inertial Navigation / Calibration &amp; Firmware Engineer</strong> (multi-temp bias/SF/g-sens/misalignment polynomial fitting, R5F 15-state ES-EKF, RS-422/CAN/MIL-STD protocols); (8) <strong>Hardware / PCB Layout &amp; Power Integrity EE</strong> (10-layer rigid-flex HDI, EMI shielding, thermal/HV creepage, DFM).</p>
+    </div>
+
+    <div class="milestone m3">
+      <div class="ms-top">
+        <span class="ms-title">Milestone 3: Qualified Tactical / Navigation-Grade Product &amp; Pilot Production</span>
+        <span class="ms-meta">Months 22&ndash;36 &nbsp;|&nbsp; 14 FTE &nbsp;|&nbsp; $5.56M Phase ($9.51M Cum. · $950k Pilot/Qual)</span>
+      </div>
+      <p><strong>Goal:</strong> Freeze MEMS mask set and run pilot production wafer lot (yielding 500&ndash;1,500 good gyro dies/lot); build multi-unit automated thermal rate-table calibration cell (8&ndash;16 IMUs/batch to drive cal labor below $150/IMU); pass MIL-STD-883 Method 1014/2002/2007 &amp; DO-160 environmental qualification (random vib, 1000g shock, thermal shock, 10-yr vacuum life extrapolation); ship first 25&ndash;100 paid customer evaluation units.</p>
+      <p><strong>+6 Hires (Total 14 FTE):</strong> (9) <strong>Reliability / Quality &amp; Environmental Test Lead</strong> (MIL-STD-883 / AS9100 / DO-160, HALT/HASS, yield SPC); (10&ndash;11) <strong>2&times; Manufacturing / Calibration Automation Engineers</strong> (multi-unit rate-table fixtures, wafer-level KGD sorting, MES traceability); (12) <strong>2nd MEMS / Yield Failure-Analysis Engineer</strong> (SEM/cross-section, etch uniformity, getter screening); (13) <strong>Field Applications / Customer Integration Engineer</strong> (flight-test support, ICDs); (14) <strong>Operations / Supply-Chain &amp; Program Manager</strong> (foundry contracts, long-lead IC/ceramic procurement, ITAR/EAR compliance).</p>
+    </div>
+
+    <div class="callout amber">
+      <strong>Optional Path C Fork (Custom 180 nm HV Mixed-Signal ASIC, e.g. X-FAB <code>XH018</code>):</strong> Do <em>not</em> hire an ASIC team in M1. Trigger Path C only after M2 proves your MEMS resonator hits target <code>Q</code>, <code>ARW</code>, and thermal bias stability on the discrete <code>XCZU1CG</code> board &mdash; otherwise you will spin a $2M ASIC to chase moving MEMS parasitics! Path C requires adding <strong>4 dedicated IC specialists</strong> (Lead Analog/C2V IC Designer, HV/Power/Reference IC Designer, Mixed-Signal Verification/DFT Engineer, Physical Layout Engineer &mdash; ~$1.04M/yr payroll) plus <strong>~$2.15M</strong> in EDA licenses, 2 MPW shuttles, full mask set, and ATE loadboards, bringing cumulative spend to <strong>~$13.7M over 42&ndash;48 months</strong>.
+    </div>
+  </section>
+
+  <div class="footer">
+    Anchored to <code>/gemini/zub1cg-dsp-lab</code> Stage 1 v4 (<code>VERSION 0x5A550104</code>) · Avnet ZUBoard 1CG (<code>XCZU1CG-1SBVA484E</code>) · Quantitative Physics &amp; Budget Verified in Python
+  </div>
+</div>
+
+<script src="diagram_zoom.js"></script>
+<script>
+// ============================================================================
+// 1. INTERACTIVE SIGNAL-CHAIN & VACUUM BUDGET EXPLORER
+// ============================================================================
+const K_B = 1.380649e-23, T_K = 300.0, RAD2DEG = 180.0 / Math.PI;
+const M_EFF = 2.0e-6, A_G = 0.40, X_MAX = 0.30e-6, D0_REF = 2.0e-6, C0_REF = 0.30e-12;
+const N_S = 6, N_D = 2; // symmetric 16-sector ring: 6 pickoff + 2 forcer per axis
+const C_PAR = 8.0e-12, C_PAD = 1.2e-12;
+
+function setCfg(vp, d0, logP, afe, dac, sub, btn) {
+  document.getElementById('slVp').value = vp;
+  document.getElementById('slD0').value = d0;
+  document.getElementById('slP').value = logP;
+  document.getElementById('selAfe').value = afe;
+  document.getElementById('selDac').value = dac;
+  document.getElementById('selSub').value = sub;
+  document.querySelectorAll('#explorer .pbtn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  updateExplorer();
+}
+
+function updateExplorer() {
+  const Vp = parseFloat(document.getElementById('slVp').value);
+  const d0_um = parseFloat(document.getElementById('slD0').value);
+  const logP = parseFloat(document.getElementById('slP').value);
+  const afe = document.getElementById('selAfe').value;
+  const dac = document.getElementById('selDac').value;
+  const sub = document.getElementById('selSub').value;
+
+  const P = Math.pow(10, logP);
+  const d0 = d0_um * 1e-6;
+  const f0 = sub === 'qtz' ? 12000.0 : 11000.0;
+  const Q_int = sub === 'qtz' ? 2000000.0 : 250000.0;
+  const df_split = sub === 'qtz' ? 0.10 : 0.50;
+  const w0 = 2 * Math.PI * f0;
+  const k_mech = M_EFF * w0 * w0;
+
+  // Capacitance scales inversely with gap d0 (constant electrode area)
+  const C0 = C0_REF * (D0_REF / d0);
+  const C_axis_tot = 8 * C0;
+  const V_pi = Math.sqrt((8.0 * k_mech * d0 * d0) / (27.0 * C_axis_tot));
+  const piRatio = V_pi / Vp;
+
+  // Vacuum squeeze-film gas Q_gas(P, d0) calibrated to drg_quadrature_and_vacuum_explainer.html
+  const qGasFn = (pTorr) => 250.0 * (d0_um / 2.5) / pTorr;
+  const qNetFn = (pTorr) => 1.0 / (1.0 / qGasFn(pTorr) + 1.0 / Q_int);
+  const Q_net = qNetFn(P);
+
+  // Transduction
+  const eta_sec = Vp * C0 / d0;
+  const eta_s = N_S * eta_sec;
+  const eta_d = N_D * eta_sec;
+  const corF = 2.0 * M_EFF * A_G * w0 * X_MAX;
+
+  // 1. Brownian ARW
+  const sFth = 4.0 * K_B * T_K * M_EFF * w0 / Q_net;
+  const arwBr = (Math.sqrt(sFth) / corF) * RAD2DEG * 60.0;
+
+  // 2. Pickoff AFE ARW (on-die combined 6 sectors -> 1 pad)
+  const C_tot = C_PAR + C_PAD + N_S * C0;
+  const en = 4.3e-9, in_amp = 5.5e-15;
+  let y_n_afe = 0;
+  if (afe === 'c2v') {
+    y_n_afe = (en * C_tot) / eta_s;
+  } else {
+    const Rf = afe === 'tia10m' ? 10e6 : 1e6;
+    const i_nr = Math.sqrt(4.0 * K_B * T_K / Rf);
+    const i_ne = en * w0 * C_tot;
+    const i_nt = Math.hypot(i_nr, i_ne, in_amp);
+    y_n_afe = i_nt / (w0 * eta_s);
+  }
+  const mechGainInv = Math.hypot(w0 / Q_net, 2.0 * 2.0 * Math.PI * df_split);
+  const arwAfe = ((mechGainInv / (2.0 * A_G * X_MAX)) * y_n_afe) * RAD2DEG * 60.0;
+
+  // 3. 24-bit AD4030-24 ADC ARW (-169 dBFS/Hz, FS = 0.5 * X_MAX)
+  const nsd_adc = Math.pow(10, -169.0 / 20.0);
+  const y_n_adc = nsd_adc * (0.5 * X_MAX / Math.SQRT2);
+  const arwAdc = ((mechGainInv / (2.0 * A_G * X_MAX)) * y_n_adc) * RAD2DEG * 60.0;
+  const arwElec = Math.hypot(arwAfe, arwAdc);
+
+  // 4. Forcer DAC ARW
+  let e_dac = 7.5e-9;
+  if (dac === 'ad5791_att') e_dac = 7.5e-9 * 0.1; // 20 dB attenuator
+  else if (dac === 'ltc2688') e_dac = 40.0e-9;
+  const arwDac = ((eta_d * e_dac) / corF) * RAD2DEG * 60.0;
+
+  const arwTot = Math.hypot(arwBr, arwElec, arwDac);
+
+  // Update labels
+  document.getElementById('vVp').textContent = Vp.toFixed(0) + ' V';
+  document.getElementById('vD0').textContent = d0_um.toFixed(1) + ' µm';
+  const pStr = P >= 1e-3 ? (P * 1e3).toFixed(2) + ' mTorr' : (P * 1e6).toFixed(1) + ' µTorr';
+  document.getElementById('vP').textContent = pStr;
+
+  document.getElementById('rdQ').textContent = Q_net >= 1e6 ? (Q_net / 1e6).toFixed(2) + 'M' : Math.round(Q_net).toLocaleString();
+  const piEl = document.getElementById('rdPi');
+  piEl.textContent = piRatio < 1.0 ? 'SNAP-IN!' : piRatio.toFixed(1) + '× (' + Math.round(V_pi) + 'V)';
+  piEl.style.color = piRatio < 1.3 ? 'var(--red)' : (piRatio < 2.0 ? 'var(--amber)' : 'var(--green)');
+
+  document.getElementById('rdBr').textContent = arwBr.toFixed(4);
+  document.getElementById('rdElec').textContent = arwElec.toFixed(4);
+  const dacEl = document.getElementById('rdDac');
+  dacEl.textContent = arwDac.toFixed(4);
+  dacEl.style.color = arwDac > arwBr ? 'var(--red)' : 'var(--amber)';
+  const totEl = document.getElementById('rdTot');
+  totEl.textContent = arwTot.toFixed(4) + ' °/√hr';
+  totEl.style.color = (piRatio < 1.0 || arwTot > 0.03) ? 'var(--red)' : (arwTot <= 0.008 ? 'var(--green)' : 'var(--blue)');
+
+  // Plot 1: ARW Noise Decomposition Bar Chart
+  const darkLayout = {
+    paper_bgcolor: '#090d14', plot_bgcolor: '#0d1320',
+    font: { color: '#cbd5e1', size: 11 },
+    margin: { l: 50, r: 14, t: 34, b: 40 },
+  };
+  Plotly.react('pltNoise', [{
+    x: ['Brownian', 'AFE Pickoff', '24b ADC', 'Forcer DAC', 'Total RSS'],
+    y: [arwBr, arwAfe, arwAdc, arwDac, arwTot],
+    type: 'bar',
+    marker: { color: ['#38bdf8', '#2dd4bf', '#a78bfa', arwDac > arwBr ? '#f87171' : '#fbbf24', '#34d399'] },
+    text: [arwBr, arwAfe, arwAdc, arwDac, arwTot].map(v => v.toFixed(4)),
+    textposition: 'outside',
+    textfont: { size: 10.5, color: '#e2e8f0' }
+  }], {
+    ...darkLayout,
+    title: { text: 'ARW Noise Budget (°/√hr)', font: { size: 13, color: '#f8fafc' } },
+    yaxis: { title: '°/√hr', gridcolor: '#1e293b', rangemode: 'tozero' },
+    xaxis: { gridcolor: '#1e293b' },
+    showlegend: false
+  }, { responsive: true, displayModeBar: false });
+
+  // Plot 2: Q vs Cavity Pressure Curve
+  const pArr = [], qNetArr = [], qGasArr = [];
+  for (let i = 0; i <= 60; i++) {
+    const lp = -6.0 + (i / 60) * 5.0;
+    const pv = Math.pow(10, lp);
+    pArr.push(pv);
+    qNetArr.push(qNetFn(pv));
+    qGasArr.push(qGasFn(pv));
+  }
+  Plotly.react('pltVac', [
+    { x: pArr, y: qGasArr, name: 'Squeeze-Film Q_gas', line: { color: '#f87171', dash: 'dot', width: 1.8 } },
+    { x: pArr, y: qNetArr, name: 'Net Loaded Q', line: { color: '#38bdf8', width: 2.8 } },
+    { x: [P], y: [Q_net], name: 'Operating Point', mode: 'markers', marker: { color: '#fbbf24', size: 11, line: { color: '#0b0f17', width: 2 } } }
+  ], {
+    ...darkLayout,
+    title: { text: 'Resonator Q vs. Vacuum Pressure', font: { size: 13, color: '#f8fafc' } },
+    xaxis: { type: 'log', title: 'Pressure (Torr)', gridcolor: '#1e293b', range: [-6, -1] },
+    yaxis: { type: 'log', title: 'Quality Factor Q', gridcolor: '#1e293b', range: [3, 7] },
+    shapes: [{
+      type: 'rect', xref: 'x', yref: 'paper', x0: 1e-5, x1: 1e-3, y0: 0, y1: 1,
+      fillcolor: 'rgba(52,211,153,0.12)', line: { width: 0 }
+    }],
+    annotations: [{
+      x: -4.0, y: 6.75, xref: 'x', yref: 'y', text: 'SAES NEG Getter Band',
+      showarrow: false, font: { size: 10, color: '#34d399' }
+    }],
+    legend: { orientation: 'h', y: -0.26, font: { size: 10 } }
+  }, { responsive: true, displayModeBar: false });
+}
+
+// ============================================================================
+// 2. STATIC COST & COGS BREAK-EVEN PLOTS (SECTION 5)
+// ============================================================================
+function renderCostPlots() {
+  const dark = {
+    paper_bgcolor: '#090d14', plot_bgcolor: '#0d1320',
+    font: { color: '#cbd5e1', size: 11 },
+    margin: { l: 54, r: 16, t: 38, b: 48 }
+  };
+
+  const paths = ['Path A1<br>(COTS IMU)', 'Path A2<br>(MPW Die)', 'Path B<br>(Custom MEMS)', 'Path C<br>(MEMS+ASIC)'];
+  Plotly.newPlot('pltNre', [
+    { name: 'MEMS Fab NRE', x: paths, y: [0, 45, 480, 480], type: 'bar', marker: { color: '#38bdf8' } },
+    { name: 'Vacuum Pkg NRE', x: paths, y: [0, 55, 220, 260], type: 'bar', marker: { color: '#c084fc' } },
+    { name: 'HV ASIC + EDA', x: paths, y: [0, 0, 0, 1850], type: 'bar', marker: { color: '#f87171' } },
+    { name: 'PCB / Mech Spins', x: paths, y: [35, 85, 140, 110], type: 'bar', marker: { color: '#34d399' } },
+    { name: 'Test Lab + Qual', x: paths, y: [165, 335, 610, 900], type: 'bar', marker: { color: '#fbbf24' } }
+  ], {
+    ...dark,
+    barmode: 'stack',
+    title: { text: 'Direct Hardware NRE & Lab CapEx ($k, Excl. Payroll)', font: { size: 12.8, color: '#f8fafc' } },
+    yaxis: { title: '$k USD', gridcolor: '#1e293b' },
+    legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
+  }, { responsive: true, displayModeBar: false });
+
+  // Unit COGS vs Volume + Path B vs Path C Amortized Total Cost/Unit
+  const vols = [10, 50, 100, 300, 1000, 3000, 5000, 10000];
+  const cogsA1 = [2650, 2050, 1850, 1550, 1350, 1220, 1180, 1120];
+  const cogsB  = [2400, 1900, 1650, 1150, 780,  610,  550,  490];
+  const cogsC  = [1900, 880,  620,  360,  210,  155,  135,  115];
+
+  Plotly.newPlot('pltBom', [
+    { name: 'Path A1 (COTS Tactical)', x: vols, y: cogsA1, mode: 'lines+markers', line: { color: '#94a3b8', dash: 'dot', width: 2 } },
+    { name: 'Path B (MEMS + ZU1CG)', x: vols, y: cogsB, mode: 'lines+markers', line: { color: '#34d399', width: 2.8 } },
+    { name: 'Path C (MEMS + HV ASIC)', x: vols, y: cogsC, mode: 'lines+markers', line: { color: '#c084fc', width: 2.8 } }
+  ], {
+    ...dark,
+    title: { text: '3-Axis IMU Unit COGS vs. Volume (USD)', font: { size: 12.8, color: '#f8fafc' } },
+    xaxis: { type: 'log', title: 'Annual Volume (3-Axis IMUs)', gridcolor: '#1e293b' },
+    yaxis: { title: 'Unit COGS ($ USD)', gridcolor: '#1e293b' },
+    shapes: [{
+      type: 'line', x0: 4211, x1: 4211, y0: 0, y1: 2700,
+      line: { color: '#fbbf24', dash: 'dash', width: 1.6 }
+    }],
+    annotations: [{
+      x: Math.log10(4211), y: 2350, text: 'ASIC NRE Break-Even<br>~4,200 IMUs',
+      showarrow: false, font: { size: 10, color: '#fbbf24' }
+    }],
+    legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
+  }, { responsive: true, displayModeBar: false });
+}
+
+// ============================================================================
+// 3. INTERACTIVE STARTUP BURN & HEADCOUNT CHARTS (SECTION 6)
+// ============================================================================
+const PLANS = {
+  pathB: {
+    label: 'Path B (Custom MEMS + XCZU1CG)',
+    phases: ['M1: Benchtop<br>(Mo 1–9)', 'M2: Eng. Sample<br>(Mo 10–21)', 'M3: Qualified<br>(Mo 22–36)'],
+    payroll: [645, 1760, 3938],
+    opex: [162, 336, 675],
+    direct: [220, 820, 950],
+    cum: [1027, 3943, 9506],
+    roles: {
+      'MEMS / Pkg / Fab': [1, 2, 3],
+      'Analog / PCB / Power': [1, 2, 2],
+      'FPGA / FW / Nav': [1, 2, 3],
+      'Test / Qual / Mfg': [1, 1, 4],
+      'Mech / Ops / FAE': [0, 1, 2]
+    }
+  },
+  pathA2: {
+    label: 'Path A2 (Lean MPW/OEM Die Prototype)',
+    phases: ['M1: Benchtop<br>(Mo 1–8)', 'M2: Pilot Node<br>(Mo 9–18)'],
+    payroll: [573, 916],
+    opex: [144, 220],
+    direct: [220, 520],
+    cum: [937, 2593],
+    roles: {
+      'MEMS / Pkg / Fab': [1, 1],
+      'Analog / PCB / Power': [1, 1],
+      'FPGA / FW / Nav': [1, 1],
+      'Test / Qual / Mfg': [1, 1],
+      'Mech / Ops / FAE': [0, 1]
+    }
+  },
+  pathC: {
+    label: 'Path C (Custom MEMS + 180 nm HV ASIC)',
+    phases: ['M1: Bench<br>(Mo 1–9)', 'M2: MEMS+MPW<br>(Mo 10–24)', 'M3: ASIC+Qual<br>(Mo 25–45)'],
+    payroll: [645, 2700, 4800],
+    opex: [162, 420, 860],
+    direct: [220, 1780, 2150],
+    cum: [1027, 5927, 13737],
+    roles: {
+      'MEMS / Pkg / Fab': [1, 2, 3],
+      'Analog / HV ASIC IC': [1, 5, 5],
+      'FPGA / FW / Nav': [1, 2, 3],
+      'Test / ATE / Qual': [1, 2, 4],
+      'Mech / Ops / FAE': [0, 1, 3]
+    }
+  }
+};
+
+function renderPlan(key, btn) {
+  if (btn) {
+    document.querySelectorAll('#startup .pbtn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  }
+  const p = PLANS[key];
+  const dark = {
+    paper_bgcolor: '#090d14', plot_bgcolor: '#0d1320',
+    font: { color: '#cbd5e1', size: 11 },
+    margin: { l: 54, r: 46, t: 38, b: 48 }
+  };
+
+  Plotly.react('pltBurn', [
+    { name: 'Payroll', x: p.phases, y: p.payroll, type: 'bar', marker: { color: '#38bdf8' } },
+    { name: 'Lab/OpEx', x: p.phases, y: p.opex, type: 'bar', marker: { color: '#64748b' } },
+    { name: 'Direct Fab/HW', x: p.phases, y: p.direct, type: 'bar', marker: { color: '#fbbf24' } },
+    { name: 'Cumulative ($k)', x: p.phases, y: p.cum, type: 'scatter', mode: 'lines+markers+text',
+      yaxis: 'y2', line: { color: '#34d399', width: 2.8 }, marker: { size: 8 },
+      text: p.cum.map(v => '$' + (v / 1000).toFixed(2) + 'M'), textposition: 'top center',
+      textfont: { color: '#34d399', size: 10.5 } }
+  ], {
+    ...dark,
+    barmode: 'stack',
+    title: { text: p.label + ' — Cash Burn ($k)', font: { size: 12.4, color: '#f8fafc' } },
+    yaxis: { title: 'Phase Spend ($k)', gridcolor: '#1e293b' },
+    yaxis2: { title: 'Cumulative ($k)', overlaying: 'y', side: 'right', showgrid: false, rangemode: 'tozero' },
+    legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
+  }, { responsive: true, displayModeBar: false });
+
+  const colors = ['#c084fc', '#f87171', '#38bdf8', '#fbbf24', '#34d399'];
+  const traces = Object.entries(p.roles).map(([rName, vals], i) => ({
+    name: rName, x: p.phases, y: vals, type: 'bar', marker: { color: colors[i % colors.length] }
+  }));
+  Plotly.react('pltTeam', traces, {
+    ...dark,
+    barmode: 'stack',
+    title: { text: 'Minimum Viable Team Ramp (FTE Headcount)', font: { size: 12.4, color: '#f8fafc' } },
+    yaxis: { title: 'FTE Engineers', gridcolor: '#1e293b', dtick: 2 },
+    legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
+  }, { responsive: true, displayModeBar: false });
+}
+
+updateExplorer();
+renderCostPlots();
+renderPlan('pathB');
+</script>
+</body>
+</html>

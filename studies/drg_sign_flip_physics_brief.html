@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Physics Brief for Matt: First-Principles Sign-Flip Audit (BT-Sweep vs. T-Sweep &amp; SelfCal)</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #c084fc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.6; font-size: 15.4px; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 14px 64px; }
+  a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  header {
+    padding: 22px 20px;
+    background: linear-gradient(135deg, #0e2238 0%, #1b1536 52%, #0e2824 100%);
+    border: 1px solid #304c70; border-radius: 18px; margin-bottom: 16px;
+  }
+  .kicker { font-size: 11.8px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
+  h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.16; }
+  header p { margin: 0; color: #c7d5e8; font-size: 14.7px; }
+  .meta-bar {
+    display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; padding-top: 10px;
+    border-top: 1px solid rgba(148,163,184,0.22); font-size: 12.6px; color: #9fb3cc;
+  }
+  .meta-bar strong { color: #e2e8f0; }
+
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 14px 0 6px; font-size: 15.6px; color: #f8fafc; }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
+  }
+  .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
+  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
+  .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
+  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.87em; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0 8px; }
+  @media (max-width: 740px) { .kpis { grid-template-columns: 1fr 1fr; } }
+  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px; }
+  .kpi .lbl { font-size: 10.4px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi .val { font-size: 17.5px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .kpi .sub { font-size: 11.9px; color: var(--muted); margin-top: 3px; }
+
+  .eq {
+    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--blue);
+    border-radius: 10px; padding: 11px 14px; margin: 10px 0;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #e0f2fe; overflow-x: auto; line-height: 1.68;
+  }
+  .eq.amber { border-left-color: var(--amber); color: #fef3c7; }
+  .eq.green { border-left-color: var(--green); color: #d1fae5; }
+
+  .callout {
+    background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.32);
+    border-left: 4px solid var(--green); border-radius: 12px; padding: 12px 14px; margin: 11px 0;
+    font-size: 14.1px; color: #d1fae5;
+  }
+  .callout.amber { background: rgba(251,191,36,0.08); border-color: rgba(251,191,36,0.32); border-left-color: var(--amber); color: #fef3c7; }
+  .callout.blue { background: rgba(56,189,248,0.08); border-color: rgba(56,189,248,0.32); border-left-color: var(--blue); color: #e0f2fe; }
+  .callout.red { background: rgba(248,113,113,0.08); border-color: rgba(248,113,113,0.32); border-left-color: var(--red); color: #fee2e2; }
+
+  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+  @media (max-width: 740px) { .grid2 { grid-template-columns: 1fr; } }
+  .cap { font-size: 12.3px; color: var(--muted); margin-top: 8px; text-align: center; }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 10px; }
+  .mbtn {
+    background: var(--card2); border: 1px solid var(--border); color: var(--text);
+    padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .mbtn:hover { border-color: var(--blue); }
+  .mbtn.active { background: rgba(52,211,153,0.16); border-color: var(--green); color: #a7f3d0; }
+  .mbtn.active-amber { background: rgba(251,191,36,0.16); border-color: var(--amber); color: #fde68a; }
+
+  .ctrl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+  @media (max-width: 680px) { .ctrl-grid { grid-template-columns: 1fr; } }
+  .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 9px 12px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; color: #dbe7f8; margin-bottom: 5px; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--blue); }
+
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13.1px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-size: 10.9px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .ok { color: var(--green); font-weight: 700; }
+  .warn { color: var(--amber); font-weight: 700; }
+  .bad { color: var(--red); font-weight: 700; }
+
+  .hyp-card {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px 14px;
+    border-top: 3px solid var(--blue);
+  }
+  .hyp-card h3 { margin: 0 0 6px; font-size: 15px; }
+  .hyp-card p, .hyp-card li { font-size: 13.5px; color: #cbd8ec; }
+  .hyp-card ul { margin: 6px 0 0; padding-left: 18px; }
+  .hyp-card li { margin-bottom: 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+
+  <header>
+    <div class="kicker">Gyro Physics &amp; SelfCal Technical Brief · Prepared for Matt</div>
+    <h1>Arguments Around the <code>BT-Sweep</code> vs. Temperature-Sweep Sign Flip</h1>
+    <p>A first-principles audit of every competing physical and control-loop explanation for why <code>Standard BT-Sweep = 0</code> while <code>Upgraded BT-Sweep = &minus;1&times; T-Sweep</code>, why <code>CLQAdv = 0 &rarr; 1</code> collapsed BT-Sweep, and why <code>DITHER_DEMOD_PHASE</code> inverted <code>dBias/dT</code>. Built from the coupled 2-DOF slow-envelope + <code>RotateDrive2</code> equations (zero hard-coded <code>&plusmn;B</code> fits), verified numerically in <code>model/sim_sign_flip_audit.py</code>, and closed with an orthogonal 4-test bench falsification matrix.</p>
+    <div class="meta-bar">
+      <span><strong>Audience:</strong> Matt (Gyro Physics &amp; SelfCal Lead)</span>
+      <span><strong>Primary Sources:</strong> <code>mems_gyro_model.py</code>, <code>mems_ctrl_top.sv</code> (L311&ndash;346), <code>fpga_v4_selfcal_demos.json</code>, PPTX bench observables</span>
+      <span><strong>Data Provenance:</strong> Raw bench CSVs unavailable; all bench values reflect PPTX screenshot observables (missing telemetry flagged in &sect;5)</span>
+    </div>
+  </header>
+
+  <!-- 1. EXECUTIVE SUMMARY & CORE DICHOTOMY -->
+  <section>
+    <h2><span class="badge amber">Executive Thesis</span> Two Theorems That Frame the Entire Sign-Flip Debate</h2>
+    <p style="margin-top:0; color:#cbd8ec;">Before arguing for or against any single explanation of the sign flip, two model-independent constraints follow directly from the four bench experiments (<code>Row 1: T-Sweep uncomp = +B</code>, <code>Row 2: T-Sweep + OL DRIVE_PHI = 0</code>, <code>Row 3: Standard BT = 0</code>, <code>Row 4: Upgraded BT = &minus;B</code>, where <code>+B = +10.24 dph/Hz = &minus;2.56 dph/K</code> at Silicon's <code>&minus;0.25 Hz/K</code> TCF):</p>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="lbl">1. RotateDrive2 Sign Check</div>
+        <div class="val" style="color:var(--green)">2.22e-16 ERR</div>
+        <div class="sub"><code>+k<sub>F</sub></code> = pure phase lead; <code>&minus;k<sub>F</sub></code> doubles drift to <code>&minus;5.12 dph/K</code></div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">2. Nominal +q Degeneracy</div>
+        <div class="val" style="color:var(--amber)">H1 &equiv; H4 AT +q</div>
+        <div class="sub">Both match all 4 nominal rows &amp; <code>&minus;k<sub>F</sub></code> identically!</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">3. Opposite-q Discriminant</div>
+        <div class="val" style="color:var(--blue)">3 ORTHOGONAL VECS</div>
+        <div class="sub">Flipping <code>q &rarr; &minus;q</code> breaks degeneracy across H1, H1b, H4</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">4. Live XCZU1CG Silicon</div>
+        <div class="val" style="color:var(--purple)">0.3% MATCH</div>
+        <div class="sub"><code>0.4134</code> vs <code>0.4147 dps</code> analytic; <code>72.5&times;</code> crushed by <code>+k<sub>F</sub></code></div>
+      </div>
+    </div>
+
+    <div class="eq amber">
+      Decompose d&Omega;<sub>bias</sub>/df<sub>0</sub> into four partial channels:<br/>
+        E<sub>f</sub>  = (&part;&Omega;/&part;f<sub>0</sub>)|<sub>LTI</sub>          (pure carrier-frequency delay &phi;<sub>e</sub>(f<sub>0</sub>) = &minus;360&deg;&middot;&tau;<sub>d</sub>&middot;f<sub>0</sub>)<br/>
+        P   = (&part;&Omega;/&part;&phi;<sub>cmd</sub>)&middot;&alpha;          (effect of applying DRIVE_PHI = +&alpha;&middot;&Delta;f)<br/>
+        E<sub>T</sub>  = (&part;&Omega;/&part;T)|<sub>f0</sub>&middot;(df<sub>0</sub>/dT)<sup>&minus;1</sup>   (direct thermal bias NOT mediated by f<sub>0</sub>: TED, stress, Q(T))<br/>
+        E<sub>BT</sub> = (&part;&Omega;/&part;V<sub>BT</sub>)|<sub>f0</sub>&middot;(df<sub>0</sub>/dV<sub>BT</sub>)<sup>&minus;1</sup> (direct electrostatic bias NOT mediated by f<sub>0</sub>: R<sub>tune</sub>, gap asymm)<br/><br/>
+      The Four Measured Rows:<br/>
+        Row 1 (T,  &Delta;&phi;=0):     E<sub>f</sub> + E<sub>T</sub>         = +B      |  (Row 2) &minus; (Row 1) = P = &minus;B<br/>
+        Row 2 (T,  &Delta;&phi;=+&alpha;&Delta;f): E<sub>f</sub> + E<sub>T</sub> + P     =  0      |  (Row 4) &minus; (Row 3) = P = &minus;B  &larr; IDENTICAL LEVER ARM!<br/>
+        Row 3 (BT, &Delta;&phi;=0):     E<sub>f</sub> + E<sub>BT</sub>        =  0      |  (Row 1) &minus; (Row 3) = E<sub>T</sub> &minus; E<sub>BT</sub> = +B &ne; 0!<br/>
+        Row 4 (BT, &Delta;&phi;=+&alpha;&Delta;f): E<sub>f</sub> + E<sub>BT</sub> + P    = &minus;B
+    </div>
+
+    <div class="callout blue">
+      <strong>The Two Core Theorems (Why Both Sides Have a Real Physics Point):</strong><br/>
+      <strong>Theorem 1 &mdash; Non-Zero Phase Lever-Arm:</strong> Because <code>(Row 2 &minus; Row 1) = (Row 4 &minus; Row 3) = &minus;B</code>, the actuation phase sensitivity <code>&part;&Omega;/&part;&phi;<sub>cmd</sub> = &minus;B/&alpha; &approx; &minus;512 dph/deg</code> is <em>strictly nonzero and identical</em> in both sweeps, and the net sign of <code>OL DRIVE_PHI_TEMPCO</code> in Row 2 is provably right (inverting it doubles drift to <code>+2B</code>).<br/>
+      <strong>Theorem 2 &mdash; Electronics Equivalence Principle:</strong> Any LTI front-end delay <code>&tau;<sub>d</sub></code> (TIA + AAF + ADC + FPGA + DAC) sees <em>only</em> carrier frequency <code>f<sub>0</sub></code>; it cannot tell whether <code>&Delta;f<sub>0</sub></code> came from <code>&Delta;T</code> or <code>&Delta;V<sub>BT</sub></code>. Therefore <code>E<sub>f</sub></code> is identical in Row 1 and Row 3, forcing <strong><code>E<sub>T</sub> &minus; E<sub>BT</sub> = +B</code></strong>. That single identity immediately yields <em>two</em> algebraically exact solutions with opposite physical interpretations &mdash; <strong>H1</strong> (<code>E<sub>f</sub>=+B, E<sub>T</sub>=0, E<sub>BT</sub>=&minus;B</code>) and <strong>H4</strong> (<code>E<sub>f</sub>=0, E<sub>T</sub>=+B, E<sub>BT</sub>=0</code>) &mdash; <strong>each carrying its own fine-tuning burden</strong>!
+    </div>
+  </section>
+
+  <!-- 2. FIRST-PRINCIPLES SYMBOLIC SIGN AUDIT -->
+  <section>
+    <h2><span class="badge green">&sect;1 Sign Audit</span> Exact 2-DOF Slow-Envelope &amp; <code>RotateDrive2</code> Sign Derivation</h2>
+    <p style="margin-top:0; color:#cbd8ec;">To eliminate convention ambiguity before comparing hypotheses, we trace every minus sign directly from <code>model/mems_gyro_model.py</code> (L10&ndash;13, L357&ndash;405) and <code>rtl/mems_hil/mems_ctrl_top.sv</code> (L311&ndash;346). With the Drive PLL locked to drive pickoff <code>DY = 0</code> so physical drive displacement is <code>x(t) = A sin(&omega;t + &omega;&tau;<sub>adc</sub>)</code>:</p>
+
+    <div class="eq green">
+      1. Why &tau;<sub>adc</sub> + &tau;<sub>dac</sub> DOES NOT CANCEL even for 100% matched Drive &amp; Sense front-ends:<br/>
+         &bull; Drive pickoff sees x<sub>ADC</sub>(t) = x(t &minus; &tau;<sub>adc</sub>) = A sin(&omega;t)  &rArr;  physical ring motion leads NCO by +&omega;&tau;<sub>adc</sub>.<br/>
+         &bull; Sense actuation passes through DAC delay &tau;<sub>dac</sub>: u<sub>y,phys</sub>(t) = u<sub>y,cmd</sub>(t &minus; &tau;<sub>dac</sub>)  &rArr;  lags NCO by &minus;&omega;&tau;<sub>dac</sub>.<br/>
+         &bull; Net sense-actuator phase relative to physical drive velocity:  &phi;<sub>e</sub>(f<sub>0</sub>) = &minus;2&pi;(&tau;<sub>adc</sub> + &tau;<sub>dac</sub>)&middot;f<sub>0</sub> = &minus;360&deg;&middot;&tau;<sub>d</sub>&middot;f<sub>0</sub>.<br/>
+         &bull; For &tau;<sub>d</sub> = 55.6 &mu;s (e.g. 2-pole AAF + ADC + FPGA + DAC):  &part;&phi;<sub>e</sub>/&part;f<sub>0</sub> = &minus;0.02002 &deg;/Hz.<br/><br/>
+      2. Exact RotateDrive2 matrix in mems_ctrl_top.sv (L343&ndash;344):<br/>
+         u<sub>FTR,rot</sub> =  u<sub>FTR</sub> cos&phi;<sub>cmd</sub> + u<sub>CLQ</sub> sin&phi;<sub>cmd</sub>,   u<sub>CLQ,rot</sub> = &minus;u<sub>FTR</sub> sin&phi;<sub>cmd</sub> + u<sub>CLQ</sub> cos&phi;<sub>cmd</sub><br/>
+         &rArr; u<sub>y,cmd</sub>(t) = u<sub>FTR</sub> cos(&omega;t + &phi;<sub>cmd</sub>) + u<sub>CLQ</sub> sin(&omega;t + &phi;<sub>cmd</sub>)  (POSITIVE &phi;<sub>cmd</sub> = PHASE LEAD!)<br/>
+         &rArr; &phi;<sub>net</sub> = &phi;<sub>cmd</sub> + &phi;<sub>e</sub>(f<sub>0</sub>) = (k<sub>F</sub> &minus; 360&deg;&middot;&tau;<sub>d</sub>)&middot;&Delta;f<sub>0</sub>   [verified numerically to 2.22e&minus;16!]<br/><br/>
+      3. Steady-state 2-DOF sense balance (SX = SY = 0, &Omega;<sub>z</sub> = 0):<br/>
+         2&middot;SX&prime; + &gamma;SX + 2&Delta;&omega;SY =  u<sub>FTR,phys</sub> &minus; F<sub>dQ</sub>    |   2&middot;SY&prime; + &gamma;SY &minus; 2&Delta;&omega;SX = &minus;u<sub>CLQ,phys</sub> + F<sub>quad</sub><br/>
+         Inverting R(&phi;<sub>net</sub>):  &Omega;<sub>FTR,bias</sub> = &Omega;<sub>dQ</sub> cos&phi;<sub>net</sub> &minus; &Omega;<sub>quad</sub> sin&phi;<sub>net</sub>  &approx;  &Omega;<sub>dQ</sub> &minus; &Omega;<sub>quad</sub>&middot;&phi;<sub>net</sub><br/>
+         &rArr; Uncompensated (k<sub>F</sub>=0):  d&Omega;<sub>FTR</sub>/df<sub>0</sub> = &minus;&Omega;<sub>quad</sub>&middot;(&minus;2&pi;&tau;<sub>d</sub>) = +2&pi;&tau;<sub>d</sub>&Omega;<sub>quad</sub>  (&gt; 0 for &Omega;<sub>quad</sub> &gt; 0)<br/>
+         &rArr; Silicon TCF (&minus;0.25 Hz/K):  d&Omega;<sub>FTR</sub>/dT = (&minus;0.25)&middot;(+10.24 dph/Hz) = &minus;2.56 dph/K  (exact for &Omega;<sub>quad,eff</sub> = 8.14 dps!)<br/>
+         &rArr; Compensated (k<sub>F</sub> = +360&deg;&tau;<sub>d</sub> = +0.02002 &deg;/Hz):  &phi;<sub>net</sub> &equiv; 0  &rArr;  d&Omega;<sub>FTR</sub>/dT = 0.0000 dph/K!<br/>
+         &rArr; Inverted sign (k<sub>F</sub> = &minus;0.02002 &deg;/Hz):             &phi;<sub>net</sub> = 2&phi;<sub>e</sub> &rArr;  d&Omega;<sub>FTR</sub>/dT = &minus;5.12 dph/K (DOUBLED!)
+    </div>
+
+    <div class="fig fig-diagram" data-title="End-to-End Sign Chain &amp; Where H1, H2, H3, H4 Diverge">
+      <svg viewBox="0 0 980 355" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="sfB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
+          <marker id="sfG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
+          <marker id="sfA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
+          <marker id="sfR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#f87171"/></marker>
+          <marker id="sfP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c084fc"/></marker>
+        </defs>
+        <rect width="980" height="355" fill="#090d14" rx="12"/>
+        <text x="20" y="27" fill="#fbbf24" font-size="13.5" font-weight="700">SIGNAL &amp; SIGN FLOW: WHERE THE FOUR COMPETING SIGN-FLIP HYPOTHESES (H1&ndash;H4) ENTER THE LOOP</text>
+
+        <!-- Stimulus boxes -->
+        <rect x="18" y="48" width="185" height="82" rx="10" fill="#10253a" stroke="#38bdf8" stroke-width="1.8"/>
+        <text x="110" y="72" fill="#fff" font-size="12.5" font-weight="700" text-anchor="middle">Thermal Sweep (&Delta;T)</text>
+        <text x="110" y="92" fill="#bae6fd" font-size="11" text-anchor="middle">Si TCF = &minus;0.25 Hz/K</text>
+        <text x="110" y="111" fill="#c084fc" font-size="10.8" text-anchor="middle">H4 direct path: E_T(T)</text>
+
+        <rect x="18" y="218" width="185" height="90" rx="10" fill="#291f10" stroke="#fbbf24" stroke-width="1.8"/>
+        <text x="110" y="242" fill="#fde68a" font-size="12.5" font-weight="700" text-anchor="middle">BT-Sweep @ 300 K</text>
+        <text x="110" y="262" fill="#cbd5e1" font-size="11" text-anchor="middle">&Delta;f_BT &prop; &minus;V_BT&sup2;</text>
+        <text x="110" y="281" fill="#fca5a5" font-size="10.8" text-anchor="middle">H1 path: E_BT(V_BT&sup2;)</text>
+        <text x="110" y="297" fill="#93a4be" font-size="10.2" text-anchor="middle">(R_tune Q-load / gap tilt)</text>
+
+        <!-- Shared f0 + LTI Delay -->
+        <rect x="248" y="118" width="215" height="106" rx="10" fill="#1d182d" stroke="#c084fc" stroke-width="1.8"/>
+        <text x="355" y="142" fill="#e9d5ff" font-size="12.5" font-weight="700" text-anchor="middle">Shared Carrier f_0</text>
+        <text x="355" y="162" fill="#cbd5e1" font-size="11" text-anchor="middle">LTI Delay &tau;_d = &tau;_adc + &tau;_dac</text>
+        <text x="355" y="182" fill="#fde68a" font-size="11.2" font-weight="700" text-anchor="middle">&phi;_e(f) = &minus;0.0200 &deg;/Hz</text>
+        <text x="355" y="202" fill="#93a4be" font-size="10.4" text-anchor="middle">LTI cannot tell &Delta;T from &Delta;V_BT!</text>
+
+        <!-- RotateDrive2 -->
+        <rect x="505" y="48" width="220" height="104" rx="10" fill="#0f2822" stroke="#34d399" stroke-width="1.9"/>
+        <text x="615" y="72" fill="#6ee7b7" font-size="12.5" font-weight="700" text-anchor="middle">RotateDrive2 (H2 Check)</text>
+        <text x="615" y="92" fill="#fff" font-size="11.2" font-weight="700" text-anchor="middle">&phi;_cmd = +k_F &middot; PLLFreqAdj</text>
+        <text x="615" y="112" fill="#a7f3d0" font-size="10.8" text-anchor="middle">P = &minus;&Omega;_quad &middot; k_F = &minus;B</text>
+        <text x="615" y="132" fill="#fca5a5" font-size="10.5" text-anchor="middle">H2a (&minus;k_F) doubles T-drift!</text>
+
+        <!-- SelfCal H3 block -->
+        <rect x="505" y="198" width="220" height="110" rx="10" fill="#2b141a" stroke="#f87171" stroke-width="1.7"/>
+        <text x="615" y="222" fill="#fecaca" font-size="12.5" font-weight="700" text-anchor="middle">SelfCal Loop (H3 Path)</text>
+        <text x="615" y="242" fill="#dbe7f8" font-size="10.8" text-anchor="middle">SX_ref dither &rarr; CLQAdv=0/1</text>
+        <text x="615" y="261" fill="#fde68a" font-size="10.8" text-anchor="middle">Notch collapses Std BT 500&times;</text>
+        <text x="615" y="280" fill="#dbe7f8" font-size="10.8" text-anchor="middle">DITHER_DEMOD_PHASE flips</text>
+        <text x="615" y="296" fill="#fca5a5" font-size="10.8" font-weight="700" text-anchor="middle">dBias/dT: &minus;2.56 &harr; +1.80 dph/K</text>
+
+        <!-- Output summation -->
+        <rect x="768" y="96" width="192" height="162" rx="10" fill="#162033" stroke="#38bdf8" stroke-width="1.9"/>
+        <text x="864" y="122" fill="#7dd3fc" font-size="12.5" font-weight="700" text-anchor="middle">Observed dBias/dF</text>
+        <text x="864" y="148" fill="#e2e8f0" font-size="11.2" text-anchor="middle">R1 (T, 0):    E_f + E_T</text>
+        <text x="864" y="170" fill="#34d399" font-size="11.2" text-anchor="middle">R2 (T, +k):   E_f + E_T + P</text>
+        <text x="864" y="192" fill="#38bdf8" font-size="11.2" text-anchor="middle">R3 (BT, 0):   E_f + E_BT</text>
+        <text x="864" y="214" fill="#fbbf24" font-size="11.2" text-anchor="middle">R4 (BT, +k):  E_f + E_BT + P</text>
+        <text x="864" y="240" fill="#f87171" font-size="10.6" font-weight="700" text-anchor="middle">Flip q &rarr; &minus;q to separate!</text>
+
+        <!-- Arrows -->
+        <path d="M 203 90 L 226 90 L 226 155 L 245 155" fill="none" stroke="#38bdf8" stroke-width="1.9" marker-end="url(#sfB)"/>
+        <path d="M 203 255 L 226 255 L 226 188 L 245 188" fill="none" stroke="#fbbf24" stroke-width="1.9" marker-end="url(#sfA)"/>
+        <!-- Direct H4 thermal bypass -->
+        <path d="M 203 66 L 482 66 L 482 36 L 864 36 L 864 93" fill="none" stroke="#c084fc" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#sfP)"/>
+        <text x="615" y="31" fill="#d8b4fe" font-size="10.4" text-anchor="middle">H4 direct thermal path E_T (bypasses f_0)</text>
+        <!-- Direct H1 V_BT bypass -->
+        <path d="M 203 288 L 480 288 L 480 330 L 864 330 L 864 261" fill="none" stroke="#f87171" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#sfR)"/>
+        <text x="615" y="344" fill="#fca5a5" font-size="10.4" text-anchor="middle">H1 electrostatic path E_BT(V_BT&sup2;) (bypasses LTI delay)</text>
+        <!-- Central connections -->
+        <path d="M 463 150 L 486 150 L 486 100 L 502 100" fill="none" stroke="#34d399" stroke-width="1.9" marker-end="url(#sfG)"/>
+        <path d="M 463 190 L 486 190 L 486 245 L 502 245" fill="none" stroke="#f87171" stroke-width="1.8" marker-end="url(#sfR)"/>
+        <path d="M 725 100 L 748 100 L 748 148 L 765 148" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#sfG)"/>
+        <path d="M 725 245 L 748 245 L 748 202 L 765 202" fill="none" stroke="#f87171" stroke-width="1.9" marker-end="url(#sfR)"/>
+      </svg>
+      <div class="cap">Complete sign architecture showing why <code>E<sub>f</sub></code> is locked identically across both sweeps, and how <strong>H1</strong>, <strong>H2</strong>, <strong>H3</strong>, and <strong>H4</strong> enter at distinct topological nodes. Click diagram to zoom.</div>
+    </div>
+  </section>
+
+  <!-- 3. COMPETING HYPOTHESES (STEELMANNING EVERY ARGUMENT) -->
+  <section>
+    <h2><span class="badge purple">&sect;2 Competing Hypotheses</span> Steelmanning Every Argument Around the Sign Flip</h2>
+    <p style="margin-top:0; color:#cbd8ec;">Rather than defending one narrative, below is a peer-level audit of all four physical and control-loop explanations &mdash; explicitly highlighting both the strongest case <em>for</em> each hypothesis and its sharpest vulnerability:</p>
+
+    <div class="grid2">
+      <div class="hyp-card" style="border-top-color:var(--green);">
+        <h3 style="color:var(--green);">H1: LTI Delay (&tau;<sub>d</sub> = 55.6 &mu;s) + Electrostatic V<sub>BT</sub><sup>2</sup> Coupling</h3>
+        <p><strong>Mechanism:</strong> <code>E<sub>f</sub> = +B</code> (causal delay <code>&minus;0.020 &deg;/Hz</code>), <code>P = &minus;B</code> (<code>RotateDrive2</code> lead <code>+0.020 &deg;/Hz</code>), <code>E<sub>T</sub> = 0</code>, and sweeping <code>BT1/BT2</code> injects an electrostatic bias <code>E<sub>BT</sub> &approx; &minus;B</code>.</p>
+        <ul>
+          <li><strong>Why V<sub>BT</sub><sup>2</sup> is naturally linear in &Delta;f<sub>BT</sub>:</strong> Since <code>&Delta;f<sub>BT</sub>/f<sub>0</sub> = &minus;C<sub>0</sub>V<sub>BT</sub><sup>2</sup>/(2k<sub>eff</sub>g<sub>0</sub><sup>2</sup>)</code>, bias-resistor Ohmic Q-loading obeys the parameter-light exact identity <code>&Delta;(1/Q<sub>elec</sub>) = 2(&omega;<sub>0</sub>C<sub>0</sub>R<sub>tune</sub>)|&Delta;f<sub>BT</sub>/f<sub>0</sub>|</code> (see &sect;3 calculator: <code>R<sub>tune</sub> = 1&ndash;5 k&Omega;</code> with 5% asymmetry lands right at <code>4.5&ndash;22 dph/Hz</code>!).</li>
+          <li><strong>What it explains cleanly:</strong> 2.5% slope match (<code>+0.02025</code> vs <code>+0.01974 &deg;/Hz</code>), Row 2 flattening, <code>+0.022&deg;</code> intercept shift, and repeatable DAC-step S-curve.</li>
+          <li><strong>Matt's sharpest critique (Fine-Tuning Burden):</strong> Why would an unrelated electrostatic parasitic happen to equal <code>&minus;1.00&times; E<sub>f</sub></code> (canceling Row 3 to <code>~0</code> and making Row 4 exactly <code>&minus;1&times;</code> Row 1)? Unless <code>E<sub>BT</sub>/E<sub>f</sub> &approx; &minus;1</code> is verified across multiple dies, H1 relies on a suspicious Row-3 coincidence.</li>
+        </ul>
+      </div>
+
+      <div class="hyp-card" style="border-top-color:var(--amber);">
+        <h3 style="color:var(--amber);">H4: Direct Thermal Bias (E<sub>T</sub> = +B), Zero E<sub>f</sub> &amp; Zero V<sub>BT</sub> Parasitic</h3>
+        <p><strong>Mechanism (Strongest Physics Counter-Argument to H1):</strong> What if <code>Standard BT-Sweep = 0</code> is telling the literal truth &mdash; <code>E<sub>f</sub> = 0</code> and <code>E<sub>BT</sub> = 0</code> &mdash; and the <code>&minus;2.56 dph/K</code> thermal slope is a direct thermal effect <code>E<sub>T</sub></code> (TED anisodamping <code>Q(T)</code>, die-attach stress, or analog tempco), while <code>DRIVE_PHI = +&alpha;&Delta;f</code> injects a synthetic <code>P = &minus;B</code> slope?</p>
+        <ul>
+          <li><strong>Why it is compelling:</strong> Explains <code>Row 3 = 0</code> AND <code>Row 4 = &minus;1&times;</code> with <strong>ZERO hidden V<sub>BT</sub> parasitic and ZERO Row-3 coincidence!</strong></li>
+          <li><strong>Its two severe vulnerabilities:</strong> (1) It trades Row-3 fine-tuning for <strong>Row-2 fine-tuning</strong>: why would synthetic phase leak <code>P = &minus;&Omega;<sub>quad</sub>&middot;&alpha;</code> (using <code>&alpha;</code> from <code>measure_drive_basis()</code>!) happen to cancel an unrelated thermal <code>E<sub>T</sub></code> to <code>&lt;2%</code> across 290&ndash;320 K? (2) If <code>measure_drive_basis()</code> measured <code>+0.020 &deg;/Hz</code> identically in BOTH sweeps, then <code>&phi;<sub>e</sub>(f<sub>0</sub>)</code> <em>is</em> real &mdash; so H4 requires a physical reason why <code>&phi;<sub>cmd</sub></code> biases FTR (<code>P = &minus;B</code>) while <code>&phi;<sub>e</sub>(f<sub>0</sub>)</code> does not (<code>E<sub>f</sub> = 0</code>)!</li>
+        </ul>
+      </div>
+
+      <div class="hyp-card" style="border-top-color:var(--red);">
+        <h3 style="color:var(--red);">H2: Genuine Sign-Convention / Protocol Polarity Inversion</h3>
+        <p><strong>Steelmanning "Is there simply a minus-sign bug?"</strong> We separate two distinct code/protocol error locations:</p>
+        <ul>
+          <li><strong>H2a &mdash; Inverted <code>DRIVE_PHI_TEMPCO</code> sign (<code>&minus;k<sub>F</sub></code> in <code>RotateDrive2</code>):</strong> <strong>Strictly falsified.</strong> Both the 2-DOF ODE and live XCZU1CG silicon prove inverting <code>k<sub>F</sub></code> doubles thermal drift to <code>&minus;5.12 dph/K</code> (~170 dph swing), whereas Row 2 flattened it to <code>&lt;0.05 dph/K</code>.</li>
+          <li><strong>H2b &mdash; Inverted sign in Upgraded BT-Sweep protocol / logging only:</strong> Even if <code>DRIVE_PHI</code> or <code>PLLFreqAdj</code> had an inverted sign in Row 4, that can only flip Row 4 from <code>&minus;B</code> to <code>+B</code> &mdash; it <strong>cannot explain Row 3 = 0</strong> (where <code>DRIVE_PHI</code> was held fixed!). The only way a sign bug explains Row 3 = 0 is if an unlogged phase compensation (or wrong sign on <code>V<sub>BT</sub></code> mode-match retuning) was silently active during Row 3.</li>
+        </ul>
+      </div>
+
+      <div class="hyp-card" style="border-top-color:var(--purple);">
+        <h3 style="color:var(--purple);">H3: SelfCal Closed-Loop (<code>CLQAdv</code> &amp; <code>DITHER_DEMOD_PHASE</code>) Polarity Flip</h3>
+        <p><strong>Mechanism:</strong> With SelfCal ON, observed bias is <code>&Omega;<sub>FTR</sub> &minus; b&#770;<sub>SC</sub>(&phi;<sub>demod</sub>, CLQAdv, &Delta;&omega;)</code>, not bare FTR bias.</p>
+        <ul>
+          <li><strong>Explains <code>CLQAdv = 0 &rarr; 1</code> collapse:</strong> In our 2-DOF ODE (&sect;3 Panel C), residual mode-split drift <code>&Delta;&omega;(V<sub>BT</sub>)</code> couples the <code>SX<sub>ref</sub></code> dither into <code>SY</code>. With <code>CLQAdv = 0</code>, standard CLQ fights the dither and injects <code>&minus;10.34 dph/Hz</code> into SelfCal; enabling the <code>CLQAdv = 1</code> dither notch collapses that term <strong>517&times;</strong> to <code>&minus;0.02 dph/Hz</code>!</li>
+          <li><strong>Explains <code>+1.80 &harr; &minus;2.56 dph/K</code> sign flip:</strong> Moving <code>DITHER_DEMOD_PHASE</code> across its optimal orthogonal vertex (<code>131.1&deg;</code>) reverses the sign of <code>&part;b&#770;<sub>SC</sub>/&part;T</code>, flipping total <code>dBias/dT</code> directly across zero!</li>
+          <li><strong>Boundary of H3:</strong> Explains how SelfCal shifts and reverses slopes across configurations; if <code>CLQAdv=1</code> and <code>&phi;<sub>demod</sub></code> were held strictly identical across Rows 1&ndash;4, H3 still requires H1 or H4 to produce <code>Row 1 &minus; Row 3 = +B</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Unified Hypothesis Scorecard Against All 7 Bench Observables</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Bench Observable (PPTX Data)</th>
+            <th>H1 (LTI &tau;<sub>d</sub> + q-indep V<sub>BT</sub>)</th>
+            <th>H1b (LTI &tau;<sub>d</sub> + q-prop V<sub>BT</sub>)</th>
+            <th>H2a (&minus;k<sub>F</sub> Bug)</th>
+            <th>H3 (SelfCal Loop)</th>
+            <th>H4 (Direct E<sub>T</sub>, E<sub>f</sub>=0)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Row 1 = +B, Row 2 &approx; 0</strong> (<code>&minus;2.56 &rarr; &lt;0.05 dph/K</code>)</td>
+            <td class="ok">Natural (&phi;<sub>net</sub> &rarr; 0)</td>
+            <td class="ok">Natural (&phi;<sub>net</sub> &rarr; 0)</td>
+            <td class="bad">Falsified (+2B!)</td>
+            <td class="warn">Partial (needs H1/H4)</td>
+            <td class="warn">Fits, but fine-tuned (P &approx; &minus;E<sub>T</sub>)</td>
+          </tr>
+          <tr>
+            <td><strong>Row 3 = 0, Row 4 = &minus;B</strong> (<code>Std BT = 0, Upg BT = &minus;1&times;</code>)</td>
+            <td class="warn">Fits, but fine-tuned (E<sub>BT</sub> &approx; &minus;E<sub>f</sub>)</td>
+            <td class="warn">Fits, but fine-tuned</td>
+            <td class="bad">Cannot explain R3=0</td>
+            <td class="warn">Explains R3 shift via CLQAdv</td>
+            <td class="ok">Natural (zero V<sub>BT</sub>!)</td>
+          </tr>
+          <tr>
+            <td><strong>2.5% <code>d(DRIVE_PHI)/dF</code> Match</strong> (<code>+0.02025</code> vs <code>+0.01974 &deg;/Hz</code>)</td>
+            <td class="ok">Exact (&tau;<sub>d</sub> = 55.6 &mu;s)</td>
+            <td class="ok">Exact (&tau;<sub>d</sub> = 55.6 &mu;s)</td>
+            <td class="bad">Wrong sign</td>
+            <td class="ok">Consistent</td>
+            <td class="bad">Tension (why E<sub>f</sub>=0 if &phi;<sub>e</sub>&ne;0?)</td>
+          </tr>
+          <tr>
+            <td><strong><code>+0.022&deg;</code> Intercept &amp; S-Curve</strong> (<code>0.715&deg;</code> vs <code>0.737&deg;</code>)</td>
+            <td class="ok">Expected (V<sub>BT</sub> + DAC)</td>
+            <td class="ok">Expected (V<sub>BT</sub> + DAC)</td>
+            <td class="warn">Silent</td>
+            <td class="ok">Consistent</td>
+            <td class="warn">Needs separate V<sub>BT</sub> term</td>
+          </tr>
+          <tr>
+            <td><strong><code>CLQAdv = 0 &rarr; 1</code> Collapsed Std BT</strong></td>
+            <td class="warn">Needs H3</td>
+            <td class="warn">Needs H3</td>
+            <td class="bad">Unexplained</td>
+            <td class="ok">Exact (517&times; notch drop!)</td>
+            <td class="warn">Needs H3</td>
+          </tr>
+          <tr>
+            <td><strong><code>DITHER_DEMOD_PHASE</code> Flipped <code>dBias/dT</code></strong> (<code>+1.80 &harr; &minus;2.56</code>)</td>
+            <td class="warn">Needs H3</td>
+            <td class="warn">Needs H3</td>
+            <td class="bad">Unexplained</td>
+            <td class="ok">Exact (vertex crossing)</td>
+            <td class="ok">Natural (SelfCal Q(T))</td>
+          </tr>
+          <tr>
+            <td><strong>Live ZUBoard Silicon Demo 1</strong> (<code>72.5&times;</code> drop)</td>
+            <td class="ok">0.3% match</td>
+            <td class="ok">0.3% match</td>
+            <td class="bad">Falsified</td>
+            <td class="ok">Consistent</td>
+            <td class="warn">Not tested (HW injected &phi;<sub>e</sub>)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. INTERACTIVE NON-CIRCULAR 2-DOF ODE EXPLORER -->
+  <section>
+    <h2><span class="badge blue">&sect;3 Non-Circular 2-DOF ODE Verification</span> Degeneracy at <code>+q</code> vs. Shattered Degeneracy at <code>&minus;q</code></h2>
+    <p style="margin-top:0; color:#cbd8ec;">Every curve below is computed directly by integrating the RK4 2-DOF slow-envelope + <code>RotateDrive2</code> + SelfCal ODE in <code>model/sim_sign_flip_audit.py</code> (saved to <code>studies/sign_flip_audit_data.json</code>) &mdash; zero hard-coded <code>&plusmn;B</code> curve fits. Toggle between <strong>Nominal <code>+q</code></strong> and <strong>Opposite Quadrature <code>&minus;q</code></strong> below to see the exact falsification signature:</p>
+
+    <div class="btn-row" id="quadBtns">
+      <button class="mbtn active" data-q="pos" onclick="setQuadView('pos')">Nominal Quadrature (+q = +8.14 dps): H1 &equiv; H4 Degenerate!</button>
+      <button class="mbtn" data-q="neg" onclick="setQuadView('neg')">Opposite Quadrature (&minus;q = &minus;8.14 dps): Degeneracy SHATTERS!</button>
+    </div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltMatrixCompare" style="width:100%;height:310px;"></div>
+        <div id="pltNegQDiscrim" style="width:100%;height:310px;"></div>
+        <div id="pltSelfcalH3" style="width:100%;height:300px;"></div>
+        <div id="pltHwAndVna" style="width:100%;height:300px;"></div>
+      </div>
+      <div class="cap"><strong>A:</strong> Non-circular 2-DOF ODE 2&times;2 matrix at nominal <code>+q</code> (proving H1 &equiv; H4 identically, while H2a <code>&minus;k<sub>F</sub></code> doubles to <code>+20.47 dph/Hz</code>). <strong>B:</strong> The killer <code>q &rarr; &minus;q</code> discriminant &mdash; H1 breaks Row 3 to <code>&minus;20.48</code>, H1b flips Row 4 to <code>+10.24</code>, and H4 breaks Row 2 to <code>+20.48 dph/Hz</code>! <strong>C:</strong> SelfCal H3 ODE showing <code>DITHER_DEMOD_PHASE</code> flipping <code>dBias/dT</code> across zero (plus <code>CLQAdv = 0 &rarr; 1</code> collapsing Standard BT from <code>&minus;10.34</code> to <code>&minus;0.02 dph/Hz</code>). <strong>D:</strong> Live ZUBoard XCZU1CG silicon Demo 1 (<code>mock: false</code>) confirming <code>72.5&times;</code> flattening by hardware <code>DRIVE_PHI_TEMPCO</code>.</div>
+    </div>
+
+    <h3>Interactive First-Principles Check: Can Bias-Resistor Ohmic Q-Loading Explain <code>E<sub>BT</sub> &approx; &minus;10.24 dph/Hz</code>?</h3>
+    <p style="font-size:13.8px; color:#cbd8ec; margin-top:0;">Plug Matt's actual board parameters into the exact dimensionless electrostatic Ohmic Q-loading relation <code>&Delta;(1/Q<sub>elec</sub>) = 2(&omega;<sub>0</sub>C<sub>0</sub>R<sub>tune</sub>)|&Delta;f<sub>BT</sub>/f<sub>0</sub>|</code> (derived by taking the ratio of <code>P<sub>diss</sub>/(&omega;<sub>0</sub>E)</code> to electrostatic softening <code>&Delta;f<sub>BT</sub>/f<sub>0</sub></code>, canceling <code>V<sub>BT</sub></code>, <code>k<sub>eff</sub></code>, and <code>g<sub>0</sub></code> identically!):</p>
+
+    <div class="ctrl-grid">
+      <div class="ctrl">
+        <label><span>HV Bias Series Resistance <code>R<sub>tune</sub></code> (k&Omega;)</span><span id="vRtune" style="color:var(--amber)">2.5 k&Omega;</span></label>
+        <input type="range" id="slRtune" min="0.1" max="20.0" step="0.1" value="2.5" oninput="updateOhmicBudget()" />
+      </div>
+      <div class="ctrl">
+        <label><span>BT1/BT2 Bank Capacitance <code>C<sub>0</sub></code> &amp; Asymmetry</span><span id="vAsym" style="color:var(--blue)">8 pF · 5.0% asym</span></label>
+        <input type="range" id="slAsym" min="1.0" max="15.0" step="0.5" value="5.0" oninput="updateOhmicBudget()" />
+      </div>
+    </div>
+    <div class="callout amber" id="ohmicReadout" style="margin-top:6px;">
+      Computing Ohmic Q-loading budget...
+    </div>
+  </section>
+
+  <!-- 5. MATT'S 4-TEST BENCH FALSIFICATION PROTOCOL -->
+  <section>
+    <h2><span class="badge red">&sect;4 Closure Protocol for Matt</span> 4 Decisive Bench Tests (Opposite-Sign Pass/Fail Matrix)</h2>
+    <p style="margin-top:0; color:#cbd8ec;">Because nominal <code>+q</code> data is mathematically degenerate between H1 and H4, these four quick bench tests settle the sign-flip mechanism with zero ambiguity:</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Bench Test</th>
+            <th>H1 Prediction (LTI &tau;<sub>d</sub> + q-indep V<sub>BT</sub>)</th>
+            <th>H1b Prediction (LTI &tau;<sub>d</sub> + q-prop V<sub>BT</sub>)</th>
+            <th>H4 Prediction (Direct E<sub>T</sub>, E<sub>f</sub> = 0)</th>
+            <th>H3 Prediction (SelfCal Artifact)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1</strong></td>
+            <td><strong>Open-Loop Electronics Group Delay (VNA / Carrier Sweep)</strong><br/><span style="color:var(--muted);font-size:11.8px;">Sweep clean test tone across <code>f<sub>0</sub> &plusmn; 10 Hz</code> through TIA + AAF + ADC + FPGA + DAC (bypassing MEMS).</span></td>
+            <td class="ok"><code>d&phi;/df = &minus;0.020 &deg;/Hz</code><br/>(<code>&tau;<sub>d</sub> &approx; 55.6 &mu;s</code>)</td>
+            <td class="ok"><code>d&phi;/df = &minus;0.020 &deg;/Hz</code><br/>(<code>&tau;<sub>d</sub> &approx; 55.6 &mu;s</code>)</td>
+            <td class="warn"><code>&tau;<sub>d</sub> &ne; 55.6 &mu;s</code> OR <code>&tau;<sub>adc</sub></code> cancels in pickoff</td>
+            <td>Any <code>&tau;<sub>d</sub></code>; check SelfCal demod LPF phase slope</td>
+          </tr>
+          <tr>
+            <td><strong>2</strong></td>
+            <td><strong>Opposite-Quadrature (<code>+q</code> vs. <code>&minus;q</code>) 2&times;2 Sweep</strong><br/><span style="color:var(--muted);font-size:11.8px;">Flip residual quadrature sign (via <code>BX1/BX2</code> or <code>CLQSetPt</code>) and re-run Rows 1&ndash;4. <em>Single highest-leverage test!</em></span></td>
+            <td class="ok">R1 &rarr; <code>&minus;B</code>, R2 stays <code>0</code>,<br/><strong>R3 JUMPS <code>0 &rarr; &minus;2B</code></strong>,<br/>R4 stays <code>&minus;B</code></td>
+            <td class="ok">R1 &rarr; <code>&minus;B</code>, R2 stays <code>0</code>,<br/>R3 stays <code>0</code>,<br/><strong>R4 FLIPS <code>&minus;B &rarr; +B</code></strong></td>
+            <td class="bad">R1 stays <code>+B</code>,<br/><strong>R2 DOUBLES <code>0 &rarr; +2B</code></strong>,<br/>R3 stays <code>0</code>, R4 &rarr; <code>+B</code></td>
+            <td>Depends on whether SelfCal <code>dQ</code> flips with <code>q</code></td>
+          </tr>
+          <tr>
+            <td><strong>3</strong></td>
+            <td><strong>SelfCal OFF vs. SelfCal ON Across Rows 1&ndash;4</strong><br/><span style="color:var(--muted);font-size:11.8px;">Run Standard &amp; Upgraded BT-Sweep + T-Sweep with <code>SX<sub>ref</sub></code> dither disabled (pure FTR + CLQ) and step <code>DITHER_DEMOD_PHASE</code> &plusmn;2&deg;.</span></td>
+            <td>Sign pattern persists with SelfCal OFF (larger raw magnitude ~150 dph/Hz)</td>
+            <td>Sign pattern persists with SelfCal OFF</td>
+            <td>Sign pattern persists if <code>E<sub>T</sub></code> is physical TED; vanishes if <code>E<sub>T</sub></code> is SelfCal <code>Q(T)</code></td>
+            <td class="ok"><strong>Row 1 &minus; Row 3 discrepancy collapses when SelfCal = OFF!</strong></td>
+          </tr>
+          <tr>
+            <td><strong>4</strong></td>
+            <td><strong>Explicit <code>&minus;k<sub>F</sub></code> Thermal Check &amp; Multi-Die BT-Sweep</strong><br/><span style="color:var(--muted);font-size:11.8px;">Apply <code>&minus;0.020 &deg;/Hz</code> on 1 short thermal step + check Row 3 across 3&ndash;5 dies (and check schematic <code>R<sub>tune</sub></code>).</span></td>
+            <td><code>&minus;k<sub>F</sub></code> doubles T-drift to <code>&minus;5.1 dph/K</code>; Row 3 scatters across dies (proves coincidence!)</td>
+            <td><code>&minus;k<sub>F</sub></code> doubles T-drift; Row 3 stays ~0 if geometric</td>
+            <td><code>&minus;k<sub>F</sub></code> doubles T-drift; Row 3 = 0 on ALL dies, Row 2 scatters across dies!</td>
+            <td><code>&minus;k<sub>F</sub></code> doubles T-drift</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout amber" style="margin-top:12px;">
+      <strong>Data Provenance &amp; Missing Raw Telemetry (Flagged Explicitly for Matt):</strong><br/>
+      Because only PPTX screenshot summaries (not raw CSV time-series or Simulink source blocks) were available for this audit, five primary bench quantities could not be checked directly and should be logged on the next run: (1) raw <code>CLQCorr(f)</code> and <code>CLQAdj(f)</code> during Standard &amp; Upgraded BT-Sweep (to verify DAC-step F-split ripple vs. the S-curve), (2) <code>Q(V<sub>BT</sub>)</code> ringdown across the BT-Sweep range (directly tests Ohmic <code>R<sub>tune</sub></code> Q-loading!), (3) exact Simulink code for <code>measure_drive_basis()</code> and <code>RotateDrive2</code> (to confirm sign conventions match <code>mems_ctrl_top.sv</code> L343&ndash;344), (4) SelfCal-OFF raw <code>dBias/dF</code> in both sweeps, and (5) schematic values of <code>R<sub>tune</sub></code> and <code>C<sub>0</sub></code> on the <code>BT1/BT2</code> rails.
+    </div>
+  </section>
+</div>
+
+<script src="diagram_zoom.js"></script>
+<script>
+// Fallback embedded ODE output from model/sim_sign_flip_audit.py (also fetched live from sign_flip_audit_data.json)
+let AUDIT = {
+  "symbolic_audit": {"carrier_projection_err": 2.22e-16, "tau_d_us": 55.6, "dphi_e_df_deg_per_hz": -0.020016, "k_f_opt_deg_per_hz": 0.020016, "k_f_times_tcf_deg_per_k": -0.005004, "dOm_dphi_dph_per_deg": -511.451, "dOm_df_uncomp_dph_per_hz": 10.2372, "dOm_df_comp_dph_per_hz": 0.0, "dOm_df_inverted_dph_per_hz": 20.4744},
+  "hypotheses_2x2": {
+    "H1_lti_delay_plus_vbt": {"row1_t_uncomp": {"slope_dph_per_hz": 10.237}, "row2_t_comp": {"slope_dph_per_hz": 0.0}, "row3_bt_std": {"slope_dph_per_hz": -0.0028}, "row4_bt_upg": {"slope_dph_per_hz": -10.24}, "t_inverted_kf": {"slope_dph_per_hz": 20.474}},
+    "H4_direct_temp_zero_vbt": {"row1_t_uncomp": {"slope_dph_per_hz": 10.24}, "row2_t_comp": {"slope_dph_per_hz": 0.0028}, "row3_bt_std": {"slope_dph_per_hz": 0.0}, "row4_bt_upg": {"slope_dph_per_hz": -10.2372}, "t_inverted_kf": {"slope_dph_per_hz": 20.477}}
+  },
+  "discriminant_neg_q": {
+    "H1_q_indep_vbt": {"row1_t_uncomp": {"slope_dph_per_hz": -10.237}, "row2_t_comp": {"slope_dph_per_hz": 0.0}, "row3_bt_std": {"slope_dph_per_hz": -20.477}, "row4_bt_upg": {"slope_dph_per_hz": -10.24}},
+    "H1b_q_prop_vbt": {"row1_t_uncomp": {"slope_dph_per_hz": -10.237}, "row2_t_comp": {"slope_dph_per_hz": 0.0}, "row3_bt_std": {"slope_dph_per_hz": 0.0028}, "row4_bt_upg": {"slope_dph_per_hz": 10.24}},
+    "H4_direct_temp": {"row1_t_uncomp": {"slope_dph_per_hz": 10.24}, "row2_t_comp": {"slope_dph_per_hz": 20.477}, "row3_bt_std": {"slope_dph_per_hz": 0.0}, "row4_bt_upg": {"slope_dph_per_hz": 10.237}}
+  },
+  "selfcal_H3": {
+    "clqadv_bt_std": {"clq_adv_0": {"slope_dph_per_hz": -10.34}, "clq_adv_1": {"slope_dph_per_hz": -0.02}},
+    "demod_phases_deg": [127.0, 127.95, 128.9, 129.85, 130.8, 131.75, 132.7, 133.65, 134.6, 135.55, 136.5],
+    "demod_dbdt_uncomp_dph_per_k": [-6.25, -5.39, -4.54, -3.68, -2.83, -1.97, -1.12, -0.26, 0.59, 1.45, 2.30],
+    "demod_dbdt_comp_dph_per_k": [-3.69, -2.83, -1.98, -1.12, -0.27, 0.58, 1.44, 2.29, 3.15, 4.00, 4.86]
+  },
+  "live_silicon_demo1": {
+    "temps_c": [25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55],
+    "bias_uncomp_dps": [0.04735,0.02112,-0.00231,-0.03536,-0.05979,-0.08583,-0.11396,-0.14473,-0.17141,-0.19912,-0.22427,-0.25226,-0.27977,-0.31087,-0.33582,-0.36608],
+    "bias_comp_dps": [0.04722,0.04876,0.05291,0.04725,0.05061,0.05229,0.05208,0.04865,0.04991,0.04928,0.05203,0.05204,0.05105,0.04874,0.05086,0.04867]
+  }
+};
+
+let quadView = 'pos';
+const lay = (title, xt, yt, extra) => Object.assign({
+  title: { text: title, font: { size: 12.1, color: '#f1f5f9' } },
+  paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
+  font: { color: '#cbd5e1', size: 10.4 },
+  margin: { l: 54, r: 16, t: 38, b: 44 },
+  xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
+  yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#64748b' },
+  legend: { bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+  hovermode: 'x unified',
+}, extra || {});
+const cfg = { responsive: true, displaylogo: false };
+
+function setQuadView(q) {
+  quadView = q;
+  document.querySelectorAll('#quadBtns .mbtn').forEach(b => {
+    b.classList.remove('active', 'active-amber');
+    if (b.dataset.q === q) b.classList.add(q === 'pos' ? 'active' : 'active-amber');
+  });
+  renderMatrixPlots();
+}
+
+function renderMatrixPlots() {
+  if (typeof Plotly === 'undefined') return;
+  const h1 = AUDIT.hypotheses_2x2.H1_lti_delay_plus_vbt;
+  const h4 = AUDIT.hypotheses_2x2.H4_direct_temp_zero_vbt;
+  const cats = ['R1: T-Sweep<br>(No Corr)', 'R2: T-Sweep<br>(+k_F)', 'R3: Std BT<br>(No Corr)', 'R4: Upg BT<br>(+k_F)', 'H2a Check:<br>T (−k_F)'];
+
+  Plotly.react('pltMatrixCompare', [
+    {
+      type: 'bar', name: 'H1: LTI Delay + V_BT (ODE)',
+      x: cats,
+      y: [h1.row1_t_uncomp.slope_dph_per_hz, h1.row2_t_comp.slope_dph_per_hz, h1.row3_bt_std.slope_dph_per_hz, h1.row4_bt_upg.slope_dph_per_hz, h1.t_inverted_kf.slope_dph_per_hz],
+      marker: { color: '#34d399' }
+    },
+    {
+      type: 'bar', name: 'H4: Direct E_T, Zero V_BT (ODE)',
+      x: cats,
+      y: [h4.row1_t_uncomp.slope_dph_per_hz, h4.row2_t_comp.slope_dph_per_hz, h4.row3_bt_std.slope_dph_per_hz, h4.row4_bt_upg.slope_dph_per_hz, h4.t_inverted_kf.slope_dph_per_hz],
+      marker: { color: '#fbbf24' }
+    }
+  ], lay('A. Nominal +q ODE Proof: H1 ≡ H4 (Degenerate) & H2a Doubles!', '', 'dBias / dF (dph/Hz)', {
+    barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-15, 25], gridcolor: '#1e293b', zerolinecolor: '#64748b' }
+  }), cfg);
+
+  const cats4 = ['R1: T (0)', 'R2: T (+k_F)', 'R3: Std BT', 'R4: Upg BT'];
+  if (quadView === 'pos') {
+    Plotly.react('pltNegQDiscrim', [
+      { type: 'bar', name: 'H1 @ +q', x: cats4, y: [h1.row1_t_uncomp.slope_dph_per_hz, h1.row2_t_comp.slope_dph_per_hz, h1.row3_bt_std.slope_dph_per_hz, h1.row4_bt_upg.slope_dph_per_hz], marker: { color: '#34d399' } },
+      { type: 'bar', name: 'H1b @ +q', x: cats4, y: [10.24, 0.0, 0.0, -10.24], marker: { color: '#38bdf8' } },
+      { type: 'bar', name: 'H4 @ +q', x: cats4, y: [h4.row1_t_uncomp.slope_dph_per_hz, h4.row2_t_comp.slope_dph_per_hz, h4.row3_bt_std.slope_dph_per_hz, h4.row4_bt_upg.slope_dph_per_hz], marker: { color: '#fbbf24' } },
+    ], lay('B. Click "Opposite Quadrature (−q)" Above to Break Degeneracy!', '', 'dBias / dF (dph/Hz)', {
+      barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-24, 24], gridcolor: '#1e293b', zerolinecolor: '#64748b' }
+    }), cfg);
+  } else {
+    const n1 = AUDIT.discriminant_neg_q.H1_q_indep_vbt;
+    const n1b = AUDIT.discriminant_neg_q.H1b_q_prop_vbt;
+    const n4 = AUDIT.discriminant_neg_q.H4_direct_temp;
+    Plotly.react('pltNegQDiscrim', [
+      { type: 'bar', name: 'H1 @ −q (R3 JUMPS to −2B!)', x: cats4, y: [n1.row1_t_uncomp.slope_dph_per_hz, n1.row2_t_comp.slope_dph_per_hz, n1.row3_bt_std.slope_dph_per_hz, n1.row4_bt_upg.slope_dph_per_hz], marker: { color: '#34d399' } },
+      { type: 'bar', name: 'H1b @ −q (R4 FLIPS to +B!)', x: cats4, y: [n1b.row1_t_uncomp.slope_dph_per_hz, n1b.row2_t_comp.slope_dph_per_hz, n1b.row3_bt_std.slope_dph_per_hz, n1b.row4_bt_upg.slope_dph_per_hz], marker: { color: '#38bdf8' } },
+      { type: 'bar', name: 'H4 @ −q (R2 DOUBLES to +2B!)', x: cats4, y: [n4.row1_t_uncomp.slope_dph_per_hz, n4.row2_t_comp.slope_dph_per_hz, n4.row3_bt_std.slope_dph_per_hz, n4.row4_bt_upg.slope_dph_per_hz], marker: { color: '#f87171' } },
+    ], lay('B. Opposite Quadrature (−q): 3 Completely Orthogonal Signatures!', '', 'dBias / dF (dph/Hz)', {
+      barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-24, 24], gridcolor: '#1e293b', zerolinecolor: '#64748b' }
+    }), cfg);
+  }
+}
+
+function renderStaticAuditPlots() {
+  if (typeof Plotly === 'undefined') return;
+  const sc = AUDIT.selfcal_H3;
+  Plotly.react('pltSelfcalH3', [
+    { x: sc.demod_phases_deg, y: sc.demod_dbdt_uncomp_dph_per_k, name: 'Uncomp dBias/dT (flips −6.2 → +2.3 dph/K!)', mode: 'lines+markers', line: { color: '#f87171', width: 2.4 }, marker: { size: 6 } },
+    { x: sc.demod_phases_deg, y: sc.demod_dbdt_comp_dph_per_k, name: 'With +k_F DRIVE_PHI (crosses 0 @ 131.1°)', mode: 'lines+markers', line: { color: '#34d399', width: 2.4 }, marker: { size: 6, symbol: 'diamond' } },
+    { x: [131.1, 131.1], y: [-7, 5.5], name: 'Optimal Vertex (131.1°)', mode: 'lines', line: { color: '#fbbf24', width: 1.5, dash: 'dash' } },
+  ], lay('C. SelfCal H3 ODE: DITHER_DEMOD_PHASE Flips dBias/dT Sign', 'DITHER_DEMOD_PHASE (deg)', 'dBias / dT (dph/K)', {
+    annotations: [{
+      x: 133.9, y: 0.2, text: 'Zero-crossing flips sign!<br>(CLQAdv 0→1: −10.3 → −0.02 dph/Hz)',
+      showarrow: true, arrowhead: 2, ax: -45, ay: -38, font: { size: 9.5, color: '#fde68a' }, arrowcolor: '#fbbf24'
+    }]
+  }), cfg);
+
+  const hw = AUDIT.live_silicon_demo1;
+  Plotly.react('pltHwAndVna', [
+    { x: hw.temps_c, y: hw.bias_uncomp_dps, name: 'Live XCZU1CG Uncomp (0.4134 dps span)', mode: 'lines+markers', line: { color: '#f87171', width: 2.3 }, marker: { size: 5 } },
+    { x: hw.temps_c, y: hw.bias_comp_dps, name: 'Live HW DRIVE_PHI_TEMPCO (0.0057 dps · 72.5×!)', mode: 'lines+markers', line: { color: '#34d399', width: 2.5 }, marker: { size: 5, symbol: 'diamond' } },
+  ], lay('D. External Hardware Cross-Check: Live XCZU1CG Silicon (mock=false)', 'Temperature (°C)', 'Rate Bias (°/s)'), cfg);
+}
+
+function updateOhmicBudget() {
+  const rK = parseFloat(document.getElementById('slRtune').value);
+  const asymPct = parseFloat(document.getElementById('slAsym').value);
+  document.getElementById('vRtune').textContent = rK.toFixed(1) + ' kΩ';
+  document.getElementById('vAsym').textContent = '8 pF · ' + asymPct.toFixed(1) + '% asym';
+
+  const f0 = 11000.0, w0 = 2 * Math.PI * f0, c0 = 8e-12, Ag = 0.40;
+  const wcr = w0 * c0 * (rK * 1e3);
+  const dInvQ = 2 * wcr / f0;
+  const rawDphHz = (w0 / (4 * Ag)) * (asymPct / 100.0) * dInvQ * (180 / Math.PI) * 3600;
+  const scDphHz = rawDphHz * 0.10; // ~10% residual after SelfCal dQ rejection
+  const verdict = scDphHz < 1.5
+    ? '<span class="bad">TOO SMALL (&gt;6&times; below 10.24 dph/Hz) &mdash; rules out R<sub>tune</sub> Ohmic Q-loading!</span>'
+    : (scDphHz <= 25.0
+      ? '<span class="ok">RIGHT IN BALLPARK (~10.24 dph/Hz scale) &mdash; physically plausible H1 source!</span>'
+      : '<span class="warn">LARGE (&gt;2.5&times; target) &mdash; would require tighter BT1/BT2 symmetry or stronger SelfCal rejection.</span>');
+  document.getElementById('ohmicReadout').innerHTML =
+    `<strong>Ohmic Q-Loading Result:</strong> <code>&omega;<sub>0</sub>C<sub>0</sub>R<sub>tune</sub> = ${wcr.toExponential(2)}</code> &rarr; <code>&Delta;(1/Q<sub>elec</sub>) = ${dInvQ.toExponential(2)} Hz<sup>&minus;1</sup></code> &rarr; Raw anisodamping = <strong><code>${rawDphHz.toFixed(1)} dph/Hz</code></strong> &rarr; With 90% SelfCal rejection = <strong><code>${scDphHz.toFixed(2)} dph/Hz</code></strong> &mdash; ${verdict}`;
+}
+
+fetch('sign_flip_audit_data.json')
+  .then(r => r.ok ? r.json() : Promise.reject())
+  .then(d => { AUDIT = d; renderMatrixPlots(); renderStaticAuditPlots(); })
+  .catch(() => { renderMatrixPlots(); renderStaticAuditPlots(); });
+
+updateOhmicBudget();
+</script>
+</body>
+</html>

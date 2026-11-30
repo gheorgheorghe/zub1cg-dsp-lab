@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bring-Up Bug #03: 36-Bit Split-Register Zero-Crossing Tear (0x94 / 0x98)</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.56;
+    font-size: 15.8px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 18px 14px 56px; }
+  a.back {
+    display: inline-block;
+    color: var(--blue);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  header {
+    padding: 20px 18px;
+    background: linear-gradient(135deg, #2b1322 0%, #141c2f 100%);
+    border: 1px solid #592543;
+    border-radius: 16px;
+    margin-bottom: 16px;
+  }
+  .kicker {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--red);
+    margin-bottom: 6px;
+  }
+  h1 { margin: 0 0 8px; font-size: clamp(22px, 5.4vw, 31px); line-height: 1.16; }
+  header p { margin: 0; color: var(--muted); font-size: 15px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin: 14px 0 16px;
+  }
+  @media (max-width: 720px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+  .stat {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  .stat .lbl {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .stat .val {
+    font-size: 19px;
+    font-weight: 800;
+    margin-top: 4px;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  .stat .sub { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 16px;
+    margin-bottom: 16px;
+  }
+  h2 {
+    margin: 0 0 10px;
+    font-size: 19px;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h3 {
+    margin: 14px 0 6px;
+    font-size: 15.5px;
+    color: #dbeafe;
+  }
+  p { margin: 0 0 10px; }
+  ul { margin: 6px 0 10px; padding-left: 20px; }
+  li { margin-bottom: 5px; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(248,113,113,0.16);
+    color: var(--red);
+    border: 1px solid rgba(248,113,113,0.38);
+    flex-shrink: 0;
+  }
+  .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
+  .badge.blue { background: rgba(56,189,248,0.16); color: var(--blue); border-color: rgba(56,189,248,0.38); }
+  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.purple { background: rgba(167,139,250,0.16); color: var(--purple); border-color: rgba(167,139,250,0.38); }
+  code {
+    background: rgba(56,189,248,0.12);
+    color: #bae6fd;
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 0.89em;
+  }
+  pre {
+    background: #090d14;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--blue);
+    border-radius: 10px;
+    padding: 11px 12px;
+    overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 12.4px;
+    line-height: 1.46;
+    color: #dbeafe;
+    margin: 10px 0;
+  }
+  pre.red { border-left-color: var(--red); color: #fecaca; }
+  pre.green { border-left-color: var(--green); color: #d1fae5; }
+  pre.purple { border-left-color: var(--purple); color: #ede9fe; }
+  .fig {
+    background: #090d14;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin: 12px 0;
+    overflow: hidden;
+  }
+  .fig svg { width: 100%; height: auto; display: block; }
+  .cap { font-size: 12.4px; color: var(--muted); margin-top: 8px; text-align: center; }
+  .callout {
+    background: var(--card2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--amber);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin: 12px 0;
+    font-size: 14.4px;
+  }
+  .callout.green { border-left-color: var(--green); }
+  .callout.red { border-left-color: var(--red); }
+  .callout.blue { border-left-color: var(--blue); }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  button.chip {
+    border: 1px solid var(--border);
+    background: var(--card2);
+    color: var(--text);
+    padding: 8px 11px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+  button.chip:hover { border-color: var(--blue); }
+  button.chip.active-red { background: rgba(248,113,113,0.18); border-color: var(--red); color: #fecaca; }
+  button.chip.active-green { background: rgba(52,211,153,0.18); border-color: var(--green); color: #a7f3d0; }
+  button.chip.active-blue { background: rgba(56,189,248,0.18); border-color: var(--blue); color: #bae6fd; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .steps { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+  .step {
+    background: #0d1320;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13.8px;
+  }
+  .step strong { color: #fff; }
+  .step.boom { border-color: var(--red); background: #1e1014; }
+  .step.ok { border-color: var(--green); background: #0d211b; }
+  .step.warn { border-color: var(--amber); background: #1d180c; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13.2px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+  .ok { color: var(--green); font-weight: 700; }
+  .bad { color: var(--red); font-weight: 700; }
+  .warn-txt { color: var(--amber); font-weight: 700; }
+  .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="../index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+
+  <header>
+    <div class="kicker">ZUBoard 1CG Hardware Bring-Up Postmortem &middot; Bug #03</div>
+    <h1>36-Bit Split-Register Zero-Crossing Tear (<code>0x94</code> / <code>0x98</code>)</h1>
+    <p>How streaming dynamic 6-DOF bipolar angular rates over Gigabit Ethernet UDP exposed a live multi-word AXI-Lite tear in <code>mems_hil_axis_wrap.sv</code> (<code>VERSION = 0x5A550104</code>)—injecting phantom <code>&plusmn;139,882 &deg;/s</code> Coriolis shocks for <code>~0.34 ms</code> on every sign crossing—and how pausing PL ticks across high-nibble transitions dropped live silicon <code>st_vib</code> RMS error by <strong>214,000&times;</strong>.</p>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="stat">
+      <div class="lbl">Live st_vib RMS Error</div>
+      <div class="val" style="color:var(--green)">49,037 &rarr; 0.229</div>
+      <div class="sub"><code>&deg;/s</code> on XCZU1CG (<strong>214,000&times;</strong> drop)</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Phantom Tear Shock</div>
+      <div class="val" style="color:var(--red)">&plusmn;139,882 &deg;/s</div>
+      <div class="sub"><code>&plusmn;2&sup3;&sup2;</code> Q-6.42 LSBs (<code>388.6 rev/s</code>)</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Corrupted Turbo Ticks</div>
+      <div class="val" style="color:var(--amber)">~586 ticks</div>
+      <div class="sub"><code>0.34 ms</code> UDP RTT @ <code>1.724 MHz</code></div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Sim Time Lost in Fix</div>
+      <div class="val" style="color:var(--blue)">0.000 ms</div>
+      <div class="sub"><code>~0.6 ms</code> wall pause via <code>CTRL[0]=0</code></div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: SYMPTOM & WHY EARLIER TESTS MISSED IT -->
+  <section>
+    <h2><span class="badge">Symptom</span> Gentle &plusmn;3 &deg;/s Tripod Vibration Exploded to 49,037 &deg;/s RMS</h2>
+    <p>During live 6-DOF Hardware-in-the-Loop (HIL) dataset capture (<code>host/generate_hil_imu_csvs.py</code>) on the ZUBoard 1CG (<code>XCZU1CG</code>, Stage 1 v4 bitstream <code>0x5A550104</code>, Turbo <code>TICK_DIV = 58</code>), stationary holds and unidirectional rate steps were completely clean—yet the very first bipolar star-tracker vibration stream (<code>st_vib</code>, peak rate only <code>&plusmn;3.09 &deg;/s</code>) blew up catastrophically:</p>
+    <pre class="red"># Before fix (naive 2-write set_rate_dps over GbE UDP -> AXI-Lite 0x94 then 0x98):
+[LIVE SILICON] st_quiet_stage1_v4_selfcal.csv  | 2000x3 samples | RMS err =     0.2254 dps  &lt;-- clean (0.0 dps, hi never changes)
+[LIVE SILICON] st_vib_stage1_v4_selfcal.csv    | 2000x3 samples | RMS err = 49037.xxxx dps  &lt;-- CATASTROPHIC SPIKES!
+
+# After fix (set_rate_dps_atomic pausing CTRL[0] across hi-nibble sign transitions):
+[LIVE SILICON] st_vib_stage1_v4_selfcal.csv    | 2000x3 samples | RMS err =     0.2292 dps  &lt;-- 214,000x reduction!</pre>
+
+    <div class="callout">
+      <strong>Why Every Earlier Stage 1 Test &amp; RTL Simulation Missed This Bug:</strong>
+      <ul>
+        <li><strong>Unidirectional bench tests (v1 &rarr; v4):</strong> Step responses (<code>0 &rarr; +100 &deg;/s</code>), Bode sweeps, Mode-Reversal (<code>+50 &deg;/s</code>), and Slew-Freeze kicks (<code>0 &rarr; +250 &deg;/s</code>) all stayed in <code>&Omega; &ge; 0</code>. In two&rsquo;s complement 36-bit <code>Q-6.42</code>, every rate from <code>0</code> to <code>+139,882 &deg;/s</code> shares <code>hi = 0x0</code>—so <code>0x98</code> never changed!</li>
+        <li><strong>Stationary ADEV &amp; thermal ramps:</strong> <code>&Omega; = 0.0 &deg;/s</code> throughout; <code>0x94/0x98</code> were written once during soft-reset initialization.</li>
+        <li><strong><code>cocotb</code> / Verilator testbench (<code>sim/test_stage1_axis.py</code>):</strong> Issued <code>axil_write(0x94)</code> and <code>axil_write(0x98)</code> back-to-back (~100 ns apart, &lt;1 physics tick) AND only tested <code>+100 &deg;/s</code>.</li>
+        <li><strong>Live 6-DOF HIL streaming exposed it immediately:</strong> <code>st_vib</code> crosses <code>0.0 &deg;/s</code> <strong>12 times</strong> across X/Y/Z in 2.0 s (and <code>walk</code> crosses <strong>120 times</strong> in 30 s) over a synchronous <code>~0.34 ms</code> GbE UDP round-trip while Turbo PL ticks fire every <code>580 ns</code>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- SECTION 2: ROOT CAUSE & BIT-LEVEL ANATOMY -->
+  <section>
+    <h2><span class="badge">Root Cause</span> Unbuffered 36-Bit Concatenation Across Two 32-Bit AXI-Lite Writes</h2>
+    <p>In <code>rtl/mems_hil/mems_hil_axis_wrap.sv</code> (line 235), the 36-bit signed Coriolis kick coefficient <code>half_cor_dt</code> is wired directly from two independent 32-bit AXI-Lite registers with <strong>zero shadow latching</strong>:</p>
+    <pre class="red">// rtl/mems_hil/mems_hil_axis_wrap.sv:234-235  (Stage 1 v4, 0x5A550104)
+assign eff_half_cor_dt = stream_rate_en ? stream_cor_reg
+                                        : signed'({rw_regs[38][3:0], rw_regs[37]});
+//                                                 ^^^^^^^^^^^^^^^   ^^^^^^^^^^
+//                                                 0x98 (HI, 4-bit)  0x94 (LO, 32-bit)</pre>
+
+    <p>Each physics tick uses <code>half_cor_dt = &frac12;&middot;(2&middot;A<sub>g</sub>&middot;&Omega;<sub>z</sub>)&middot;T<sub>s</sub></code> quantized to signed 36-bit <code>Q-6.42</code> (<code>A<sub>g</sub> = 0.40</code>, <code>T<sub>s</sub> = 1 &micro;s</code>):</p>
+    <ul>
+      <li><strong>Resolution (1 LSB = <code>2<sup>&minus;42</sup></code>):</strong> <code>3.257 &times; 10<sup>&minus;5</sup> &deg;/s</code> (<code>0.117 &deg;/hr</code>) — ultra-fine high-Q precision.</li>
+      <li><strong>Word-boundary jump (<code>2<sup>32</sup></code> LSBs = <code>2<sup>&minus;10</sup></code>):</strong>
+        <code>&Delta;&Omega;<sub>tear</sub> = (2<sup>&minus;10</sup> &times; 10<sup>6</sup>) / (0.40 &times; &pi;/180) = <strong>&plusmn;139,882.27 &deg;/s</strong></code> (<strong>388.56 revolutions/second!</strong>).</li>
+      <li><strong>Two&rsquo;s-complement sign flip at <code>0 &deg;/s</code>:</strong> Positive rates near zero have <code>hi = 0x0</code>, <code>lo = 0x0000_0xxx</code>. Negative rates near zero sign-extend to <code>hi = 0xF</code>, <code>lo = 0xFFFF_Fxxx</code>.</li>
+    </ul>
+
+    <p>When naive <code>host/gyro_dashboard.py:set_rate_dps()</code> updates <code>0x94</code> first and <code>0x98</code> second over two synchronous UDP <code>CMD_REG_WRITE</code> RPCs (<code>sw/a53_net_bridge/src/main.c:100</code>), the FPGA spends an entire Ethernet RTT executing live Strang-split physics with <strong>new <code>lo</code> concatenated to old <code>hi</code></strong>:</p>
+    <pre class="red">// Actual st_vib Axis X zero-crossing at t = 0.57 s (+0.081 dps -> -0.069 dps):
+Old (valid):  hi = 0x0, lo = 0x0000_09BA  ->  0x0_0000_09BA  =       +0.081 dps
+Write 0x94:   hi = 0x0, lo = 0xFFFF_F7C5  ->  0x0_FFFF_F7C5  = +139,882.205 dps  &lt;-- TORN FOR ~0.34 ms (~586 TICKS!)
+Write 0x98:   hi = 0xF, lo = 0xFFFF_F7C5  ->  0xF_FFFF_F7C5  =       -0.069 dps  &lt;-- Healed too late!</pre>
+  </section>
+
+  <!-- SECTION 3: INTERACTIVE BIT-FIELD & TIMELINE EXPLORER -->
+  <section>
+    <h2><span class="badge blue">Interactive</span> 36-Bit Tear Inspector &amp; UDP-to-PL Timing Replay</h2>
+    <p>Select a real <code>st_vib</code> sign crossing and toggle between unprotected <code>set_rate_dps</code> and atomic <code>set_rate_dps_atomic</code> to inspect the exact 36-bit register state and PL tick behavior:</p>
+
+    <div class="controls">
+      <button class="chip active-blue" id="casePosNeg" onclick="setCase(0)">st_vib X @ 0.57 s (+0.081 &rarr; &minus;0.069 &deg;/s)</button>
+      <button class="chip" id="caseNegPos" onclick="setCase(1)">st_vib X @ 0.71 s (&minus;0.033 &rarr; +0.029 &deg;/s)</button>
+      <button class="chip" id="caseBig" onclick="setCase(2)">st_vib Y @ 0.40 s (+0.087 &rarr; &minus;0.201 &deg;/s)</button>
+      <button class="chip" id="caseSame" onclick="setCase(3)">Same-Sign Fast Path (+1.80 &rarr; +1.65 &deg;/s)</button>
+    </div>
+
+    <div class="controls">
+      <button class="chip active-red" id="modeBroken" onclick="setMode('broken')">Before: Naive set_rate_dps() (TORN!)</button>
+      <button class="chip" id="modeFixed" onclick="setMode('fixed')">After: set_rate_dps_atomic() (CTRL[0] Pause)</button>
+    </div>
+
+    <div class="fig">
+      <svg id="tearSvg" viewBox="0 0 800 355" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="36-Bit Split-Register Tear Timing and Bitfield Diagram">
+        <rect width="800" height="355" fill="#090d14" rx="10"/>
+
+        <!-- Top title -->
+        <text id="svgTitle" x="400" y="24" text-anchor="middle" fill="#fecaca" font-family="sans-serif" font-size="14" font-weight="700">UNPROTECTED 2-WRITE SEQUENCE — TORN 36-BIT WORD LIVE ON PL FABRIC</text>
+
+        <!-- Register Bitfield Row (3 states: T0, T1, T2) -->
+        <!-- T0 Box -->
+        <rect x="20" y="38" width="236" height="92" rx="8" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+        <text x="138" y="56" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="11.5" font-weight="700">T0: BEFORE WRITE</text>
+        <rect x="32" y="64" width="54" height="28" rx="5" fill="#16324f" stroke="#38bdf8" stroke-width="1.5"/>
+        <text id="t0Hi" x="59" y="83" text-anchor="middle" fill="#bae6fd" font-family="monospace" font-size="13" font-weight="700">0x0</text>
+        <rect x="92" y="64" width="152" height="28" rx="5" fill="#16324f" stroke="#38bdf8" stroke-width="1.5"/>
+        <text id="t0Lo" x="168" y="83" text-anchor="middle" fill="#bae6fd" font-family="monospace" font-size="12.5" font-weight="700">0x0000_09BA</text>
+        <text x="59" y="105" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="9.5">0x98 [35:32]</text>
+        <text x="168" y="105" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="9.5">0x94 [31:0]</text>
+        <text id="t0Val" x="138" y="122" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="11.5" font-weight="700">+0.081 dps</text>
+
+        <!-- Arrow 1 -->
+        <line x1="258" y1="84" x2="278" y2="84" stroke="#64748b" stroke-width="2.5"/>
+        <polygon points="282,84 273,79 273,89" fill="#64748b"/>
+
+        <!-- T1 Box (Intermediate) -->
+        <rect id="t1Box" x="282" y="38" width="236" height="92" rx="8" fill="#2a1116" stroke="#f87171" stroke-width="2.2"/>
+        <text id="t1Hdr" x="400" y="56" text-anchor="middle" fill="#fca5a5" font-family="sans-serif" font-size="11.5" font-weight="800">T1: AFTER 0x94 WRITE (TORN!)</text>
+        <rect id="t1HiBox" x="294" y="64" width="54" height="28" rx="5" fill="#16324f" stroke="#fbbf24" stroke-width="1.8"/>
+        <text id="t1Hi" x="321" y="83" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="13" font-weight="700">0x0</text>
+        <rect id="t1LoBox" x="354" y="64" width="152" height="28" rx="5" fill="#45121a" stroke="#f87171" stroke-width="1.8"/>
+        <text id="t1Lo" x="430" y="83" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="12.5" font-weight="700">0xFFFF_F7C5</text>
+        <text x="321" y="105" text-anchor="middle" fill="#fbbf24" font-family="monospace" font-size="9.5">OLD HI</text>
+        <text x="430" y="105" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="9.5">NEW LO</text>
+        <text id="t1Val" x="400" y="122" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="12" font-weight="800">+139,882.2 dps (!)</text>
+
+        <!-- Arrow 2 -->
+        <line x1="520" y1="84" x2="540" y2="84" stroke="#64748b" stroke-width="2.5"/>
+        <polygon points="544,84 535,79 535,89" fill="#64748b"/>
+
+        <!-- T2 Box -->
+        <rect x="544" y="38" width="236" height="92" rx="8" fill="#0d211b" stroke="#34d399" stroke-width="1.6"/>
+        <text id="t2Hdr" x="662" y="56" text-anchor="middle" fill="#6ee7b7" font-family="sans-serif" font-size="11.5" font-weight="700">T2: AFTER 0x98 WRITE</text>
+        <rect x="556" y="64" width="54" height="28" rx="5" fill="#133529" stroke="#34d399" stroke-width="1.5"/>
+        <text id="t2Hi" x="583" y="83" text-anchor="middle" fill="#a7f3d0" font-family="monospace" font-size="13" font-weight="700">0xF</text>
+        <rect x="616" y="64" width="152" height="28" rx="5" fill="#133529" stroke="#34d399" stroke-width="1.5"/>
+        <text id="t2Lo" x="692" y="83" text-anchor="middle" fill="#a7f3d0" font-family="monospace" font-size="12.5" font-weight="700">0xFFFF_F7C5</text>
+        <text x="583" y="105" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5">NEW HI</text>
+        <text x="692" y="105" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5">NEW LO</text>
+        <text id="t2Val" x="662" y="122" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="11.5" font-weight="700">-0.069 dps</text>
+
+        <!-- Timing Diagram Section -->
+        <line x1="20" y1="146" x2="780" y2="146" stroke="#1e293b" stroke-width="1.2"/>
+        <text x="24" y="166" fill="#94a3b8" font-family="monospace" font-size="11.5" font-weight="700">AXI-Lite Writes</text>
+        <text x="24" y="218" fill="#94a3b8" font-family="monospace" font-size="11.5" font-weight="700">CTRL[0] run_en</text>
+        <text x="24" y="268" fill="#94a3b8" font-family="monospace" font-size="11.5" font-weight="700">PL Physics Ticks</text>
+        <text x="24" y="282" fill="#64748b" font-family="monospace" font-size="9.5">(1.724 MHz Turbo)</text>
+
+        <!-- Highlight window -->
+        <rect id="winShade" x="260" y="152" width="280" height="142" rx="6" fill="rgba(248,113,113,0.14)" stroke="#f87171" stroke-dasharray="5,4"/>
+        <text id="winLbl" x="400" y="168" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="11" font-weight="700">~0.34 ms UDP RTT Window</text>
+
+        <!-- AXI Write Pulses (dynamic) -->
+        <g id="axiPulses"></g>
+
+        <!-- CTRL[0] waveform (dynamic) -->
+        <polyline id="ctrlWave" fill="none" stroke="#38bdf8" stroke-width="2.5" points="155,204 770,204"/>
+        <text id="ctrlLbl" x="400" y="222" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="10.5" font-weight="700">CTRL[0] = 1 (PL RUNNING UNPROTECTED!)</text>
+
+        <!-- PL Tick Comb (dynamic) -->
+        <g id="tickComb"></g>
+
+        <!-- Bottom Status Banner -->
+        <rect id="bannerBox" x="20" y="308" width="760" height="36" rx="8" fill="rgba(248,113,113,0.16)" stroke="#f87171"/>
+        <text id="bannerTxt" x="400" y="331" text-anchor="middle" fill="#fecaca" font-family="sans-serif" font-size="13" font-weight="700">
+          586 Turbo ticks run at +139,882 dps &rarr; 1.145 rad Coriolis kick dumps 114% drive energy into sense mode!
+        </text>
+      </svg>
+      <div class="cap">Figure 1: Live 36-bit <code>half_cor_dt</code> register state and AXI-Lite vs. Turbo PL tick timeline (<code>pl_clk0 = 100 MHz</code>, <code>TICK_DIV = 58</code>, GbE UDP RTT &approx; <code>0.34 ms</code>).</div>
+    </div>
+
+    <div class="steps" id="replaySteps"></div>
+  </section>
+
+  <!-- SECTION 4: PHYSICS AMPLIFICATION (WHY 49,037 DPS RMS) -->
+  <section>
+    <h2><span class="badge amber">Physics Proof</span> How Twelve 0.34 ms Glitches Produce 49,037 &deg;/s RMS Error</h2>
+    <p>At first glance, a <code>0.34 ms</code> glitch inside a <code>2,000 ms</code> dataset might sound tiny. The resonator dynamics and readout scaling explain why it dominates the entire capture:</p>
+    <div class="grid2">
+      <div class="stat">
+        <div class="lbl">1. Coriolis Momentum Impulse per Tear</div>
+        <div class="val" style="color:var(--red)">1.145 rad (114% FS)</div>
+        <div class="sub"><code>0.34 ms</code> wall RTT &times; <code>1.724 MHz</code> = <code>~586</code> simulated <code>1 &micro;s</code> ticks (<code>0.586 ms</code> gyro time).<br>Kick = <code>2&middot;A<sub>g</sub>&middot;&Omega;<sub>tear</sub>&middot;&Delta;t<sub>sim</sub> = 2 &times; 0.40 &times; 2441.4 rad/s &times; 0.586 ms = 1.145 rad</code>, transferring &gt;100% of drive-axis energy straight into sense mode!</div>
+      </div>
+      <div class="stat">
+        <div class="lbl">2. Loop Saturation &amp; Feedforward Spike</div>
+        <div class="val" style="color:var(--amber)">&plusmn;143,000+ &deg;/s</div>
+        <div class="sub"><code>FTRAdj</code> (<code>Q10.22</code>) rails at <code>&plusmn;512</code> (<code>&plusmn;36,669 &deg;/s</code>), while Feedforward <code>&minus;2&middot;dSX/dt</code> adds <code>&plusmn;143,239 &deg;/s</code> per unit <code>SX</code> jump in <code>1 ms</code>. Across <strong>12 zero-crossings</strong> in <code>st_vib</code> (<code>5 X + 4 Y + 3 Z</code>), repeated loop ring-down produces <code>49,037 &deg;/s</code> RMS!</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: FULL SPLIT-REGISTER AUDIT -->
+  <section>
+    <h2><span class="badge purple">Audit</span> Every Multi-Word Register Pair in <code>mems_hil_axis_wrap.sv</code></h2>
+    <p>Auditing all 12 split-word register pairs (<code>0x44..0xA0</code>) in Stage 1 v4 shows exactly which ones can tear during live operation:</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Registers</th><th>Signal &amp; Format</th><th>Live?</th><th>Tear Risk &amp; Current Protection</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">0x94 / 0x98</td>
+            <td><code>half_cor_dt</code> (36b <code>Q-6.42</code>)</td>
+            <td class="bad">YES</td>
+            <td class="bad">CRITICAL — crosses <code>0</code> constantly on bipolar 6-DOF trajectories (<code>&plusmn;139,882 &deg;/s</code> tear). Fixed in host via <code>set_rate_dps_atomic()</code>.</td>
+          </tr>
+          <tr>
+            <td class="mono">0x54..0x70</td>
+            <td><code>cos_tx/sin_tx/cos_ty/sin_ty</code> (36b <code>Q2.34</code>)</td>
+            <td class="warn-txt">YES</td>
+            <td class="warn-txt">HIGH — updated live for g-sensitivity &amp; thermal ramps; tearing breaks unit-norm rotation (<code>cos&sup2;+sin&sup2; &ne; 1</code>) and explodes resonator energy. Protected via <code>set_plant_g_shift_atomic()</code>.</td>
+          </tr>
+          <tr>
+            <td class="mono">0x84 / 0x88</td>
+            <td><code>half_kxy_dt</code> (36b <code>Q-6.42</code>)</td>
+            <td class="warn-txt">YES</td>
+            <td>MEDIUM — can cross <code>0</code> during live quadrature trim; pause <code>CTRL[0]</code> if updated at runtime.</td>
+          </tr>
+          <tr>
+            <td class="mono">0x8C / 0x90</td>
+            <td><code>half_gxy_dt</code> (36b <code>Q-6.42</code>)</td>
+            <td class="warn-txt">YES</td>
+            <td>MEDIUM — static during normal runs, but can cross <code>0</code> if dynamic bias injection is swept live.</td>
+          </tr>
+          <tr>
+            <td class="mono">0x74..0x80</td>
+            <td><code>half_gx_dt / half_gy_dt</code> (36b <code>Q-6.42</code>)</td>
+            <td>YES</td>
+            <td class="ok">LOW — always strictly positive and <code>&lt; 2<sup>32</sup></code> LSBs (<code>hi = 0x0</code>) for physical <code>Q</code>.</td>
+          </tr>
+          <tr>
+            <td class="mono">0x9C / 0xA0</td>
+            <td><code>half_dt_q36</code> (36b <code>Q0.36</code>)</td>
+            <td>Static</td>
+            <td class="ok">SAFE — written once during reset (<code>0.5 &micro;s</code> constant).</td>
+          </tr>
+          <tr>
+            <td class="mono">0x44..0x50</td>
+            <td><code>x_init / vx_init</code> (48b <code>Q4.44</code>)</td>
+            <td>Gated</td>
+            <td class="ok">SAFE — latched atomically only when <code>CTRL[6]</code> (<code>state_load_pulse</code>) fires.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 6: THE FIX & LIVE SILICON VERIFICATION -->
+  <section>
+    <h2><span class="badge green">Fix &amp; Proof</span> <code>set_rate_dps_atomic()</code> — Zero Sim-Time Loss, 214,000&times; Cleaner</h2>
+    <p>Without needing to resynthesize the Stage 1 v4 bitstream, we fixed live HIL streaming cleanly in <code>host/generate_hil_imu_csvs.py</code> (lines 272&ndash;292) by gating <code>CTRL[0]</code> (<code>run_enable</code>) <em>only</em> when the upper 4-bit nibble <code>hi</code> actually changes:</p>
+    <pre class="green">def set_rate_dps_atomic(client: ZUBoardClient, p, rate_dps: float, ctrl_val: int, last_hi: int | None) -&gt; int:
+    """Write 36-bit signed half_cor_dt (0x94/0x98) atomically so sign crossings NEVER tear!"""
+    half_cor_dt = 0.5 * (2.0 * p.angular_gain * rate_dps * DEG2RAD) / HIL_FS_HZ
+    lo, hi = _to_s36(half_cor_dt, SMALL_COEFF_FRAC)
+    if last_hi is None or hi != last_hi:
+        # Pause PL symplectic ticks cleanly while updating both 32-bit halves across a sign change!
+        client.reg_write(0x00, ctrl_val &amp; ~CTRL_RUN)   # 1. Freeze tick_pulse (in-flight 520 ns step finishes cleanly!)
+        client.reg_write(0x94, lo)                     # 2. Write LO while PL plant is idle (busy == 0)
+        client.reg_write(0x98, hi)                     # 3. Write HI -> full 36-bit word valid again
+        client.reg_write(0x00, ctrl_val)               # 4. Resume ticks (~0.6 ms wall pause, 0.000 ms sim time lost!)
+    else:
+        client.reg_write(0x94, lo)                     # Fast path (94% of st_vib updates): single atomic 32-bit write
+    return hi</pre>
+
+    <div class="callout green">
+      <strong>Why Pausing <code>CTRL[0]</code> Is Bit-Exact (Verified in <code>mems_hil_top.sv</code> &amp; <code>mems_plant_2dof.sv</code>):</strong><br>
+      Clearing <code>run_enable</code> stops new <code>tick_pulse</code> strobes immediately (<code>div_cnt &lt;= 0</code>), while any already-started step finishes its <code>20-cycle NCO/controller + 32-cycle Strang-split MAC = 52 cycles (520 ns)</code> and commits cleanly—<strong>&gt;600&times; faster</strong> than the <code>~0.34 ms</code> UDP RTT before <code>reg_write(0x94)</code> even arrives. Every 48-bit resonator state <code>(x, vx, y, vy)</code> and all four PI integrators freeze untouched during the <code>~0.6 ms</code> wall-clock pause, so <strong>0.000 ms of simulated gyro time</strong> is distorted.
+    </div>
+
+    <h3>Live XCZU1CG Silicon Verification (<code>studies/hil_datasets/manifest.json</code>, <code>VERSION = 0x5A550104</code>)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Dataset (Live Silicon)</th><th>Sign Crossings (X/Y/Z)</th><th>Before Fix (RMS)</th><th>After Fix (Stage 1 v4 SelfCal)</th><th>Tactical Uncal / Consumer</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>st_vib</code> (1 kHz, 2.0 s)</td>
+            <td class="mono">12 (5 / 4 / 3)</td>
+            <td class="bad">49,037 dps</td>
+            <td class="ok">0.22915 dps</td>
+            <td class="mono">0.18954 / 2.10767 dps</td>
+          </tr>
+          <tr>
+            <td><code>walk</code> (100 Hz, 30.0 s)</td>
+            <td class="mono">120 (60 / 60 / 0)</td>
+            <td class="bad">Torn (120 shocks)</td>
+            <td class="ok">2.23402 dps</td>
+            <td class="mono">2.18382 / 3.04749 dps</td>
+          </tr>
+          <tr>
+            <td><code>st_quiet</code> (1 kHz, 2.0 s)</td>
+            <td class="mono">0 (0 / 0 / 0)</td>
+            <td class="mono">0.225 dps (unmasked)</td>
+            <td class="ok">0.22536 dps</td>
+            <td class="mono">0.18494 / 2.11448 dps</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 7: PERMANENT RTL HARDENING & STAGE 2 INVARIANT -->
+  <section>
+    <h2><span class="badge blue">Permanent RTL Hardening</span> Shadow-Latch-on-MSB Commit &amp; Stage 2 Rule</h2>
+    <p>While <code>set_rate_dps_atomic()</code> completely eliminates the bug on the frozen Stage 1 v4 bitstream (and note that <code>mems_hil_axis_wrap.sv</code> also provides an inherently atomic single-32-bit AXI-Stream MM2S rate channel via <code>CTRL[8]</code>), the proper hardware fix for any future Stage 1 v5 rebuild—and a mandatory design invariant for <strong>Stage 2 RF/Radar DSP</strong>—is <strong>double-buffered shadow latching in RTL</strong>:</p>
+    <pre class="purple">// 1) In AXI-Lite slave (mems_hil_axis_wrap.sv): shadow LO write, commit full 36b atomically on HI write
+if (wr_fire &amp;&amp; wr_idx == 6'd37) begin                    // 0x94 (LO) -> shadow only!
+    half_cor_lo_shadow &lt;= wr_data_eff;
+end
+if (wr_fire &amp;&amp; wr_idx == 6'd38) begin                    // 0x98 (HI) -> atomic 36-bit commit!
+    half_cor_dt_staged &lt;= signed'({wr_data_eff[3:0], half_cor_lo_shadow});
+end
+
+// 2) In mems_plant_2dof.sv: latch staged coefficients on tick_en (!busy) so Kick 1 (step 4,9)
+//    and Kick 2 (step 24,29) NEVER see two different rates within the same Strang-split step!
+if (!busy &amp;&amp; tick_en) begin
+    half_cor_dt_active &lt;= half_cor_dt_staged;
+end</pre>
+
+    <div class="callout blue">
+      <strong>Action Items &amp; Regression Guards:</strong>
+      <ol style="margin:6px 0 0; padding-left:20px;">
+        <li><strong>Host API invariant (live Stage 1 v4):</strong> Never call bare 2-write <code>set_rate_dps()</code> during live bipolar streaming—always use <code>set_rate_dps_atomic()</code> (and <code>set_plant_g_shift_atomic()</code> for <code>0x54..0x70</code>).</li>
+        <li><strong>Verification rule:</strong> Any <code>cocotb</code> testbench exercising a &gt;32-bit AXI-Lite register must test a <code>+LSB &harr; &minus;LSB</code> sign crossing with &ge;2 physics ticks inserted <em>between</em> the <code>lo</code> and <code>hi</code> writes.</li>
+        <li><strong>Stage 2 Radar/RF RTL rule:</strong> Any multi-word register (e.g., 48-bit chirp slope, 64-bit phase accumulator, or split CFAR/beamforming config) must stage sub-words into shadow registers and commit atomically on the MSB write or an explicit <code>APPLY</code> strobe.</li>
+      </ol>
+    </div>
+  </section>
+
+  <div class="footer">
+    Saved in <code>zub1cg-dsp-lab/studies/bugs/bug03_36bit_split_reg_tear.html</code> &middot; Verified against <code>VERSION = 0x5A550104</code> &middot; 100% offline, mobile-friendly.
+  </div>
+</div>
+
+<script>
+const CASES = [
+  {
+    name: "st_vib Axis X @ t = 0.57 s",
+    r0: "+0.081 dps", r1: "-0.069 dps",
+    hi0: "0x0", lo0: "0x0000_09BA",
+    hi1: "0xF", lo1: "0xFFFF_F7C5",
+    tornVal: "+139,882.2 dps",
+    tornDir: "+139,882 dps",
+    crosses: true,
+    kickNote: "586 Turbo ticks run at +139,882 dps → 1.145 rad Coriolis kick dumps 114% drive energy into sense mode!"
+  },
+  {
+    name: "st_vib Axis X @ t = 0.71 s",
+    r0: "-0.033 dps", r1: "+0.029 dps",
+    hi0: "0xF", lo0: "0xFFFF_FC12",
+    hi1: "0x0", lo1: "0x0000_0385",
+    tornVal: "-139,882.2 dps",
+    tornDir: "-139,882 dps",
+    crosses: true,
+    kickNote: "586 Turbo ticks run at -139,882 dps → -1.145 rad reverse Coriolis shock rails FTR & Feedforward!"
+  },
+  {
+    name: "st_vib Axis Y @ t = 0.40 s",
+    r0: "+0.087 dps", r1: "-0.201 dps",
+    hi0: "0x0", lo0: "0x0000_0A75",
+    hi1: "0xF", lo1: "0xFFFF_E7EA",
+    tornVal: "+139,882.1 dps",
+    tornDir: "+139,882 dps",
+    crosses: true,
+    kickNote: "586 Turbo ticks run at +139,882 dps → massive SX/SY shock saturates Q10.22 FTRAdj (±36,669 dps)!"
+  },
+  {
+    name: "Same-Sign Update (hi = 0x0 unchanged)",
+    r0: "+1.800 dps", r1: "+1.650 dps",
+    hi0: "0x0", lo0: "0x0000_D7E3",
+    hi1: "0x0", lo1: "0x0000_C5F0",
+    tornVal: "+1.650 dps (valid)",
+    tornDir: "+1.650 dps",
+    crosses: false,
+    kickNote: "Fast path: hi stays 0x0 → single 32-bit write to 0x94 is immediately valid (zero tear, zero pause)!"
+  }
+];
+
+let curCase = 0;
+let curMode = "broken";
+
+function setCase(idx) {
+  curCase = idx;
+  ["casePosNeg", "caseNegPos", "caseBig", "caseSame"].forEach((id, i) => {
+    document.getElementById(id).className = "chip" + (i === idx ? " active-blue" : "");
+  });
+  render();
+}
+
+function setMode(m) {
+  curMode = m;
+  document.getElementById("modeBroken").className = "chip" + (m === "broken" ? " active-red" : "");
+  document.getElementById("modeFixed").className  = "chip" + (m === "fixed" ? " active-green" : "");
+  render();
+}
+
+function render() {
+  const c = CASES[curCase];
+  const broken = (curMode === "broken") && c.crosses;
+  const fixedCross = (curMode === "fixed") && c.crosses;
+
+  // Populate T0 / T1 / T2 bitfields
+  document.getElementById("t0Hi").textContent = c.hi0;
+  document.getElementById("t0Lo").textContent = c.lo0;
+  document.getElementById("t0Val").textContent = c.r0;
+
+  document.getElementById("t1Hi").textContent = c.hi0;
+  document.getElementById("t1Lo").textContent = c.lo1;
+  document.getElementById("t1Val").textContent = c.crosses ? (broken ? c.tornVal + " (!)" : c.tornVal + " (PAUSED)") : c.tornVal;
+
+  document.getElementById("t2Hi").textContent = c.hi1;
+  document.getElementById("t2Lo").textContent = c.lo1;
+  document.getElementById("t2Val").textContent = c.r1;
+
+  const title = document.getElementById("svgTitle");
+  const t1Box = document.getElementById("t1Box");
+  const t1Hdr = document.getElementById("t1Hdr");
+  const t1LoBox = document.getElementById("t1LoBox");
+  const t1Val = document.getElementById("t1Val");
+  const t2Hdr = document.getElementById("t2Hdr");
+  const winShade = document.getElementById("winShade");
+  const winLbl = document.getElementById("winLbl");
+  const ctrlWave = document.getElementById("ctrlWave");
+  const ctrlLbl = document.getElementById("ctrlLbl");
+  const bannerBox = document.getElementById("bannerBox");
+  const bannerTxt = document.getElementById("bannerTxt");
+
+  if (broken) {
+    title.textContent = "BEFORE (NAIVE set_rate_dps): TORN 36-BIT WORD LIVE ON PL FABRIC";
+    title.setAttribute("fill", "#fecaca");
+    t1Box.setAttribute("fill", "#2a1116"); t1Box.setAttribute("stroke", "#f87171");
+    t1Hdr.textContent = "T1: AFTER 0x94 WRITE (TORN!)"; t1Hdr.setAttribute("fill", "#fca5a5");
+    t1LoBox.setAttribute("fill", "#45121a"); t1LoBox.setAttribute("stroke", "#f87171");
+    t1Val.setAttribute("fill", "#f87171");
+    t2Hdr.textContent = "T2: AFTER 0x98 WRITE (TOO LATE)";
+
+    winShade.setAttribute("x", "260"); winShade.setAttribute("width", "280");
+    winShade.setAttribute("fill", "rgba(248,113,113,0.14)"); winShade.setAttribute("stroke", "#f87171");
+    winLbl.setAttribute("x", "400"); winLbl.textContent = "~0.34 ms UDP RTT — 586 CORRUPTED TICKS!";
+    winLbl.setAttribute("fill", "#fca5a5");
+
+    ctrlWave.setAttribute("points", "155,204 770,204");
+    ctrlWave.setAttribute("stroke", "#f87171");
+    ctrlLbl.textContent = "CTRL[0] = 1 (PL RUNNING UNPROTECTED DURING TORN WINDOW!)";
+    ctrlLbl.setAttribute("fill", "#f87171");
+
+    bannerBox.setAttribute("fill", "rgba(248,113,113,0.16)"); bannerBox.setAttribute("stroke", "#f87171");
+    bannerTxt.setAttribute("fill", "#fecaca");
+    bannerTxt.textContent = c.kickNote;
+  } else if (fixedCross) {
+    title.textContent = "AFTER (set_rate_dps_atomic): CTRL[0] PAUSES TICKS ACROSS SIGN TRANSITION";
+    title.setAttribute("fill", "#a7f3d0");
+    t1Box.setAttribute("fill", "#1d180c"); t1Box.setAttribute("stroke", "#fbbf24");
+    t1Hdr.textContent = "T1: AFTER 0x94 WRITE (PL IDLE!)"; t1Hdr.setAttribute("fill", "#fde68a");
+    t1LoBox.setAttribute("fill", "#2b2210"); t1LoBox.setAttribute("stroke", "#fbbf24");
+    t1Val.setAttribute("fill", "#fbbf24");
+    t2Hdr.textContent = "T2: AFTER 0x98 + CTRL[0]=1";
+
+    winShade.setAttribute("x", "210"); winShade.setAttribute("width", "390");
+    winShade.setAttribute("fill", "rgba(52,211,153,0.12)"); winShade.setAttribute("stroke", "#34d399");
+    winLbl.setAttribute("x", "405"); winLbl.textContent = "~0.6 ms Wall Pause (0 Simulated Physics Ticks!)";
+    winLbl.setAttribute("fill", "#6ee7b7");
+
+    ctrlWave.setAttribute("points", "155,204 210,204 210,232 600,232 600,204 770,204");
+    ctrlWave.setAttribute("stroke", "#34d399");
+    ctrlLbl.textContent = "CTRL[0] = 0 (tick_pulse FROZEN; 48-bit state preserved bit-exact)";
+    ctrlLbl.setAttribute("fill", "#34d399");
+
+    bannerBox.setAttribute("fill", "rgba(52,211,153,0.16)"); bannerBox.setAttribute("stroke", "#34d399");
+    bannerTxt.setAttribute("fill", "#a7f3d0");
+    bannerTxt.textContent = "0 corrupted ticks! PL resumes cleanly at " + c.r1 + " → live st_vib RMS drops from 49,037 to 0.229 dps!";
+  } else {
+    title.textContent = "SAME-SIGN FAST PATH (hi = 0x0 UNCHANGED — SINGLE ATOMIC 32-BIT WRITE)";
+    title.setAttribute("fill", "#bae6fd");
+    t1Box.setAttribute("fill", "#0d211b"); t1Box.setAttribute("stroke", "#34d399");
+    t1Hdr.textContent = "T1: SINGLE 0x94 WRITE (VALID!)"; t1Hdr.setAttribute("fill", "#6ee7b7");
+    t1LoBox.setAttribute("fill", "#133529"); t1LoBox.setAttribute("stroke", "#34d399");
+    t1Val.setAttribute("fill", "#34d399");
+    t2Hdr.textContent = "T2: 0x98 WRITE SKIPPED";
+
+    winShade.setAttribute("x", "360"); winShade.setAttribute("width", "80");
+    winShade.setAttribute("fill", "rgba(56,189,248,0.14)"); winShade.setAttribute("stroke", "#38bdf8");
+    winLbl.setAttribute("x", "400"); winLbl.textContent = "1 AXI Write";
+    winLbl.setAttribute("fill", "#bae6fd");
+
+    ctrlWave.setAttribute("points", "155,204 770,204");
+    ctrlWave.setAttribute("stroke", "#38bdf8");
+    ctrlLbl.textContent = "CTRL[0] = 1 (No pause needed — 94% of st_vib updates take this fast path!)";
+    ctrlLbl.setAttribute("fill", "#38bdf8");
+
+    bannerBox.setAttribute("fill", "rgba(56,189,248,0.16)"); bannerBox.setAttribute("stroke", "#38bdf8");
+    bannerTxt.setAttribute("fill", "#bae6fd");
+    bannerTxt.textContent = c.kickNote;
+  }
+
+  // Draw AXI-Lite write markers
+  const axiG = document.getElementById("axiPulses");
+  let pulses = [];
+  if (broken) {
+    pulses = [
+      { x: 260, lbl: "WR 0x94", col: "#f87171" },
+      { x: 540, lbl: "WR 0x98", col: "#34d399" }
+    ];
+  } else if (fixedCross) {
+    pulses = [
+      { x: 210, lbl: "CTRL=0",  col: "#fbbf24" },
+      { x: 340, lbl: "WR 0x94", col: "#38bdf8" },
+      { x: 470, lbl: "WR 0x98", col: "#38bdf8" },
+      { x: 600, lbl: "CTRL=1",  col: "#34d399" }
+    ];
+  } else {
+    pulses = [
+      { x: 400, lbl: "WR 0x94", col: "#38bdf8" }
+    ];
+  }
+  axiG.innerHTML = pulses.map(p => `
+    <line x1="${p.x}" y1="176" x2="${p.x}" y2="294" stroke="${p.col}" stroke-width="1.6" stroke-dasharray="3,3" opacity="0.8"/>
+    <rect x="${p.x - 28}" y="176" width="56" height="19" rx="4" fill="#0b0f17" stroke="${p.col}" stroke-width="1.4"/>
+    <text x="${p.x}" y="189" text-anchor="middle" fill="${p.col}" font-family="monospace" font-size="10" font-weight="700">${p.lbl}</text>
+  `).join("");
+
+  // Draw PL Physics Tick comb (155..770)
+  const combG = document.getElementById("tickComb");
+  let ticks = [];
+  for (let x = 160; x <= 764; x += 9) {
+    const inBrokenWin = broken && x >= 260 && x <= 540;
+    const inPausedWin = fixedCross && x >= 215 && x <= 595;
+    if (inPausedWin) continue;
+    const col = inBrokenWin ? "#f87171" : "#34d399";
+    const h = inBrokenWin ? 32 : 20;
+    ticks.push(`<line x1="${x}" y1="286" x2="${x}" y2="${286 - h}" stroke="${col}" stroke-width="${inBrokenWin ? 2.2 : 1.5}"/>`);
+  }
+  if (fixedCross) {
+    ticks.push(`<line x1="210" y1="286" x2="600" y2="286" stroke="#34d399" stroke-width="2" stroke-dasharray="4,4"/>`);
+    ticks.push(`<text x="405" y="274" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="11" font-weight="700">ZERO TICKS (busy == 0)</text>`);
+  }
+  combG.innerHTML = ticks.join("");
+
+  // Step-by-step replay cards
+  const stepsEl = document.getElementById("replaySteps");
+  let list = [];
+  if (broken) {
+    list = [
+      { cls: "", t: `Step 1 — Steady State (${c.name})`, d: `PL is ticking at 1.724 MHz (TICK_DIV = 58) with valid 36-bit half_cor_dt = ${c.hi0}_${c.lo0.slice(2)} (${c.r0}).` },
+      { cls: "boom", t: `Step 2 — UDP #1: reg_write(0x94, ${c.lo1})`, d: `A53 writes rw_regs[37] immediately. Combinational wire {rw_regs[38][3:0], rw_regs[37]} snaps to ${c.hi0}_${c.lo1.slice(2)} = ${c.tornVal}!` },
+      { cls: "boom", t: "Step 3 — 0.34 ms Ethernet RTT Exposure (~586 Corrupted Physics Ticks)", d: `While A53 sends the 0x82 ACK back to Linux and waits for the second UDP packet, mems_plant_2dof executes ~586 Strang-split ticks at ${c.tornDir}—injecting a 1.145 rad Coriolis shock into SX/SY and saturating FTR/AGC/PLL!` },
+      { cls: "warn", t: `Step 4 — UDP #2: reg_write(0x98, ${c.hi1})`, d: `Register heals to ${c.hi1}_${c.lo1.slice(2)} (${c.r1}), but the resonator is already violently ringing down—repeating 12 times in st_vib to yield 49,037 dps RMS error.` }
+    ];
+  } else if (fixedCross) {
+    list = [
+      { cls: "ok", t: `Step 1 — Sign Change Detected (hi: ${c.hi0} → ${c.hi1})`, d: `set_rate_dps_atomic() detects hi != last_hi and writes CTRL[0] = 0 (run_enable = 0).` },
+      { cls: "ok", t: "Step 2 — Clean Micro-Sequencer Drain (≤ 520 ns)", d: "Any in-flight Strang-split step finishes within 52 cycles (520 ns at 100 MHz)—over 600× faster than the next UDP packet arrives. tick_pulse holds at 0; 48-bit Q4.44 state freezes bit-exact." },
+      { cls: "ok", t: `Step 3 — Idle Split-Word Update (0x94 = ${c.lo1}, 0x98 = ${c.hi1})`, d: `Both halves are updated over ~0.6 ms wall clock while u_plant.busy == 0. The intermediate torn word ${c.hi0}_${c.lo1.slice(2)} is NEVER sampled by a single tick!` },
+      { cls: "ok", t: `Step 4 — Resume CTRL[0] = 1 (${c.r1})`, d: "PL resumes seamlessly on the exact next simulated microsecond (0.000 ms sim time lost). Live silicon st_vib RMS error drops from 49,037 dps to 0.229 dps!" }
+    ];
+  } else {
+    list = [
+      { cls: "ok", t: "Step 1 — Same-Sign Fast Path (hi == last_hi == 0x0)", d: `set_rate_dps_atomic() sees hi unchanged (${c.hi0} → ${c.hi1}) and skips the CTRL[0] pause completely.` },
+      { cls: "ok", t: `Step 2 — Single 32-Bit AXI-Lite Write (0x94 = ${c.lo1})`, d: `One UDP packet updates half_cor_dt cleanly from ${c.r0} to ${c.r1} with zero tear and zero wall-clock overhead (taken by 94% of st_vib updates).` }
+    ];
+  }
+  stepsEl.innerHTML = list.map(s => `<div class="step ${s.cls}"><strong>${s.t}</strong><br>${s.d}</div>`).join("");
+}
+
+render();
+</script>
+</body>
+</html>
