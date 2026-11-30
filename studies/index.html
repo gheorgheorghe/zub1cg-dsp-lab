@@ -201,7 +201,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">18 / 18</div>
+    <div class="count" id="countBadge">19 / 19</div>
   </div>
 
   <div class="list-hdr">
@@ -251,6 +251,13 @@ const STUDIES = [
     desc: "First-principles proof that DRIVE_PHI_TEMPCO had the right sign, 2×2 matrix solving Standard BT = 0 vs. Retuned BT = −1×, plus why mode angle shifts across turn-ons (1/Δf degeneracy singularity & 100V charging).",
     category: "Control Theory", catClass: "gold", date: "2026-11-28", featured: "",
     keywords: "postmortem bt-sweep temperature sweep sign paradox drive_phi tempco lever arm clqsetpt f-split dac quantization s-curve mode angle turn-on degeneracy charging 100v"
+  },
+  {
+    order: 2.7, href: "drg_gauss_newton_tuning.html", thumb: "thumbs/gauss_newton_tuning.png",
+    title: "Interactive Electrostatic DRG Tuning via Gauss-Newton (BT1/BT2/BX1/BX2)",
+    desc: "Live nonlinear mode-matching simulator: poke BT1/BT2/BX1/BX2 to measure the 4×4 Jacobian ∂(LoopAdj)/∂V, step damped Gauss-Newton / LM, and explore V² softening, tilt crosstalk, gap asymmetry & DAC quantization.",
+    category: "Control Theory", catClass: "green", date: "2026-11-30", featured: "featured-blue",
+    keywords: "gauss newton levenberg marquardt jacobian bt1 bt2 bx1 bx2 electrostatic tuning mode match clqadj pllfreqadj loopadj nonlinear optimization dac quantization"
   },
   {
     order: 3, href: "cloverleaf_64probe_pinning.html", thumb: "thumbs/cloverleaf64.png",

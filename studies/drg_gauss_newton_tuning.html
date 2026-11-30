@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interactive Electrostatic DRG Tuning via Gauss-Newton Optimization (BT1/BT2/BX1/BX2)</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --teal: #2dd4bf;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #c084fc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.56; font-size: 15.2px; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 18px 14px 64px; }
+  a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  header {
+    padding: 20px 20px;
+    background: linear-gradient(135deg, #0d2438 0%, #1c1438 52%, #0e2a23 100%);
+    border: 1px solid #2e4c70; border-radius: 18px; margin-bottom: 16px;
+  }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
+  h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.15; }
+  header p { margin: 0; color: #c7d5e8; font-size: 14.6px; }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
+  h2 { margin: 0 0 10px; font-size: 18.5px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 12px 0 6px; font-size: 15px; color: #f8fafc; }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
+  }
+  .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
+  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
+  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; margin: 10px 0; }
+  @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; }
+  .kpi .lbl { font-size: 10.2px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi .val { font-size: 17px; font-weight: 800; margin-top: 3px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .kpi .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  .bench-grid { display: grid; grid-template-columns: 390px 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 860px) { .bench-grid { grid-template-columns: 1fr; } }
+
+  .ring-box {
+    background: #090d14; border: 1px solid var(--border); border-radius: 14px;
+    padding: 10px; text-align: center;
+  }
+  canvas#ringCanvas { width: 100%; max-width: 368px; aspect-ratio: 1 / 1; display: block; margin: 0 auto; }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 10px; }
+  .btn {
+    background: var(--card2); border: 1px solid var(--border); color: var(--text);
+    padding: 8px 13px; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+  }
+  .btn:hover { border-color: var(--blue); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: rgba(52,211,153,0.18); border-color: var(--green); color: #a7f3d0; }
+  .btn.amber { background: rgba(251,191,36,0.16); border-color: var(--amber); color: #fde68a; }
+  .btn.blue { background: rgba(56,189,248,0.16); border-color: var(--blue); color: #bae6fd; }
+  .btn.purple { background: rgba(192,132,252,0.16); border-color: var(--purple); color: #e9d5ff; }
+
+  .sl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  @media (max-width: 600px) { .sl-grid { grid-template-columns: 1fr; } }
+  .sl-card { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; }
+  .sl-card label { display: flex; justify-content: space-between; font-size: 12.4px; font-weight: 700; margin-bottom: 4px; }
+  .sl-card input[type="range"] { width: 100%; accent-color: var(--blue); margin: 0; }
+  .sl-card select {
+    width: 100%; background: #0d1421; color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 4px 7px; font-size: 12.5px; font-weight: 600;
+  }
+
+  .eq {
+    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--blue);
+    border-radius: 10px; padding: 10px 13px; margin: 10px 0;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #e0f2fe; overflow-x: auto; line-height: 1.65;
+  }
+  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 12.8px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  th, td { padding: 7px 8px; border: 1px solid #223047; text-align: right; }
+  th { background: #101827; color: var(--muted); font-family: -apple-system, sans-serif; font-size: 11px; text-transform: uppercase; text-align: center; }
+  td:first-child { text-align: left; font-weight: 700; color: #f8fafc; font-family: -apple-system, sans-serif; }
+  .jcell { transition: background 0.2s ease; }
+
+  .log-box {
+    background: #090d14; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; color: #cbd5e1;
+    max-height: 145px; overflow-y: auto; line-height: 1.55; margin-top: 8px;
+  }
+  .gloss { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  @media (max-width: 700px) { .gloss { grid-template-columns: 1fr; } }
+  .gcard { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #cbd8ec; }
+  .gcard strong { color: #f8fafc; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+
+  <header>
+    <div class="kicker">Interactive MEMS Bench Simulator · Nonlinear Electrostatic Mode-Matching</div>
+    <h1>Electrostatic DRG Tuning via Gauss-Newton Optimization (<code>BT1, BT2, BX1, BX2</code>)</h1>
+    <p>Electrostatically tune a 100 V biased Disk Resonator Gyroscope in real time: poke each tuning electrode by <code>+&delta;V</code> to measure the live <strong>Jacobian</strong> <code>&part;(LoopAdj)/&part;V</code>, solve damped <strong>Gauss-Newton / Levenberg-Marquardt</strong> steps, and watch frequency split <code>&Delta;f</code> and quadrature <code>CLQAdj</code> collapse quadratically to zero even under quadratic <code>(100&minus;V)&sup2;</code> softening, electrode tilt crosstalk, gap nonlinearity, and DAC quantization!</p>
+  </header>
+
+  <!-- PRIMER / GLOSSARY -->
+  <section>
+    <h2><span class="badge blue">Primer</span> What Are <code>BT1, BT2, BX1, BX2</code> and Why Nonlinear Gauss-Newton?</h2>
+    <div class="gloss">
+      <div class="gcard"><strong><code>BT1</code> &amp; <code>BT2</code> (0&deg; / 90&deg; Diagonal Tuning):</strong> Symmetric electrostatic electrodes aligned with the Drive (<code>0&deg;</code>) and Sense (<code>90&deg;</code>) axes. Differential <code>BT1 &minus; BT2</code> tunes mode split <code>&Delta;f<sub>diag</sub> = f<sub>x</sub> &minus; f<sub>y</sub></code>; common-mode <code>BT1 + BT2</code> shifts center frequency <code>f<sub>0</sub></code> (the famous <em>BT-Sweep</em>!).</div>
+      <div class="gcard"><strong><code>BX1</code> &amp; <code>BX2</code> (&plusmn;22.5&deg; Cross Quadrature Tuning):</strong> Electrodes aligned with the <code>&plusmn;45&deg;</code> modal axes. Differential <code>BX1 &minus; BX2</code> cancels off-diagonal fabrication stiffness <code>k<sub>xy</sub></code>, driving the closed-loop quadrature effort <code>CLQAdj &rarr; 0</code>.</div>
+      <div class="gcard"><strong>Why Nonlinear?</strong> Electrostatic softening goes as <code>k<sub>elec</sub> &prop; &minus;(V<sub>bias</sub> &minus; V<sub>k</sub>)&sup2; / (d<sub>0</sub> + &delta;d<sub>k</sub>)&sup3;</code> at <code>V<sub>bias</sub> = 100 V</code>, plus lithographic tilt couples <code>BT &harr; BX</code>. A single linear step misses; <strong>Gauss-Newton</strong> re-linearizes via the measured Jacobian <code>J = &part;r/&part;v</code> and converges in 3&ndash;5 steps!</div>
+      <div class="gcard"><strong>4 Voltages, 3 Physical Modes (Nullspace!):</strong> <code>[BT1, BT2, BX1, BX2]</code> control 3 physical quantities (<code>f<sub>0</sub></code>, <code>&Delta;f<sub>diag</sub></code>, <code>CLQAdj</code>). Adding a 4th rail-centering residual <code>r<sub>4</sub> = mean(V)</code> (or LM damping <code>&lambda;I</code>) eliminates the 1-D nullspace so voltages stay away from the <code>&plusmn;20 V</code> DAC rails!</div>
+    </div>
+    <div class="eq">
+      Residual vector:    r(v) = [ PLLFreqAdj &minus; f_target,   ModeSplit &Delta;f_diag,   CLQAdj (k_xy),   w_cm &middot; mean(v) ]^T<br/>
+      Measured Jacobian:  J_ij = ( LoopAdj_i(v + &delta;V&middot;e_j) &minus; LoopAdj_i(v) ) / &delta;V    for j &isin; {BT1, BT2, BX1, BX2}<br/>
+      Gauss-Newton / LM:  (J^T W J + &lambda;&middot;I) &middot; &Delta;v = &minus;J^T W r(v),      v_{k+1} = clip(v_k + &alpha;&middot;&Delta;v, &minus;20 V, +20 V)
+    </div>
+  </section>
+
+  <!-- LIVE BENCH SIMULATOR -->
+  <section>
+    <h2><span class="badge green">Interactive Bench</span> Live DRG Ring, Voltage Controls &amp; Gauss-Newton Solver</h2>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="lbl">Center Freq Error &Delta;f<sub>0</sub></div>
+        <div class="val" id="kF0" style="color:var(--blue)">+0.000 Hz</div>
+        <div class="sub" id="kF0Sub">f<sub>0</sub> = 11200.00 Hz</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Mode Split |f<sub>1</sub> &minus; f<sub>2</sub>|</div>
+        <div class="val" id="kSplit" style="color:var(--amber)">0.000 Hz</div>
+        <div class="sub" id="kSplitSub">&Delta;f<sub>diag</sub> = 0.00 Hz</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Quadrature CLQAdj</div>
+        <div class="val" id="kClq" style="color:var(--red)">0.00 dps</div>
+        <div class="sub" id="kThetaSub">&theta;<sub>&omega;</sub> = 0.0&deg;</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Weighted Cost ||r||<sub>2</sub></div>
+        <div class="val" id="kCost" style="color:var(--purple)">0.000</div>
+        <div class="sub" id="kIterSub">Iteration k = 0</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Jacobian Cond &kappa;(J)</div>
+        <div class="val" id="kCond" style="color:var(--teal)">&mdash;</div>
+        <div class="sub" id="kStatusSub">Ready</div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn blue" onclick="measureJacobian(true)">1. Probe Jacobian J (&part;LoopAdj/&part;V)</button>
+      <button class="btn amber" onclick="stepGaussNewton()">2. Step 1 Gauss-Newton Iteration</button>
+      <button class="btn primary" id="btnAuto" onclick="toggleAutoTune()">&#x25B6; Auto-Tune (Converge)</button>
+      <button class="btn purple" onclick="randomizeDie()">&#x1F3B2; New Random Die</button>
+      <button class="btn" onclick="applyTempStep()">&#x1F525; +15 &deg;C Thermal Kick</button>
+      <button class="btn" onclick="resetVoltages()">Reset V = 0</button>
+    </div>
+
+    <div class="bench-grid">
+      <!-- Left: Animated DRG Ring Canvas -->
+      <div class="ring-box">
+        <canvas id="ringCanvas" width="380" height="380"></canvas>
+        <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+          <span style="color:var(--blue);font-weight:700;">&#9632; BT1 (0&deg;)</span> &nbsp;
+          <span style="color:var(--teal);font-weight:700;">&#9632; BT2 (90&deg;)</span> &nbsp;
+          <span style="color:var(--amber);font-weight:700;">&#9632; BX1 (+22.5&deg;)</span> &nbsp;
+          <span style="color:var(--purple);font-weight:700;">&#9632; BX2 (&minus;22.5&deg;)</span>
+        </div>
+        <div style="font-size:11.6px; color:#9fb3ce; margin-top:3px;">
+          Dashed gold = eigen-axis &theta;<sub>&omega;</sub> &middot; Glow &prop; (100&minus;V<sub>k</sub>)&sup2; softening pull
+        </div>
+      </div>
+
+      <!-- Right: 4 Voltage Sliders + Plant / Solver Settings + Live 4x4 Jacobian Table -->
+      <div>
+        <div class="sl-grid">
+          <div class="sl-card" style="border-color:rgba(56,189,248,0.45);">
+            <label><span style="color:var(--blue)">BT1 (0&deg; Drive Tune)</span><span id="vBT1" style="font-family:monospace;">0.000 V</span></label>
+            <input type="range" id="slBT1" min="-20" max="20" step="0.01" value="0" oninput="onManualVoltage()" />
+          </div>
+          <div class="sl-card" style="border-color:rgba(45,212,191,0.45);">
+            <label><span style="color:var(--teal)">BT2 (90&deg; Sense Tune)</span><span id="vBT2" style="font-family:monospace;">0.000 V</span></label>
+            <input type="range" id="slBT2" min="-20" max="20" step="0.01" value="0" oninput="onManualVoltage()" />
+          </div>
+          <div class="sl-card" style="border-color:rgba(251,191,36,0.45);">
+            <label><span style="color:var(--amber)">BX1 (+22.5&deg; Quad Tune)</span><span id="vBX1" style="font-family:monospace;">0.000 V</span></label>
+            <input type="range" id="slBX1" min="-20" max="20" step="0.01" value="0" oninput="onManualVoltage()" />
+          </div>
+          <div class="sl-card" style="border-color:rgba(192,132,252,0.45);">
+            <label><span style="color:var(--purple)">BX2 (&minus;22.5&deg; Quad Tune)</span><span id="vBX2" style="font-family:monospace;">0.000 V</span></label>
+            <input type="range" id="slBX2" min="-20" max="20" step="0.01" value="0" oninput="onManualVoltage()" />
+          </div>
+        </div>
+
+        <h3 style="margin-top:11px;">Live Measured Finite-Difference Jacobian <code>J<sub>ij</sub> = &part;(LoopAdj<sub>i</sub>) / &part;V<sub>j</sub></code></h3>
+        <div class="tbl-wrap">
+          <table id="jacTable">
+            <thead>
+              <tr>
+                <th>Loop Residual <code>r<sub>i</sub></code></th>
+                <th style="color:var(--blue)">&part; / &part;BT1</th>
+                <th style="color:var(--teal)">&part; / &part;BT2</th>
+                <th style="color:var(--amber)">&part; / &part;BX1</th>
+                <th style="color:var(--purple)">&part; / &part;BX2</th>
+              </tr>
+            </thead>
+            <tbody id="jacBody"></tbody>
+          </table>
+        </div>
+
+        <div class="log-box" id="iterLog"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PLANT NONLINEARITY & SOLVER PARAMETERS -->
+  <section>
+    <h2><span class="badge purple">Plant &amp; Solver Knobs</span> Test Crosstalk, Gap Nonlinearity, LM Damping &amp; DAC Quantization</h2>
+    <div class="sl-grid" style="grid-template-columns: repeat(4, 1fr);">
+      <div class="sl-card">
+        <label><span>Fab Split &Delta;f<sub>fab</sub></span><span id="vFabSplit">12.5 Hz</span></label>
+        <input type="range" id="slFabSplit" min="-22" max="22" step="0.5" value="12.5" oninput="onPlantChange()" />
+      </div>
+      <div class="sl-card">
+        <label><span>Fab Quad k<sub>xy</sub></span><span id="vFabQuad">135 dps</span></label>
+        <input type="range" id="slFabQuad" min="-200" max="200" step="5" value="135" oninput="onPlantChange()" />
+      </div>
+      <div class="sl-card">
+        <label><span>Electrode Tilt (Crosstalk)</span><span id="vTilt">6.5&deg;</span></label>
+        <input type="range" id="slTilt" min="0" max="15" step="0.5" value="6.5" oninput="onPlantChange()" />
+      </div>
+      <div class="sl-card">
+        <label><span>Gap Asymmetry a<sub>d</sub></span><span id="vGapAsym">12%</span></label>
+        <input type="range" id="slGapAsym" min="0" max="25" step="1" value="12" oninput="onPlantChange()" />
+      </div>
+      <div class="sl-card">
+        <label><span>Probe Step &delta;V</span><span id="vDeltaV">0.50 V</span></label>
+        <input type="range" id="slDeltaV" min="0.05" max="2.5" step="0.05" value="0.50" oninput="onSolverParam()" />
+      </div>
+      <div class="sl-card">
+        <label><span>LM Damping &lambda;</span><span id="vLambda">0.020</span></label>
+        <input type="range" id="slLambda" min="0" max="0.5" step="0.005" value="0.02" oninput="onSolverParam()" />
+      </div>
+      <div class="sl-card">
+        <label><span>DAC Quantization</span><span id="vDacBits">16-bit</span></label>
+        <select id="selDac" onchange="onSolverParam()">
+          <option value="0">Ideal Float64 (0 mV LSB)</option>
+          <option value="16" selected>16-bit DAC (0.61 mV LSB)</option>
+          <option value="14">14-bit DAC (2.44 mV LSB)</option>
+          <option value="12">12-bit DAC (9.77 mV LSB)</option>
+        </select>
+      </div>
+      <div class="sl-card">
+        <label><span>Loop Noise &sigma;</span><span id="vNoise">0.5 mHz</span></label>
+        <input type="range" id="slNoise" min="0" max="15" step="0.5" value="0.5" oninput="onSolverParam()" />
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 INTERACTIVE PLOTLY DIAGNOSTICS -->
+  <section>
+    <h2><span class="badge amber">Live Diagnostics</span> Quadratic Convergence, Voltage Paths, Dual-Mode Spectrum &amp; Method Comparison</h2>
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltConv" style="width:100%;height:290px;"></div>
+        <div id="pltVolts" style="width:100%;height:290px;"></div>
+        <div id="pltSpec" style="width:100%;height:290px;"></div>
+        <div id="pltCompare" style="width:100%;height:290px;"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// ============================================================================
+// 1. Nonlinear 100V Electrostatic MEMS DRG Plant Model
+//    k_elec,j(V_j) = -c_j * (V_bias - V_j)^2   (with gap asymmetry a_d & tilt!)
+// ============================================================================
+const V_BIAS = 100.0;
+const F_TARGET = 11200.0;
+const Q_RES = 100000.0;
+const HZ_TO_QUAD_DPS = 12.0; // 1 Hz off-diagonal split ~= 12 dps equivalent CLQAdj
+
+let V = [0.0, 0.0, 0.0, 0.0]; // [BT1, BT2, BX1, BX2]
+let tempOffsetHz = 0.0;
+let lastJ = null;
+let probeHighlight = -1; // -1 = none, 0..3 = electrode currently poked
+let history = [];
+let autoTimer = null;
+
+// Deterministic PRNG for repeatable measurement noise when desired
+let rngSeed = 4242;
+function randn() {
+  rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
+  const u1 = Math.max(1e-7, rngSeed / 4294967296);
+  rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * (rngSeed / 4294967296));
+}
+
+function getPlantParams() {
+  const dfFab = parseFloat(document.getElementById('slFabSplit').value);
+  const quadFab = parseFloat(document.getElementById('slFabQuad').value);
+  const tiltDeg = parseFloat(document.getElementById('slTilt').value);
+  const gapAsym = parseFloat(document.getElementById('slGapAsym').value) / 100.0;
+  const deltaV = parseFloat(document.getElementById('slDeltaV').value);
+  const lam = parseFloat(document.getElementById('slLambda').value);
+  const dacBits = parseInt(document.getElementById('selDac').value, 10);
+  const noiseMHz = parseFloat(document.getElementById('slNoise').value);
+  return { dfFab, quadFab, tiltDeg, gapAsym, deltaV, lam, dacBits, noiseMHz };
+}
+
+function quantizeV(vArr, dacBits) {
+  if (dacBits <= 0) return vArr.map(v => Math.max(-20, Math.min(20, v)));
+  const lsb = 40.0 / Math.pow(2, dacBits);
+  return vArr.map(v => {
+    const c = Math.max(-20, Math.min(20, v));
+    return Math.round(c / lsb) * lsb;
+  });
+}
+
+function evalPlant(vRaw, addNoise = false) {
+  const p = getPlantParams();
+  const v = quantizeV(vRaw, p.dacBits);
+
+  // Base softening gains (Hz / V^2) around 100V: at 100V, 2*c*100 ~ 0.90 Hz/V per electrode!
+  // Individual gap asymmetries a_d create realistic nonlinear gain mismatch across BT1/BT2/BX1/BX2
+  const baseC = 0.0045;
+  const c = [
+    baseC * (1.0 + 0.85 * p.gapAsym),
+    baseC * (1.0 - 0.65 * p.gapAsym),
+    baseC * (1.0 + 0.55 * p.gapAsym),
+    baseC * (1.0 - 0.75 * p.gapAsym),
+  ];
+
+  // Nonlinear electrostatic frequency pulls relative to V = 0 nominal operating point
+  // + subtle 3rd-order gap-narrowing term (0.000018 * (V_bias - V)^3 / 100)
+  const pull = v.map((vk, idx) => {
+    const dv = V_BIAS - vk;
+    const dv0 = V_BIAS;
+    const q2 = c[idx] * (dv * dv - dv0 * dv0);
+    const q3 = c[idx] * (0.22 * p.gapAsym) * ((dv * dv * dv - dv0 * dv0 * dv0) / V_BIAS);
+    return -(q2 + q3); // negative spring softening (V up -> V_bias - V down -> less softening -> f up!)
+  });
+
+  // Lithographic electrode tilt rotates the BT/BX basis by 4*tilt in modal space -> BT <-> BX crosstalk!
+  const ang = 4.0 * p.tiltDeg * Math.PI / 180.0;
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+
+  const dDiagRaw = pull[0] - pull[1];      // BT1 - BT2 softens x vs y
+  const dCrossRaw = pull[2] - pull[3];     // BX1 - BX2 softens +45 vs -45
+
+  const dfDiag = p.dfFab + (ca * dDiagRaw - sa * dCrossRaw);
+  const fQuadHz = (p.quadFab / HZ_TO_QUAD_DPS) + (sa * dDiagRaw + ca * dCrossRaw);
+
+  // Common-mode center frequency shift (all 4 electrodes soften average frequency)
+  const dfCenter = tempOffsetHz + 0.5 * (pull[0] + pull[1] + pull[2] + pull[3]);
+
+  // Eigenvalues of 2x2 modal stiffness matrix: f1, f2 = f0 +- 0.5 * sqrt(dfDiag^2 + fQuadHz^2)
+  const splitNet = Math.hypot(dfDiag, fQuadHz);
+  const f0 = F_TARGET + dfCenter;
+  const f1 = f0 + 0.5 * splitNet;
+  const f2 = f0 - 0.5 * splitNet;
+  const thetaDeg = 0.25 * Math.atan2(fQuadHz, dfDiag) * (180.0 / Math.PI);
+
+  let clqDps = fQuadHz * HZ_TO_QUAD_DPS;
+  let dfCenterMeas = dfCenter;
+  let dfDiagMeas = dfDiag;
+  if (addNoise && p.noiseMHz > 0) {
+    const sigHz = p.noiseMHz * 1e-3;
+    dfCenterMeas += sigHz * randn();
+    dfDiagMeas += sigHz * randn();
+    clqDps += sigHz * HZ_TO_QUAD_DPS * randn();
+  }
+
+  // 4th residual: gentle common-mode rail-centering (mean(V) in V, weighted at 0.15)
+  const vMean = 0.25 * (v[0] + v[1] + v[2] + v[3]);
+
+  // Residual vector r = [dfCenter (Hz), dfDiag (Hz), CLQAdj/12 (Hz eq.), 0.15 * vMean]
+  const r = [dfCenterMeas, dfDiagMeas, clqDps / HZ_TO_QUAD_DPS, 0.15 * vMean];
+  const cost = Math.hypot(r[0], r[1], r[2], r[3]);
+  return { v, f0, f1, f2, dfCenter: dfCenterMeas, dfDiag: dfDiagMeas, fQuadHz, splitNet, clqDps, thetaDeg, vMean, r, cost };
+}
+
+// ============================================================================
+// 2. Small 4x4 Linear Algebra (Gauss-Jordan Elimination + Condition Estimate)
+// ============================================================================
+function solve4x4(A, b) {
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let col = 0; col < 4; col++) {
+    let piv = col;
+    for (let r = col + 1; r < 4; r++) {
+      if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    }
+    if (Math.abs(M[piv][col]) < 1e-12) return [0, 0, 0, 0];
+    [M[col], M[piv]] = [M[piv], M[col]];
+    const d = M[col][col];
+    for (let c = col; c <= 4; c++) M[col][c] /= d;
+    for (let r = 0; r < 4; r++) {
+      if (r === col) continue;
+      const f = M[r][col];
+      for (let c = col; c <= 4; c++) M[r][c] -= f * M[col][c];
+    }
+  }
+  return M.map(row => row[4]);
+}
+
+function invert4x4(A) {
+  const inv = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  for (let j = 0; j < 4; j++) {
+    const e = [0, 0, 0, 0]; e[j] = 1;
+    const col = solve4x4(A, e);
+    for (let i = 0; i < 4; i++) inv[i][j] = col[i];
+  }
+  return inv;
+}
+
+function frobNorm(A) {
+  let s = 0;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) s += A[i][j] * A[i][j];
+  return Math.sqrt(s);
+}
+
+// ============================================================================
+// 3. Finite-Difference Jacobian Probing & Damped Gauss-Newton Step
+// ============================================================================
+function computeJacobian(vCurr, addNoise = true) {
+  const p = getPlantParams();
+  const base = evalPlant(vCurr, addNoise);
+  const J = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  for (let j = 0; j < 4; j++) {
+    const vp = [...vCurr];
+    // Stay inside +-20V rails when probing
+    const step = (vp[j] + p.deltaV > 20.0) ? -p.deltaV : p.deltaV;
+    vp[j] += step;
+    const pert = evalPlant(vp, addNoise);
+    for (let i = 0; i < 4; i++) {
+      J[i][j] = (pert.r[i] - base.r[i]) / step;
+    }
+  }
+  return { J, base };
+}
+
+function gnUpdate(vCurr, J, r, lam) {
+  // Form H = J^T J + lam * I, g = -J^T r
+  const H = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  const g = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      let s = 0;
+      for (let k = 0; k < 4; k++) s += J[k][i] * J[k][j];
+      H[i][j] = s + (i === j ? lam : 0);
+    }
+    let sg = 0;
+    for (let k = 0; k < 4; k++) sg += J[k][i] * r[k];
+    g[i] = -sg;
+  }
+  const dv = solve4x4(H, g);
+  // Clip max single-step voltage jump to 10 V for safety (just like real HV tuning limits!)
+  const maxStep = Math.max(...dv.map(Math.abs));
+  const scale = maxStep > 10.0 ? (10.0 / maxStep) : 1.0;
+  return dv.map(d => d * scale);
+}
+
+function logMsg(msg, col = '#cbd5e1') {
+  const box = document.getElementById('iterLog');
+  const line = document.createElement('div');
+  line.style.color = col;
+  line.textContent = msg;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderJacobianTable(J) {
+  const rows = [
+    { name: '∂(PLLFreqAdj)/∂V (Hz/V)', scale: 1.0 },
+    { name: '∂(Δf_split)/∂V (Hz/V)', scale: 1.0 },
+    { name: '∂(CLQAdj)/∂V (dps/V)', scale: HZ_TO_QUAD_DPS },
+    { name: '∂(V_cm reg)/∂V (V/V)', scale: 1.0 },
+  ];
+  const tbody = document.getElementById('jacBody');
+  tbody.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const tr = document.createElement('tr');
+    const maxAbs = Math.max(...J[i].map(Math.abs), 1e-6);
+    let html = `<td>${rows[i].name}</td>`;
+    for (let j = 0; j < 4; j++) {
+      const val = J[i][j] * rows[i].scale;
+      const frac = Math.abs(J[i][j]) / maxAbs;
+      const bg = val >= 0
+        ? `rgba(52,211,153,${(0.06 + 0.26 * frac).toFixed(2)})`
+        : `rgba(248,113,113,${(0.06 + 0.26 * frac).toFixed(2)})`;
+      const hl = (probeHighlight === j) ? 'outline:2px solid #fbbf24;' : '';
+      html += `<td class="jcell" style="background:${bg};${hl}">${val >= 0 ? '+' : ''}${val.toFixed(3)}</td>`;
+    }
+    tr.innerHTML = html;
+    tbody.appendChild(tr);
+  }
+  const cond = frobNorm(J) * frobNorm(invert4x4(J)) / 4.0;
+  document.getElementById('kCond').textContent = isFinite(cond) ? cond.toFixed(2) : '∞';
+}
+
+function measureJacobian(animate = false) {
+  const p = getPlantParams();
+  const { J } = computeJacobian(V, true);
+  lastJ = J;
+  if (animate) {
+    let idx = 0;
+    const names = ['BT1', 'BT2', 'BX1', 'BX2'];
+    const tick = () => {
+      probeHighlight = idx;
+      renderJacobianTable(J);
+      logMsg(`Probe +${p.deltaV.toFixed(2)} V on ${names[idx]} → ∂f0=${J[0][idx].toFixed(2)} Hz/V, ∂Δf=${J[1][idx].toFixed(2)} Hz/V, ∂CLQ=${(J[2][idx]*HZ_TO_QUAD_DPS).toFixed(1)} dps/V`, '#7dd3fc');
+      idx++;
+      if (idx < 4) setTimeout(tick, 180);
+      else setTimeout(() => { probeHighlight = -1; renderJacobianTable(J); }, 250);
+    };
+    tick();
+  } else {
+    renderJacobianTable(J);
+  }
+}
+
+function stepGaussNewton() {
+  const p = getPlantParams();
+  const { J, base } = computeJacobian(V, true);
+  lastJ = J;
+  const dv = gnUpdate(V, J, base.r, p.lam);
+  V = quantizeV(V.map((vk, i) => vk + dv[i]), p.dacBits);
+  syncSliders();
+  const st = evalPlant(V, false);
+  history.push({ k: history.length, v: [...V], st });
+  renderJacobianTable(J);
+  logMsg(
+    `Iter ${history.length - 1}: ΔV=[${dv.map(x => (x>=0?'+':'')+x.toFixed(2)).join(', ')}] V → |Δf|=${(st.splitNet*1000).toFixed(1)} mHz, CLQ=${st.clqDps.toFixed(2)} dps, ||r||=${st.cost.toFixed(4)}`,
+    st.splitNet < 0.01 ? '#34d399' : '#fde68a'
+  );
+  updateUI();
+  return st;
+}
+
+function toggleAutoTune() {
+  const btn = document.getElementById('btnAuto');
+  if (autoTimer) {
+    clearInterval(autoTimer);
+    autoTimer = null;
+    btn.textContent = '▶ Auto-Tune (Converge)';
+    return;
+  }
+  btn.textContent = '⏹ Stop Auto-Tune';
+  let steps = 0;
+  autoTimer = setInterval(() => {
+    const st = stepGaussNewton();
+    steps++;
+    if ((st.splitNet < 0.002 && Math.abs(st.dfCenter) < 0.002) || steps >= 14) {
+      clearInterval(autoTimer);
+      autoTimer = null;
+      btn.textContent = '▶ Auto-Tune (Converge)';
+      logMsg(`✓ Converged in ${steps} Gauss-Newton iterations! |Δf| = ${(st.splitNet*1000).toFixed(2)} mHz, CLQ = ${st.clqDps.toFixed(3)} dps.`, '#34d399');
+    }
+  }, 260);
+}
+
+function syncSliders() {
+  const ids = ['BT1', 'BT2', 'BX1', 'BX2'];
+  ids.forEach((id, i) => {
+    document.getElementById('sl' + id).value = V[i].toFixed(2);
+    document.getElementById('v' + id).textContent = `${V[i] >= 0 ? '+' : ''}${V[i].toFixed(3)} V`;
+  });
+}
+
+function onManualVoltage() {
+  V = ['BT1', 'BT2', 'BX1', 'BX2'].map(id => parseFloat(document.getElementById('sl' + id).value));
+  syncSliders();
+  const st = evalPlant(V, false);
+  history.push({ k: history.length, v: [...V], st });
+  updateUI();
+}
+
+function onPlantChange() {
+  const p = getPlantParams();
+  document.getElementById('vFabSplit').textContent = `${p.dfFab >= 0 ? '+' : ''}${p.dfFab.toFixed(1)} Hz`;
+  document.getElementById('vFabQuad').textContent = `${p.quadFab >= 0 ? '+' : ''}${p.quadFab.toFixed(0)} dps`;
+  document.getElementById('vTilt').textContent = `${p.tiltDeg.toFixed(1)}°`;
+  document.getElementById('vGapAsym').textContent = `${(p.gapAsym * 100).toFixed(0)}%`;
+  resetHistory();
+}
+
+function onSolverParam() {
+  const p = getPlantParams();
+  document.getElementById('vDeltaV').textContent = `${p.deltaV.toFixed(2)} V`;
+  document.getElementById('vLambda').textContent = p.lam.toFixed(3);
+  document.getElementById('vDacBits').textContent = p.dacBits === 0 ? 'Float64' : `${p.dacBits}-bit`;
+  document.getElementById('vNoise').textContent = `${p.noiseMHz.toFixed(1)} mHz`;
+  renderComparisonPlot();
+}
+
+function resetHistory() {
+  const st = evalPlant(V, false);
+  history = [{ k: 0, v: [...V], st }];
+  const { J } = computeJacobian(V, false);
+  lastJ = J;
+  renderJacobianTable(J);
+  document.getElementById('iterLog').innerHTML = '';
+  logMsg(`Initialized: |Δf|=${st.splitNet.toFixed(2)} Hz, CLQ=${st.clqDps.toFixed(1)} dps, Δf0=${st.dfCenter.toFixed(2)} Hz. Click "Auto-Tune" or step manually!`, '#93a4be');
+  updateUI();
+}
+
+function resetVoltages() {
+  if (autoTimer) toggleAutoTune();
+  V = [0, 0, 0, 0];
+  tempOffsetHz = 0.0;
+  syncSliders();
+  resetHistory();
+}
+
+function randomizeDie() {
+  if (autoTimer) toggleAutoTune();
+  document.getElementById('slFabSplit').value = ((Math.random() * 34) - 17).toFixed(1);
+  document.getElementById('slFabQuad').value = Math.round((Math.random() * 320) - 160);
+  document.getElementById('slTilt').value = (Math.random() * 12).toFixed(1);
+  document.getElementById('slGapAsym').value = Math.round(Math.random() * 20);
+  V = [0, 0, 0, 0];
+  tempOffsetHz = 0.0;
+  syncSliders();
+  onPlantChange();
+}
+
+function applyTempStep() {
+  if (autoTimer) toggleAutoTune();
+  tempOffsetHz -= 3.75; // +15 C * -0.25 Hz/K Silicon TCF
+  const curSplit = parseFloat(document.getElementById('slFabSplit').value);
+  document.getElementById('slFabSplit').value = Math.max(-22, Math.min(22, curSplit + 0.8)).toFixed(1);
+  const st = evalPlant(V, false);
+  history.push({ k: history.length, v: [...V], st });
+  logMsg(`🔥 +15 °C thermal kick applied (Δf0 shifted −3.75 Hz via Si TCF) → click Step or Auto-Tune to re-lock!`, '#f87171');
+  updateUI();
+}
+
+// ============================================================================
+// 4. Interactive Plotly Charts (Convergence, Voltages, Dual-Mode Spectrum, Method Trade)
+// ============================================================================
+const lay = (title, xt, yt, extra) => Object.assign({
+  title: { text: title, font: { size: 12.2, color: '#f1f5f9' } },
+  paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
+  font: { color: '#cbd5e1', size: 10.5 },
+  margin: { l: 54, r: 16, t: 36, b: 40 },
+  xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
+  yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
+  legend: { bgcolor: 'rgba(9,13,20,0.82)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+  hovermode: 'x unified',
+}, extra || {});
+const cfg = { responsive: true, displaylogo: false };
+
+function renderComparisonPlot() {
+  if (typeof Plotly === 'undefined') return;
+  const p = getPlantParams();
+  // Offline head-to-head: Gauss-Newton (re-probed J) vs LM (lambda=0.15) vs Fixed-J Chord Method from V=0
+  const runMethod = (reprobe, lam) => {
+    let vc = [0, 0, 0, 0];
+    let J0 = computeJacobian(vc, false).J;
+    const costs = [Math.max(evalPlant(vc, false).splitNet, 1e-5)];
+    for (let k = 0; k < 10; k++) {
+      const st = evalPlant(vc, false);
+      const J = reprobe ? computeJacobian(vc, false).J : J0;
+      const dv = gnUpdate(vc, J, st.r, lam);
+      vc = quantizeV(vc.map((x, i) => x + dv[i]), p.dacBits);
+      costs.push(Math.max(evalPlant(vc, false).splitNet, 1e-5));
+    }
+    return costs;
+  };
+  const ks = [0,1,2,3,4,5,6,7,8,9,10];
+  Plotly.react('pltCompare', [
+    { x: ks, y: runMethod(true, 0.002), name: 'Gauss-Newton (Re-Probed J · Quadratic!)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#34d399', width: 2.5 } },
+    { x: ks, y: runMethod(true, 0.15), name: 'Damped LM (λ = 0.15 · Smooth)', mode: 'lines+markers', marker: { size: 5 }, line: { color: '#38bdf8', width: 2.1 } },
+    { x: ks, y: runMethod(false, 0.002), name: 'Fixed Initial J (Chord · Slows on V²!)', mode: 'lines+markers', marker: { size: 5 }, line: { color: '#fbbf24', width: 2.0, dash: 'dash' } },
+  ], lay('D. Optimizer Shootout: Re-Probed GN vs. LM vs. Fixed-J', 'Iteration k', 'Mode Split |f₁ − f₂| (Hz, Log)', {
+    yaxis: { title: '|f₁ − f₂| (Hz, Log)', type: 'log', range: [-5.2, 1.8], gridcolor: '#1e293b' },
+  }), cfg);
+}
+
+function updateUI() {
+  const st = evalPlant(V, false);
+  document.getElementById('kF0').textContent = `${st.dfCenter >= 0 ? '+' : ''}${st.dfCenter.toFixed(4)} Hz`;
+  document.getElementById('kF0Sub').textContent = `f₀ = ${st.f0.toFixed(3)} Hz`;
+  document.getElementById('kSplit').textContent = st.splitNet < 0.1 ? `${(st.splitNet * 1000).toFixed(2)} mHz` : `${st.splitNet.toFixed(3)} Hz`;
+  document.getElementById('kSplit').style.color = st.splitNet < 0.01 ? 'var(--green)' : (st.splitNet < 1.0 ? 'var(--amber)' : 'var(--red)');
+  document.getElementById('kSplitSub').textContent = `Δf_diag = ${st.dfDiag >= 0 ? '+' : ''}${st.dfDiag.toFixed(3)} Hz`;
+  document.getElementById('kClq').textContent = `${st.clqDps >= 0 ? '+' : ''}${st.clqDps.toFixed(2)} dps`;
+  document.getElementById('kClq').style.color = Math.abs(st.clqDps) < 0.2 ? 'var(--green)' : 'var(--red)';
+  document.getElementById('kThetaSub').textContent = `θ_ω = ${st.thetaDeg.toFixed(2)}°`;
+  document.getElementById('kCost').textContent = st.cost.toFixed(4);
+  document.getElementById('kIterSub').textContent = `Iteration k = ${history.length - 1}`;
+  document.getElementById('kStatusSub').textContent = (st.splitNet < 0.01 && Math.abs(st.dfCenter) < 0.01) ? 'MODE-MATCHED ✓' : 'Detuned';
+
+  if (typeof Plotly === 'undefined') return;
+
+  // Plot A: Log-Scale Convergence History
+  const ks = history.map(h => h.k);
+  Plotly.react('pltConv', [
+    { x: ks, y: history.map(h => Math.max(h.st.splitNet, 1e-5)), name: '|f₁ − f₂| Split (Hz)', mode: 'lines+markers', line: { color: '#fbbf24', width: 2.5 } },
+    { x: ks, y: history.map(h => Math.max(Math.abs(h.st.clqDps) / HZ_TO_QUAD_DPS, 1e-5)), name: '|CLQAdj|/12 (Hz eq.)', mode: 'lines+markers', line: { color: '#f87171', width: 2.1 } },
+    { x: ks, y: history.map(h => Math.max(Math.abs(h.st.dfCenter), 1e-5)), name: '|Δf₀| Center Err (Hz)', mode: 'lines+markers', line: { color: '#38bdf8', width: 2.1 } },
+  ], lay('A. Live Gauss-Newton Convergence (Log Residual)', 'Iteration k', 'Error Magnitude (Hz, Log)', {
+    yaxis: { title: 'Error (Hz, Log)', type: 'log', range: [-5.2, 1.8], gridcolor: '#1e293b' },
+  }), cfg);
+
+  // Plot B: 4-Electrode Voltage Trajectory
+  Plotly.react('pltVolts', [
+    { x: ks, y: history.map(h => h.v[0]), name: 'BT1 (0°)', mode: 'lines+markers', line: { color: '#38bdf8', width: 2.2 } },
+    { x: ks, y: history.map(h => h.v[1]), name: 'BT2 (90°)', mode: 'lines+markers', line: { color: '#2dd4bf', width: 2.2 } },
+    { x: ks, y: history.map(h => h.v[2]), name: 'BX1 (+22.5°)', mode: 'lines+markers', line: { color: '#fbbf24', width: 2.2 } },
+    { x: ks, y: history.map(h => h.v[3]), name: 'BX2 (−22.5°)', mode: 'lines+markers', line: { color: '#c084fc', width: 2.2 } },
+  ], lay('B. Tuning Voltage Trajectory (BT1, BT2, BX1, BX2)', 'Iteration k', 'Voltage (V)', {
+    yaxis: { title: 'Voltage (V)', range: [-21, 21], gridcolor: '#1e293b' },
+  }), cfg);
+
+  // Plot C: Dual-Mode Lorentzian Resonance Spectrum Merging into Mode Match!
+  const fs = [], h1 = [], h2 = [];
+  const bw = 0.28; // visual Lorentzian FWHM for clarity across +-20 Hz span
+  for (let i = 0; i <= 240; i++) {
+    const df = -20 + (i / 240) * 40;
+    const f = F_TARGET + df;
+    fs.push(df);
+    h1.push(1.0 / Math.sqrt(1.0 + Math.pow((f - st.f1) / bw, 2)));
+    h2.push(1.0 / Math.sqrt(1.0 + Math.pow((f - st.f2) / bw, 2)));
+  }
+  Plotly.react('pltSpec', [
+    { x: fs, y: h1, name: `Mode 1 (f₁ = ${(st.f1 - F_TARGET >= 0 ? '+' : '') + (st.f1 - F_TARGET).toFixed(2)} Hz)`, line: { color: '#38bdf8', width: 2.4 } },
+    { x: fs, y: h2, name: `Mode 2 (f₂ = ${(st.f2 - F_TARGET >= 0 ? '+' : '') + (st.f2 - F_TARGET).toFixed(2)} Hz)`, line: { color: '#fbbf24', width: 2.4, dash: 'dash' } },
+  ], lay('C. Dual-Mode Resonance Spectrum (Merging to Δf = 0)', 'Frequency Offset f − f_target (Hz)', 'Norm |H(f)|'), cfg);
+
+  renderComparisonPlot();
+}
+
+// ============================================================================
+// 5. Live 60 FPS Animated DRG Ring + Glowing 4-Electrode Softening Canvas
+// ============================================================================
+const cvs = document.getElementById('ringCanvas');
+const ctx = cvs.getContext('2d');
+let animT = 0;
+
+function drawRing() {
+  animT += 0.045;
+  const st = evalPlant(V, false);
+  const w = cvs.width, h = cvs.height, cx = w * 0.5, cy = h * 0.5, R = 112;
+  ctx.clearRect(0, 0, w, h);
+
+  // Background subtle radial
+  const g = ctx.createRadialGradient(cx, cy, 18, cx, cy, 185);
+  g.addColorStop(0, '#131d2f');
+  g.addColorStop(1, '#090d14');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  // 4 tuning electrode groups (2 pairs each around 360 deg!)
+  const elecCfg = [
+    { idx: 0, angles: [0, 180], col: '#38bdf8', lbl: 'BT1' },
+    { idx: 1, angles: [90, 270], col: '#2dd4bf', lbl: 'BT2' },
+    { idx: 2, angles: [22.5, 112.5, 202.5, 292.5], col: '#fbbf24', lbl: 'BX1' },
+    { idx: 3, angles: [67.5, 157.5, 247.5, 337.5], col: '#c084fc', lbl: 'BX2' },
+  ];
+  elecCfg.forEach(ec => {
+    const pullMag = Math.pow((V_BIAS - V[ec.idx]) / 120.0, 2); // 0.44..1.0 normalized glow
+    const isPoked = probeHighlight === ec.idx;
+    ec.angles.forEach(deg => {
+      const a = deg * Math.PI / 180.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 32, a - 0.14, a + 0.14);
+      ctx.strokeStyle = isPoked ? '#ffffff' : ec.col;
+      ctx.globalAlpha = isPoked ? 1.0 : (0.30 + 0.70 * pullMag);
+      ctx.lineWidth = isPoked ? 12 : (5 + 6 * pullMag);
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1.0;
+  });
+
+  // Reference circle
+  ctx.save();
+  ctx.setLineDash([5, 5]);
+  ctx.strokeStyle = 'rgba(147,164,190,0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+
+  // Principal eigen-axis dashed gold line (rotates toward 0 deg as BX1/BX2 nulls CLQ!)
+  const thRad = st.thetaDeg * Math.PI / 180.0;
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = Math.abs(st.clqDps) < 0.2 ? '#34d399' : '#fbbf24';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(cx - (R + 16) * Math.cos(thRad), cy - (R + 16) * Math.sin(thRad));
+  ctx.lineTo(cx + (R + 16) * Math.cos(thRad), cy + (R + 16) * Math.sin(thRad));
+  ctx.stroke();
+  ctx.restore();
+
+  // Flexing n=2 silicon ring (beating quadrature wobble proportional to |CLQ|!)
+  const ax = 19.0 * Math.sin(animT * 2.2);
+  const quadFrac = Math.min(1.0, Math.abs(st.clqDps) / 140.0);
+  const ay = 16.0 * quadFrac * Math.cos(animT * 2.2);
+  ctx.beginPath();
+  for (let i = 0; i <= 160; i++) {
+    const th = (i / 160) * Math.PI * 2;
+    const dr = ax * Math.cos(2 * (th - thRad)) + ay * Math.sin(2 * (th - thRad));
+    const x = cx + (R + dr) * Math.cos(th);
+    const y = cy + (R + dr) * Math.sin(th);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = (st.splitNet < 0.01 && Math.abs(st.dfCenter) < 0.01) ? '#34d399' : '#38bdf8';
+  ctx.lineWidth = 4.0;
+  ctx.stroke();
+
+  // Center hub
+  ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fillStyle = '#192233'; ctx.fill();
+  ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.6; ctx.stroke();
+
+  requestAnimationFrame(drawRing);
+}
+
+// Initialize!
+syncSliders();
+onPlantChange();
+onSolverParam();
+drawRing();
+</script>
+</body>
+</html>
