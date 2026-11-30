@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Operator Guide · Running FPGA Sims &amp; Flashing the ZUBoard 1CG</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.58; font-size: 15.5px; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 18px 14px 64px; }
+  .top-nav {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 10px; margin-bottom: 12px;
+  }
+  a.back { color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; }
+  a.back:hover { text-decoration: underline; }
+  a.companion {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(167,139,250,0.14); border: 1px solid rgba(167,139,250,0.42);
+    color: #ddd6fe; padding: 5px 11px; border-radius: 999px;
+    font-size: 12.8px; font-weight: 700; text-decoration: none;
+  }
+  a.companion:hover { background: rgba(167,139,250,0.24); }
+
+  header {
+    padding: 22px 20px;
+    background: linear-gradient(135deg, #0b2922 0%, #10203a 55%, #1d1636 100%);
+    border: 1px solid #255a4c; border-radius: 18px; margin-bottom: 16px;
+  }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
+  h1 { margin: 0 0 8px; font-size: clamp(23px, 5.2vw, 33px); line-height: 1.15; color: #fff; }
+  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+
+  .toc {
+    display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px;
+  }
+  .toc a {
+    text-decoration: none; font-size: 12.4px; font-weight: 700; color: #cbd5e1;
+    background: rgba(11,15,23,0.65); border: 1px solid #2b3c58;
+    padding: 5px 10px; border-radius: 9px;
+  }
+  .toc a:hover { border-color: var(--blue); color: #fff; }
+
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  h2 { margin: 0 0 10px; font-size: 19.5px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 16px 0 7px; font-size: 15.8px; color: #e2e8f0; }
+  p { margin: 8px 0; color: #d5e0f0; }
+  ul, ol { margin: 8px 0 10px; padding-left: 20px; color: #d5e0f0; }
+  li { margin: 5px 0; }
+
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(52,211,153,0.16); color: var(--green); border: 1px solid rgba(52,211,153,0.38);
+  }
+  .badge.blue { background: rgba(56,189,248,0.16); color: var(--blue); border-color: rgba(56,189,248,0.38); }
+  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.purple { background: rgba(167,139,250,0.16); color: var(--purple); border-color: rgba(167,139,250,0.38); }
+  .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 6px; }
+  @media (max-width: 720px) { .kpis { grid-template-columns: 1fr 1fr; } }
+  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; }
+  .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi .val { font-size: 18px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+  @media (max-width: 680px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .tier-card {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+  }
+  .tier-card .t { font-weight: 800; color: #fff; font-size: 15px; margin-bottom: 4px; display: flex; align-items: center; gap: 7px; }
+  .tier-card .meta { font-size: 12px; color: var(--muted); font-family: "SFMono-Regular", Menlo, Consolas, monospace; margin-bottom: 7px; }
+  .tier-card p { font-size: 13.5px; margin: 4px 0 0; color: #cbd5e1; }
+
+  .code-box {
+    position: relative; background: #090d14; border: 1px solid #26354d;
+    border-radius: 11px; margin: 10px 0; overflow: hidden;
+  }
+  .code-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #111827; border-bottom: 1px solid #223047; padding: 6px 11px;
+    font-size: 11.8px; color: var(--muted); font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  .copy-btn {
+    background: #1b273b; color: #cbd5e1; border: 1px solid #334766; border-radius: 6px;
+    padding: 3px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    font-family: inherit;
+  }
+  .copy-btn:hover { border-color: var(--blue); color: #fff; }
+  .copy-btn.copied { background: rgba(52,211,153,0.18); border-color: var(--green); color: var(--green); }
+  pre {
+    margin: 0; padding: 11px 13px; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px;
+    line-height: 1.5; color: #dbeafe;
+  }
+  .c-dim { color: #64748b; }
+  .c-ok  { color: #34d399; }
+  .c-hi  { color: #fbbf24; }
+
+  code {
+    background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px;
+    border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em;
+  }
+
+  .callout {
+    border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 14px;
+    background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.34); color: #dbeafe;
+  }
+  .callout.warn {
+    background: rgba(251,191,36,0.09); border-color: rgba(251,191,36,0.42); color: #fef3c7;
+  }
+  .callout.danger {
+    background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.45); color: #fee2e2;
+  }
+  .callout.good {
+    background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.38); color: #d1fae5;
+  }
+  .callout strong { color: #fff; }
+
+  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig img, .fig svg { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .cap { font-size: 12.6px; color: var(--muted); margin-top: 8px; text-align: center; }
+
+  .tbl-wrap { overflow-x: auto; margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.3px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #101724; }
+  tr:hover td { background: rgba(56,189,248,0.04); }
+
+  /* Interactive Pre-Flight Checklist */
+  .checklist { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; }
+  .checklist li {
+    display: flex; align-items: flex-start; gap: 10px;
+    background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px;
+    cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .checklist li.checked { border-color: rgba(52,211,153,0.55); background: rgba(16,42,35,0.55); }
+  .checklist input[type="checkbox"] {
+    width: 18px; height: 18px; accent-color: #34d399; margin-top: 2px; flex-shrink: 0; cursor: pointer;
+  }
+  .chk-progress {
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--green);
+    margin-left: auto; font-weight: 700;
+  }
+
+  .step-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(56,189,248,0.18); color: var(--blue); border: 1px solid rgba(56,189,248,0.45);
+    font-size: 12.5px; font-weight: 800; flex-shrink: 0;
+  }
+  .plot-box { width: 100%; height: 390px; }
+  @media (max-width: 600px) { .plot-box { height: 330px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-nav">
+    <a class="back" href="index.html">&larr; All ZUBoard 1CG Study Notes</a>
+    <a class="companion" href="fpga_build_from_scratch_guide.html">Companion Deep Dive: Build an FPGA Sim From Scratch &rarr;</a>
+  </div>
+
+  <header>
+    <div class="kicker">Operator Runbook · ZUBoard 1CG (XCZU1CG) · Stage 0 &amp; Stage 1</div>
+    <h1>How to Run FPGA Simulations &amp; Flash the ZUBoard 1CG</h1>
+    <p>Step-by-step handbook for running Python golden models, cycle-accurate <code>cocotb + Verilator</code> RTL simulations, offline <code>--mock</code> host checks, JTAG bitstream flashing (<code>make boot</code>), and live Gigabit Ethernet experiments on physical silicon.</p>
+    <div class="toc">
+      <a href="#tiers">1. 4 Sim Modes</a>
+      <a href="#offline">2. Run Offline Sims</a>
+      <a href="#hookup">3. Board Hookup</a>
+      <a href="#flash">4. Flash &amp; Boot JTAG</a>
+      <a href="#live">5. Run Live Experiments</a>
+      <a href="#debug">6. Troubleshooting</a>
+    </div>
+  </header>
+
+  <!-- SECTION 1: 4-TIER EXECUTION MAP -->
+  <section id="tiers">
+    <h2><span class="badge blue">Overview</span> Choose Your Simulation Level</h2>
+    <p>You do <strong>not</strong> need the physical FPGA plugged in to verify physics, fixed-point quantization, RTL timing, or host scripts. Always work down the ladder from fastest (seconds) to live silicon:</p>
+
+    <div class="fig fig-diagram" data-title="ZUBoard 1CG 4-Tier Simulation & Live Silicon Workflow">
+      <svg viewBox="0 0 860 220" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#38bdf8"/>
+          </marker>
+          <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#34d399"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="860" height="220" rx="10" fill="#090d14"/>
+
+        <!-- Tier 1 -->
+        <rect x="18" y="34" width="184" height="150" rx="11" fill="#131c2e" stroke="#34d399" stroke-width="1.8"/>
+        <text x="110" y="58" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 1 · ~3 SEC</text>
+        <text x="110" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">Python Golden Model</text>
+        <text x="110" y="102" text-anchor="middle" fill="#93a4be" font-size="11.5">Float64 ODE &amp; fixed-point</text>
+        <text x="110" y="118" text-anchor="middle" fill="#93a4be" font-size="11.5">bit-width study (Q4.44)</text>
+        <rect x="34" y="136" width="152" height="34" rx="7" fill="#0b1320" stroke="#263954"/>
+        <text x="110" y="157" text-anchor="middle" fill="#bae6fd" font-size="11.5" font-family="monospace">make test-model</text>
+
+        <line x1="202" y1="109" x2="228" y2="109" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrB)"/>
+
+        <!-- Tier 2 -->
+        <rect x="234" y="34" width="184" height="150" rx="11" fill="#131c2e" stroke="#38bdf8" stroke-width="1.8"/>
+        <text x="326" y="58" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 2 · ~18 SEC</text>
+        <text x="326" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">RTL Sim (Verilator)</text>
+        <text x="326" y="102" text-anchor="middle" fill="#93a4be" font-size="11.5">Cycle-accurate SV RTL +</text>
+        <text x="326" y="118" text-anchor="middle" fill="#93a4be" font-size="11.5">cocotb AXI4-Lite / Stream</text>
+        <rect x="250" y="136" width="152" height="34" rx="7" fill="#0b1320" stroke="#263954"/>
+        <text x="326" y="157" text-anchor="middle" fill="#bae6fd" font-size="11.5" font-family="monospace">make lint &amp;&amp; make sim</text>
+
+        <line x1="418" y1="109" x2="444" y2="109" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrB)"/>
+
+        <!-- Tier 3 -->
+        <rect x="450" y="34" width="184" height="150" rx="11" fill="#131c2e" stroke="#a78bfa" stroke-width="1.8"/>
+        <text x="542" y="58" text-anchor="middle" fill="#a78bfa" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 3 · ~5 SEC</text>
+        <text x="542" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">Host --mock Mode</text>
+        <text x="542" y="102" text-anchor="middle" fill="#93a4be" font-size="11.5">Offline UDP client, plots,</text>
+        <text x="542" y="118" text-anchor="middle" fill="#93a4be" font-size="11.5">dashboard &amp; demo suites</text>
+        <rect x="466" y="136" width="152" height="34" rx="7" fill="#0b1320" stroke="#263954"/>
+        <text x="542" y="157" text-anchor="middle" fill="#ddd6fe" font-size="11.5" font-family="monospace">make mock-host</text>
+
+        <line x1="634" y1="109" x2="660" y2="109" stroke="#34d399" stroke-width="2" marker-end="url(#arrG)"/>
+
+        <!-- Tier 4 -->
+        <rect x="666" y="24" width="176" height="170" rx="11" fill="#0e2620" stroke="#34d399" stroke-width="2.2"/>
+        <text x="754" y="48" text-anchor="middle" fill="#fbbf24" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 4 · REAL SILICON</text>
+        <text x="754" y="70" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">ZUBoard 1CG HIL</text>
+        <text x="754" y="92" text-anchor="middle" fill="#a7f3d0" font-size="11.3">Flash .bit + A53/R5F ELF</text>
+        <text x="754" y="108" text-anchor="middle" fill="#a7f3d0" font-size="11.3">100 MHz PL · GbE UDP</text>
+        <text x="754" y="124" text-anchor="middle" fill="#a7f3d0" font-size="11.3">192.168.1.10:5000</text>
+        <rect x="680" y="142" width="148" height="36" rx="7" fill="#071813" stroke="#34d399"/>
+        <text x="754" y="164" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">make boot &amp;&amp; run</text>
+      </svg>
+      <div class="cap">The 4 execution levels in <code>zub1cg-dsp-lab</code>. Levels 1–3 run purely on Linux with zero hardware attached; Level 4 boots the physical XCZU1CG over JTAG and streams telemetry over Gigabit Ethernet.</div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="lbl">Target Board</div>
+        <div class="val" style="color:var(--blue)">ZUBoard 1CG</div>
+        <div class="sub">XCZU1CG-1SBVA484E</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">PL Clock / Rate</div>
+        <div class="val" style="color:var(--green)">100 MHz</div>
+        <div class="sub">1 MHz HIL (2.9&times; Turbo)</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Host ↔ Board Link</div>
+        <div class="val" style="color:var(--amber)">192.168.1.10</div>
+        <div class="sub">UDP Port 5000 (GbE)</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">RTL Version ID</div>
+        <div class="val" style="color:var(--purple)">0x5A550104</div>
+        <div class="sub">Reg 0xEC (Stage 1 v4)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 2: RUNNING OFFLINE SIMULATIONS -->
+  <section id="offline">
+    <h2><span class="badge">No Hardware Needed</span> Running Offline Simulations (Levels 1–3)</h2>
+    <p>All offline commands execute inside the repository Python virtualenv (<code>.venv</code>) via the top-level <code>Makefile</code>. If you haven't created <code>.venv</code> yet, run <code>make venv</code> once.</p>
+
+    <h3>Level 1 — Python Golden Model &amp; Fixed-Point Bit-Width Study</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · /gemini/zub1cg-dsp-lab</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>cd /gemini/zub1cg-dsp-lab
+
+<span class="c-dim"># Run fixed-point Strang-split bit-width study + full DRG/HRG pytest suite</span>
+make test-model
+
+<span class="c-dim"># Generate closed-loop 12-panel golden plots in model/plots/</span>
+make plot-drg        <span class="c-dim"># Silicon DRG (11 kHz, Q=100k)</span>
+make plot-hrg        <span class="c-dim"># Micro-HRG   (11 kHz, Q=1M)</span>
+make plot-space-hrg  <span class="c-dim"># Space HRG   (4.2 kHz, Q=5M)</span></pre>
+    </div>
+
+    <h3>Level 2 — Cycle-Accurate SystemVerilog RTL Sims (cocotb + Verilator)</h3>
+    <p>Verilator compiles SystemVerilog directly to native C++ and runs 10–20&times; faster than Vivado XSim. Run the full regression or target a single module:</p>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · RTL lint &amp; cocotb testbenches</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim"># 1. Static lint check (Verilator --lint-only -Wall --sv) on all RTL</span>
+make lint
+
+<span class="c-dim"># 2. Full 6-testbench RTL regression suite (~18 seconds)</span>
+make sim
+
+<span class="c-dim"># Or run individual testbenches during rapid iteration:</span>
+make sim-nco          <span class="c-dim"># sv_nco_cordic: SFDR &gt; 90 dBc + AXI-Stream backpressure</span>
+make sim-slot         <span class="c-dim"># stage0_dsp_slot: AXI-Lite regs + TLAST packet framing</span>
+make sim-lockin       <span class="c-dim"># sv_lockin + sv_pi_ctrl: I/Q demod &amp; anti-windup PI</span>
+make sim-plant        <span class="c-dim"># mems_plant_2dof: DRG Q=100k &amp; HRG Q=1M ringdown</span>
+make sim-closed-loop  <span class="c-dim"># mems_hil_top: full 4-loop PLL/AGC/CLQ/FTR lock</span>
+make sim-stage1-axis  <span class="c-dim"># mems_hil_axis_wrap: AXI-Lite + 8-word DMA stream</span></pre>
+    </div>
+
+    <div class="callout">
+      <strong>Tip — Viewing Waveforms:</strong> To inspect cycle-by-cycle signals in <strong>GTKWave</strong> or <strong>Surfer</strong>, pass <code>WAVES=1</code> (or enable <code>waves=True</code> in the test's <code>runner.build(...)</code> call), then open the generated dump: <code>gtkwave sim/sim_build/*.fst</code>.
+    </div>
+
+    <h3>Level 3 — Offline Host Client &amp; Dashboard (<code>--mock</code> Mode)</h3>
+    <p>Test the exact same Python host scripts that talk to live silicon—without touching Ethernet or JTAG:</p>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Offline host verification (--mock)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim"># Stage 0 UDP client sanity check (no plot window)</span>
+make mock-host
+
+<span class="c-dim"># Stage 1 full characterization scorecard (step + quad + bode + adev)</span>
+PYTHONPATH=. .venv/bin/python host/gyro_dashboard.py --mock --preset drg_11khz_q100k --mode all
+
+<span class="c-dim"># Stage 1 v3 &amp; v4 demo suites offline</span>
+PYTHONPATH=. .venv/bin/python host/run_v3_fpga_demos.py --mock
+PYTHONPATH=. .venv/bin/python host/run_v4_selfcal_fpga_demo.py --mock</pre>
+    </div>
+  </section>
+
+  <!-- SECTION 3: PHYSICAL HARDWARE HOOKUP -->
+  <section id="hookup">
+    <h2><span class="badge amber">Hardware Setup</span> Physical ZUBoard 1CG Hookup &amp; Host Network</h2>
+    <p>Before flashing the bitstream over JTAG, connect <strong>3 cables</strong> and confirm the <strong>SW2 boot-mode DIP switches</strong> on the board:</p>
+
+    <div class="fig">
+      <img src="zub1cg_board_annotated.png" alt="Annotated Avnet ZUBoard 1CG Top View with Power, JTAG, Ethernet, and SW2 Boot Switch Callouts" />
+      <div class="cap">Real Avnet ZUBoard 1CG PCB map. For JTAG boot &amp; live HIL sims you need: <strong>J15 USB-C PD Power</strong>, <strong>J16 Micro-USB (JTAG + UART)</strong>, <strong>RJ45 1 Gbps Ethernet</strong>, and <strong>SW2 = ON-ON-ON-ON</strong>.</div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>SW2[1:4] Boot Mode</th><th>Switch 1</th><th>Switch 2</th><th>Switch 3</th><th>Switch 4</th><th>When to Use</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong style="color:var(--green)">JTAG (Default for Lab)</strong></td><td><code>ON</code></td><td><code>ON</code></td><td><code>ON</code></td><td><code>ON</code></td><td>Interactive <code>make boot</code> via <code>xsdb</code> (volatile RAM + PL bitstream)</td></tr>
+          <tr><td><strong>SD1 (2.0) MicroSD</strong></td><td><code>OFF</code></td><td><code>ON</code></td><td><code>OFF</code></td><td><code>ON</code></td><td>Standalone persistent boot from <code>BOOT.BIN</code> on FAT32 MicroSD (<code>J12</code>)</td></tr>
+          <tr><td><strong>QSPI32 Flash</strong></td><td><code>ON</code></td><td><code>OFF</code></td><td><code>ON</code></td><td><code>ON</code></td><td>Standalone persistent boot from onboard QSPI NOR flash</td></tr>
+          <tr><td><strong>QSPI24 Flash</strong></td><td><code>OFF</code></td><td><code>ON</code></td><td><code>ON</code></td><td><code>ON</code></td><td>24-bit QSPI addressing mode (rarely needed)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn">
+      <strong>Hardware Safety Note (Expansion Headers J1 / J2 / J6):</strong> The Samtec connectors are mechanically SYZYGY-like, <em>not</em> strictly SYZYGY-compliant on power/VIO rails. Do not plug off-the-shelf SYZYGY ADC/DAC pods in without verifying rail voltages first. Stage 0 &amp; Stage 1 require <strong>zero</strong> add-on pods!
+    </div>
+
+    <h3>Configure Host PC Static Ethernet &amp; Serial Console</h3>
+    <p>The Cortex-A53 firmware assigns the ZUBoard static IP <code>192.168.1.10/24</code> (gateway <code>192.168.1.1</code>, UDP port <code>5000</code>). Put your Linux PC's Ethernet interface on the same <code>192.168.1.x/24</code> subnet:</p>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Host Linux Ethernet + UART setup</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim"># 1. Find your wired Ethernet interface name (e.g., enp4s0, eth0, enx...)</span>
+ip -br link
+
+<span class="c-dim"># 2. Assign static IP 192.168.1.100/24 to your PC interface (replace enp4s0)</span>
+sudo ip addr flush dev enp4s0
+sudo ip addr add 192.168.1.100/24 dev enp4s0
+sudo ip link set enp4s0 up
+
+<span class="c-dim"># 3. Optional: open UART1 console in a second terminal (FTDI channel B = ttyUSB1)</span>
+ls /dev/ttyUSB*
+screen /dev/ttyUSB1 115200   <span class="c-dim"># Exit screen with: Ctrl-A then K then Y</span></pre>
+    </div>
+
+    <h3>Interactive Pre-Flight Checklist <span class="chk-progress" id="chkProg">0 / 5 Ready</span></h3>
+    <ul class="checklist" id="preflightList">
+      <li onclick="toggleChk(this)"><input type="checkbox" onclick="event.stopPropagation(); updateChk()" /><div><strong>SW2 Boot DIP Switches set to JTAG:</strong> All 4 switches <code>ON-ON-ON-ON</code> (top-right of heatsink).</div></li>
+      <li onclick="toggleChk(this)"><input type="checkbox" onclick="event.stopPropagation(); updateChk()" /><div><strong>Power connected:</strong> 15 V USB-C PD plugged into <code>J15</code> (or 12 V DC barrel jack <code>J14</code>); power LEDs lit.</div></li>
+      <li onclick="toggleChk(this)"><input type="checkbox" onclick="event.stopPropagation(); updateChk()" /><div><strong>JTAG/UART USB connected:</strong> Micro-USB cable from host PC to <code>J16</code>; <code>/dev/ttyUSB0</code> &amp; <code>ttyUSB1</code> visible.</div></li>
+      <li onclick="toggleChk(this)"><input type="checkbox" onclick="event.stopPropagation(); updateChk()" /><div><strong>Ethernet connected:</strong> Cat5e/Cat6 cable from PC (or GbE switch) to ZUBoard RJ45; host IP set to <code>192.168.1.100/24</code>.</div></li>
+      <li onclick="toggleChk(this)"><input type="checkbox" onclick="event.stopPropagation(); updateChk()" /><div><strong>Artifacts built:</strong> <code>hw/build/zub1cg_stage1_mems/.../zub1cg_bd_wrapper.bit</code> and Vitis ELFs exist (if not, see the <a href="fpga_build_from_scratch_guide.html" style="color:var(--blue)">Build Guide</a>).</div></li>
+    </ul>
+  </section>
+
+  <!-- SECTION 4: FLASHING THE BITSTREAM & BOOTING -->
+  <section id="flash">
+    <h2><span class="badge">Live Silicon</span> Flashing the Bitstream &amp; Booting Over JTAG</h2>
+    <p>A single command (<code>make boot</code>) invokes AMD <code>xsdb</code> with <code>sw/boot_jtag.tcl</code> to reset the SoC, initialize LPDDR4 and clocks, program the FPGA Programmable Logic (PL) bitstream, and launch both ARM cores (Cortex-R5F #0 + Cortex-A53 #0).</p>
+
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Source Vitis 2024.2 and flash bitstream + dual-core firmware</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim"># 1. Load Vivado / Vitis / XSDB into PATH (once per terminal)</span>
+source /tools/Xilinx/Vitis/2024.2/settings64.sh
+
+<span class="c-dim"># 2. Flash Stage 1 v4 MEMS HIL bitstream + boot R5F &amp; A53 (~8 seconds)</span>
+cd /gemini/zub1cg-dsp-lab
+make boot
+
+<span class="c-dim"># (Optional) To flash Stage 0 NCO loopback shell instead:</span>
+make boot PROJECT=stage0</pre>
+    </div>
+
+    <div class="fig fig-diagram" data-title="Exact XSDB JTAG Boot & Bitstream Flash Sequence (sw/boot_jtag.tcl)">
+      <svg viewBox="0 0 860 295" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrS" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#38bdf8"/>
+          </marker>
+          <marker id="arrSG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#34d399"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="860" height="295" rx="10" fill="#090d14"/>
+
+        <!-- Top row: Steps 1 -> 2 -> 3 -->
+        <rect x="20" y="24" width="250" height="96" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="34" y="46" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">STEP 1 · PS RESET &amp; INIT</text>
+        <text x="34" y="67" fill="#fff" font-size="13" font-weight="700">targets *PSU* &rarr; rst -system</text>
+        <text x="34" y="86" fill="#cbd5e1" font-size="11.5" font-family="monospace">psu_init &amp;&amp; psu_post_config</text>
+        <text x="34" y="104" fill="#93a4be" font-size="11">Brings up LPDDR4, PLLs, GEM2, UART1</text>
+
+        <line x1="270" y1="72" x2="298" y2="72" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrS)"/>
+
+        <rect x="304" y="18" width="260" height="108" rx="10" fill="#1e170d" stroke="#fbbf24" stroke-width="2.2"/>
+        <text x="318" y="40" fill="#fbbf24" font-size="11.5" font-weight="800" font-family="monospace">STEP 2 · FLASH PL BITSTREAM</text>
+        <text x="318" y="61" fill="#fff" font-size="12.5" font-weight="800" font-family="monospace">fpga -file zub1cg_bd_wrapper.bit</text>
+        <text x="318" y="82" fill="#fde68a" font-size="11.5" font-weight="700">CRITICAL ORDERING INVARIANT:</text>
+        <text x="318" y="99" fill="#fef3c7" font-size="11">Must program FPGA fabric BEFORE</text>
+        <text x="318" y="114" fill="#fef3c7" font-size="11">removing PS&ndash;PL AXI isolation!</text>
+
+        <line x1="564" y1="72" x2="592" y2="72" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrS)"/>
+
+        <rect x="598" y="24" width="242" height="96" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="612" y="46" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">STEP 3 · UNLOCK PS&harr;PL</text>
+        <text x="612" y="67" fill="#fff" font-size="12" font-weight="700" font-family="monospace">psu_ps_pl_isolation_removal</text>
+        <text x="612" y="86" fill="#cbd5e1" font-size="12" font-family="monospace">psu_ps_pl_reset_config</text>
+        <text x="612" y="104" fill="#93a4be" font-size="11">Starts 100 MHz pl_clk0 &amp; AXI buses</text>
+
+        <!-- Down arrow from Step 3 to Step 4 -->
+        <path d="M 719 120 L 719 144 L 145 144 L 145 164" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrSG)"/>
+
+        <!-- Bottom row: Steps 4 -> 5 -> 6 -->
+        <rect x="20" y="170" width="250" height="102" rx="10" fill="#17132c" stroke="#a78bfa" stroke-width="1.8"/>
+        <text x="34" y="192" fill="#a78bfa" font-size="11.5" font-weight="800" font-family="monospace">STEP 4 · BOOT CORTEX-R5F #0</text>
+        <text x="34" y="213" fill="#fff" font-size="12.5" font-weight="700" font-family="monospace">dow r5f_realtime.elf &rarr; con</text>
+        <text x="34" y="233" fill="#ddd6fe" font-size="11.2">DDR: 0x3000_0000 (255 MB)</text>
+        <text x="34" y="251" fill="#93a4be" font-size="11">1 kHz deterministic CVG supervisor</text>
+
+        <line x1="270" y1="221" x2="298" y2="221" stroke="#34d399" stroke-width="2" marker-end="url(#arrSG)"/>
+
+        <rect x="304" y="170" width="260" height="102" rx="10" fill="#102520" stroke="#34d399" stroke-width="1.8"/>
+        <text x="318" y="192" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">STEP 5 · BOOT CORTEX-A53 #0</text>
+        <text x="318" y="213" fill="#fff" font-size="12.5" font-weight="700" font-family="monospace">dow a53_net_bridge.elf &rarr; con</text>
+        <text x="318" y="233" fill="#a7f3d0" font-size="11.2">DDR: 0x0000_0000 (768 MB)</text>
+        <text x="318" y="251" fill="#93a4be" font-size="11">KSZ9131 GbE + lwIP UDP &harr; AXI-DMA</text>
+
+        <line x1="564" y1="221" x2="592" y2="221" stroke="#34d399" stroke-width="2" marker-end="url(#arrSG)"/>
+
+        <rect x="598" y="170" width="242" height="102" rx="10" fill="#0d291f" stroke="#34d399" stroke-width="2.2"/>
+        <text x="612" y="192" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">STEP 6 · READY FOR HOST!</text>
+        <text x="612" y="214" fill="#fff" font-size="13" font-weight="800">192.168.1.10 : UDP 5000</text>
+        <text x="612" y="234" fill="#a7f3d0" font-size="11.5" font-family="monospace">Reg 0xEC == 0x5A550104</text>
+        <text x="612" y="252" fill="#93a4be" font-size="11">Run Python live HIL scripts</text>
+      </svg>
+      <div class="cap">Inside <code>sw/boot_jtag.tcl</code>. Notice Step 2 &rarr; Step 3: programming the PL bitstream <em>before</em> removing PS&ndash;PL isolation prevents spurious AXI lockups during bring-up.</div>
+    </div>
+
+    <h3>Verify the Board Came Up Cleanly</h3>
+    <p>On the UART console (<code>/dev/ttyUSB1 @ 115200</code>) you should see the KSZ9131 PHY negotiate 1000 Mbps and print the DSP slot version:</p>
+    <div class="code-box">
+      <div class="code-hdr"><span>UART1 expected output &amp; quick host ping check</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-ok">=== ZUBoard 1CG A53 UDP-DMA Bridge (Stage 1) ===
+DSP Slot Version: 0x5A550104
+KSZ9131 PHY @ addr 7: RGMII-ID DLL enabled, starting autonegotiation...
+KSZ9131 link speed: 1000 Mbps
+UDP server listening on 192.168.1.10:5000</span>
+
+<span class="c-dim"># From host Linux terminal — verify Gigabit link and read PL VERSION register (0xEC):</span>
+ping -c 3 192.168.1.10
+PYTHONPATH=. .venv/bin/python -c "from host.zuboard_client import ZUBoardClient; c=ZUBoardClient('192.168.1.10'); print(hex(c.reg_read(0xEC)))"</pre>
+    </div>
+
+    <div class="callout good">
+      <strong>Want Standalone Power-On Boot (No JTAG Cable)?</strong> JTAG boot is volatile (cleared on power cycle), which is ideal for development. To boot standalone from the MicroSD slot (<code>J12</code>), package <code>fsbl.elf</code>, <code>pmufw.elf</code>, <code>zub1cg_bd_wrapper.bit</code>, <code>r5f_realtime.elf</code>, and <code>a53_net_bridge.elf</code> into <code>BOOT.BIN</code> using AMD <code>bootgen -arch zynqmp -image boot.bif -o BOOT.BIN -w</code>, copy <code>BOOT.BIN</code> to a FAT32 SD card, and flip <code>SW2</code> to <strong>SD1 (`OFF-ON-OFF-ON`)</strong>.
+    </div>
+  </section>
+
+  <!-- SECTION 5: RUNNING LIVE SILICON EXPERIMENTS -->
+  <section id="live">
+    <h2><span class="badge">Live Experiments</span> Running Every Live FPGA Sim &amp; Expected Plots</h2>
+    <p>Once <code>ping 192.168.1.10</code> succeeds and register <code>0xEC</code> reads <code>0x5A550104</code>, run any of the turnkey Python host scripts below. Each script configures the FPGA's 48-bit Strang-split plant and 4-loop DSP controller over AXI-Lite (via UDP), triggers AXI-DMA bursts, and plots the live hardware telemetry.</p>
+
+    <h3>Experiment A — Closed-Loop Step, Quadrature Rejection, Bode &amp; ADEV Dashboard</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · host/gyro_dashboard.py (live silicon)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim"># Full 12-panel step response on live Silicon DRG (11 kHz, Q=100k)</span>
+PYTHONPATH=. .venv/bin/python host/gyro_dashboard.py --host 192.168.1.10 --preset drg_11khz_q100k --mode step
+
+<span class="c-dim"># Run all 4 tests (step + quad + bode + adev) on Micro-HRG or Space HRG:</span>
+PYTHONPATH=. .venv/bin/python host/gyro_dashboard.py --host 192.168.1.10 --preset hrg_micro_11khz_q1m --mode all
+PYTHONPATH=. .venv/bin/python host/gyro_dashboard.py --host 192.168.1.10 --preset hrg_space_4khz_q5m  --mode all</pre>
+    </div>
+    <div class="fig">
+      <img src="hw_step_silicon.png" alt="Live ZUBoard 1CG 12-panel Silicon DRG closed-loop step response" />
+      <div class="cap">Expected output from <code>gyro_dashboard.py --mode step</code> on live XCZU1CG silicon: DX locked at 1.0, 120 °/s quadrature nulled by CLQ, and a crisp +100 °/s rate step with Feedforward transient cancellation.</div>
+    </div>
+
+    <h3>Experiment B — Live FPGA Fixed-Point vs. Float64 Benchmark &amp; 30 s ADEV Floor</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · host/benchmark_fpga_vs_float.py</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>PYTHONPATH=. .venv/bin/python host/benchmark_fpga_vs_float.py</pre>
+    </div>
+    <div class="grid2">
+      <div class="fig" style="margin:0">
+        <img src="hw_adev_30s_v2.png" alt="Live 30 second ADEV bathtub on ZUBoard 1CG" />
+        <div class="cap">Live 30 s hardware ADEV: PRNG-OFF pure fixed-point floor drops to <strong>0.027 °/hr</strong> (near the Q10.22 theoretical LSB/&radic;12 limit of 0.018 °/hr).</div>
+      </div>
+      <div class="fig" style="margin:0">
+        <img src="hw_fpga_vs_float_error_v2.png" alt="Live FPGA vs Float64 golden model across 3 presets" />
+        <div class="cap">Live XCZU1CG vs. Float64 across Q=100k DRG, Q=1M Micro-HRG, and Q=5M Space HRG (0.05–0.10% scale-factor accuracy, 205–229 dB quad rejection).</div>
+      </div>
+    </div>
+
+    <h3>Experiment C — Live +30 °C Thermal Ramp &amp; Self-Thermometry</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · host/run_temp_ramp_hw.py</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>PYTHONPATH=. .venv/bin/python host/run_temp_ramp_hw.py</pre>
+    </div>
+    <div class="fig">
+      <img src="hw_temp_ramp_live.png" alt="Live ZUBoard 1CG 25C to 55C thermal ramp and self-thermometry" />
+      <div class="cap">Streams live 25 °C &rarr; 55 °C resonator frequency drift (&minus;9.90 Hz Silicon TCF) over AXI-Lite while holding +50 °/s rotation. The 40-bit NCO PLL tracks temperature to <strong>0.006 °C RMS</strong>.</div>
+    </div>
+
+    <h3>Experiment D — Stage 1 v3 Turbo Demos (Ringdown Q-Fit, Mode-Reversal, &plusmn;1 g Tumble)</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · host/run_v3_fpga_demos.py</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>PYTHONPATH=. .venv/bin/python host/run_v3_fpga_demos.py</pre>
+    </div>
+    <div class="fig">
+      <img src="fpga_v3_demos_live.png" alt="Live Stage 1 v3 FPGA Demo Suite: Ringdown Q-Fit, Mode-Reversal, and 1g Tumble" />
+      <div class="cap">Runs at Turbo <code>TICK_DIV=58</code> (1.72&times; real-time): live free ringdown fits <strong>Q = 100,003 (+0.00%)</strong>, hardware <code>CTRL[9]</code> Mode-Reversal chops +0.5 °/s anisodamping bias to extract +49.993 °/s (true 50.000), and <code>SY_SETPOINT</code> demonstrates &plusmn;1 g tumble sensitivity.</div>
+    </div>
+
+    <h3>Experiment E — Stage 1 v4 SelfCal Hardware Suite (Interactive Live Silicon Data)</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · host/run_v4_selfcal_fpga_demo.py</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>PYTHONPATH=. .venv/bin/python host/run_v4_selfcal_fpga_demo.py</pre>
+    </div>
+    <p>Below are the <strong>actual live silicon measurements</strong> captured from ZUBoard 1CG (<code>studies/fpga_v4_selfcal_demos.json</code>, <code>mock: false</code>): Demo 1 shows hardware <code>DRIVE_PHI_TEMPCO</code> flattening thermal bias drift across 25&ndash;55 °C, and Demo 4 proves the full 3-slope ADEV bathtub (ARW &minus;1/2 &rarr; BI floor 79.9 °/hr &rarr; RRW +1/2) over 120 gyro-seconds:</p>
+    <div class="grid2">
+      <div class="fig" style="margin:0">
+        <div id="plotV4Temp" class="plot-box"></div>
+        <div class="cap">Live XCZU1CG Demo 1: Hardware <code>DRIVE_PHI_FREQCO</code> (<code>0xB4</code>) holds zero-rate bias flat across a +30 °C ramp (~73&times; drift reduction).</div>
+      </div>
+      <div class="fig" style="margin:0">
+        <div id="plotV4Adev" class="plot-box"></div>
+        <div class="cap">Live XCZU1CG Demo 4: 120 gyro-second ADEV bathtub captured on silicon showing classic ARW (&minus;1/2), Bias Instability (79.9 °/hr), and RRW (+1/2) slopes.</div>
+      </div>
+    </div>
+
+    <h3>Stage 0 NCO Spectrum Check (if booted with <code>PROJECT=stage0</code>)</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Stage 0 live NCO spectrum capture</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>.venv/bin/python host/zuboard_client.py --host 192.168.1.10 --freq-hz 16000 --samples 2048</pre>
+    </div>
+  </section>
+
+  <!-- SECTION 6: TROUBLESHOOTING & JTAG FORENSICS -->
+  <section id="debug">
+    <h2><span class="badge red">Troubleshooting</span> Quick Forensics &amp; Known ZUBoard 1CG Traps</h2>
+    <p>If something fails during flashing or live UDP runs, use the built-in XSDB diagnostic scripts before guessing:</p>
+
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · JTAG CPU/GEM2/PL forensics &amp; PHY MDIO inspector</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim"># Dump A53/R5F PC + backtrace, PL version/status, GEM2 TX/RX counters &amp; BD rings:</span>
+/tools/Xilinx/Vitis/2024.2/bin/xsdb sw/diag_jtag.tcl
+
+<span class="c-dim"># Inspect Microchip KSZ9131RNX PHY registers &amp; RGMII RXC/TXC 2 ns DLL state:</span>
+/tools/Xilinx/Vitis/2024.2/bin/xsdb sw/mdio_ksz9131.tcl</pre>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Symptom</th><th>Root Cause</th><th>Exact Fix</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>xsdb</code> sees no targets / cable not found</td>
+            <td>Missing Xilinx cable udev rules, <code>SW2</code> not in JTAG mode, or board unpowered</td>
+            <td>Verify <code>SW2 = ON-ON-ON-ON</code>, check <code>lsusb | grep FTDI</code>, and run Xilinx <code>install_drivers</code> script (see Build Guide Phase 1).</td>
+          </tr>
+          <tr>
+            <td><code>ping 192.168.1.10</code> times out, link LED is up</td>
+            <td>Host Ethernet interface not on <code>192.168.1.x/24</code>, or KSZ9131 RGMII TXC 2 ns DLL bypassed (Bug #02)</td>
+            <td>Check <code>ip addr</code> on host; verify <code>sw/build_vitis.py</code> patched <code>xemacpsif_physpeed.c</code> (see <a href="bugs/bug02_ksz9131_rgmii_txc_dll.html" style="color:var(--blue)">Bug #02 Postmortem</a>).</td>
+          </tr>
+          <tr>
+            <td>A53 crashes or stops responding after R5F starts</td>
+            <td>Default Vitis linker scripts map both A53 and R5F to overlapping LPDDR4 addresses (Bug #01)</td>
+            <td>Rebuild with <code>make sw</code> so A53 owns <code>0x0000_0000..0x2FFF_FFFF</code> and R5F owns <code>0x3000_0000..0x3FEF_FFFF</code> (<a href="bugs/bug01_a53_r5f_ddr_collision.html" style="color:var(--blue)">Bug #01 Postmortem</a>).</td>
+          </tr>
+          <tr>
+            <td><code>Xil_In32(0x800100EC)</code> hangs the CPU</td>
+            <td>PL bitstream was not flashed, or <code>psu_ps_pl_isolation_removal</code> ran before <code>fpga -file</code></td>
+            <td>Re-run <code>make boot</code> using unmodified <code>sw/boot_jtag.tcl</code> (always flash PL before removing isolation).</td>
+          </tr>
+          <tr>
+            <td>UDP <code>socket.timeout</code> during DMA capture</td>
+            <td>Previous burst left AXI-DMA S2MM halted or frame length mismatch</td>
+            <td>Re-run the script (A53 firmware auto-resets S2MM on error/soft_rst) or pulse <code>CTRL[5]</code> (<code>reg_write(0x00, 0x20)</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+      <div><strong>Need to install Vivado/Vitis or build a brand-new FPGA simulation from scratch?</strong> Read the companion deep-dive guide covering Vivado 2024.2 install, fixed-point RTL, cocotb, Tcl block designs, and Vitis firmware.</div>
+      <a class="companion" href="fpga_build_from_scratch_guide.html">Open From-Scratch Build Guide &rarr;</a>
+    </div>
+  </section>
+</div>
+
+<script src="diagram_zoom.js"></script>
+<script>
+function copyCode(btn) {
+  const pre = btn.closest('.code-box').querySelector('pre');
+  const txt = pre.innerText;
+  navigator.clipboard.writeText(txt).then(() => {
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
+  });
+}
+
+function toggleChk(li) {
+  const cb = li.querySelector('input[type="checkbox"]');
+  cb.checked = !cb.checked;
+  updateChk();
+}
+function updateChk() {
+  const items = document.querySelectorAll('#preflightList li');
+  let done = 0;
+  items.forEach(li => {
+    const cb = li.querySelector('input[type="checkbox"]');
+    li.classList.toggle('checked', cb.checked);
+    if (cb.checked) done++;
+  });
+  const el = document.getElementById('chkProg');
+  el.textContent = done === items.length ? `${done} / ${items.length} — Ready to Flash!` : `${done} / ${items.length} Ready`;
+}
+
+// Live Stage 1 v4 silicon data from studies/fpga_v4_selfcal_demos.json (mock: false)
+(function renderV4Plots() {
+  if (typeof Plotly === 'undefined') return;
+  const temps = [25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55];
+  const biasUncomp = [0.04735,0.02112,-0.00231,-0.03536,-0.05979,-0.08583,-0.11396,-0.14473,-0.17141,-0.19912,-0.22427,-0.25226,-0.27977,-0.31087,-0.33582,-0.36608];
+  const biasComp   = [0.04722,0.04876,0.05291,0.04725,0.05061,0.05229,0.05208,0.04865,0.04991,0.04928,0.05203,0.05204,0.05105,0.04874,0.05086,0.04867];
+
+  const baseLayout = {
+    paper_bgcolor: '#090d14',
+    plot_bgcolor: '#111827',
+    font: { color: '#cbd5e1', size: 11.5 },
+    margin: { l: 56, r: 16, t: 38, b: 48 },
+    legend: { bgcolor: 'rgba(19,26,38,0.85)', bordercolor: '#26334a', borderwidth: 1, font: { size: 10.5 } }
+  };
+
+  Plotly.newPlot('plotV4Temp', [
+    { x: temps, y: biasUncomp, mode: 'lines+markers', name: 'Uncompensated (0.413 °/s drift)', line: { color: '#f87171', width: 2.3 }, marker: { size: 5 } },
+    { x: temps, y: biasComp,   mode: 'lines+markers', name: 'HW DRIVE_PHI_TEMPCO (flat!)',     line: { color: '#34d399', width: 2.5 }, marker: { size: 5 } }
+  ], {
+    ...baseLayout,
+    title: { text: 'Live v4 Demo 1: Thermal Bias Drift (25 → 55 °C)', font: { color: '#fff', size: 13 } },
+    xaxis: { title: 'Resonator Temp (°C)', gridcolor: '#1e293b', zerolinecolor: '#334155' },
+    yaxis: { title: 'Zero-Rate Bias (°/s)', gridcolor: '#1e293b', zerolinecolor: '#334155' },
+    legend: { ...baseLayout.legend, x: 0.03, y: 0.06 }
+  }, { responsive: true, displayModeBar: false });
+
+  const taus = [0.01,0.02,0.03,0.04,0.06,0.07,0.09,0.12,0.15,0.19,0.24,0.3,0.38,0.48,0.61,0.77,0.97,1.21,1.53,1.92,2.42,3.04,3.82,4.81,6.04,7.6,9.55,12.01,15.1,18.98,23.86,30.0];
+  const adev = [824.3,576.2,459.7,394.3,318.8,294.4,258.6,223.0,200.5,179.1,160.2,144.8,131.7,121.6,111.2,99.9,90.6,83.4,79.9,80.1,82.6,87.0,93.3,100.5,109.8,122.7,138.8,156.8,176.2,199.1,223.5,247.8];
+
+  Plotly.newPlot('plotV4Adev', [
+    { x: taus, y: adev, mode: 'lines+markers', name: 'Live XCZU1CG 120s ADEV', line: { color: '#38bdf8', width: 2.5 }, marker: { size: 5 } },
+    { x: [1.53], y: [79.9], mode: 'markers+text', name: 'BI Floor (79.9 °/hr)', text: ['BI Floor: 79.9 °/hr @ 1.53 s'], textposition: 'top center', textfont: { color: '#fbbf24', size: 10.5 }, marker: { color: '#fbbf24', size: 10, symbol: 'diamond' } }
+  ], {
+    ...baseLayout,
+    title: { text: 'Live v4 Demo 4: 120 s 3-Slope ADEV Bathtub', font: { color: '#fff', size: 13 } },
+    xaxis: { title: 'Cluster Time τ (s)', type: 'log', gridcolor: '#1e293b' },
+    yaxis: { title: 'Allan Deviation σ(τ) (°/hr)', type: 'log', gridcolor: '#1e293b' },
+    legend: { ...baseLayout.legend, x: 0.03, y: 0.06 }
+  }, { responsive: true, displayModeBar: false });
+})();
+</script>
+</body>
+</html>

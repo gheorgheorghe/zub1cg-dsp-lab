@@ -201,7 +201,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">19 / 19</div>
+    <div class="count" id="countBadge">21 / 21</div>
   </div>
 
   <div class="list-hdr">
@@ -230,6 +230,20 @@ const STUDIES = [
     desc: "One-page executive summary of the ZUBoard 1CG gyro journey: plant & control block diagrams, live silicon KPIs, v1 → v3 breakthroughs, and live plots.",
     category: "Start Here", catClass: "green", date: "2026-11-27", featured: "featured-green",
     keywords: "summary overview stage0 stage1 v2 v3 architecture silicon kpi block diagram hysteresis"
+  },
+  {
+    order: 1.2, href: "fpga_run_and_flash_guide.html", thumb: "thumbs/fpga_run_flash.png",
+    title: "Operator Guide: How to Run FPGA Sims & Flash the ZUBoard 1CG",
+    desc: "Hands-on runbook with annotated ZUBoard 1CG board photo, SW2 JTAG switch map, 4 sim modes (Python, Verilator/cocotb, --mock, live silicon), make boot bitstream flashing sequence, and live plots.",
+    category: "FPGA Guide", catClass: "green", date: "2026-11-30", featured: "featured-green",
+    keywords: "run fpga sim flash bitstream jtag xsdb make boot zuboard sw2 dip switch ethernet udp uart troubleshooting guide"
+  },
+  {
+    order: 1.3, href: "fpga_build_from_scratch_guide.html", thumb: "thumbs/fpga_build_guide.png",
+    title: "Deep-Dive Guide: Building an FPGA Simulation From Scratch (Vivado 2024.2 → Silicon)",
+    desc: "End-to-end engineering handbook from Vivado/Vitis 2024.2 Linux installation and board files through Strang-split fixed-point quantization, SystemVerilog RTL, cocotb/Verilator, Tcl BD builds, Vitis dual-core firmware, and creating new sim slots.",
+    category: "FPGA Guide", catClass: "blue", date: "2026-11-30", featured: "featured-blue",
+    keywords: "build fpga sim vivado 2024.2 install vitis linux tutorial systemverilog cocotb verilator tcl block design timing utilization xsa lpddr4 ksz9131"
   },
   {
     order: 2, href: "cvg_crash_course.html", thumb: "thumbs/cvg_crash.png",

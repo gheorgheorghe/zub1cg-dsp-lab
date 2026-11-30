@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Deep-Dive Guide · Building an FPGA Simulation From Scratch (Vivado 2024.2 &rarr; Live Silicon)</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #192233;
+    --border: #26334a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --blue: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.58; font-size: 15.5px; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 18px 14px 68px; }
+  .top-nav {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 10px; margin-bottom: 12px;
+  }
+  a.back { color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; }
+  a.back:hover { text-decoration: underline; }
+  a.companion {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(52,211,153,0.14); border: 1px solid rgba(52,211,153,0.42);
+    color: #a7f3d0; padding: 5px 11px; border-radius: 999px;
+    font-size: 12.8px; font-weight: 700; text-decoration: none;
+  }
+  a.companion:hover { background: rgba(52,211,153,0.24); }
+
+  header {
+    padding: 24px 20px;
+    background: linear-gradient(135deg, #101b36 0%, #19133a 55%, #0c2623 100%);
+    border: 1px solid #304569; border-radius: 18px; margin-bottom: 16px;
+  }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); margin-bottom: 6px; }
+  h1 { margin: 0 0 8px; font-size: clamp(23px, 5vw, 33px); line-height: 1.15; color: #fff; }
+  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+
+  .toc { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+  .toc a {
+    text-decoration: none; font-size: 12.2px; font-weight: 700; color: #cbd5e1;
+    background: rgba(11,15,23,0.68); border: 1px solid #2b3c58;
+    padding: 5px 10px; border-radius: 9px;
+  }
+  .toc a:hover { border-color: var(--blue); color: #fff; }
+
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  h2 { margin: 0 0 10px; font-size: 19.5px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 16px 0 7px; font-size: 15.8px; color: #e2e8f0; }
+  p { margin: 8px 0; color: #d5e0f0; }
+  ul, ol { margin: 8px 0 10px; padding-left: 20px; color: #d5e0f0; }
+  li { margin: 5px 0; }
+
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(52,211,153,0.16); color: var(--green); border: 1px solid rgba(52,211,153,0.38);
+  }
+  .badge.blue { background: rgba(56,189,248,0.16); color: var(--blue); border-color: rgba(56,189,248,0.38); }
+  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.purple { background: rgba(167,139,250,0.16); color: var(--purple); border-color: rgba(167,139,250,0.38); }
+  .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .mini-card {
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+  }
+  .mini-card .t { font-weight: 800; color: #fff; font-size: 14.8px; margin-bottom: 5px; }
+  .mini-card p { font-size: 13.4px; margin: 4px 0 0; color: #cbd5e1; }
+
+  .code-box {
+    position: relative; background: #090d14; border: 1px solid #26354d;
+    border-radius: 11px; margin: 10px 0; overflow: hidden;
+  }
+  .code-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #111827; border-bottom: 1px solid #223047; padding: 6px 11px;
+    font-size: 11.8px; color: var(--muted); font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  .copy-btn {
+    background: #1b273b; color: #cbd5e1; border: 1px solid #334766; border-radius: 6px;
+    padding: 3px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer; font-family: inherit;
+  }
+  .copy-btn:hover { border-color: var(--blue); color: #fff; }
+  .copy-btn.copied { background: rgba(52,211,153,0.18); border-color: var(--green); color: var(--green); }
+  pre {
+    margin: 0; padding: 11px 13px; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.6px;
+    line-height: 1.5; color: #dbeafe;
+  }
+  .c-dim { color: #64748b; }
+  .c-kw  { color: #93c5fd; }
+  .c-ok  { color: #34d399; }
+  .c-hi  { color: #fbbf24; }
+
+  code {
+    background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px;
+    border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em;
+  }
+
+  .callout {
+    border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 14px;
+    background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.34); color: #dbeafe;
+  }
+  .callout.warn { background: rgba(251,191,36,0.09); border-color: rgba(251,191,36,0.42); color: #fef3c7; }
+  .callout.danger { background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.45); color: #fee2e2; }
+  .callout.good { background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.38); color: #d1fae5; }
+  .callout strong { color: #fff; }
+
+  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig img, .fig svg { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .cap { font-size: 12.6px; color: var(--muted); margin-top: 8px; text-align: center; }
+
+  .tbl-wrap { overflow-x: auto; margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.2px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #101724; }
+  tr:hover td { background: rgba(56,189,248,0.04); }
+
+  /* Interactive DSP Budget Calculator */
+  .calc-box {
+    background: var(--card2); border: 1px solid #2e4263; border-radius: 13px; padding: 14px; margin: 12px 0;
+  }
+  .calc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+  @media (max-width: 680px) { .calc-grid { grid-template-columns: 1fr; } }
+  .calc-field label { display: block; font-size: 11.8px; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+  .calc-field input, .calc-field select {
+    width: 100%; background: #0b0f17; color: #fff; border: 1px solid #334766;
+    border-radius: 8px; padding: 7px 9px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13.5px;
+  }
+  .calc-out { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  @media (max-width: 680px) { .calc-out { grid-template-columns: 1fr 1fr; } }
+  .calc-stat { background: #0b0f17; border: 1px solid #24334b; border-radius: 9px; padding: 9px 10px; }
+  .calc-stat .k { font-size: 10.5px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
+  .calc-stat .v { font-size: 16px; font-weight: 800; font-family: "SFMono-Regular", Menlo, Consolas, monospace; color: var(--green); margin-top: 3px; }
+  .calc-stat .s { font-size: 11.2px; color: #94a3b8; margin-top: 2px; }
+
+  .recipe { counter-reset: rec; list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 9px; }
+  .recipe li {
+    counter-increment: rec; position: relative; padding: 11px 13px 11px 44px;
+    background: var(--card2); border: 1px solid var(--border); border-radius: 12px; font-size: 14px;
+  }
+  .recipe li::before {
+    content: counter(rec); position: absolute; left: 12px; top: 11px;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.45); color: var(--blue);
+    font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-nav">
+    <a class="back" href="index.html">&larr; All ZUBoard 1CG Study Notes</a>
+    <a class="companion" href="fpga_run_and_flash_guide.html">Already Built? Open Run &amp; Flash Operator Guide &rarr;</a>
+  </div>
+
+  <header>
+    <div class="kicker">Complete Engineering Handbook · Zero to Live XCZU1CG Silicon</div>
+    <h1>How to Build an FPGA Simulation From Scratch</h1>
+    <p>A thorough, start-to-finish engineering guide covering Linux &amp; AMD Vivado/Vitis 2024.2 installation, Python golden modeling, fixed-point quantization, synthesizable SystemVerilog RTL, <code>cocotb + Verilator</code> verification, Tcl-scripted Vivado block designs, Vitis dual-core firmware, and live hardware-in-the-loop validation.</p>
+    <div class="toc">
+      <a href="#pipeline">0. Architecture</a>
+      <a href="#install">1. Vivado/Vitis Install</a>
+      <a href="#model">2. Golden Model &amp; Fixed-Pt</a>
+      <a href="#rtl">3. SystemVerilog RTL</a>
+      <a href="#cocotb">4. cocotb + Verilator</a>
+      <a href="#vivado">5. Vivado Tcl Build</a>
+      <a href="#vitis">6. Vitis Dual-Core FW</a>
+      <a href="#newslot">7. Build Your Own Sim</a>
+    </div>
+  </header>
+
+  <!-- PHASE 0: END-TO-END PIPELINE -->
+  <section id="pipeline">
+    <h2><span class="badge blue">Phase 0</span> The Modern Post-MATLAB FPGA SoC Pipeline</h2>
+    <p>Instead of opaque GUI clicks or MATLAB HDL Coder, this lab uses a <strong>100% Git-reproducible, industry-standard open+AMD toolchain</strong>. Every stage verifies the previous one before you spend minutes synthesizing silicon:</p>
+
+    <div class="fig fig-diagram" data-title="End-to-End FPGA Simulation Build Pipeline (Python -> SV RTL -> cocotb -> Vivado -> Vitis -> Silicon)">
+      <svg viewBox="0 0 900 250" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="aB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#38bdf8"/>
+          </marker>
+          <marker id="aG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#34d399"/>
+          </marker>
+          <marker id="aP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#a78bfa"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="900" height="250" rx="10" fill="#090d14"/>
+
+        <!-- Row 1: Design & Fast Sim -->
+        <rect x="16" y="20" width="194" height="84" rx="10" fill="#131c2e" stroke="#34d399" stroke-width="1.6"/>
+        <text x="113" y="42" text-anchor="middle" fill="#34d399" font-size="11" font-weight="800" font-family="monospace">1. GOLDEN MODEL</text>
+        <text x="113" y="61" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">Python + SciPy</text>
+        <text x="113" y="79" text-anchor="middle" fill="#93a4be" font-size="10.8">ODE physics &amp; bit-width</text>
+        <text x="113" y="94" text-anchor="middle" fill="#93a4be" font-size="10.5" font-family="monospace">model/fixed_point.py</text>
+
+        <line x1="210" y1="62" x2="238" y2="62" stroke="#38bdf8" stroke-width="2" marker-end="url(#aB)"/>
+
+        <rect x="244" y="20" width="194" height="84" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="341" y="42" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="800" font-family="monospace">2. HARDWARE RTL</text>
+        <text x="341" y="61" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">SystemVerilog (.sv)</text>
+        <text x="341" y="79" text-anchor="middle" fill="#93a4be" font-size="10.8">DSP48E2 plant + AXI wrap</text>
+        <text x="341" y="94" text-anchor="middle" fill="#93a4be" font-size="10.5" font-family="monospace">rtl/mems_hil/*.sv</text>
+
+        <line x1="438" y1="62" x2="466" y2="62" stroke="#38bdf8" stroke-width="2" marker-end="url(#aB)"/>
+
+        <rect x="472" y="20" width="194" height="84" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="569" y="42" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="800" font-family="monospace">3. RTL VERIFICATION</text>
+        <text x="569" y="61" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">cocotb + Verilator</text>
+        <text x="569" y="79" text-anchor="middle" fill="#93a4be" font-size="10.8">Cycle-accurate vs Python</text>
+        <text x="569" y="94" text-anchor="middle" fill="#93a4be" font-size="10.5" font-family="monospace">make lint &amp;&amp; make sim</text>
+
+        <line x1="666" y1="62" x2="694" y2="62" stroke="#a78bfa" stroke-width="2" marker-end="url(#aP)"/>
+
+        <rect x="700" y="20" width="184" height="84" rx="10" fill="#1b1433" stroke="#a78bfa" stroke-width="1.6"/>
+        <text x="792" y="42" text-anchor="middle" fill="#a78bfa" font-size="11" font-weight="800" font-family="monospace">4. VIVADO 2024.2</text>
+        <text x="792" y="61" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">Tcl BD &rarr; Bitstream</text>
+        <text x="792" y="79" text-anchor="middle" fill="#cbd5e1" font-size="10.8">Synth + Impl + WNS &ge; 0</text>
+        <text x="792" y="94" text-anchor="middle" fill="#ddd6fe" font-size="10.5" font-family="monospace">make bit &rarr; .xsa</text>
+
+        <!-- Feedback arrow from 3 back to 2 (Fast Inner Loop) -->
+        <path d="M 569 104 L 569 124 L 341 124 L 341 108" fill="none" stroke="#34d399" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#aG)"/>
+        <text x="455" y="138" text-anchor="middle" fill="#34d399" font-size="10.5" font-weight="700" font-family="monospace">FAST INNER LOOP (~2–18 sec): iterate here before touching Vivado!</text>
+
+        <!-- Down from 4 to 5 -->
+        <path d="M 792 104 L 792 146 L 113 146 L 113 158" fill="none" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#aP)"/>
+
+        <!-- Row 2: Firmware & Live Silicon -->
+        <rect x="16" y="162" width="265" height="72" rx="10" fill="#1b1433" stroke="#a78bfa" stroke-width="1.6"/>
+        <text x="148" y="183" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800" font-family="monospace">5. VITIS 2024.2 FIRMWARE</text>
+        <text x="148" y="202" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="700">A53 lwIP UDP + R5F 1 kHz</text>
+        <text x="148" y="220" text-anchor="middle" fill="#ddd6fe" font-size="10.5" font-family="monospace">make sw &rarr; .elf + KSZ9131 + DDR split</text>
+
+        <line x1="281" y1="198" x2="313" y2="198" stroke="#38bdf8" stroke-width="2" marker-end="url(#aB)"/>
+
+        <rect x="319" y="162" width="265" height="72" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="451" y="183" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="800" font-family="monospace">6. XSDB JTAG BOOT</text>
+        <text x="451" y="202" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="700">Flash .bit + Load Dual CPUs</text>
+        <text x="451" y="220" text-anchor="middle" fill="#bae6fd" font-size="10.5" font-family="monospace">make boot (sw/boot_jtag.tcl)</text>
+
+        <line x1="584" y1="198" x2="616" y2="198" stroke="#34d399" stroke-width="2" marker-end="url(#aG)"/>
+
+        <rect x="622" y="162" width="262" height="72" rx="10" fill="#0d291f" stroke="#34d399" stroke-width="2"/>
+        <text x="753" y="183" text-anchor="middle" fill="#34d399" font-size="11" font-weight="800" font-family="monospace">7. LIVE SILICON HIL</text>
+        <text x="753" y="202" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="700">1 Gbps UDP Telemetry &amp; Plots</text>
+        <text x="753" y="220" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-family="monospace">host/*.py &rarr; 192.168.1.10:5000</text>
+      </svg>
+      <div class="cap">Every file in <code>zub1cg-dsp-lab/</code> maps cleanly onto these 7 phases. Click <strong>Expand</strong> above to zoom/pan any block diagram on this page.</div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Phase</th><th>Replaces (MATLAB)</th><th>Tool Stack Used Here</th><th>Key Artifact</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>1. Golden Math</strong></td><td>MATLAB / Simulink</td><td>Python 3.12 (<code>numpy</code>, <code>scipy</code>, <code>matplotlib</code>)</td><td><code>model/mems_gyro_model.py</code>, <code>model/fixed_point.py</code></td></tr>
+          <tr><td><strong>2. PL Design</strong></td><td>HDL Coder</td><td>SystemVerilog (<code>.sv</code>) + AMD Vivado IP</td><td><code>rtl/common/*.sv</code>, <code>rtl/mems_hil/*.sv</code></td></tr>
+          <tr><td><strong>3. RTL Verification</strong></td><td>HDL Verifier / XSim</td><td><code>cocotb</code> 1.9 + Verilator 5.020 + GTKWave</td><td><code>sim/test_*.py</code></td></tr>
+          <tr><td><strong>4. SoC Synthesis</strong></td><td>Vivado GUI clicks</td><td>Vivado 2024.2 batch Tcl</td><td><code>hw/build/zub1cg_stage1_mems.xsa</code> &amp; <code>.bit</code></td></tr>
+          <tr><td><strong>5. Firmware</strong></td><td>Embedded Coder</td><td>Vitis Unified IDE 2024.2 Python CLI</td><td><code>a53_net_bridge.elf</code> &amp; <code>r5f_realtime.elf</code></td></tr>
+          <tr><td><strong>6. Host Scopes</strong></td><td>Simulink Scopes</td><td>Python UDP client + Plotly/Matplotlib</td><td><code>host/*.py</code> &amp; <code>studies/*.html</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- PHASE 1: VIVADO & VITIS 2024.2 INSTALLATION -->
+  <section id="install">
+    <h2><span class="badge">Phase 1</span> Linux Prerequisites &amp; AMD Vivado / Vitis 2024.2 Installation</h2>
+    <p>AMD Vivado and Vitis are heavyweight tools—sizing your machine properly and selecting <em>only</em> the Zynq UltraScale+ device family saves ~90 GB of disk space and hours of download time.</p>
+
+    <div class="fig">
+      <img src="fpga_toolchain_disk_and_build_time.png" alt="Vivado and Vitis 2024.2 disk footprint and real build turnaround times" />
+      <div class="cap">Left: Selecting only <strong>Zynq UltraScale+ MPSoC</strong> during Vitis 2024.2 installation cuts disk usage from ~184 GB to ~92 GB. Right: Real wall-clock turnaround times measured on Ubuntu 24.04 (8 jobs).</div>
+    </div>
+
+    <h3>Step 1.1 — Host Machine Requirements &amp; Open-Source Packages (Ubuntu 22.04 / 24.04 LTS)</h3>
+    <ul>
+      <li><strong>RAM:</strong> 16 GB minimum, <strong>32 GB recommended</strong> (XCZU1CG synthesis peaks around ~3–5 GB, but Vitis + Eclipse/Python + browser benefit from 32 GB).</li>
+      <li><strong>Free Disk Space:</strong> At least <strong>120 GB free</strong> on an SSD (installer needs temporary extraction headroom during installation).</li>
+      <li><strong>OS Libraries:</strong> Install Verilator, GTKWave, Python venv, build tools, serial terminal, and the legacy <code>libtinfo5</code> / <code>libncurses</code> runtime that Vivado/Vitis expects on Ubuntu 24.04:</li>
+    </ul>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Install Linux prerequisites (Ubuntu 22.04 / 24.04)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>sudo apt update
+sudo apt install -y \
+  verilator gtkwave build-essential git curl \
+  python3-venv python3-pip python3-dev \
+  screen picocom net-tools \
+  libncurses6 libncurses-dev libstdc++6 libxrender1 libxtst6 libxi6 libfreetype6
+
+<span class="c-dim"># Ubuntu 24.04 note: Vivado/Vitis 2024.2 tools sometimes look for libtinfo.so.5.</span>
+<span class="c-dim"># If vivado/xsdb complains about libtinfo.so.5, symlink libtinfo.so.6 cleanly:</span>
+if [ ! -e /usr/lib/x86_64-linux-gnu/libtinfo.so.5 ] && [ -e /usr/lib/x86_64-linux-gnu/libtinfo.so.6 ]; then
+  sudo ln -s /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+fi
+
+<span class="c-dim"># Create the standard AMD install directory owned by your user (avoids running Vivado as root!)</span>
+sudo mkdir -p /tools/Xilinx
+sudo chown -R "$USER:$USER" /tools/Xilinx</pre>
+    </div>
+
+    <h3>Step 1.2 — Download &amp; Install AMD Vitis + Vivado 2024.2</h3>
+    <ol>
+      <li>Create a free AMD account at <strong>amd.com/en/support/download/indices/archive-vitis.html</strong> (or AMD Xilinx Downloads &rarr; <em>Vivado / Vitis 2024.2</em>).</li>
+      <li>Download the <strong>Linux Self-Extracting Web Installer</strong>: <code>FPGAs_AdaptiveSoCs_Unified_2024.2_1113_1001_Lin64.bin</code> (~450 MB; downloads only the packages you check).</li>
+      <li>Launch the installer as your normal user (<strong>not</strong> <code>sudo</code>, since you already chowned <code>/tools/Xilinx</code>):</li>
+    </ol>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Launch AMD Unified Installer 2024.2</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>chmod +x ~/Downloads/FPGAs_AdaptiveSoCs_Unified_2024.2_*.bin
+~/Downloads/FPGAs_AdaptiveSoCs_Unified_2024.2_*.bin</pre>
+    </div>
+
+    <div class="callout good">
+      <strong>Exact Installer Checkboxes to Select (Don't Miss These!):</strong>
+      <ul style="margin:6px 0 0;">
+        <li><strong>Product to Install:</strong> Choose <strong>Vitis</strong> (this automatically includes <em>Vivado ML Standard</em>, <em>Vitis Unified IDE</em>, <em>Vitis HLS</em>, and <em>XSDB</em> — all free for <code>XCZU1CG</code> with zero paid license required!).</li>
+        <li><strong>Edition / Devices:</strong> Under <em>Devices &rarr; SoCs</em>, check <strong>Zynq UltraScale+ MPSoC</strong>. <strong>UNCHECK</strong> Versal, Virtex UltraScale+, Kintex, Artix, and Spartan unless you own those boards — this alone saves ~90 GB.</li>
+        <li><strong>Destination Directory:</strong> Set to <code>/tools/Xilinx</code> (matches all scripts and <code>Makefile</code> paths in this repo!).</li>
+      </ul>
+    </div>
+
+    <h3>Step 1.3 — Install JTAG Cable Drivers &amp; USB Serial Permissions</h3>
+    <p>The ZUBoard 1CG uses an onboard FTDI <code>FT2232H</code> on micro-USB port <code>J16</code> for both JTAG flashing and UART1 console. Without udev rules, <code>xsdb</code> will not see the board as a normal user:</p>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Install Xilinx JTAG udev rules &amp; add dialout group</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>cd /tools/Xilinx/Vivado/2024.2/data/xicom/cable_drivers/lin64/install_script/install_drivers
+sudo ./install_drivers
+
+<span class="c-dim"># Allow non-root access to /dev/ttyUSB* UART consoles and USB JTAG</span>
+sudo usermod -aG dialout,plugdev "$USER"
+<span class="c-dim"># Log out and back in once so group membership takes effect!</span>
+
+<span class="c-dim"># Verify Vivado, Vitis, and XSDB resolve cleanly:</span>
+source /tools/Xilinx/Vitis/2024.2/settings64.sh
+vivado -version
+vitis --version
+which xsdb</pre>
+    </div>
+
+    <h3>Step 1.4 — Clone Lab Repo, Create Python venv &amp; Install Avnet ZUBoard 1CG Board Files</h3>
+    <p>Vivado does <em>not</em> ship Avnet ZUBoard 1CG PS presets (LPDDR4 timings, GEM2 RGMII MIO pins, UART1 MIO pins) out of the box. Our <code>Makefile</code> fetches them cleanly via a sparse checkout of <code>XilinxBoardStore</code>:</p>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Repo Python venv + ZUBoard 1CG board presets</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>cd /gemini/zub1cg-dsp-lab
+
+<span class="c-dim"># 1. Install cocotb, pytest, numpy, scipy, matplotlib, pyqtgraph into .venv/</span>
+make venv
+
+<span class="c-dim"># 2. Sparse-clone Avnet ZUBoard 1CG board files (2024.2 branch) into hw/board_files/zub1cg</span>
+make board-files
+
+<span class="c-dim"># Verify board.xml, preset.xml, and part0_pins.xml are present:</span>
+ls hw/board_files/zub1cg/1.0/</pre>
+    </div>
+  </section>
+
+  <!-- PHASE 2: GOLDEN MODEL & FIXED-POINT QUANTIZATION -->
+  <section id="model">
+    <h2><span class="badge blue">Phase 2</span> Golden Physics Model &amp; Fixed-Point Quantization</h2>
+    <p>The #1 mistake when building an FPGA simulation is jumping straight into Verilog with arbitrary 16-bit widths. Always build a <strong>64-bit floating-point golden model</strong> first, then write a <strong>bit-accurate integer quantization study</strong> to prove your chosen fixed-point formats meet physics accuracy before writing RTL.</p>
+
+    <div class="fig">
+      <img src="fpga_bitwidth_quantization_study.png" alt="Real Strang-split fixed-point Q-error vs state bit width and Q1.15 NCO SFDR spectrum" />
+      <div class="cap"><strong>Left:</strong> Live output from <code>model/fixed_point.py</code> — below 28 bits, integer rounding corrupts high-Q resonator decay; at <strong>48 bits</strong> (matching XCZU1CG's native <code>DSP48E2</code> 48-bit accumulators), effective Q error drops below 0.01%! <strong>Right:</strong> Coherent 4096-pt FFT of <code>sv_nco_cordic</code> (99.6 dBc SFDR vs &minus;90 dBc pass bar).</div>
+    </div>
+
+    <h3>Why Strang-Split Exact Rotation Beats Forward Euler on FPGAs</h3>
+    <p>A 2-DOF vibratory gyro oscillating at <i>f</i><sub>0</sub> = 11 kHz with <i>Q</i> = 10<sup>5</sup>&ndash;5&times;10<sup>6</sup> sampled at <i>f</i><sub>s</sub> = 1 MHz loses only <i>e</i><sup>&minus;&omega;<sub>0</sub>&Delta;t/Q</sup> &approx; 1 &minus; 6.9&times;10<sup>&minus;7</sup> of its energy per microsecond step:</p>
+    <ul>
+      <li><strong>Forward Euler fails catastrophically:</strong> Its artificial numerical energy growth +&frac12;(&omega;<sub>0</sub>&Delta;t)<sup>2</sup> &approx; +2.4&times;10<sup>&minus;3</sup> per step is <strong>3,500&times; larger</strong> than physical damping&mdash;causing instant exponential blowup!</li>
+      <li><strong>Strang-Split Exact Rotation (used in <code>rtl/mems_hil/mems_plant_2dof.sv</code>):</strong> Split each step into (1) half-kick velocity update (damping + quadrature + Coriolis + drive force), (2) exact 2&times;2 orthogonal rotation by (cos&thinsp;&theta;, sin&thinsp;&theta;) in 36-bit <code>Q2.34</code>, and (3) second half-kick. Energy is symplectically conserved to machine precision.</li>
+      <li><strong>Represent decay as (1 &minus; &alpha;), not 0.99999931:</strong> Storing &alpha; = 1 &minus; <i>e</i><sup>&minus;&omega;<sub>0</sub>&Delta;t/Q</sup> in <strong><code>Q-6.42</code></strong> gives 256&times; finer resolution for tiny high-Q kicks (even Space HRG <i>Q</i> = 5M has 11,606 LSBs for &gamma;<sub>x</sub>!).</li>
+    </ul>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Signal / Coefficient</th><th>Fixed-Point Format</th><th>Bits</th><th>1 LSB Physical Resolution</th><th>Why This Width?</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Plant States (<code>x, vx, y, vy</code>)</td><td><code>Q4.44</code> signed</td><td>48</td><td>5.7&times;10<sup>&minus;14</sup> norm</td><td>Matches native <code>DSP48E2</code> 48-bit P-accumulator</td></tr>
+          <tr><td>Rotation Coeffs (<code>cos, sin</code>)</td><td><code>Q2.34</code> signed</td><td>36</td><td>5.8&times;10<sup>&minus;11</sup></td><td>Sub-millihertz frequency precision</td></tr>
+          <tr><td>High-Q Kicks (<code>&gamma;, k_xy, &Omega;</code>)</td><td><code>Q-6.42</code> signed</td><td>36</td><td>2.3&times;10<sup>&minus;13</sup></td><td>Resolves <i>Q</i> = 5M damping &amp; sub-0.01 °/hr bias</td></tr>
+          <tr><td>NCO Phase Accumulator</td><td>Unsigned phase</td><td>40</td><td><strong>0.91 &mu;Hz / LSB</strong> (@ 1 MHz)</td><td>Enables 0.006 °C RMS self-thermometry!</td></tr>
+          <tr><td>Pickoff ADC &amp; Lock-In Demod</td><td><code>Q2.22</code> signed</td><td>24</td><td>2.38&times;10<sup>&minus;7</sup> norm</td><td>Pushes quantization 100&times; below 16-bit v1 floor</td></tr>
+          <tr><td>PI Outputs (<code>AGC/CLQ/FTR</code>)</td><td><code>Q10.22</code> signed</td><td>32</td><td><strong>0.061 °/hr / LSB</strong> (DRG)</td><td>0.027 °/hr live silicon ADEV floor</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- PHASE 3: SYSTEMVERILOG RTL -->
+  <section id="rtl">
+    <h2><span class="badge blue">Phase 3</span> Writing Synthesizable SystemVerilog RTL</h2>
+    <p>Keep your FPGA simulation cleanly partitioned into a <strong>reusable AXI shell wrapper</strong> and a <strong>pure DSP/physics core</strong> so you can simulate the math cleanly and swap projects without touching Vivado interconnects:</p>
+
+    <div class="fig fig-diagram" data-title="Stage 1 v4 SystemVerilog RTL Hierarchy (rtl/mems_hil/ + rtl/common/)">
+      <svg viewBox="0 0 880 285" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="rB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#38bdf8"/>
+          </marker>
+          <marker id="rG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#34d399"/>
+          </marker>
+          <marker id="rA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#fbbf24"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="880" height="285" rx="10" fill="#090d14"/>
+
+        <!-- Outer Verilog-2001 BD Wrapper -->
+        <rect x="14" y="14" width="852" height="257" rx="12" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="28" y="34" fill="#94a3b8" font-size="11.5" font-weight="700" font-family="monospace">stage1_bd_wrap.v  (Thin Verilog-2001 IP Integrator wrapper with X_INTERFACE_INFO)</text>
+
+        <!-- AXI Wrapper -->
+        <rect x="28" y="46" width="824" height="212" rx="10" fill="#101826" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="42" y="66" fill="#38bdf8" font-size="12" font-weight="800" font-family="monospace">mems_hil_axis_wrap.sv  (48 RW + 16 RO AXI4-Lite Regs · 8-Word AXI4-Stream TLAST Framer · VERSION 0x5A550104)</text>
+
+        <!-- AXI-Lite Left -->
+        <rect x="44" y="82" width="150" height="72" rx="8" fill="#172338" stroke="#38bdf8"/>
+        <text x="119" y="104" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">AXI4-Lite Slave</text>
+        <text x="119" y="122" text-anchor="middle" fill="#bae6fd" font-size="10.5" font-family="monospace">0x8001_0000..FF</text>
+        <text x="119" y="140" text-anchor="middle" fill="#93a4be" font-size="10">Indep. AW/W latch</text>
+
+        <!-- Tick Gen -->
+        <rect x="44" y="168" width="150" height="72" rx="8" fill="#1c192d" stroke="#a78bfa"/>
+        <text x="119" y="190" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">Tick / Turbo Gen</text>
+        <text x="119" y="208" text-anchor="middle" fill="#ddd6fe" font-size="10.5" font-family="monospace">TICK_DIV=100 (1MHz)</text>
+        <text x="119" y="226" text-anchor="middle" fill="#93a4be" font-size="10">Turbo 34&ndash;58 (2.9&times; RT)</text>
+
+        <!-- mems_hil_top -->
+        <rect x="220" y="82" width="448" height="158" rx="10" fill="#0d1e1b" stroke="#34d399" stroke-width="1.8"/>
+        <text x="234" y="102" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">mems_hil_top.sv  (Closed-Loop Digital Twin)</text>
+
+        <!-- Plant -->
+        <rect x="236" y="116" width="194" height="108" rx="8" fill="#132924" stroke="#34d399"/>
+        <text x="333" y="137" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">mems_plant_2dof.sv</text>
+        <text x="333" y="155" text-anchor="middle" fill="#a7f3d0" font-size="10.5">48-bit Strang-Split ODE</text>
+        <text x="333" y="171" text-anchor="middle" fill="#a7f3d0" font-size="10.5">2-DOF (X, Y) + Coriolis</text>
+        <text x="333" y="187" text-anchor="middle" fill="#a7f3d0" font-size="10.5">PRNG ARW + RRW + 24b ADC</text>
+        <text x="333" y="206" text-anchor="middle" fill="#fbbf24" font-size="10" font-family="monospace">Multi-cycle DSP48E2 FSM</text>
+
+        <!-- Controller -->
+        <rect x="462" y="116" width="190" height="108" rx="8" fill="#152136" stroke="#38bdf8"/>
+        <text x="557" y="137" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">mems_ctrl_top.sv</text>
+        <text x="557" y="155" text-anchor="middle" fill="#bae6fd" font-size="10.5">40b sv_nco_cordic.sv</text>
+        <text x="557" y="171" text-anchor="middle" fill="#bae6fd" font-size="10.5">2&times; sv_lockin.sv (DX/DY/SX/SY)</text>
+        <text x="557" y="187" text-anchor="middle" fill="#bae6fd" font-size="10.5">4&times; sv_pi_ctrl.sv (PLL/AGC/CLQ/FTR)</text>
+        <text x="557" y="206" text-anchor="middle" fill="#fbbf24" font-size="10" font-family="monospace">Mode-Swap + DRIVE_PHI + Slew</text>
+
+        <!-- Closed-loop arrows between Plant and Ctrl -->
+        <line x1="430" y1="150" x2="458" y2="150" stroke="#34d399" stroke-width="1.8" marker-end="url(#rG)"/>
+        <line x1="462" y1="190" x2="434" y2="190" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#rA)"/>
+
+        <!-- AXI-Stream Right -->
+        <rect x="692" y="82" width="144" height="158" rx="8" fill="#1e1710" stroke="#fbbf24"/>
+        <text x="764" y="106" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">AXI4-Stream Out</text>
+        <text x="764" y="126" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="monospace">m_axis (32-bit)</text>
+        <text x="764" y="148" text-anchor="middle" fill="#cbd5e1" font-size="10">Decimated 8-word</text>
+        <text x="764" y="164" text-anchor="middle" fill="#cbd5e1" font-size="10">telemetry frames:</text>
+        <text x="764" y="182" text-anchor="middle" fill="#bae6fd" font-size="9.8" font-family="monospace">DX,DY,SX,SY,</text>
+        <text x="764" y="198" text-anchor="middle" fill="#bae6fd" font-size="9.8" font-family="monospace">PLL,AGC,CLQ,FTR</text>
+        <text x="764" y="220" text-anchor="middle" fill="#34d399" font-size="10" font-weight="700">&rarr; AXI-DMA S2MM</text>
+
+        <line x1="194" y1="118" x2="216" y2="118" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#rB)"/>
+        <line x1="194" y1="204" x2="216" y2="204" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#rB)"/>
+        <line x1="668" y1="160" x2="688" y2="160" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#rA)"/>
+      </svg>
+      <div class="cap">Modular SystemVerilog hierarchy. Notice how <code>stage1_bd_wrap.v</code> is a tiny Verilog-2001 adapter so Vivado IP Integrator can instantiate the SystemVerilog top cleanly.</div>
+    </div>
+
+    <h3>5 Critical RTL Design Patterns (Learned the Hard Way)</h3>
+    <div class="grid2">
+      <div class="mini-card">
+        <div class="t">1. Time-Multiplex Multi-Cycle DSP48E2 Math</div>
+        <p>Your FPGA runs at <code>100 MHz</code>, while your physics step runs at <code>1 MHz</code> (<code>TICK_DIV=100</code>). That gives you <strong>100 clock cycles per step</strong>! Sequentially reusing DSP multipliers via a small FSM cuts DSP48E2 usage by 5&times; and keeps timing slack huge (+1.56 ns WNS).</p>
+      </div>
+      <div class="mini-card">
+        <div class="t">2. Independent AXI4-Lite AW &amp; W Latches</div>
+        <p>Vivado SmartConnect does <em>not</em> guarantee <code>s_axi_awvalid</code> and <code>s_axi_wvalid</code> arrive on the same clock cycle. Latch <code>aw_latched</code> and <code>w_latched</code> independently (see <code>mems_hil_axis_wrap.sv:66–87</code>) or your first CPU register write will hang the AXI bus forever!</p>
+      </div>
+      <div class="mini-card">
+        <div class="t">3. Assert <code>TLAST</code> Exactly on Burst End</div>
+        <p>AMD AXI-DMA S2MM in simple register mode expects <code>m_axis_tlast</code> on the final 32-bit word of each transfer. Always let software program <code>pkt_frames</code> (reg <code>0x08</code>) to match the DMA transfer byte count so S2MM never raises <code>DMASlvErr</code> or stalls.</p>
+      </div>
+      <div class="mini-card">
+        <div class="t">4. Verilog-2001 Wrapper for Vivado BD</div>
+        <p>Vivado IP Integrator's <code>create_bd_cell -type module</code> cannot directly parse SystemVerilog top-level interfaces or packed structs. Wrap your SV top in a 50-line <code>.v</code> file (<code>stage1_bd_wrap.v</code>) with standard flat ports and <code>(* X_INTERFACE_INFO *)</code> attributes.</p>
+      </div>
+    </div>
+
+    <div class="code-box">
+      <div class="code-hdr"><span>SystemVerilog · Independent AW/W AXI4-Lite handshake (rtl/mems_hil/mems_hil_axis_wrap.sv)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim">// Accept AW and W channels independently so Vivado SmartConnect never deadlocks</span>
+<span class="c-kw">assign</span> s_axi_awready = !aw_latched &amp;&amp; !s_axi_bvalid;
+<span class="c-kw">assign</span> s_axi_wready  = !w_latched  &amp;&amp; !s_axi_bvalid;
+<span class="c-kw">assign</span> s_axi_bresp   = 2'b00;
+
+<span class="c-kw">assign</span> wr_fire = (aw_latched || (s_axi_awvalid &amp;&amp; s_axi_awready)) &amp;&amp;
+                 (w_latched  || (s_axi_wvalid  &amp;&amp; s_axi_wready));</pre>
+    </div>
+
+    <h3>Interactive FPGA Sim Timing &amp; NCO Resolution Calculator</h3>
+    <div class="calc-box">
+      <div class="calc-grid">
+        <div class="calc-field">
+          <label for="cClk">PL Clock Frequency (MHz)</label>
+          <input id="cClk" type="number" value="100" min="10" max="300" step="10" oninput="updateCalc()" />
+        </div>
+        <div class="calc-field">
+          <label for="cDiv">TICK_DIV (Cycles per Physics Step)</label>
+          <input id="cDiv" type="number" value="100" min="16" max="500" step="1" oninput="updateCalc()" />
+        </div>
+        <div class="calc-field">
+          <label for="cNco">NCO Phase Accumulator Width (bits)</label>
+          <select id="cNco" onchange="updateCalc()">
+            <option value="32">32-bit (Stage 0 / v1)</option>
+            <option value="40" selected>40-bit (Stage 1 v2–v4)</option>
+            <option value="48">48-bit (Ultra-Fine)</option>
+          </select>
+        </div>
+      </div>
+      <div class="calc-out">
+        <div class="calc-stat"><div class="k">Physics Tick Rate</div><div class="v" id="oFs">1.00 MHz</div><div class="s" id="oDt">&Delta;t = 1.00 &mu;s</div></div>
+        <div class="calc-stat"><div class="k">Turbo Speedup (vs 1MHz)</div><div class="v" id="oTurbo" style="color:var(--blue)">1.00&times; RT</div><div class="s" id="oCyc">100 clks/step</div></div>
+        <div class="calc-stat"><div class="k">NCO Freq Resolution</div><div class="v" id="oNco" style="color:var(--purple)">0.91 &mu;Hz</div><div class="s">@ 1 MHz HIL dt</div></div>
+        <div class="calc-stat"><div class="k">Si Self-Thermometry LSB</div><div class="v" id="oTemp" style="color:var(--amber)">2.75 &mu;°C</div><div class="s">at &minus;0.33 Hz/°C</div></div>
+      </div>
+    </div>
+
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Always lint RTL before sim or synthesis (~1.5 sec)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>make lint
+<span class="c-dim"># Runs: verilator --lint-only -Wall --sv --top-module mems_hil_axis_wrap rtl/common/... rtl/mems_hil/...</span></pre>
+    </div>
+  </section>
+
+  <!-- PHASE 4: COCOTB + VERILATOR VERIFICATION -->
+  <section id="cocotb">
+    <h2><span class="badge blue">Phase 4</span> Cycle-Accurate Verification with <code>cocotb</code> + Verilator</h2>
+    <p>Instead of writing verbose Verilog testbenches, <code>cocotb</code> lets you write async Python coroutines that toggle your live SystemVerilog pins while running <code>numpy</code> FFTs, ODE checks, and randomized AXI backpressure in the same process.</p>
+
+    <div class="code-box">
+      <div class="code-hdr"><span>Python · Anatomy of a cocotb + Verilator testbench (sim/test_nco.py)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-kw">@cocotb.test()</span>
+<span class="c-kw">async def</span> tb_nco_sfdr_and_accuracy(dut):
+    <span class="c-dim"># 1. Drive a 100 MHz clock (10 ns period) and reset DUT</span>
+    cocotb.start_soon(Clock(dut.clk, 10, units=<span class="c-ok">"ns"</span>).start())
+    dut.rst_n.value = 0; dut.m_axis_tready.value = 1
+    <span class="c-kw">for</span> _ <span class="c-kw">in</span> range(5): <span class="c-kw">await</span> RisingEdge(dut.clk)
+    dut.rst_n.value = 1
+
+    <span class="c-dim"># 2. Program coherent frequency tuning word (bin k=137 / 4096)</span>
+    dut.freq_word.value = round(137 / 4096 * (2**32))
+    dut.enable.value = 1
+
+    <span class="c-dim"># 3. Collect 4096 AXI-Stream Q1.15 I/Q samples &amp; assert SFDR &gt; 90 dBc</span>
+    ...
+    <span class="c-kw">assert</span> sfdr_db &gt; 90.0</pre>
+    </div>
+
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Run all 6 cocotb testbenches + inspect waveforms</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre><span class="c-dim"># Run full Verilator + cocotb regression suite (~18 seconds)</span>
+make sim
+
+<span class="c-dim"># Run just the AXI4-Lite + 8-word AXI4-Stream wrapper test:</span>
+make sim-stage1-axis
+
+<span class="c-dim"># Inspect FST/VCD waveforms visually in GTKWave:</span>
+gtkwave sim/sim_build/*.fst</pre>
+    </div>
+
+    <div class="callout">
+      <strong>Golden Rule:</strong> Never kick off a 4.5-minute Vivado synthesis run until <code>make lint</code>, <code>make test-model</code>, and <code>make sim</code> are 100% green. Every bug caught in Verilator saves 5–10 minutes of FPGA place-and-route time!
+    </div>
+  </section>
+
+  <!-- PHASE 5: VIVADO 2024.2 TCL HARDWARE BUILD -->
+  <section id="vivado">
+    <h2><span class="badge purple">Phase 5</span> Reproducible Tcl-Scripted Vivado 2024.2 Build</h2>
+    <p>Never commit Vivado's giant binary <code>.xpr</code> project folder to Git. Instead, describe the entire Zynq UltraScale+ Block Design in <code>hw/scripts/create_bd.tcl</code> and run synthesis, place-and-route, timing sign-off, bitstream generation, and <code>.xsa</code> export via <code>hw/scripts/build_bit.tcl</code>.</p>
+
+    <div class="fig fig-diagram" data-title="Vivado 2024.2 Zynq UltraScale+ Block Design (zub1cg_bd — hw/scripts/create_bd.tcl)">
+      <svg viewBox="0 0 880 320" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="vB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#38bdf8"/>
+          </marker>
+          <marker id="vG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#34d399"/>
+          </marker>
+          <marker id="vA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#fbbf24"/>
+          </marker>
+          <marker id="vP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1L10 5L0 9z" fill="#a78bfa"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="880" height="320" rx="10" fill="#090d14"/>
+
+        <!-- Zynq PS -->
+        <rect x="18" y="20" width="214" height="278" rx="11" fill="#17132c" stroke="#a78bfa" stroke-width="2"/>
+        <text x="125" y="44" text-anchor="middle" fill="#a78bfa" font-size="12" font-weight="800" font-family="monospace">zynq_ps (MPSoC 3.5)</text>
+        <text x="125" y="62" text-anchor="middle" fill="#cbd5e1" font-size="11">Dual A53 + Dual R5F</text>
+        <text x="125" y="78" text-anchor="middle" fill="#cbd5e1" font-size="11">1 GB LPDDR4 · GEM2 · UART1</text>
+
+        <rect x="34" y="96" width="182" height="30" rx="6" fill="#231c42" stroke="#38bdf8"/>
+        <text x="125" y="115" text-anchor="middle" fill="#bae6fd" font-size="10.5" font-family="monospace">M_AXI_HPM0_LPD (Ctrl)</text>
+
+        <rect x="34" y="142" width="182" height="30" rx="6" fill="#231c42" stroke="#34d399"/>
+        <text x="125" y="161" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-family="monospace">S_AXI_HP0_FPD (DDR4)</text>
+
+        <rect x="34" y="188" width="182" height="30" rx="6" fill="#231c42" stroke="#fbbf24"/>
+        <text x="125" y="207" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="monospace">pl_clk0 = 100 MHz</text>
+
+        <rect x="34" y="234" width="182" height="30" rx="6" fill="#231c42" stroke="#f87171"/>
+        <text x="125" y="253" text-anchor="middle" fill="#fecaca" font-size="10.5" font-family="monospace">pl_ps_irq0[1:0]</text>
+
+        <!-- SmartConnect Ctrl -->
+        <rect x="276" y="40" width="144" height="82" rx="9" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
+        <text x="348" y="64" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">smc_ctrl</text>
+        <text x="348" y="82" text-anchor="middle" fill="#cbd5e1" font-size="10.5">SmartConnect 1&rarr;2</text>
+        <text x="348" y="100" text-anchor="middle" fill="#93a4be" font-size="9.8" font-family="monospace">M00: 0x8000_0000</text>
+        <text x="348" y="114" text-anchor="middle" fill="#93a4be" font-size="9.8" font-family="monospace">M01: 0x8001_0000</text>
+
+        <!-- SmartConnect DMA -->
+        <rect x="276" y="138" width="144" height="68" rx="9" fill="#102520" stroke="#34d399" stroke-width="1.6"/>
+        <text x="348" y="162" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">smc_dma</text>
+        <text x="348" y="180" text-anchor="middle" fill="#cbd5e1" font-size="10.5">SmartConnect 2&rarr;1</text>
+        <text x="348" y="196" text-anchor="middle" fill="#a7f3d0" font-size="9.8" font-family="monospace">64-bit HP0 &harr; DDR4</text>
+
+        <!-- Reset & IRQ -->
+        <rect x="276" y="222" width="144" height="76" rx="9" fill="#1a1710" stroke="#fbbf24" stroke-width="1.4"/>
+        <text x="348" y="244" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="800" font-family="monospace">rst_pl_100m</text>
+        <text x="348" y="261" text-anchor="middle" fill="#cbd5e1" font-size="10">proc_sys_reset</text>
+        <text x="348" y="282" text-anchor="middle" fill="#f87171" font-size="10.5" font-family="monospace">xlconcat_irq (2&rarr;1)</text>
+
+        <!-- AXI DMA -->
+        <rect x="466" y="138" width="170" height="106" rx="10" fill="#131c2e" stroke="#34d399" stroke-width="1.8"/>
+        <text x="551" y="160" text-anchor="middle" fill="#34d399" font-size="12" font-weight="800" font-family="monospace">axi_dma_0 (7.1)</text>
+        <text x="551" y="178" text-anchor="middle" fill="#fff" font-size="11">Simple Reg Mode (no SG)</text>
+        <text x="551" y="196" text-anchor="middle" fill="#bae6fd" font-size="10" font-family="monospace">S_AXI_LITE @ 0x8000_0000</text>
+        <text x="551" y="213" text-anchor="middle" fill="#a7f3d0" font-size="10" font-family="monospace">MM2S &amp; S2MM (32b AXIS)</text>
+        <text x="551" y="230" text-anchor="middle" fill="#93a4be" font-size="9.8">64-bit DDR master bus</text>
+
+        <!-- Swappable DSP Slot -->
+        <rect x="676" y="40" width="188" height="204" rx="11" fill="#0d291f" stroke="#34d399" stroke-width="2.2"/>
+        <text x="770" y="64" text-anchor="middle" fill="#fbbf24" font-size="11.5" font-weight="800" font-family="monospace">SWAPPABLE SLOT</text>
+        <text x="770" y="86" text-anchor="middle" fill="#fff" font-size="13.5" font-weight="800">dsp_slot_0</text>
+        <text x="770" y="106" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-family="monospace">s_axi @ 0x8001_0000</text>
+        <line x1="692" y1="118" x2="848" y2="118" stroke="#24574a"/>
+        <text x="770" y="138" text-anchor="middle" fill="#bae6fd" font-size="10.8" font-weight="700">PROJECT=stage0:</text>
+        <text x="770" y="154" text-anchor="middle" fill="#cbd5e1" font-size="10.2" font-family="monospace">stage0_bd_wrap</text>
+        <text x="770" y="180" text-anchor="middle" fill="#34d399" font-size="10.8" font-weight="700">PROJECT=stage1_mems:</text>
+        <text x="770" y="196" text-anchor="middle" fill="#cbd5e1" font-size="10.2" font-family="monospace">stage1_bd_wrap</text>
+        <text x="770" y="224" text-anchor="middle" fill="#93a4be" font-size="9.8">Drop-in Stage 2/3 here!</text>
+
+        <!-- Connections -->
+        <line x1="216" y1="111" x2="272" y2="80" stroke="#38bdf8" stroke-width="2" marker-end="url(#vB)"/>
+        <line x1="420" y1="68" x2="672" y2="68" stroke="#38bdf8" stroke-width="2" marker-end="url(#vB)"/>
+        <path d="M 420 96 L 444 96 L 444 160 L 462 160" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#vB)"/>
+
+        <line x1="466" y1="172" x2="424" y2="172" stroke="#34d399" stroke-width="2" marker-end="url(#vG)"/>
+        <line x1="276" y1="157" x2="220" y2="157" stroke="#34d399" stroke-width="2" marker-end="url(#vG)"/>
+
+        <!-- AXI-Stream between DMA and Slot -->
+        <line x1="636" y1="176" x2="672" y2="176" stroke="#fbbf24" stroke-width="2" marker-end="url(#vA)"/>
+        <line x1="676" y1="214" x2="640" y2="214" stroke="#34d399" stroke-width="2" marker-end="url(#vG)"/>
+        <text x="656" y="168" text-anchor="middle" fill="#fbbf24" font-size="9" font-family="monospace">MM2S</text>
+        <text x="656" y="230" text-anchor="middle" fill="#34d399" font-size="9" font-family="monospace">S2MM</text>
+
+        <!-- Clock / IRQ lines -->
+        <line x1="216" y1="203" x2="272" y2="245" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#vA)"/>
+        <line x1="276" y1="278" x2="220" y2="249" stroke="#f87171" stroke-width="1.5" stroke-dasharray="4 3"/>
+      </svg>
+      <div class="cap">Complete ZUBoard 1CG hardware shell built automatically by <code>hw/scripts/create_bd.tcl</code>. Deterministic addresses (<code>0x8000_0000</code> DMA, <code>0x8001_0000</code> DSP Slot) stay synchronized with firmware headers.</div>
+    </div>
+
+    <h3>Running the Full Bitstream &amp; <code>.xsa</code> Build</h3>
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Generate BD, synthesize, route, verify timing, export .xsa (~4m 30s)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>source /tools/Xilinx/Vivado/2024.2/settings64.sh
+cd /gemini/zub1cg-dsp-lab
+
+<span class="c-dim"># Option A: Just generate &amp; inspect the Vivado block design (fast, ~20 sec)</span>
+make bd PROJECT=stage1_mems
+
+<span class="c-dim"># Option B: Full batch build -> synth -> impl -> bitstream -> timing check -> .xsa</span>
+make bit PROJECT=stage1_mems JOBS=8
+
+<span class="c-dim"># (Optional) Open the generated project in Vivado GUI to inspect schematic/floorplan:</span>
+vivado hw/build/zub1cg_stage1_mems/zub1cg_stage1_mems.xpr &amp;</pre>
+    </div>
+
+    <div class="callout danger">
+      <strong>Vivado Gotcha Prevented in <code>create_bd.tcl</code> (DRC INBB-3):</strong> When instantiating a SystemVerilog module reference (<code>dsp_slot_0</code>) inside a Vivado Block Design, default Out-of-Context (OOC) checkpoint synthesis can silently turn your module into an unresolved black box during <code>opt_design</code>! We prevent this by forcing global BD synthesis:
+      <code>set_property synth_checkpoint_mode None [get_files $bd_file]</code>.
+    </div>
+
+    <h3>Reading Real Vivado Resource Utilization &amp; Timing Closure Reports</h3>
+    <p><code>build_bit.tcl</code> automatically aborts if Worst Negative Slack (<code>WNS</code>) is below <code>0.0 ns</code> and writes full reports to <code>hw/build/zub1cg_*_utilization.rpt</code> and <code>*_timing_summary.rpt</code>:</p>
+    <div class="fig">
+      <img src="fpga_vivado_utilization_timing.png" alt="Real Vivado 2024.2 resource utilization and static timing closure for Stage 0 and Stage 1 v4" />
+      <div class="cap">Real routed metrics from <code>xczu1cg-sbva484-1-e</code>: Stage 1 v4 uses 30.8% LUTs, 16.2% FFs, and 53/216 DSP48E2 (24.5%) while closing 100 MHz timing with <strong>+1.563 ns positive slack</strong> and 0 failing endpoints across 40,743 paths!</div>
+    </div>
+  </section>
+
+  <!-- PHASE 6: VITIS 2024.2 FIRMWARE -->
+  <section id="vitis">
+    <h2><span class="badge purple">Phase 6</span> Vitis 2024.2 Bare-Metal Firmware &amp; Dual-Core LPDDR4 Map</h2>
+    <p>Once <code>hw/build/zub1cg_stage1_mems.xsa</code> is exported, build both bare-metal ARM applications in one scripted Python command using Vitis Unified IDE 2024.2's CLI API:</p>
+
+    <div class="code-box">
+      <div class="code-hdr"><span>bash · Scripted Vitis 2024.2 Platform + A53 + R5F build (~1m 50s)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
+<pre>source /tools/Xilinx/Vitis/2024.2/settings64.sh
+cd /gemini/zub1cg-dsp-lab
+make sw PROJECT=stage1_mems
+
+<span class="c-dim"># Outputs:</span>
+<span class="c-dim">#   sw/build/ws_stage1_mems/a53_net_bridge/build/a53_net_bridge.elf</span>
+<span class="c-dim">#   sw/build/ws_stage1_mems/r5f_realtime/build/r5f_realtime.elf</span></pre>
+    </div>
+
+    <h3>What <code>sw/build_vitis.py</code> Automates (Two ZUBoard 1CG Bring-Up Fixes!)</h3>
+    <ol>
+      <li><strong>Disjoint Dual-Core LPDDR4 Partitioning (Bug #01 Fix):</strong> Default Vitis linker scripts map both Cortex-A53 and Cortex-R5F onto overlapping DRAM addresses, causing instant crashes when both cores boot! <code>build_vitis.py</code> automatically patches both <code>lscript.ld</code> files so A53 and R5F have strictly disjoint memory regions (<a href="bugs/bug01_a53_r5f_ddr_collision.html" style="color:var(--blue)">Bug #01 Postmortem</a>).</li>
+      <li><strong>Microchip KSZ9131RNX GbE PHY Patch (Bug #02 Fix):</strong> Xilinx's stock <code>lwip220</code> BSP omits Micrel/Microchip OUI <code>0x0022</code> and leaves the RGMII TXC 2 ns DLL bypassed! <code>build_vitis.py</code> patches <code>xemacpsif_physpeed.c</code> to clear bit 12 in MMD2 registers <code>0x4C</code> &amp; <code>0x4D</code> and autonegotiate 1000 Mbps (<a href="bugs/bug02_ksz9131_rgmii_txc_dll.html" style="color:var(--blue)">Bug #02 Postmortem</a>).</li>
+      <li><strong>DMA Cache Coherency:</strong> In <code>sw/a53_net_bridge/src/main.c</code>, <code>dma_rx_buf</code> is 64-byte cache-line aligned (<code>__attribute__((aligned(64)))</code>) and wrapped with <code>Xil_DCacheInvalidateRange()</code> both before starting S2MM and after DMA completes, preventing stale L1/L2 cache lines from corrupting telemetry frames.</li>
+    </ol>
+
+    <div class="fig fig-diagram" data-title="1 GB LPDDR4 Memory Partitioning & AXI-DMA Cache Coherency (A53 vs R5F)">
+      <svg viewBox="0 0 860 205" xmlns="http://www.w3.org/2000/svg">
+        <rect x="0" y="0" width="860" height="205" rx="10" fill="#090d14"/>
+        <text x="430" y="28" text-anchor="middle" fill="#fff" font-size="13.5" font-weight="800">Avnet ZUBoard 1CG — 1 GB LPDDR4 Physical Address Map (Zero Overlap)</text>
+
+        <!-- Memory bar -->
+        <rect x="30" y="54" width="590" height="62" rx="8" fill="#102924" stroke="#34d399" stroke-width="2"/>
+        <text x="325" y="79" text-anchor="middle" fill="#34d399" font-size="13" font-weight="800">Cortex-A53 #0 (a53_net_bridge.elf + lwIP + DMA Buffer)</text>
+        <text x="325" y="100" text-anchor="middle" fill="#a7f3d0" font-size="11.2" font-family="monospace">0x0000_0000 &rarr; 0x2FFF_FFFF  (768 MB)</text>
+
+        <rect x="626" y="54" width="204" height="62" rx="8" fill="#1c1438" stroke="#a78bfa" stroke-width="2"/>
+        <text x="728" y="79" text-anchor="middle" fill="#a78bfa" font-size="12.5" font-weight="800">Cortex-R5F #0</text>
+        <text x="728" y="100" text-anchor="middle" fill="#ddd6fe" font-size="10.8" font-family="monospace">0x3000_0000 (255 MB)</text>
+
+        <!-- DMA buffer callout -->
+        <rect x="44" y="134" width="380" height="52" rx="8" fill="#131c2e" stroke="#38bdf8" stroke-width="1.4"/>
+        <text x="234" y="155" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="700">AXI-DMA S2MM RX Buffer (aligned(64))</text>
+        <text x="234" y="174" text-anchor="middle" fill="#cbd5e1" font-size="10.5" font-family="monospace">Xil_DCacheInvalidateRange() before &amp; after DMA</text>
+
+        <!-- PL Regs callout -->
+        <rect x="444" y="134" width="386" height="52" rx="8" fill="#1d1810" stroke="#fbbf24" stroke-width="1.4"/>
+        <text x="637" y="155" text-anchor="middle" fill="#fbbf24" font-size="11.5" font-weight="700">Shared PL AXI-Lite Window (Uncached Device Memory)</text>
+        <text x="637" y="174" text-anchor="middle" fill="#fef3c7" font-size="10.5" font-family="monospace">DMA: 0x8000_0000 (64K)  |  DSP Slot: 0x8001_0000 (4K)</text>
+      </svg>
+      <div class="cap">Strict memory isolation between Cortex-A53 and Cortex-R5F eliminates silent stack/heap corruption during simultaneous lwIP networking and 1 kHz real-time supervision.</div>
+    </div>
+  </section>
+
+  <!-- PHASE 7: LIVE VALIDATION & BUILDING YOUR OWN NEW FPGA SIM -->
+  <section id="newslot">
+    <h2><span class="badge">Phase 7</span> Live Silicon Validation &amp; Building Your Own Custom FPGA Sim</h2>
+    <p>Once <code>make bit</code> and <code>make sw</code> succeed, hook up the ZUBoard 1CG and run <code>make boot</code> (see the <a href="fpga_run_and_flash_guide.html" style="color:var(--blue)">Run &amp; Flash Operator Guide</a> for full cable/switch steps). Here is the hardware hookup and the live silicon payoff proving bit-exact agreement with float64:</p>
+
+    <div class="fig">
+      <img src="zub1cg_board_annotated.png" alt="Avnet ZUBoard 1CG annotated hardware setup map" />
+      <div class="cap">Physical Avnet ZUBoard 1CG hookup for <code>make boot</code> and Gigabit Ethernet telemetry streaming.</div>
+    </div>
+
+    <div class="grid2">
+      <div class="fig" style="margin:0">
+        <img src="hw_fpga_vs_float_error_v2.png" alt="Live XCZU1CG silicon step response vs Float64 golden model" />
+        <div class="cap">Live silicon vs. Python float64 golden model: <strong>0.05&ndash;0.10%</strong> scale-factor accuracy across Q=100k, Q=1M, and Q=5M presets.</div>
+      </div>
+      <div class="fig" style="margin:0">
+        <img src="hw_adev_30s_v2.png" alt="Live 30 second ADEV floor on ZUBoard 1CG" />
+        <div class="cap">30 s live XCZU1CG Allan Deviation confirming <strong>0.027 °/hr</strong> fixed-point quantization floor.</div>
+      </div>
+    </div>
+
+    <h3>6-Step Recipe: Plug Your Own Brand-New FPGA Sim Into This Shell</h3>
+    <p>Want to build a completely new simulation (e.g., Stage 2 FMCW Radar 2D FFT, RF DDC, or a custom motor/plant HIL)? You do <strong>not</strong> need to touch the Zynq PS, LPDDR4, AXI-DMA, lwIP Ethernet, or JTAG boot scripts:</p>
+    <ol class="recipe">
+      <li><strong>Prototype &amp; Quantize in Python (<code>model/</code>):</strong> Write your float64 golden model and a fixed-point bit-width script that outputs expected reference vectors and LSB scaling factors.</li>
+      <li><strong>Write Your SystemVerilog Core (<code>rtl/&lt;my_sim&gt;/</code>):</strong> Reuse <code>rtl/common/</code> primitives (<code>axil_regfile.sv</code>, <code>sv_nco_cordic.sv</code>, <code>sv_lockin.sv</code>, <code>sv_pi_ctrl.sv</code>) and expose a standard 32-bit AXI4-Lite slave + 32-bit AXI4-Stream master/slave with <code>TLAST</code> burst framing.</li>
+      <li><strong>Add a Thin Verilog-2001 Wrapper (<code>&lt;my_sim&gt;_bd_wrap.v</code>):</strong> Match the exact port names of <code>stage1_bd_wrap.v</code> (<code>aclk</code>, <code>aresetn</code>, <code>s_axi_*</code>, <code>s_axis_*</code>, <code>m_axis_*</code>) with a unique <code>VERSION_ID</code> register (e.g., <code>32'h5A55_0201</code>).</li>
+      <li><strong>Verify in Verilator + cocotb (<code>sim/test_&lt;my_sim&gt;.py</code>):</strong> Add a <code>make lint</code> entry and a <code>make sim-&lt;my_sim&gt;</code> target; assert cycle-accurate agreement against your Python golden model under random <code>m_axis_tready</code> stalls.</li>
+      <li><strong>Register a New <code>PROJECT=</code> Branch in <code>hw/scripts/create_bd.tcl</code>:</strong> Add an <code>elseif {$project_sel eq "stage2_radar"}</code> block listing your RTL files and wrapper module name—then run <code>make bit PROJECT=stage2_radar</code> and <code>make sw PROJECT=stage2_radar</code>!</li>
+      <li><strong>Flash &amp; Stream (<code>make boot</code> + <code>host/</code>):</strong> Boot over JTAG and connect via <code>ZUBoardClient("192.168.1.10", 5000)</code> using the exact same UDP <code>reg_read</code>, <code>reg_write</code>, and <code>DMA_CAP</code> protocol!</li>
+    </ol>
+
+    <div class="callout good" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+      <div><strong>Ready to flash your bitstream and run live hardware experiments?</strong> Jump to the step-by-step Operator Runbook for JTAG flashing, UART checks, and live benchmark commands.</div>
+      <a class="companion" href="fpga_run_and_flash_guide.html">Open Run &amp; Flash Operator Guide &rarr;</a>
+    </div>
+  </section>
+</div>
+
+<script src="diagram_zoom.js"></script>
+<script>
+function copyCode(btn) {
+  const pre = btn.closest('.code-box').querySelector('pre');
+  navigator.clipboard.writeText(pre.innerText).then(() => {
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
+  });
+}
+
+function updateCalc() {
+  const clkMhz = Math.max(10, parseFloat(document.getElementById('cClk').value) || 100);
+  const div    = Math.max(1, parseInt(document.getElementById('cDiv').value, 10) || 100);
+  const ncoB   = parseInt(document.getElementById('cNco').value, 10) || 40;
+
+  const fsHz   = (clkMhz * 1e6) / div;
+  const dtUs   = 1e6 / fsHz;
+  const turbo  = fsHz / 1e6;
+  // NCO ticks once per HIL physics step (1 MHz nominal dt)
+  const ncoResHz = 1e6 / Math.pow(2, ncoB);
+  const tempResC = ncoResHz / 0.33; // Silicon DRG TCF = -0.33 Hz/C
+
+  document.getElementById('oFs').textContent = fsHz >= 1e6 ? (fsHz / 1e6).toFixed(2) + ' MHz' : (fsHz / 1e3).toFixed(1) + ' kHz';
+  document.getElementById('oDt').textContent = 'Δt = ' + dtUs.toFixed(2) + ' µs';
+  document.getElementById('oTurbo').textContent = turbo.toFixed(2) + '× RT';
+  document.getElementById('oCyc').textContent = div + ' clks/step';
+
+  if (ncoResHz >= 1e-3) {
+    document.getElementById('oNco').textContent = (ncoResHz * 1e3).toFixed(2) + ' mHz';
+  } else if (ncoResHz >= 1e-6) {
+    document.getElementById('oNco').textContent = (ncoResHz * 1e6).toFixed(2) + ' µHz';
+  } else {
+    document.getElementById('oNco').textContent = (ncoResHz * 1e9).toFixed(2) + ' nHz';
+  }
+
+  if (tempResC >= 1e-3) {
+    document.getElementById('oTemp').textContent = (tempResC * 1e3).toFixed(2) + ' m°C';
+  } else if (tempResC >= 1e-6) {
+    document.getElementById('oTemp').textContent = (tempResC * 1e6).toFixed(2) + ' µ°C';
+  } else {
+    document.getElementById('oTemp').textContent = (tempResC * 1e9).toFixed(2) + ' n°C';
+  }
+}
+updateCalc();
+</script>
+</body>
+</html>

@@ -186,6 +186,8 @@ def main() -> None:
     crop_panel("adev_presets_comparison.png",  (0.02, 0.04, 0.98, 0.96), "adev_compare.png")
     crop_panel("hw_adev_30s_v2.png",           (0.02, 0.04, 0.98, 0.96), "fpga_v2.png")
     crop_panel("advanced_softening_duffing.png", (0.01, 0.49, 0.50, 0.97), "advanced_phys.png")
+    crop_panel("zub1cg_board_annotated.png",   (0.14, 0.14, 0.86, 0.88), "fpga_run_flash.png")
+    crop_panel("fpga_vivado_utilization_timing.png", (0.01, 0.10, 0.52, 0.98), "fpga_build_guide.png")
 
     # 2. Render crisp matching dark-mode figures for the 5 pure interactive HTML studies
     make_cvg_crash_thumb()
