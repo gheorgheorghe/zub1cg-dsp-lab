@@ -42,6 +42,19 @@
   video {
     display: block; width: 100%; aspect-ratio: 16 / 9; background: #070a10;
   }
+  video::cue {
+    background: rgba(7, 10, 16, 0.82);
+    color: #f8fafc;
+    font-size: 1.05em;
+    line-height: 1.35;
+  }
+  .cc-bar {
+    min-height: 54px; display: flex; align-items: center; justify-content: center; text-align: center;
+    padding: 9px 18px; background: #090d14; border-top: 1px solid #1e293b;
+    color: #f1f5f9; font-size: 15.2px; font-weight: 500; line-height: 1.4;
+  }
+  .cc-bar.hidden { display: none; }
+  .cc-bar .cc-muted { color: #64748b; font-size: 13px; font-style: italic; }
   .vid-bar {
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
     padding: 11px 16px; background: var(--card); border-top: 1px solid var(--border);
@@ -101,13 +114,17 @@
   <div class="theater">
     <video id="gyroVid" controls preload="metadata" playsinline poster="thumbs/gyro_land_video.png">
       <source src="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" type="video/mp4" />
+      <track id="ccTrack" kind="subtitles" src="gyro_land_subtitles.vtt" srclang="en" label="English" default />
       Your browser does not support HTML5 video. You can <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" style="color:#38bdf8;">download the 1080p MP4 directly</a>.
     </video>
+    <div id="ccBar" class="cc-bar"><span class="cc-muted">English Subtitles (233 cues) &mdash; press Play to start captions</span></div>
     <div class="vid-bar">
-      <span><strong>1920&times;1080 @ 30 fps</strong> &middot; H.264 High + 48 kHz Stereo AAC &middot; Streamed via GitHub Releases CDN (<code>84.1 MB</code>)</span>
+      <span><strong>1920&times;1080 @ 30 fps</strong> &middot; H.264 High + Stereo AAC + English CC &middot; GitHub Releases CDN (<code>84.1 MB</code>)</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn green" id="ccToggleBtn" onclick="toggleCaptions()" style="cursor:pointer;">CC: ON</button>
+        <a class="btn" href="gyro_land_subtitles.vtt" download>Download .VTT</a>
         <a class="btn green" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" download>Download 1080p MP4</a>
-        <a class="btn" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" target="_blank" rel="noopener">View Python Render Code</a>
+        <a class="btn" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" target="_blank" rel="noopener">Render Code</a>
       </div>
     </div>
   </div>
@@ -209,11 +226,62 @@
 <script>
 const vid = document.getElementById('gyroVid');
 const rows = Array.from(document.querySelectorAll('#chapterList .ch-row'));
+const ccBar = document.getElementById('ccBar');
+const ccBtn = document.getElementById('ccToggleBtn');
+let ccEnabled = true;
+let vttCues = [];
+
+function parseVttTime(ts) {
+  const p = ts.trim().split(':');
+  return parseFloat(p[0]) * 3600 + parseFloat(p[1]) * 60 + parseFloat(p[2]);
+}
+
+fetch('gyro_land_subtitles.vtt')
+  .then(r => r.text())
+  .then(txt => {
+    const blocks = txt.replace(/\r/g, '').split('\n\n');
+    for (const blk of blocks) {
+      const lines = blk.trim().split('\n');
+      const tsIdx = lines.findIndex(l => l.includes('-->'));
+      if (tsIdx >= 0) {
+        const [a, b] = lines[tsIdx].split('-->');
+        vttCues.push({
+          start: parseVttTime(a),
+          end: parseVttTime(b),
+          text: lines.slice(tsIdx + 1).join(' '),
+        });
+      }
+    }
+  })
+  .catch(() => {});
+
+function toggleCaptions() {
+  ccEnabled = !ccEnabled;
+  ccBar.classList.toggle('hidden', !ccEnabled);
+  ccBtn.textContent = ccEnabled ? 'CC: ON' : 'CC: OFF';
+  ccBtn.classList.toggle('green', ccEnabled);
+  if (vid.textTracks && vid.textTracks.length > 0) {
+    vid.textTracks[0].mode = ccEnabled ? 'showing' : 'hidden';
+  }
+}
+
+function updateCaption(cur) {
+  if (!ccEnabled || vttCues.length === 0) return;
+  let match = '';
+  for (let i = 0; i < vttCues.length; i++) {
+    const c = vttCues[i];
+    if (cur >= c.start && cur <= c.end) { match = c.text; break; }
+  }
+  ccBar.innerHTML = match
+    ? match.replace(/</g, '&lt;')
+    : '<span class="cc-muted">&hellip;</span>';
+}
 
 function seekTo(sec) {
   vid.currentTime = sec;
   vid.play().catch(() => {});
   highlightChapter(sec);
+  updateCaption(sec);
 }
 
 function highlightChapter(cur) {
@@ -224,7 +292,10 @@ function highlightChapter(cur) {
   rows.forEach((r, i) => r.classList.toggle('active', i === activeIdx));
 }
 
-vid.addEventListener('timeupdate', () => highlightChapter(vid.currentTime));
+vid.addEventListener('timeupdate', () => {
+  highlightChapter(vid.currentTime);
+  updateCaption(vid.currentTime);
+});
 </script>
 </body>
 </html>
