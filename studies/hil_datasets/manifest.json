@@ -1,0 +1,78 @@
+{
+  "fpga_version": "0x5A550104",
+  "turbo_div": 58,
+  "datasets": {
+    "walk": {
+      "fs_hz": 100.0,
+      "samples": 3000,
+      "tiers": {
+        "consumer_mems": {
+          "csv": "walk_consumer_mems.csv",
+          "rms_err_dps": 3.04749,
+          "wall_s": 56.24,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "walk_tactical_uncal_130.csv",
+          "rms_err_dps": 2.18382,
+          "wall_s": 56.14,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "walk_stage1_v4_selfcal.csv",
+          "rms_err_dps": 2.23402,
+          "wall_s": 52.71,
+          "slew_hold_pct": 0.0
+        }
+      }
+    },
+    "st_vib": {
+      "fs_hz": 1000.0,
+      "samples": 2000,
+      "tiers": {
+        "consumer_mems": {
+          "csv": "st_vib_consumer_mems.csv",
+          "rms_err_dps": 2.10767,
+          "wall_s": 4.02,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "st_vib_tactical_uncal_130.csv",
+          "rms_err_dps": 0.18954,
+          "wall_s": 3.99,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "st_vib_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.22915,
+          "wall_s": 4.02,
+          "slew_hold_pct": 0.0
+        }
+      }
+    },
+    "st_quiet": {
+      "fs_hz": 1000.0,
+      "samples": 2000,
+      "tiers": {
+        "consumer_mems": {
+          "csv": "st_quiet_consumer_mems.csv",
+          "rms_err_dps": 2.11448,
+          "wall_s": 3.94,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "st_quiet_tactical_uncal_130.csv",
+          "rms_err_dps": 0.18494,
+          "wall_s": 3.99,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "st_quiet_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.22536,
+          "wall_s": 3.96,
+          "slew_hold_pct": 0.0
+        }
+      }
+    }
+  }
+}
