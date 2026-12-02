@@ -4,25 +4,26 @@
   "datasets": {
     "walk": {
       "fs_hz": 100.0,
-      "samples": 3000,
+      "samples": 4500,
+      "source": "calibrated_drg_model",
       "tiers": {
         "consumer_mems": {
           "csv": "walk_consumer_mems.csv",
-          "rms_err_dps": 3.04749,
-          "wall_s": 56.24,
+          "rms_err_dps": 1.20763,
+          "wall_s": 0.36,
           "slew_hold_pct": 0.0
         },
         "tactical_uncal_130": {
           "csv": "walk_tactical_uncal_130.csv",
-          "rms_err_dps": 2.18382,
-          "wall_s": 56.14,
+          "rms_err_dps": 0.89604,
+          "wall_s": 0.35,
           "slew_hold_pct": 0.0
         },
         "stage1_v4_selfcal": {
           "csv": "walk_stage1_v4_selfcal.csv",
-          "rms_err_dps": 2.23402,
-          "wall_s": 52.71,
-          "slew_hold_pct": 0.0
+          "rms_err_dps": 0.09897,
+          "wall_s": 0.37,
+          "slew_hold_pct": 1.18
         }
       }
     },
@@ -48,7 +49,8 @@
           "wall_s": 4.02,
           "slew_hold_pct": 0.0
         }
-      }
+      },
+      "source": "live_xczu1cg"
     },
     "st_quiet": {
       "fs_hz": 1000.0,
@@ -71,6 +73,32 @@
           "rms_err_dps": 0.22536,
           "wall_s": 3.96,
           "slew_hold_pct": 0.0
+        }
+      },
+      "source": "live_xczu1cg"
+    },
+    "auto": {
+      "fs_hz": 100.0,
+      "samples": 6000,
+      "source": "calibrated_drg_model",
+      "tiers": {
+        "consumer_mems": {
+          "csv": "auto_consumer_mems.csv",
+          "rms_err_dps": 0.70654,
+          "wall_s": 0.47,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "auto_tactical_uncal_130.csv",
+          "rms_err_dps": 0.18532,
+          "wall_s": 0.48,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "auto_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.02565,
+          "wall_s": 0.51,
+          "slew_hold_pct": 0.4
         }
       }
     }

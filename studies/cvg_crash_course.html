@@ -77,7 +77,7 @@
   }
   .sigcard .name { font-size: 17px; font-weight: 800; font-family: "SFMono-Regular", Menlo, Consolas, monospace; margin-bottom: 4px; }
   .sigcard .role { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 6px; }
-  .sigcard p { margin: 0; font-size: 14px; color: #d5e0f2; }
+  .sigcard p { margin: 0; font-size: 14px; color: #364152; }
   .sigcard .target {
     margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border);
     font-size: 12.5px; color: var(--muted);
@@ -92,7 +92,7 @@
   .acard { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
   .acard .slope { font-size: 12px; font-weight: 800; font-family: monospace; margin-bottom: 4px; }
   .acard h3 { margin: 0 0 6px; font-size: 15.5px; color: #161B22; }
-  .acard p { margin: 0; font-size: 13.5px; color: #cdd9ec; }
+  .acard p { margin: 0; font-size: 13.5px; color: #364152; }
 </style>
 </head>
 <body>
@@ -235,23 +235,23 @@
 
         <!-- Left Inputs -->
         <rect x="16" y="122" width="168" height="82" rx="10" fill="#F2F0EA" stroke="#1E4D8C" stroke-width="1.6"/>
-        <text x="100" y="150" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Drive Force u_x(t)</text>
+        <text x="100" y="150" fill="#161B22" font-size="13.5" font-weight="700" text-anchor="middle">Drive Force u_x(t)</text>
         <text x="100" y="170" fill="#1E4D8C" font-size="11.5" text-anchor="middle">AGCAdj &middot; cos(&phi;)</text>
         <text x="100" y="188" fill="#5C6778" font-size="11" text-anchor="middle">+ Brownian F_th,x</text>
 
         <rect x="16" y="268" width="168" height="82" rx="10" fill="#F2F0EA" stroke="#157F5B" stroke-width="1.6"/>
-        <text x="100" y="296" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Sense Force u_y(t)</text>
+        <text x="100" y="296" fill="#161B22" font-size="13.5" font-weight="700" text-anchor="middle">Sense Force u_y(t)</text>
         <text x="100" y="316" fill="#0F5132" font-size="11.5" text-anchor="middle">FTR&middot;cos(&phi;) + CLQ&middot;sin(&phi;)</text>
         <text x="100" y="334" fill="#5C6778" font-size="11" text-anchor="middle">+ Brownian F_th,y</text>
 
         <!-- Drive & Sense Modes -->
         <rect x="216" y="118" width="236" height="92" rx="11" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="2"/>
-        <text x="334" y="144" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle">Drive Mode X (0° / 90°)</text>
+        <text x="334" y="144" fill="#161B22" font-size="14" font-weight="700" text-anchor="middle">Drive Mode X (0° / 90°)</text>
         <text x="334" y="166" fill="#1E4D8C" font-size="12.5" text-anchor="middle">x'' + (&omega;_x/Q_x)x' + &omega;_x&sup2;x = u_x</text>
         <text x="334" y="189" fill="#5C6778" font-size="11.5" text-anchor="middle">High-Q Breathing Standing Wave</text>
 
         <rect x="216" y="264" width="236" height="92" rx="11" fill="#ECFDF5" stroke="#157F5B" stroke-width="2"/>
-        <text x="334" y="290" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle">Sense Mode Y (45° / 135°)</text>
+        <text x="334" y="290" fill="#161B22" font-size="14" font-weight="700" text-anchor="middle">Sense Mode Y (45° / 135°)</text>
         <text x="334" y="312" fill="#0F5132" font-size="12.5" text-anchor="middle">y'' + (&omega;_y/Q_y)y' + &omega;_y&sup2;y = u_y</text>
         <text x="334" y="335" fill="#5C6778" font-size="11.5" text-anchor="middle">Coriolis-Coupled Orthogonal Mode</text>
 
@@ -272,11 +272,11 @@
 
         <!-- Pickoff ADCs -->
         <rect x="812" y="132" width="152" height="72" rx="10" fill="#F2F0EA" stroke="#1E4D8C" stroke-width="1.6"/>
-        <text x="888" y="161" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Drive Pickoff x(t)</text>
+        <text x="888" y="161" fill="#161B22" font-size="13" font-weight="700" text-anchor="middle">Drive Pickoff x(t)</text>
         <text x="888" y="182" fill="#5C6778" font-size="11.5" text-anchor="middle">To Lock-In Demod</text>
 
         <rect x="812" y="268" width="152" height="72" rx="10" fill="#F2F0EA" stroke="#157F5B" stroke-width="1.6"/>
-        <text x="888" y="297" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Sense Pickoff y(t)</text>
+        <text x="888" y="297" fill="#161B22" font-size="13" font-weight="700" text-anchor="middle">Sense Pickoff y(t)</text>
         <text x="888" y="318" fill="#5C6778" font-size="11.5" text-anchor="middle">To Lock-In Demod</text>
 
         <!-- Clean Arrows -->
@@ -317,12 +317,12 @@
 
         <!-- Dual Lock-In Demodulators -->
         <rect x="168" y="56" width="160" height="96" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="1.8"/>
-        <text x="248" y="84" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Drive Lock-In</text>
+        <text x="248" y="84" fill="#161B22" font-size="13.5" font-weight="700" text-anchor="middle">Drive Lock-In</text>
         <text x="248" y="106" fill="#1E4D8C" font-size="11.5" text-anchor="middle">&times; cos(&phi;), sin(&phi;) + LPF</text>
         <text x="248" y="132" fill="#1E4D8C" font-size="13" font-weight="700" text-anchor="middle">&rarr; DX, DY</text>
 
         <rect x="168" y="216" width="160" height="96" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.8"/>
-        <text x="248" y="244" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Sense Lock-In</text>
+        <text x="248" y="244" fill="#161B22" font-size="13.5" font-weight="700" text-anchor="middle">Sense Lock-In</text>
         <text x="248" y="266" fill="#0F5132" font-size="11.5" text-anchor="middle">&times; cos(&phi;), sin(&phi;) + LPF</text>
         <text x="248" y="292" fill="#157F5B" font-size="13" font-weight="700" text-anchor="middle">&rarr; SX, SY</text>
 
@@ -350,23 +350,23 @@
 
         <!-- Carrier Re-Modulators -->
         <rect x="632" y="106" width="154" height="76" rx="10" fill="#F2F0EA" stroke="#B45309" stroke-width="1.6"/>
-        <text x="709" y="135" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Drive Re-Mod</text>
+        <text x="709" y="135" fill="#161B22" font-size="13" font-weight="700" text-anchor="middle">Drive Re-Mod</text>
         <text x="709" y="158" fill="#92400E" font-size="12" text-anchor="middle">u_x = AGC&middot;cos(&phi;)</text>
 
         <rect x="632" y="218" width="154" height="86" rx="10" fill="#F2F0EA" stroke="#157F5B" stroke-width="1.6"/>
-        <text x="709" y="246" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Sense Re-Mod</text>
+        <text x="709" y="246" fill="#161B22" font-size="13" font-weight="700" text-anchor="middle">Sense Re-Mod</text>
         <text x="709" y="268" fill="#0F5132" font-size="11.5" text-anchor="middle">u_y = FTR&middot;cos(&phi;)</text>
         <text x="709" y="287" fill="#991B1B" font-size="11.5" text-anchor="middle">+ CLQ&middot;sin(&phi;)</text>
 
         <!-- Outputs -->
         <rect x="818" y="64" width="146" height="94" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="1.6"/>
         <text x="891" y="96" fill="#1E4D8C" font-size="13" font-weight="700" text-anchor="middle">Back to Plant</text>
-        <text x="891" y="119" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">u_x, u_y</text>
+        <text x="891" y="119" fill="#161B22" font-size="13" font-weight="700" text-anchor="middle">u_x, u_y</text>
         <text x="891" y="140" fill="#5C6778" font-size="11.5" text-anchor="middle">Drive &amp; Sense</text>
 
         <rect x="818" y="200" width="146" height="126" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="2"/>
         <text x="891" y="230" fill="#157F5B" font-size="13.5" font-weight="700" text-anchor="middle">Gyro Output</text>
-        <text x="891" y="254" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">&Omega;_FF, &Theta;_FF</text>
+        <text x="891" y="254" fill="#161B22" font-size="13" font-weight="700" text-anchor="middle">&Omega;_FF, &Theta;_FF</text>
         <text x="891" y="278" fill="#364152" font-size="11.2" text-anchor="middle">FTRAdj &minus; 2 dSX/dt</text>
         <text x="891" y="300" fill="#5B3470" font-size="11.2" text-anchor="middle">+ T_est (PLLAdj)</text>
 

@@ -215,7 +215,7 @@
         <!-- Tier 1 -->
         <rect x="18" y="34" width="184" height="150" rx="11" fill="#FFFFFF" stroke="#157F5B" stroke-width="1.8"/>
         <text x="110" y="58" text-anchor="middle" fill="#157F5B" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 1 · ~3 SEC</text>
-        <text x="110" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">Python Golden Model</text>
+        <text x="110" y="80" text-anchor="middle" fill="#161B22" font-size="14" font-weight="800">Python Golden Model</text>
         <text x="110" y="102" text-anchor="middle" fill="#5C6778" font-size="11.5">Float64 ODE &amp; fixed-point</text>
         <text x="110" y="118" text-anchor="middle" fill="#5C6778" font-size="11.5">bit-width study (Q4.44)</text>
         <rect x="34" y="136" width="152" height="34" rx="7" fill="#FFFFFF" stroke="#B8CCE4"/>
@@ -226,7 +226,7 @@
         <!-- Tier 2 -->
         <rect x="234" y="34" width="184" height="150" rx="11" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="1.8"/>
         <text x="326" y="58" text-anchor="middle" fill="#1E4D8C" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 2 · ~18 SEC</text>
-        <text x="326" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">RTL Sim (Verilator)</text>
+        <text x="326" y="80" text-anchor="middle" fill="#161B22" font-size="14" font-weight="800">RTL Sim (Verilator)</text>
         <text x="326" y="102" text-anchor="middle" fill="#5C6778" font-size="11.5">Cycle-accurate SV RTL +</text>
         <text x="326" y="118" text-anchor="middle" fill="#5C6778" font-size="11.5">cocotb AXI4-Lite / Stream</text>
         <rect x="250" y="136" width="152" height="34" rx="7" fill="#FFFFFF" stroke="#B8CCE4"/>
@@ -237,7 +237,7 @@
         <!-- Tier 3 -->
         <rect x="450" y="34" width="184" height="150" rx="11" fill="#FFFFFF" stroke="#7A4B94" stroke-width="1.8"/>
         <text x="542" y="58" text-anchor="middle" fill="#7A4B94" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 3 · ~5 SEC</text>
-        <text x="542" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">Host --mock Mode</text>
+        <text x="542" y="80" text-anchor="middle" fill="#161B22" font-size="14" font-weight="800">Host --mock Mode</text>
         <text x="542" y="102" text-anchor="middle" fill="#5C6778" font-size="11.5">Offline UDP client, plots,</text>
         <text x="542" y="118" text-anchor="middle" fill="#5C6778" font-size="11.5">dashboard &amp; demo suites</text>
         <rect x="466" y="136" width="152" height="34" rx="7" fill="#FFFFFF" stroke="#B8CCE4"/>
@@ -248,7 +248,7 @@
         <!-- Tier 4 -->
         <rect x="666" y="24" width="176" height="170" rx="11" fill="#ECFDF5" stroke="#157F5B" stroke-width="2.2"/>
         <text x="754" y="48" text-anchor="middle" fill="#B45309" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 4 · REAL SILICON</text>
-        <text x="754" y="70" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">ZUBoard 1CG HIL</text>
+        <text x="754" y="70" text-anchor="middle" fill="#161B22" font-size="14" font-weight="800">ZUBoard 1CG HIL</text>
         <text x="754" y="92" text-anchor="middle" fill="#0F5132" font-size="11.3">Flash .bit + A53/R5F ELF</text>
         <text x="754" y="108" text-anchor="middle" fill="#0F5132" font-size="11.3">100 MHz PL · GbE UDP</text>
         <text x="754" y="124" text-anchor="middle" fill="#0F5132" font-size="11.3">192.168.1.10:5000</text>
@@ -428,7 +428,7 @@ make boot PROJECT=stage0</pre>
         <!-- Top row: Steps 1 -> 2 -> 3 -->
         <rect x="20" y="24" width="250" height="96" rx="10" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="1.6"/>
         <text x="34" y="46" fill="#1E4D8C" font-size="11.5" font-weight="800" font-family="monospace">STEP 1 · PS RESET &amp; INIT</text>
-        <text x="34" y="67" fill="#fff" font-size="13" font-weight="700">targets *PSU* &rarr; rst -system</text>
+        <text x="34" y="67" fill="#161B22" font-size="13" font-weight="700">targets *PSU* &rarr; rst -system</text>
         <text x="34" y="86" fill="#364152" font-size="11.5" font-family="monospace">psu_init &amp;&amp; psu_post_config</text>
         <text x="34" y="104" fill="#5C6778" font-size="11">Brings up LPDDR4, PLLs, GEM2, UART1</text>
 
@@ -436,7 +436,7 @@ make boot PROJECT=stage0</pre>
 
         <rect x="304" y="18" width="260" height="108" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="2.2"/>
         <text x="318" y="40" fill="#B45309" font-size="11.5" font-weight="800" font-family="monospace">STEP 2 · FLASH PL BITSTREAM</text>
-        <text x="318" y="61" fill="#fff" font-size="12.5" font-weight="800" font-family="monospace">fpga -file zub1cg_bd_wrapper.bit</text>
+        <text x="318" y="61" fill="#161B22" font-size="12.5" font-weight="800" font-family="monospace">fpga -file zub1cg_bd_wrapper.bit</text>
         <text x="318" y="82" fill="#92400E" font-size="11.5" font-weight="700">CRITICAL ORDERING INVARIANT:</text>
         <text x="318" y="99" fill="#92400E" font-size="11">Must program FPGA fabric BEFORE</text>
         <text x="318" y="114" fill="#92400E" font-size="11">removing PS&ndash;PL AXI isolation!</text>
@@ -445,7 +445,7 @@ make boot PROJECT=stage0</pre>
 
         <rect x="598" y="24" width="242" height="96" rx="10" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="1.6"/>
         <text x="612" y="46" fill="#1E4D8C" font-size="11.5" font-weight="800" font-family="monospace">STEP 3 · UNLOCK PS&harr;PL</text>
-        <text x="612" y="67" fill="#fff" font-size="12" font-weight="700" font-family="monospace">psu_ps_pl_isolation_removal</text>
+        <text x="612" y="67" fill="#161B22" font-size="12" font-weight="700" font-family="monospace">psu_ps_pl_isolation_removal</text>
         <text x="612" y="86" fill="#364152" font-size="12" font-family="monospace">psu_ps_pl_reset_config</text>
         <text x="612" y="104" fill="#5C6778" font-size="11">Starts 100 MHz pl_clk0 &amp; AXI buses</text>
 
@@ -455,7 +455,7 @@ make boot PROJECT=stage0</pre>
         <!-- Bottom row: Steps 4 -> 5 -> 6 -->
         <rect x="20" y="170" width="250" height="102" rx="10" fill="#EFF6FF" stroke="#7A4B94" stroke-width="1.8"/>
         <text x="34" y="192" fill="#7A4B94" font-size="11.5" font-weight="800" font-family="monospace">STEP 4 · BOOT CORTEX-R5F #0</text>
-        <text x="34" y="213" fill="#fff" font-size="12.5" font-weight="700" font-family="monospace">dow r5f_realtime.elf &rarr; con</text>
+        <text x="34" y="213" fill="#161B22" font-size="12.5" font-weight="700" font-family="monospace">dow r5f_realtime.elf &rarr; con</text>
         <text x="34" y="233" fill="#5B3470" font-size="11.2">DDR: 0x3000_0000 (255 MB)</text>
         <text x="34" y="251" fill="#5C6778" font-size="11">1 kHz deterministic CVG supervisor</text>
 
@@ -463,7 +463,7 @@ make boot PROJECT=stage0</pre>
 
         <rect x="304" y="170" width="260" height="102" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.8"/>
         <text x="318" y="192" fill="#157F5B" font-size="11.5" font-weight="800" font-family="monospace">STEP 5 · BOOT CORTEX-A53 #0</text>
-        <text x="318" y="213" fill="#fff" font-size="12.5" font-weight="700" font-family="monospace">dow a53_net_bridge.elf &rarr; con</text>
+        <text x="318" y="213" fill="#161B22" font-size="12.5" font-weight="700" font-family="monospace">dow a53_net_bridge.elf &rarr; con</text>
         <text x="318" y="233" fill="#0F5132" font-size="11.2">DDR: 0x0000_0000 (768 MB)</text>
         <text x="318" y="251" fill="#5C6778" font-size="11">KSZ9131 GbE + lwIP UDP &harr; AXI-DMA</text>
 
@@ -471,7 +471,7 @@ make boot PROJECT=stage0</pre>
 
         <rect x="598" y="170" width="242" height="102" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="2.2"/>
         <text x="612" y="192" fill="#157F5B" font-size="11.5" font-weight="800" font-family="monospace">STEP 6 · READY FOR HOST!</text>
-        <text x="612" y="214" fill="#fff" font-size="13" font-weight="800">192.168.1.10 : UDP 5000</text>
+        <text x="612" y="214" fill="#161B22" font-size="13" font-weight="800">192.168.1.10 : UDP 5000</text>
         <text x="612" y="234" fill="#0F5132" font-size="11.5" font-family="monospace">Reg 0xEC == 0x5A550104</text>
         <text x="612" y="252" fill="#5C6778" font-size="11">Run Python live HIL scripts</text>
       </svg>

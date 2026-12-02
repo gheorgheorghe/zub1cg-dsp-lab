@@ -51,7 +51,7 @@
     background: linear-gradient(135deg, rgba(52,211,153,0.12), rgba(56,189,248,0.08));
     border: 1px solid rgba(52,211,153,0.42); border-radius: 14px; padding: 14px 16px;
   }
-  .verdict p { margin: 6px 0; font-size: 14.9px; color: #e6f7f0; }
+  .verdict p { margin: 6px 0; font-size: 14.9px; color: #161B22; }
   .eq {
     background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--blue);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
@@ -423,7 +423,7 @@ function drawTed(activeMat, bUm, fKhz, qOther, qTedCur, qTotCur) {
   ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.moveTo(pad.l, yQo); ctx.lineTo(pad.l + pw, yQo); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = '#d8b4fe';
+  ctx.fillStyle = '#7A4B94';
   ctx.font = '10px sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText('Q_anchor+surf ceiling = ' + fmtQ(qOther), pad.l + pw - 5, yQo - 5);
@@ -457,7 +457,7 @@ function drawTed(activeMat, bUm, fKhz, qOther, qTedCur, qTotCur) {
     const x = xOf(fk), y = yOf(qTot);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = '#161B22';
   ctx.setLineDash([3, 3]);
   ctx.lineWidth = 1.8;
   ctx.stroke();

@@ -56,7 +56,7 @@
     background: linear-gradient(135deg, rgba(56,189,248,0.11), rgba(192,132,252,0.09));
     border: 1px solid rgba(56,189,248,0.38); border-radius: 14px; padding: 14px 16px;
   }
-  .callout p { margin: 5px 0; font-size: 14.7px; color: #dce9f8; }
+  .callout p { margin: 5px 0; font-size: 14.7px; color: #364152; }
 
   .presets { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
   button.pbtn {
@@ -633,7 +633,7 @@ function drawSubplotStack(canvasId, subplots) {
     };
 
     // Vertical time gridlines (aligned across all 4 subplots)
-    ctx.strokeStyle = '#EFF6FF';
+    ctx.strokeStyle = '#DCE6F2';
     ctx.lineWidth = 1;
     for (let k = 1; k <= 3; k++) {
       const xg = padL + (k / 4) * pw;
@@ -644,11 +644,11 @@ function drawSubplotStack(canvasId, subplots) {
     for (const tv of sp.yTicks) {
       const yp = yOf(tv);
       ctx.beginPath(); ctx.moveTo(padL, yp); ctx.lineTo(padL + pw, yp);
-      ctx.strokeStyle = tv === 0 ? '#C9C4B8' : '#EFF6FF';
+      ctx.strokeStyle = tv === 0 ? '#94A3B8' : '#DCE6F2';
       ctx.lineWidth = tv === 0 ? 1.1 : 0.9;
       ctx.stroke();
 
-      ctx.fillStyle = '#8b9cb5';
+      ctx.fillStyle = '#475569';
       ctx.font = '9px "SFMono-Regular", Menlo, Consolas, monospace';
       ctx.textAlign = 'right';
       ctx.fillText(sp.fmtTick(tv), padL - 5, yp + 3);
@@ -658,12 +658,12 @@ function drawSubplotStack(canvasId, subplots) {
     if (sp.refLabel !== undefined && sp.ref >= sp.yMin && sp.ref <= sp.yMax) {
       const yr = yOf(sp.ref);
       ctx.save();
-      ctx.strokeStyle = 'rgba(226,232,240,0.45)';
+      ctx.strokeStyle = 'rgba(54,65,82,0.55)';
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.1;
       ctx.beginPath(); ctx.moveTo(padL, yr); ctx.lineTo(padL + pw, yr); ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = 'rgba(226,232,240,0.68)';
+      ctx.fillStyle = '#364152';
       ctx.font = '8.5px monospace';
       ctx.textAlign = 'left';
       ctx.fillText(sp.refLabel, padL + 4, Math.max(pTop + 9, yr - 3));
@@ -713,7 +713,7 @@ function drawSubplotStack(canvasId, subplots) {
 
   // Shared rolling time axis along the bottom
   const yAxis = topPad + n * rowH + (n - 1) * gap + 13;
-  ctx.fillStyle = '#8b9cb5';
+  ctx.fillStyle = '#475569';
   ctx.font = '9.5px "SFMono-Regular", Menlo, Consolas, monospace';
   for (let k = 0; k <= 4; k++) {
     const xg = padL + (k / 4) * pw;
