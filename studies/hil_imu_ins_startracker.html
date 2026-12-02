@@ -6,12 +6,14 @@
 <title>ZUBoard 1CG HIL IMU Benchmark: Walk, Malibu Auto, 737 LAX→SFO, BQM Cruise Missile &amp; Star-Tracker</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
-  :root {
+  :root, [data-theme="light"] {
     --bg: #FAF9F6;
     --card: #FFFFFF;
     --card2: #F2F0EA;
     --border: #E2DFD7;
+    --border-strong: #C9C4B8;
     --text: #161B22;
+    --text2: #364152;
     --muted: #5C6778;
     --blue: #1E4D8C;
     --teal: #0F766E;
@@ -19,6 +21,46 @@
     --amber: #B45309;
     --red: #C84B28;
     --purple: #7A4B94;
+    --hero-bg: linear-gradient(135deg, #EFF6FF 0%, #F5F3FF 52%, #ECFDF5 100%);
+    --hero-border: #B8CCE4;
+    --code-bg: rgba(30, 77, 140, 0.09);
+    --fig-bg: #FFFFFF;
+    --btn-active-bg: rgba(21, 127, 91, 0.14);
+    --btn-active-fg: #0F5132;
+    --btn-amber-bg: rgba(180, 83, 9, 0.14);
+    --btn-amber-fg: #92400E;
+    --callout-blue-fg: #1E4D8C;
+    --callout-green-fg: #0F5132;
+    --callout-teal-fg: #115E59;
+    --callout-red-fg: #8A2C12;
+  }
+  [data-theme="dark"] {
+    --bg: #0E131B;
+    --card: #151C27;
+    --card2: #1C2533;
+    --border: #2A3547;
+    --border-strong: #3C4B64;
+    --text: #E6EDF5;
+    --text2: #C5D1E0;
+    --muted: #8FA0B8;
+    --blue: #5FA4F8;
+    --teal: #2DD4BF;
+    --green: #34D399;
+    --amber: #FBBF24;
+    --red: #F07A54;
+    --purple: #C084FC;
+    --hero-bg: linear-gradient(135deg, #132033 0%, #1B1730 52%, #112420 100%);
+    --hero-border: #2B4568;
+    --code-bg: rgba(95, 164, 248, 0.15);
+    --fig-bg: #151C27;
+    --btn-active-bg: rgba(52, 211, 153, 0.18);
+    --btn-active-fg: #6EE7B7;
+    --btn-amber-bg: rgba(251, 191, 36, 0.18);
+    --btn-amber-fg: #FDE68A;
+    --callout-blue-fg: #BFDBFE;
+    --callout-green-fg: #A7F3D0;
+    --callout-teal-fg: #99F6E4;
+    --callout-red-fg: #FECACA;
   }
   * { box-sizing: border-box; }
   body {
@@ -27,17 +69,29 @@
     line-height: 1.56; font-size: 15.2px; -webkit-font-smoothing: antialiased;
   }
   .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 14px 64px; }
-  a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; gap: 12px; flex-wrap: wrap;
+  }
+  a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; }
+  a.back:hover { text-decoration: underline; }
+  .theme-btn {
+    background: var(--card); color: var(--text); border: 1px solid var(--border-strong);
+    border-radius: 999px; padding: 6px 14px; font-size: 12.6px; font-weight: 600;
+    cursor: pointer; transition: background 0.15s, border-color 0.15s;
+  }
+  .theme-btn:hover { background: var(--card2); border-color: var(--blue); }
   header {
-    padding: 20px 20px;
-    background: linear-gradient(135deg, #EFF6FF 0%, #F5F3FF 52%, #ECFDF5 100%);
-    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
+    padding: 20px 22px;
+    background: var(--hero-bg);
+    border: 1px solid var(--hero-border); border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
-  h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.15; }
-  header p { margin: 0; color: #364152; font-size: 14.6px; }
-  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 18.8px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.15; color: var(--text); }
+  header p { margin: 0; color: var(--text2); font-size: 14.6px; }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  h2 { margin: 0 0 10px; font-size: 18.8px; color: var(--text); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lead { font-size: 13.9px; color: var(--text2); margin: 0 0 12px; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -47,13 +101,34 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.red { background: rgba(200,75,40,0.14); color: var(--red); border-color: rgba(200,75,40,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: var(--code-bg); color: var(--blue); padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
 
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin: 10px 0 4px; }
-  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px; }
-  .kpi .lbl { font-size: 10.2px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-  .kpi .val { font-size: 17px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
-  .kpi .sub { font-size: 11.4px; color: var(--muted); margin-top: 3px; }
+  .oracle-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 4px; }
+  .oracle-panel {
+    background: var(--card2); border: 1px solid var(--border); border-left: 4px solid var(--panel-accent, var(--blue));
+    border-radius: 12px; padding: 13px 16px;
+  }
+  .oracle-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 6px;
+  }
+  .oracle-title-wrap { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .oracle-title { font-size: 14.8px; font-weight: 700; color: var(--text); }
+  .oracle-status {
+    display: inline-block; font-size: 10.6px; font-weight: 800; letter-spacing: 0.06em;
+    padding: 2px 8px; border-radius: 999px; font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  .oracle-status.pass { background: rgba(52,211,153,0.16); color: var(--green); border: 1px solid rgba(52,211,153,0.40); }
+  .oracle-status.fail { background: rgba(248,113,113,0.16); color: var(--red); border: 1px solid rgba(248,113,113,0.40); }
+  .oracle-metric {
+    font-size: 14.5px; font-weight: 800; font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    color: var(--panel-accent, var(--blue));
+  }
+  .oracle-detail { font-size: 13.3px; color: var(--text2); line-height: 1.52; margin: 0; }
+  .oracle-meta {
+    margin-top: 6px; font-size: 12.2px; color: var(--muted);
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  }
 
   .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 10px; }
   .mbtn {
@@ -61,26 +136,26 @@
     padding: 7px 12px; border-radius: 9px; font-size: 12.6px; font-weight: 700; cursor: pointer;
   }
   .mbtn:hover { border-color: var(--blue); }
-  .mbtn.active { background: rgba(52,211,153,0.18); border-color: var(--green); color: #0F5132; }
-  .mbtn.amber.active { background: rgba(251,191,36,0.18); border-color: var(--amber); color: #92400E; }
+  .mbtn.active { background: var(--btn-active-bg); border-color: var(--green); color: var(--btn-active-fg); }
+  .mbtn.amber.active { background: var(--btn-amber-bg); border-color: var(--amber); color: var(--btn-amber-fg); }
 
-  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
+  .fig { background: var(--fig-bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
   @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
   .ctrl-bar {
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
     background: var(--card2); border: 1px solid var(--border); border-radius: 11px;
-    padding: 9px 12px; margin: 8px 0; font-size: 13px;
+    padding: 9px 12px; margin: 8px 0; font-size: 13px; color: var(--text);
   }
   .ctrl-bar input[type="range"] { flex: 1; min-width: 170px; accent-color: var(--purple); }
   .callout {
-    background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.32);
+    background: rgba(56,189,248,0.09); border: 1px solid rgba(56,189,248,0.32);
     border-left: 4px solid var(--blue); border-radius: 12px; padding: 11px 14px; margin: 10px 0;
-    font-size: 13.8px; color: #1E4D8C;
+    font-size: 13.8px; color: var(--callout-blue-fg);
   }
-  .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #0F5132; }
-  .callout.teal { background: rgba(15,118,110,0.07); border-color: rgba(15,118,110,0.30); border-left-color: var(--teal); color: #115E59; }
-  .callout.red { background: rgba(200,75,40,0.07); border-color: rgba(200,75,40,0.30); border-left-color: var(--red); color: #8A2C12; }
+  .callout.green { background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: var(--callout-green-fg); }
+  .callout.teal { background: rgba(15,118,110,0.09); border-color: rgba(15,118,110,0.32); border-left-color: var(--teal); color: var(--callout-teal-fg); }
+  .callout.red { background: rgba(200,75,40,0.09); border-color: rgba(200,75,40,0.32); border-left-color: var(--red); color: var(--callout-red-fg); }
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -92,15 +167,18 @@
     display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
     margin-top: 3px;
   }
-  .src-pill.sil { background: rgba(21,127,91,0.14); color: var(--green); border: 1px solid rgba(21,127,91,0.34); }
-  .src-pill.mod { background: rgba(30,77,140,0.12); color: var(--blue); border: 1px solid rgba(30,77,140,0.30); }
-  a.dl { color: #1E4D8C; font-weight: 700; text-decoration: none; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.2px; }
+  .src-pill.sil { background: rgba(52,211,153,0.14); color: var(--green); border: 1px solid rgba(52,211,153,0.34); }
+  .src-pill.mod { background: rgba(95,164,248,0.14); color: var(--blue); border: 1px solid rgba(95,164,248,0.32); }
+  a.dl { color: var(--blue); font-weight: 700; text-decoration: none; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.2px; }
   a.dl:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+  <div class="topbar">
+    <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+    <button class="theme-btn" id="themeToggle" type="button" onclick="toggleTheme()">Switch to Dark Mode</button>
+  </div>
 
   <header>
     <div class="kicker">ZUBoard 1CG (XCZU1CG · 0x5A550104) · 6-DOF 5-Mission HIL Benchmark + 7 Independent Oracles</div>
@@ -110,42 +188,11 @@
 
   <!-- 7 INDEPENDENT FALSIFIABLE ORACLES -->
   <section>
-    <h2><span class="badge green">Independent Oracles</span> Falsifiable Verification Scorecard (Zero Hand-Waving)</h2>
-    <div class="kpis">
-      <div class="kpi">
-        <div class="lbl">Oracle 1: Zero-Error Closure</div>
-        <div class="val" id="o1Val" style="color:var(--green)">Loading...</div>
-        <div class="sub" id="o1Sub">SO(3)&times;R&sup3; 4-mission closure</div>
-      </div>
-      <div class="kpi">
-        <div class="lbl">Oracle 2: 84.4-min Schuler</div>
-        <div class="val" id="o2Val" style="color:var(--blue)">Loading...</div>
-        <div class="sub" id="o2Sub">3D SO(3) spherical strapdown</div>
-      </div>
-      <div class="kpi">
-        <div class="lbl">Oracle 3: Mission A Walk</div>
-        <div class="val" id="o3Val" style="color:var(--amber)">Loading...</div>
-        <div class="sub" id="o3Sub">15-state ZUPT ES-EKF</div>
-      </div>
-      <div class="kpi">
-        <div class="lbl">Oracle 4: Mission B Auto</div>
-        <div class="val" id="o4Val" style="color:var(--teal)">Loading...</div>
-        <div class="sub" id="o4Sub">15-state NHC+Odo ES-EKF</div>
-      </div>
-      <div class="kpi">
-        <div class="lbl">Oracle 5: Mission C 737</div>
-        <div class="val" id="o5Val" style="color:var(--blue)">Loading...</div>
-        <div class="sub" id="o5Sub">LAX&rarr;SFO Spherical INS</div>
-      </div>
-      <div class="kpi">
-        <div class="lbl">Oracle 6: Mission D BQM</div>
-        <div class="val" id="o6Val" style="color:var(--red)">Loading...</div>
-        <div class="sub" id="o6Sub">Mach 0.91 Cruise Missile</div>
-      </div>
-      <div class="kpi">
-        <div class="lbl">Oracle 7: Mission E MCI</div>
-        <div class="val" id="o7Val" style="color:var(--purple)">Loading...</div>
-        <div class="sub" id="o7Sub">PSF FWHM + q<sub>I&rarr;C</sub></div>
+    <h2><span class="badge green">Independent Oracles</span> Falsifiable Verification Scorecard</h2>
+    <p class="lead">Each oracle checks an explicit mathematical invariant or closed-loop mission threshold against ground truth before any trajectory or image metric is reported.</p>
+    <div class="oracle-list" id="oracleList">
+      <div class="oracle-panel" style="--panel-accent: var(--green);">
+        <div class="oracle-head"><span class="oracle-title">Loading verification oracles...</span></div>
       </div>
     </div>
   </section>
@@ -153,7 +200,7 @@
   <!-- MISSION A: 3D PEDESTRIAN MULTI-FLOOR PATROL -->
   <section>
     <h2><span class="badge blue">Mission A</span> 3D Pedestrian Dead Reckoning: Multi-Wing Building, 2nd-Floor Staircase &amp; Courtyard Patrol</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">A <strong>50 s, 79 m</strong> closed-loop foot-mounted building patrol featuring <strong>9 alternating left &amp; right 90&deg; corridor turns</strong>, a full <strong>staircase climb to the 2nd-floor gallery (<code>z = +3.6 m</code>)</strong>, a switchback landing descent (<code>1.8 m &rarr; 0 m</code>), and a diagonal courtyard return &mdash; with <code>1 Hz</code> gait pitch/roll swings, stance ZUPT windows, and <code>~3 g</code> heel-strike shocks exciting DRG <code>SY_SETPOINT</code> <code>g</code>-sensitivity. Orbit the 3D view and toggle between <strong>15-State ZUPT ES-EKF</strong> and <strong>Pure Open-Loop Strapdown</strong>:</p>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A <strong>50 s, 79 m</strong> closed-loop foot-mounted building patrol featuring <strong>9 alternating left &amp; right 90&deg; corridor turns</strong>, a full <strong>staircase climb to the 2nd-floor gallery (<code>z = +3.6 m</code>)</strong>, a switchback landing descent (<code>1.8 m &rarr; 0 m</code>), and a diagonal courtyard return &mdash; with <code>1 Hz</code> gait pitch/roll swings, stance ZUPT windows, and <code>~3 g</code> heel-strike shocks exciting DRG <code>SY_SETPOINT</code> <code>g</code>-sensitivity. Orbit the 3D view and toggle between <strong>15-State ZUPT ES-EKF</strong> and <strong>Pure Open-Loop Strapdown</strong>:</p>
 
     <div class="btn-row" id="insBtns">
       <button class="mbtn active" data-m="zupt" onclick="setInsMode('zupt')">15-State ZUPT ES-EKF (Aided)</button>
@@ -184,7 +231,7 @@
   <!-- MISSION B: 3D AUTOMOTIVE MALIBU CANYON -> LOST HILLS BENCHMARK -->
   <section>
     <h2><span class="badge teal">Mission B</span> 3D Automotive Dead Reckoning: PCH Malibu &rarr; Northbound Malibu Canyon Rd &rarr; McDonald&apos;s Lost Hills</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">A real <strong>15.0 min, 17.28 km (10.74 mi) GNSS-denied canyon drive</strong> anchored to the exact OpenStreetMap road centerline and 15.8 m/px AWS Terrarium DEM of the Santa Monica Mountains: westbound along <strong>Pacific Coast Highway</strong> from Malibu Lagoon, an 8 s traffic-light stop and right turn onto <strong>northbound Malibu Canyon Rd</strong>, climbing through the steep gorge and <strong>Malibu Canyon Tunnel</strong> (<code>34.0693&deg;N, &minus;118.7078&deg;W</code>), past <strong>Mulholland Hwy</strong> onto <strong>Las Virgenes Rd</strong>, and pulling into <strong>McDonald&apos;s Lost Hills</strong> (<code>4785 Las Virgenes Rd, Calabasas · z = 236 m</code>). A <strong>15-State <code>so(3)</code> ES-EKF</strong> fuses <code>10 Hz</code> <strong>Non-Holonomic Constraints</strong> (<code>v<sub>y,b</sub> = v<sub>z,b</sub> = 0</code>) and <strong>Wheel-Speed Odometry</strong> (<code>0.15%</code> tire scale error + slip) &mdash; because yaw stays unobservable without GPS, gyro bias and canyon cornering <code>g</code>-sensitivity determine whether you reach Lost Hills or drift kilometers into the mountains:</p>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A real <strong>15.0 min, 17.28 km (10.74 mi) GNSS-denied canyon drive</strong> anchored to the exact OpenStreetMap road centerline and 15.8 m/px AWS Terrarium DEM of the Santa Monica Mountains: westbound along <strong>Pacific Coast Highway</strong> from Malibu Lagoon, an 8 s traffic-light stop and right turn onto <strong>northbound Malibu Canyon Rd</strong>, climbing through the steep gorge and <strong>Malibu Canyon Tunnel</strong> (<code>34.0693&deg;N, &minus;118.7078&deg;W</code>), past <strong>Mulholland Hwy</strong> onto <strong>Las Virgenes Rd</strong>, and pulling into <strong>McDonald&apos;s Lost Hills</strong> (<code>4785 Las Virgenes Rd, Calabasas · z = 236 m</code>). A <strong>15-State <code>so(3)</code> ES-EKF</strong> fuses <code>10 Hz</code> <strong>Non-Holonomic Constraints</strong> (<code>v<sub>y,b</sub> = v<sub>z,b</sub> = 0</code>) and <strong>Wheel-Speed Odometry</strong> (<code>0.15%</code> tire scale error + slip) &mdash; because yaw stays unobservable without GPS, gyro bias and canyon cornering <code>g</code>-sensitivity determine whether you reach Lost Hills or drift kilometers into the mountains:</p>
 
     <div class="btn-row" id="autoBtns">
       <button class="mbtn active" data-m="ekf" onclick="setAutoMode('ekf')">15-State NHC + Wheel-Odo ES-EKF (Malibu Canyon · 17.3 km)</button>
@@ -218,7 +265,7 @@
   <!-- MISSION C: BOEING 737-800 FLIGHT LAX -> SFO -->
   <section>
     <h2><span class="badge blue">Mission C</span> 3D Commercial Aviation Dead Reckoning: Boeing 737-800 (LAX 25R &rarr; FL340 &rarr; SFO 28R)</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">A realistic <strong>48.0 min, 567.4 km (306 nm) GNSS-denied California coastal flight</strong> on a spherical Earth (<code>R<sub>E</sub> = 6,378.1 km</code>): westbound departure off <strong>LAX Runway 25R</strong> over Santa Monica Bay, coordinated climbing turn past <strong>Santa Barbara</strong> to <strong>FL340 (<code>10,363 m</code>)</strong> at <strong><code>462 kt</code> (<code>238 m/s</code>, Mach 0.79)</strong> over Paso Robles &amp; Big Sur, Top of Descent near Monterey Bay, and STAR / ILS 28R approach into <strong>SFO Runway 28R</strong>. Over 48 minutes (<code>57%</code> of an 84.45-min Schuler cycle), compare <strong>Pure Baro-Damped Spherical-Earth Schuler INS</strong> (100% inertial horizontal DR, immune to wind!) vs. <strong>Baro + Pitot Airspeed (ADC) 15-State ES-EKF</strong> (with realistic unknown aloft wind):</p>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A realistic <strong>48.0 min, 567.4 km (306 nm) GNSS-denied California coastal flight</strong> on a spherical Earth (<code>R<sub>E</sub> = 6,378.1 km</code>): westbound departure off <strong>LAX Runway 25R</strong> over Santa Monica Bay, coordinated climbing turn past <strong>Santa Barbara</strong> to <strong>FL340 (<code>10,363 m</code>)</strong> at <strong><code>462 kt</code> (<code>238 m/s</code>, Mach 0.79)</strong> over Paso Robles &amp; Big Sur, Top of Descent near Monterey Bay, and STAR / ILS 28R approach into <strong>SFO Runway 28R</strong>. Over 48 minutes (<code>57%</code> of an 84.45-min Schuler cycle), compare <strong>Pure Baro-Damped Spherical-Earth Schuler INS</strong> (100% inertial horizontal DR, immune to wind!) vs. <strong>Baro + Pitot Airspeed (ADC) 15-State ES-EKF</strong> (with realistic unknown aloft wind):</p>
 
     <div class="btn-row" id="f737Btns">
       <button class="mbtn active" data-m="adc" onclick="setF737Mode('adc')">Baro + Pitot Airspeed ES-EKF (Zero GPS · All 3 Tiers)</button>
@@ -252,7 +299,7 @@
   <!-- MISSION D: FAST BQM CRUISE MISSILE TRAJECTORY -->
   <section>
     <h2><span class="badge red">Mission D</span> Fast High-g Cruise Missile Dead Reckoning: BQM-167A / BQM-34 Trajectory (Mach 0.91 · 7g S-Weave)</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">A fast <strong>9.5 min, 165.4 km (89 nm) autonomous GNSS-denied cruise missile profile</strong> launching off the <strong>Point Mugu Sea Range</strong> rail with a <strong><code>~7g</code> RATO boost</strong>, accelerating to <strong>Mach 0.91 (<code>310 m/s</code> · <code>693 mph</code>)</strong> for a <strong><code>35 m</code> (<code>115 ft</code>) sea-skimming dash</strong>, popping over coastal ridges, pulling <strong>three high-speed <code>76&deg;</code>-banked evasive S-turns (up to <code>6.8g</code>)</strong> that aggressively excite MEMS <code>SY_SETPOINT</code> <code>g</code>-sensitivity, and finishing with a <strong><code>1.18 km</code> pop-up &amp; Mach 0.92 terminal dive</strong> into the bullseye:</p>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A fast <strong>9.5 min, 165.4 km (89 nm) autonomous GNSS-denied cruise missile profile</strong> launching off the <strong>Point Mugu Sea Range</strong> rail with a <strong><code>~7g</code> RATO boost</strong>, accelerating to <strong>Mach 0.91 (<code>310 m/s</code> · <code>693 mph</code>)</strong> for a <strong><code>35 m</code> (<code>115 ft</code>) sea-skimming dash</strong>, popping over coastal ridges, pulling <strong>three high-speed <code>76&deg;</code>-banked evasive S-turns (up to <code>6.8g</code>)</strong> that aggressively excite MEMS <code>SY_SETPOINT</code> <code>g</code>-sensitivity, and finishing with a <strong><code>1.18 km</code> pop-up &amp; Mach 0.92 terminal dive</strong> into the bullseye:</p>
 
     <div class="btn-row" id="bqmBtns">
       <button class="mbtn active" data-m="ins_zoom" onclick="setBqmMode('ins_zoom')">Stealth RadAlt-Damped Spherical INS (SelfCal vs Truth)</button>
@@ -286,7 +333,7 @@
   <!-- MISSION E: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
   <section>
     <h2><span class="badge purple">Mission E</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (<code>52 arcsec/px</code> plate scale, <code>asinh</code>-stretched to reveal the sky noise floor &amp; dead pixels alongside bright star cores) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (<code>52 arcsec/px</code> plate scale, <code>asinh</code>-stretched to reveal the sky noise floor &amp; dead pixels alongside bright star cores) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
 
     <div class="btn-row" id="stScenBtns">
       <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Strong Tripod Vibration (&plusmn;3.5 dps)</button>
@@ -337,6 +384,7 @@
 
 <script>
 let DATA = null;
+let currentTheme = 'light';
 let insMode = 'zupt';
 let autoMode = 'ekf';
 let showAutoDem = true;
@@ -344,6 +392,68 @@ let f737Mode = 'adc';
 let bqmMode = 'ins_zoom';
 let stScen = 'vib';
 let stMode = 'stage1_v4_selfcal';
+
+try {
+  const saved = localStorage.getItem('zub1cg_hil_theme');
+  if (saved === 'dark' || saved === 'light') currentTheme = saved;
+} catch (e) {}
+document.documentElement.setAttribute('data-theme', currentTheme);
+document.getElementById('themeToggle').textContent =
+  currentTheme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode';
+
+function getThemeColors() {
+  if (currentTheme === 'dark') {
+    return {
+      paper: '#151C27',
+      plot: '#151C27',
+      ink: '#E6EDF5',
+      ink2: '#C5D1E0',
+      muted: '#8FA0B8',
+      grid: '#2A3547',
+      zero: '#3C4B64',
+      legendBg: 'rgba(21,28,39,0.92)',
+      legendBorder: '#3C4B64',
+      truth: '#E6EDF5',
+      blue: '#5FA4F8',
+      teal: '#2DD4BF',
+      green: '#34D399',
+      amber: '#FBBF24',
+      red: '#F07A54',
+      purple: '#C084FC',
+      coast: '#64748B',
+      loadFill: 'rgba(95,164,248,0.14)',
+    };
+  }
+  return {
+    paper: '#FFFFFF',
+    plot: '#FFFFFF',
+    ink: '#161B22',
+    ink2: '#364152',
+    muted: '#5C6778',
+    grid: '#E8E5DD',
+    zero: '#C9C4B8',
+    legendBg: 'rgba(255,255,255,0.92)',
+    legendBorder: '#C9C4B8',
+    truth: '#161B22',
+    blue: '#1E4D8C',
+    teal: '#0F766E',
+    green: '#157F5B',
+    amber: '#B45309',
+    red: '#C84B28',
+    purple: '#7A4B94',
+    coast: '#94A3B8',
+    loadFill: 'rgba(30,77,140,0.09)',
+  };
+}
+
+function toggleTheme() {
+  currentTheme = currentTheme === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', currentTheme);
+  document.getElementById('themeToggle').textContent =
+    currentTheme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode';
+  try { localStorage.setItem('zub1cg_hil_theme', currentTheme); } catch (e) {}
+  renderAll();
+}
 
 // Perceptual blue-teal-yellow colorscale (32 RGB stops)
 const STARFIELD_COLORSCALE = [
@@ -381,15 +491,18 @@ const STARFIELD_COLORSCALE = [
   [1.0000, 'rgb(249, 251, 21)'],
 ];
 
-const lay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, x: 0.02, xanchor: 'left', font: { size: 12.2, color: '#161B22' } },
-  paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-  font: { color: '#364152', size: 10.6 },
-  margin: { l: 54, r: 18, t: 44, b: 42 },
-  xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-  yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-  legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.4 } },
-}, extra || {});
+const lay = (title, xt, yt, extra) => {
+  const c = getThemeColors();
+  return Object.assign({
+    title: { text: title, x: 0.02, xanchor: 'left', font: { size: 12.2, color: c.ink } },
+    paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+    font: { color: c.ink2, size: 10.6 },
+    margin: { l: 54, r: 18, t: 44, b: 42 },
+    xaxis: { title: xt, gridcolor: c.grid, zerolinecolor: c.zero },
+    yaxis: { title: yt, gridcolor: c.grid, zerolinecolor: c.zero },
+    legend: { bgcolor: c.legendBg, bordercolor: c.legendBorder, borderwidth: 1, font: { size: 9.4, color: c.ink } },
+  }, extra || {});
+};
 const cfg = { responsive: true, displaylogo: false, displayModeBar: 'hover' };
 
 function setInsMode(m) {
@@ -430,8 +543,90 @@ function setBqmMode(m) {
   renderBqm3D();
 }
 
+const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${m.toFixed(2)} m`;
+
+function renderOraclePanels(d) {
+  const o = d.oracles;
+  const wt = d.walk.tiers;
+  const at = d.auto.tiers;
+  const ft = d.flight737.tiers;
+  const bt = d.bqm.tiers;
+  const panels = [
+    {
+      accent: 'var(--green)',
+      pass: o.oracle1_closure.pass,
+      title: 'Oracle 1 · Zero-Error Strapdown Closure (SO(3) × R³)',
+      metric: `${o.oracle1_closure.max_pos_err_m.toExponential(1)} m max · ${o.oracle1_closure.max_att_err_deg}° att`,
+      detail: 'Integrates noiseless ground-truth IMU streams across all four kinematic trajectories (flat-Earth for Walk & Auto; spherical-Earth for 737 & BQM) to verify that the Bortz rotation-vector mechanization itself introduces negligible drift.',
+      meta: `Threshold: pos < 1e-5 m & att < 1e-5°  |  Measured: Walk ${o.oracle1_closure.walk_pos_err_m.toExponential(2)} m · Auto ${o.oracle1_closure.auto_pos_err_m.toExponential(2)} m · 737 ${o.oracle1_closure.flight737_pos_err_m.toExponential(2)} m · BQM ${o.oracle1_closure.bqm_pos_err_m.toExponential(2)} m`,
+    },
+    {
+      accent: 'var(--blue)',
+      pass: o.oracle2_schuler.pass,
+      title: 'Oracle 2 · 84.45-min Spherical-Earth Schuler Oscillation',
+      metric: `${o.oracle2_schuler.rel_rms_err_pct.toFixed(4)}% RMS · T = ${o.oracle2_schuler.period_min.toFixed(2)} min`,
+      detail: 'Runs the full nonlinear 3D SO(3) strapdown integrator in spherical-Earth mode over 180 min (>2 Schuler cycles) from a tilted attitude R₀ = [25°, −15°, 40°] with an off-axis 1.0 dph body-frame gyro bias, verifying both waveform accuracy and empirically measured period.',
+      meta: `Threshold: RMS < 0.1% & |ΔT| < 0.05 min  |  Measured: T_meas = ${o.oracle2_schuler.period_min.toFixed(4)} min (exact ${o.oracle2_schuler.period_exact_min.toFixed(4)} min) · max nonlinear arc residual = ${o.oracle2_schuler.max_abs_err_m} m over 315.7 km`,
+    },
+    {
+      accent: 'var(--amber)',
+      pass: o.oracle3_ins_zupt.pass,
+      title: 'Oracle 3 · Mission A — Pedestrian 3D Multi-Floor Patrol & ZUPT',
+      metric: `${o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio}× OL gain · ${wt.stage1_v4_selfcal.zupt_end_err_m.toFixed(3)} m ZUPT`,
+      detail: '50 s, 79 m two-story indoor patrol with 9 corridor turns, staircase climb (+3.6 m), and ~3 g heel-strike impulses comparing uncorrected open-loop drift and 15-state ZUPT ES-EKF closure across all three sensor tiers.',
+      meta: `Threshold: OL gain ≥ 5× & SelfCal ZUPT end < 2.0 m  |  Measured: SelfCal OL ${wt.stage1_v4_selfcal.ol_end_err_m.toFixed(2)} m vs. Consumer ${wt.consumer_mems.ol_end_err_m.toFixed(2)} m · ZUPT RMSE ${wt.stage1_v4_selfcal.zupt_rmse_m.toFixed(3)} m`,
+    },
+    {
+      accent: 'var(--teal)',
+      pass: o.oracle4_auto_nhc.pass,
+      title: 'Oracle 4 · Mission B — Malibu Canyon 15-Min GNSS-Denied Drive',
+      metric: `${o.oracle4_auto_nhc.selfcal_ekf_end_err_m.toFixed(1)} m (${o.oracle4_auto_nhc.selfcal_drift_pct}% dist) · ${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}× gain`,
+      detail: '17.28 km PCH → Malibu Canyon Tunnel → McDonald’s Lost Hills drive fused with 10 Hz Non-Holonomic Constraints and wheel-speed odometry; heading remains unobservable without GPS, directly exposing gyro yaw bias and cornering g-sensitivity.',
+      meta: `Threshold: EKF & OL gain ≥ 5× & drift < 0.5%  |  Measured: SelfCal ${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m (${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}° yaw) vs. Consumer ${fmtDist(at.consumer_mems.ekf_end_err_m)} (${at.consumer_mems.max_hdg_err_deg.toFixed(1)}° yaw)`,
+    },
+    {
+      accent: 'var(--blue)',
+      pass: o.oracle5_flight737.pass,
+      title: 'Oracle 5 · Mission C — Boeing 737-800 Flight (LAX 25R → FL340 → SFO 28R)',
+      metric: `${o.oracle5_flight737.selfcal_ins_end_err_km.toFixed(1)} km (${o.oracle5_flight737.selfcal_ins_drift_pct}% dist) · ${o.oracle5_flight737.selfcal_vs_consumer_ins_ratio}× gain`,
+      detail: '48 min, 567.4 km spherical-Earth coastal flight at 462 kt (Mach 0.79) under complete GPS denial. Pure Baro-Damped Schuler INS stays wind-immune and lands inside the SFO 10 nm terminal area, while uncalibrated and consumer gyros tumble globally.',
+      meta: `Threshold: Baro-INS gain ≥ 100×, ADC-EKF gain ≥ 10× & SelfCal < 20 km  |  Measured: SelfCal Baro-INS ${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(2)} km (${ft.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}° att) · ADC-EKF ${ft.stage1_v4_selfcal.adc_end_err_km.toFixed(2)} km vs. Consumer ${ft.consumer_mems.ins_end_err_km.toFixed(0)} km`,
+    },
+    {
+      accent: 'var(--red)',
+      pass: o.oracle6_bqm_missile.pass,
+      title: 'Oracle 6 · Mission D — Fast BQM Cruise Missile (Mach 0.91 · 7g S-Weave)',
+      metric: `${o.oracle6_bqm_missile.selfcal_ins_end_err_m.toFixed(0)} m miss (${o.oracle6_bqm_missile.selfcal_ins_drift_pct}% range) · ${o.oracle6_bqm_missile.selfcal_vs_consumer_ins_ratio}× gain`,
+      detail: '9.5 min, 165.4 km autonomous Point Mugu launch, 35 m sea-skim, three 76°-banked high-g evasive S-turns, and Mach 0.92 terminal dive under stealth RadAlt-damped spherical INS — stressing SY g-sensitivity and high-rate attitude tracking.',
+      meta: `Threshold: RadAlt-INS gain ≥ 100× & terminal miss < 1,000 m  |  Measured: SelfCal ${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(1)} m (${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}° att) vs. Uncal 130 dph ${fmtDist(bt.tactical_uncal_130.ins_end_err_m)} · Consumer ${fmtDist(bt.consumer_mems.ins_end_err_m)}`,
+    },
+    {
+      accent: 'var(--purple)',
+      pass: o.oracle7_mci_psf.pass,
+      title: 'Oracle 7 · Mission E — 64-Frame MCI Star-Tracker & SO(3) q_{I→C} Alignment',
+      metric: `${o.oracle7_mci_psf.vib_snr_gain}× SNR · FWHM ${o.oracle7_mci_psf.vib_selfcal_fwhm_px} px · q_IC ${o.oracle7_mci_psf.q_ic_err_arcsec}"`,
+      detail: 'Live XCZU1CG 1 kHz IMU captures deblurring 64-frame photon-shot star stacks (52"/px) under tripod vibration and quiet hold, paired with coarse-to-fine SO(3) Levenberg-Marquardt camera-to-IMU mounting calibration.',
+      meta: `Threshold: q_IC < 1800", SNR gain > 5.5×, vib FWHM < 1.85 px & quiet uncal > 1.4× SelfCal  |  Measured: Quiet Uncal FWHM ${o.oracle7_mci_psf.quiet_uncal_fwhm_px} px vs. SelfCal ${o.oracle7_mci_psf.quiet_selfcal_fwhm_px} px`,
+    },
+  ];
+  document.getElementById('oracleList').innerHTML = panels.map(p => `
+    <div class="oracle-panel" style="--panel-accent: ${p.accent};">
+      <div class="oracle-head">
+        <div class="oracle-title-wrap">
+          <span class="oracle-status ${p.pass ? 'pass' : 'fail'}">${p.pass ? 'PASS' : 'FAIL'}</span>
+          <span class="oracle-title">${p.title}</span>
+        </div>
+        <span class="oracle-metric">${p.metric}</span>
+      </div>
+      <p class="oracle-detail">${p.detail}</p>
+      <div class="oracle-meta">${p.meta}</div>
+    </div>
+  `).join('');
+}
+
 function renderWalk3D() {
   if (!DATA) return;
+  const c = getThemeColors();
   const w = DATA.walk;
   const tr = w.truth_pos;
   const key = insMode === 'zupt' ? 'zupt_pos' : 'ol_pos';
@@ -439,27 +634,27 @@ function renderWalk3D() {
     {
       type: 'scatter3d', mode: 'lines', name: 'Ground Truth (2-Floor Building Patrol)',
       x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2]),
-      line: { color: '#161B22', width: 5, dash: 'dash' },
+      line: { color: c.truth, width: 5, dash: 'dash' },
     },
     {
       type: 'scatter3d', mode: 'markers', name: 'ZUPT Stance Points',
       x: w.zupt_pts.map(p => p[0]), y: w.zupt_pts.map(p => p[1]), z: w.zupt_pts.map(p => p[2]),
-      marker: { size: 3.3, color: '#1E4D8C', opacity: 0.65 },
+      marker: { size: 3.3, color: c.blue, opacity: 0.70 },
     },
     {
       type: 'scatter3d', mode: 'markers+text', name: 'Landmarks',
       x: [0, 4.5, -4.5], y: [0, 11.5, 17.0], z: [0, 3.6, 3.6],
       text: ['Start/End (Lobby)', 'Stairs Top (+3.6 m)', '2F Gallery'],
       textposition: 'top center',
-      textfont: { size: 10, color: '#1E4D8C' },
-      marker: { size: 5, color: '#1E4D8C', symbol: 'diamond' },
+      textfont: { size: 10, color: c.blue },
+      marker: { size: 5, color: c.blue, symbol: 'diamond' },
       showlegend: false,
     },
   ];
   const cfgTiers = [
-    ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
-    ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
-    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.0],
+    ['consumer_mems', 'Consumer MEMS', c.red, 3.5],
+    ['tactical_uncal_130', 'Uncal 130 dph DRG', c.amber, 4.0],
+    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', c.green, 5.0],
   ];
   for (const [tk, lbl, col, wid] of cfgTiers) {
     const pts = w.tiers[tk][key];
@@ -474,29 +669,30 @@ function renderWalk3D() {
       text: insMode === 'zupt'
         ? 'Mission A · 3D Multi-Floor Pedestrian Patrol: 15-State ZUPT ES-EKF (79 m · 9 Turns · 0→3.7 m Up)'
         : 'Mission A · 3D Multi-Floor Pedestrian Patrol: Pure Open-Loop Strapdown INS (Uncorrected Drift!)',
-      font: { size: 12.6, color: '#161B22' },
+      font: { size: 12.6, color: c.ink },
     },
-    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    paper_bgcolor: c.paper, font: { color: c.ink2, size: 10.5 },
     margin: { l: 0, r: 0, t: 40, b: 0 },
     scene: {
-      bgcolor: '#FFFFFF',
+      bgcolor: c.paper,
       aspectmode: insMode === 'zupt' ? 'manual' : 'auto',
       aspectratio: insMode === 'zupt' ? { x: 1.35, y: 1.15, z: 0.48 } : undefined,
-      xaxis: { title: 'East (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      yaxis: { title: 'North (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      zaxis: { title: 'Up (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      xaxis: { title: 'East (m)', gridcolor: c.grid, backgroundcolor: c.paper },
+      yaxis: { title: 'North (m)', gridcolor: c.grid, backgroundcolor: c.paper },
+      zaxis: { title: 'Up (m)', gridcolor: c.grid, backgroundcolor: c.paper },
       camera: { eye: { x: 1.55, y: -1.65, z: 1.0 } },
     },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
+    legend: { bgcolor: c.legendBg, bordercolor: c.legendBorder, borderwidth: 1, font: { color: c.ink } },
   }, cfg);
 }
 
 function renderAuto3D() {
   if (!DATA || !DATA.auto) return;
+  const c = getThemeColors();
   const a = DATA.auto;
   const tr = a.truth_pos;
   const key = autoMode === 'ekf' ? 'ekf_pos' : 'ol_pos';
-  const zLift = (autoMode === 'ekf' && showAutoDem) ? 22 : 0; // slight visual lift so road stays crisp above DEM triangles
+  const zLift = (autoMode === 'ekf' && showAutoDem) ? 22 : 0;
   const traces = [];
 
   if (autoMode === 'ekf' && showAutoDem && a.dem) {
@@ -506,25 +702,20 @@ function renderAuto3D() {
       x: a.dem.e,
       y: a.dem.n,
       z: a.dem.z,
-      colorscale: [
-        [0.00, '#BFD7EA'],
-        [0.03, '#E8DFC8'],
-        [0.20, '#D4DEC6'],
-        [0.45, '#B7C8A6'],
-        [0.72, '#C8B99B'],
-        [1.00, '#9E8B76'],
-      ],
-      opacity: 0.50,
+      colorscale: currentTheme === 'dark'
+        ? [[0.00, '#1B3A5C'], [0.04, '#2A3F42'], [0.25, '#2E4739'], [0.55, '#46543E'], [0.80, '#5E5142'], [1.00, '#786859']]
+        : [[0.00, '#BFD7EA'], [0.03, '#E8DFC8'], [0.20, '#D4DEC6'], [0.45, '#B7C8A6'], [0.72, '#C8B99B'], [1.00, '#9E8B76']],
+      opacity: currentTheme === 'dark' ? 0.58 : 0.50,
       showscale: false,
       hoverinfo: 'skip',
-      contours: { z: { show: true, usecolormap: false, color: 'rgba(92,103,120,0.22)', width: 1 } },
+      contours: { z: { show: true, usecolormap: false, color: currentTheme === 'dark' ? 'rgba(200,220,245,0.18)' : 'rgba(92,103,120,0.22)', width: 1 } },
     });
   }
 
   traces.push({
     type: 'scatter3d', mode: 'lines', name: 'Ground Truth (PCH → Malibu Cyn → McDonald\'s)',
     x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2] + zLift),
-    line: { color: '#161B22', width: 5.5, dash: 'dash' },
+    line: { color: c.truth, width: 5.5, dash: 'dash' },
   });
 
   if (a.landmarks && a.landmarks.length) {
@@ -535,16 +726,16 @@ function renderAuto3D() {
       z: a.landmarks.map(l => l.xyz[2] + zLift + 28),
       text: a.landmarks.map(l => l.name),
       textposition: 'top center',
-      textfont: { size: 9.8, color: '#0F766E' },
-      marker: { size: 5.5, color: '#0F766E', symbol: 'diamond' },
+      textfont: { size: 9.8, color: c.teal },
+      marker: { size: 5.5, color: c.teal, symbol: 'diamond' },
       showlegend: false,
     });
   }
 
   const cfgTiers = [
-    ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
-    ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
-    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.5],
+    ['consumer_mems', 'Consumer MEMS', c.red, 3.5],
+    ['tactical_uncal_130', 'Uncal 130 dph DRG', c.amber, 4.0],
+    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', c.green, 5.5],
   ];
   for (const [tk, lbl, col, wid] of cfgTiers) {
     const pts = a.tiers[tk][key];
@@ -559,25 +750,26 @@ function renderAuto3D() {
       text: autoMode === 'ekf'
         ? 'Mission B · PCH Malibu → Malibu Canyon Rd → McDonald\'s Lost Hills (17.28 km · 15 min · NHC+Odo ES-EKF)'
         : 'Mission B · PCH Malibu → McDonald\'s Lost Hills (15 min · Pure Open-Loop Strapdown Drift!)',
-      font: { size: 12.4, color: '#161B22' },
+      font: { size: 12.4, color: c.ink },
     },
-    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    paper_bgcolor: c.paper, font: { color: c.ink2, size: 10.5 },
     margin: { l: 0, r: 0, t: 40, b: 0 },
     scene: {
-      bgcolor: '#FFFFFF',
+      bgcolor: c.paper,
       aspectmode: autoMode === 'ekf' ? 'manual' : 'auto',
       aspectratio: autoMode === 'ekf' ? { x: 0.82, y: 1.75, z: 0.34 } : undefined,
-      xaxis: { title: 'East from PCH Start (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      yaxis: { title: 'North toward Lost Hills (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      zaxis: { title: 'Elevation (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      xaxis: { title: 'East from PCH Start (m)', gridcolor: c.grid, backgroundcolor: c.paper },
+      yaxis: { title: 'North toward Lost Hills (m)', gridcolor: c.grid, backgroundcolor: c.paper },
+      zaxis: { title: 'Elevation (m)', gridcolor: c.grid, backgroundcolor: c.paper },
       camera: { eye: { x: 1.32, y: -1.22, z: 0.82 } },
     },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
+    legend: { bgcolor: c.legendBg, bordercolor: c.legendBorder, borderwidth: 1, font: { color: c.ink } },
   }, cfg);
 }
 
 function render7373D() {
   if (!DATA || !DATA.flight737) return;
+  const c = getThemeColors();
   const f = DATA.flight737;
   const tr = f.truth_pos_km;
   const isAdc = (f737Mode === 'adc');
@@ -588,14 +780,14 @@ function render7373D() {
     traces.push({
       type: 'scatter3d', mode: 'lines', name: 'California Coastline (MSL = 0)',
       x: f.coast_km.map(p => p[0]), y: f.coast_km.map(p => p[1]), z: f.coast_km.map(() => 0),
-      line: { color: '#94A3B8', width: 2.5 },
+      line: { color: c.coast, width: 2.5 },
       hoverinfo: 'skip',
     });
   }
   traces.push({
     type: 'scatter3d', mode: 'lines', name: 'Ground Truth (737-800 LAX 25R → SFO 28R)',
     x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2]),
-    line: { color: '#161B22', width: 5.5, dash: 'dash' },
+    line: { color: c.truth, width: 5.5, dash: 'dash' },
   });
   if (f.landmarks && f.landmarks.length) {
     traces.push({
@@ -605,17 +797,17 @@ function render7373D() {
       z: f.landmarks.map(l => l.xyz_km[2] + 0.55),
       text: f.landmarks.map(l => l.name),
       textposition: 'top center',
-      textfont: { size: 9.6, color: '#1E4D8C' },
-      marker: { size: 5.0, color: '#1E4D8C', symbol: 'diamond' },
+      textfont: { size: 9.6, color: c.blue },
+      marker: { size: 5.0, color: c.blue, symbol: 'diamond' },
       showlegend: false,
     });
   }
   const cfgTiers = f737Mode === 'ins_zoom'
-    ? [['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Pure Schuler INS)', '#157F5B', 5.5]]
+    ? [['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Pure Schuler INS)', c.green, 5.5]]
     : [
-        ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
-        ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
-        ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.5],
+        ['consumer_mems', 'Consumer MEMS', c.red, 3.5],
+        ['tactical_uncal_130', 'Uncal 130 dph DRG', c.amber, 4.0],
+        ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', c.green, 5.5],
       ];
   for (const [tk, lbl, col, wid] of cfgTiers) {
     const pts = f.tiers[tk][key];
@@ -632,24 +824,25 @@ function render7373D() {
       : 'Mission C · Boeing 737-800 LAX → SFO: Pure Baro-Damped Spherical INS (All 3 Tiers · Global Tumble!)';
 
   Plotly.react('plt7373D', traces, {
-    title: { text: titleTxt, font: { size: 12.2, color: '#161B22' } },
-    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    title: { text: titleTxt, font: { size: 12.2, color: c.ink } },
+    paper_bgcolor: c.paper, font: { color: c.ink2, size: 10.5 },
     margin: { l: 0, r: 0, t: 40, b: 0 },
     scene: {
-      bgcolor: '#FFFFFF',
+      bgcolor: c.paper,
       aspectmode: f737Mode === 'ins_all' ? 'auto' : 'manual',
       aspectratio: f737Mode === 'ins_all' ? undefined : { x: 1.0, y: 1.25, z: 0.42 },
-      xaxis: { title: 'East from LAX (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      yaxis: { title: 'North from LAX (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      zaxis: { title: 'Altitude MSL (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      xaxis: { title: 'East from LAX (km)', gridcolor: c.grid, backgroundcolor: c.paper },
+      yaxis: { title: 'North from LAX (km)', gridcolor: c.grid, backgroundcolor: c.paper },
+      zaxis: { title: 'Altitude MSL (km)', gridcolor: c.grid, backgroundcolor: c.paper },
       camera: { eye: { x: 1.38, y: -1.30, z: 0.78 } },
     },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
+    legend: { bgcolor: c.legendBg, bordercolor: c.legendBorder, borderwidth: 1, font: { color: c.ink } },
   }, cfg);
 }
 
 function renderBqm3D() {
   if (!DATA || !DATA.bqm) return;
+  const c = getThemeColors();
   const b = DATA.bqm;
   const tr = b.truth_pos_km;
   const isAdc = (bqmMode === 'adc');
@@ -660,14 +853,14 @@ function renderBqm3D() {
     traces.push({
       type: 'scatter3d', mode: 'lines', name: 'Point Mugu / Santa Barbara Coast (MSL = 0)',
       x: b.coast_km.map(p => p[0]), y: b.coast_km.map(p => p[1]), z: b.coast_km.map(() => 0),
-      line: { color: '#94A3B8', width: 2.5 },
+      line: { color: c.coast, width: 2.5 },
       hoverinfo: 'skip',
     });
   }
   traces.push({
     type: 'scatter3d', mode: 'lines', name: 'Ground Truth (BQM Mach 0.91 · 7g S-Weave)',
     x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2]),
-    line: { color: '#161B22', width: 5.5, dash: 'dash' },
+    line: { color: c.truth, width: 5.5, dash: 'dash' },
   });
   if (b.landmarks && b.landmarks.length) {
     traces.push({
@@ -677,17 +870,17 @@ function renderBqm3D() {
       z: b.landmarks.map(l => l.xyz_km[2] + 0.08),
       text: b.landmarks.map(l => l.name),
       textposition: 'top center',
-      textfont: { size: 9.6, color: '#C84B28' },
-      marker: { size: 5.0, color: '#C84B28', symbol: 'diamond' },
+      textfont: { size: 9.6, color: c.red },
+      marker: { size: 5.0, color: c.red, symbol: 'diamond' },
       showlegend: false,
     });
   }
   const cfgTiers = bqmMode === 'ins_zoom'
-    ? [['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Stealth RadAlt-INS)', '#157F5B', 5.5]]
+    ? [['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Stealth RadAlt-INS)', c.green, 5.5]]
     : [
-        ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
-        ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
-        ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.5],
+        ['consumer_mems', 'Consumer MEMS', c.red, 3.5],
+        ['tactical_uncal_130', 'Uncal 130 dph DRG', c.amber, 4.0],
+        ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', c.green, 5.5],
       ];
   for (const [tk, lbl, col, wid] of cfgTiers) {
     const pts = b.tiers[tk][key];
@@ -704,19 +897,19 @@ function renderBqm3D() {
       : 'Mission D · Fast BQM Cruise Missile (Stealth RadAlt-INS · All 3 Tiers · 600 km Runaway!)';
 
   Plotly.react('pltBqm3D', traces, {
-    title: { text: titleTxt, font: { size: 12.2, color: '#161B22' } },
-    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    title: { text: titleTxt, font: { size: 12.2, color: c.ink } },
+    paper_bgcolor: c.paper, font: { color: c.ink2, size: 10.5 },
     margin: { l: 0, r: 0, t: 40, b: 0 },
     scene: {
-      bgcolor: '#FFFFFF',
+      bgcolor: c.paper,
       aspectmode: bqmMode === 'ins_all' ? 'auto' : 'manual',
       aspectratio: bqmMode === 'ins_all' ? undefined : { x: 1.15, y: 1.05, z: 0.42 },
-      xaxis: { title: 'East from Point Mugu (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      yaxis: { title: 'North from Point Mugu (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      zaxis: { title: 'Altitude MSL (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      xaxis: { title: 'East from Point Mugu (km)', gridcolor: c.grid, backgroundcolor: c.paper },
+      yaxis: { title: 'North from Point Mugu (km)', gridcolor: c.grid, backgroundcolor: c.paper },
+      zaxis: { title: 'Altitude MSL (km)', gridcolor: c.grid, backgroundcolor: c.paper },
       camera: { eye: { x: 1.35, y: -1.35, z: 0.72 } },
     },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
+    legend: { bgcolor: c.legendBg, bordercolor: c.legendBorder, borderwidth: 1, font: { color: c.ink } },
   }, cfg);
 }
 
@@ -725,6 +918,7 @@ const DEAD_PIXELS_XY = [[42, 36], [62, 58]];
 
 function renderStarTracker() {
   if (!DATA) return;
+  const c = getThemeColors();
   const sc = DATA.startracker.modes[stScen];
   const obj = (stMode === 'single' || stMode === 'raw_stack') ? sc[stMode] : sc.tiers[stMode];
   const m = obj.metrics;
@@ -798,11 +992,11 @@ function renderStarTracker() {
       hovertemplate: 'Sensor Dead Pixel<br>X: %{x} px, Y: %{y} px<extra></extra>',
     },
   ], lay(`64-Frame Star-Field ROI (${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X (52"/px)', 'Pixel Y (52"/px)', {
-    yaxis: { title: 'Pixel Y (52"/px)', scaleanchor: 'x', range: [-0.5, 95.5], gridcolor: '#E8E5DD' },
-    xaxis: { title: 'Pixel X (52"/px)', range: [-0.5, 95.5], gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Pixel Y (52"/px)', scaleanchor: 'x', range: [-0.5, 95.5], gridcolor: c.grid },
+    xaxis: { title: 'Pixel X (52"/px)', range: [-0.5, 95.5], gridcolor: c.grid },
     legend: {
       x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top',
-      bgcolor: 'rgba(22, 27, 34, 0.78)', bordercolor: 'rgba(255,255,255,0.35)', borderwidth: 1,
+      bgcolor: 'rgba(22, 27, 34, 0.80)', bordercolor: 'rgba(255,255,255,0.35)', borderwidth: 1,
       font: { size: 9.4, color: '#FFFFFF' },
     },
   }), cfg);
@@ -810,10 +1004,10 @@ function renderStarTracker() {
   const pxRel = [];
   for (let i = -16; i <= 16; i++) pxRel.push(i);
   Plotly.react('pltStarPsf', [
-    { x: pxRel, y: sc.single.slice_1d, name: `Single Frame (SNR=${snr1f.toFixed(1)})`, line: { color: '#5C6778', width: 1.5, dash: 'dot' } },
-    { x: pxRel, y: sc.raw_stack.slice_1d, name: `Raw 64-Stack (FWHM=${sc.raw_stack.metrics.fwhm_major_px} px)`, line: { color: '#C84B28', width: 2.0, dash: 'dash' } },
-    { x: pxRel, y: sc.tiers.tactical_uncal_130.slice_1d, name: `MCI Uncal 130 dph (FWHM=${sc.tiers.tactical_uncal_130.metrics.fwhm_major_px} px)`, line: { color: '#B45309', width: 2.3 } },
-    { x: pxRel, y: sc.tiers.stage1_v4_selfcal.slice_1d, name: `MCI Stage 1 v4 SelfCal (FWHM=${sc.tiers.stage1_v4_selfcal.metrics.fwhm_major_px} px · SNR=${sc.tiers.stage1_v4_selfcal.metrics.peak_snr})`, line: { color: '#157F5B', width: 2.8 } },
+    { x: pxRel, y: sc.single.slice_1d, name: `Single Frame (SNR=${snr1f.toFixed(1)})`, line: { color: c.muted, width: 1.5, dash: 'dot' } },
+    { x: pxRel, y: sc.raw_stack.slice_1d, name: `Raw 64-Stack (FWHM=${sc.raw_stack.metrics.fwhm_major_px} px)`, line: { color: c.red, width: 2.0, dash: 'dash' } },
+    { x: pxRel, y: sc.tiers.tactical_uncal_130.slice_1d, name: `MCI Uncal 130 dph (FWHM=${sc.tiers.tactical_uncal_130.metrics.fwhm_major_px} px)`, line: { color: c.amber, width: 2.3 } },
+    { x: pxRel, y: sc.tiers.stage1_v4_selfcal.slice_1d, name: `MCI Stage 1 v4 SelfCal (FWHM=${sc.tiers.stage1_v4_selfcal.metrics.fwhm_major_px} px · SNR=${sc.tiers.stage1_v4_selfcal.metrics.peak_snr})`, line: { color: c.green, width: 2.8 } },
   ], lay('Primary Guide-Star 1D PSF Cross-Section (y = 48)', 'Offset from Star Center (pixels)', 'Background-Subtracted Flux (e⁻)'), cfg);
 
   document.getElementById('stMetricBar').innerHTML =
@@ -835,6 +1029,7 @@ function eulerToMat(rx, ry, rz) {
 
 function renderPlate3D() {
   if (!DATA) return;
+  const c = getThemeColors();
   const cal = DATA.startracker.calibration;
   const traj = cal.opt_traj;
   const sl = document.getElementById('slCalIter');
@@ -847,7 +1042,7 @@ function renderPlate3D() {
   const R_true = eulerToMat(...cal.true_eul_deg);
   const R_est = eulerToMat(...step.eul_deg);
   const makeTriad = (R, prefix, dash, wid) => {
-    const cols = ['#C84B28', '#157F5B', '#1E4D8C'];
+    const cols = [c.red, c.green, c.blue];
     const ax = ['X', 'Y', 'Z'];
     return [0, 1, 2].map(j => ({
       type: 'scatter3d', mode: 'lines+markers', name: `${prefix} ${ax[j]}`,
@@ -862,18 +1057,127 @@ function renderPlate3D() {
     ...makeTriad(R_est, 'LM Est Cam', 'solid', 7),
   ];
   Plotly.react('pltPlate3D', traces, {
-    title: { text: `3D Camera-to-IMU Mounting-Plate Alignment (Final Error = ${cal.err_arcsec} arcsec!)`, font: { size: 12.8, color: '#161B22' } },
-    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    title: { text: `3D Camera-to-IMU Mounting-Plate Alignment (Final Error = ${cal.err_arcsec} arcsec!)`, font: { size: 12.8, color: c.ink } },
+    paper_bgcolor: c.paper, font: { color: c.ink2, size: 10.5 },
     margin: { l: 0, r: 0, t: 38, b: 0 },
     scene: {
-      bgcolor: '#FFFFFF',
-      xaxis: { range: [-1.1, 1.1], gridcolor: '#E8E5DD' },
-      yaxis: { range: [-1.1, 1.1], gridcolor: '#E8E5DD' },
-      zaxis: { range: [-1.1, 1.1], gridcolor: '#E8E5DD' },
+      bgcolor: c.paper,
+      xaxis: { range: [-1.1, 1.1], gridcolor: c.grid, backgroundcolor: c.paper },
+      yaxis: { range: [-1.1, 1.1], gridcolor: c.grid, backgroundcolor: c.paper },
+      zaxis: { range: [-1.1, 1.1], gridcolor: c.grid, backgroundcolor: c.paper },
       camera: { eye: { x: 1.45, y: 1.45, z: 1.1 } },
     },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
+    legend: { bgcolor: c.legendBg, bordercolor: c.legendBorder, borderwidth: 1, font: { size: 9.2, color: c.ink } },
   }, cfg);
+}
+
+function renderStatic2DPlots() {
+  if (!DATA) return;
+  const d = DATA;
+  const c = getThemeColors();
+  const o = d.oracles;
+  const wt = d.walk.tiers;
+  const at = d.auto.tiers;
+  const tAuto = d.auto.t_min;
+  const f7 = d.flight737;
+  const ft = f7.tiers;
+  const bq = d.bqm;
+  const bt = bq.tiers;
+  const nz = arr => arr.map(v => Math.max(v, 0.05));
+  const nzKm = arr => arr.map(v => Math.max(v, 0.005));
+  const nzDeg = arr => arr.map(v => Math.max(v, 0.002));
+  const legTL = { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: c.legendBg, bordercolor: c.legendBorder, borderwidth: 1, font: { size: 8.8, color: c.ink } };
+
+  // Oracle 2 Schuler curve
+  const s2 = o.oracle2_schuler;
+  Plotly.react('pltSchuler', [
+    { x: s2.t_min, y: s2.p_exact_m, name: 'Small-Angle Schuler R_E·b_g·(t − sin(ω_s t)/ω_s)', line: { color: c.blue, width: 3 } },
+    { x: s2.t_min, y: s2.p_num_m, name: `3D SO(3) Spherical Strapdown (${s2.rel_rms_err_pct.toFixed(4)}% RMS)`, line: { color: c.amber, width: 2, dash: 'dot' } },
+  ], lay('Oracle 2: 3D SO(3) Spherical-Earth Schuler Invariant (1.0 dph · Tilted R₀)', 'Time (min)', 'Great-Circle Horizontal Error (m)'), cfg);
+
+  // IEEE 952 ADEV on 1 kHz Quiet Hold CSVs
+  Plotly.react('pltAdev', [
+    { x: wt.consumer_mems.adev_taus, y: wt.consumer_mems.adev_dph, name: 'Consumer MEMS (Live SIL)', mode: 'lines+markers', line: { color: c.red, width: 2.2 } },
+    { x: wt.tactical_uncal_130.adev_taus, y: wt.tactical_uncal_130.adev_dph, name: 'Uncal 130 dph DRG (Live SIL)', mode: 'lines+markers', line: { color: c.amber, width: 2.2 } },
+    { x: wt.stage1_v4_selfcal.adev_taus, y: wt.stage1_v4_selfcal.adev_dph, name: 'Stage 1 v4 SelfCal DRG (Live SIL)', mode: 'lines+markers', line: { color: c.green, width: 2.6 } },
+  ], lay('IEEE Std 952 ADEV on Real ZUBoard 1 kHz Quiet CSVs', 'Averaging Time τ (s, Log)', 'ADEV (°/hr, Log)', {
+    xaxis: { title: 'τ (s)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+    yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+  }), cfg);
+
+  // Mission B 2D Diagnostic Plots
+  Plotly.react('pltAutoErr', [
+    { x: tAuto, y: nz(at.consumer_mems.ekf_err_h_m), name: `Consumer MEMS (${fmtDist(at.consumer_mems.ekf_end_err_m)} end)`, mode: 'lines', line: { color: c.red, width: 2.3 } },
+    { x: tAuto, y: nz(at.tactical_uncal_130.ekf_err_h_m), name: `Uncal 130 dph DRG (${fmtDist(at.tactical_uncal_130.ekf_end_err_m)} end)`, mode: 'lines', line: { color: c.amber, width: 2.3 } },
+    { x: tAuto, y: nz(at.stage1_v4_selfcal.ekf_err_h_m), name: `Stage 1 v4 SelfCal DRG (${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m end)`, mode: 'lines', line: { color: c.green, width: 2.8 } },
+    { x: [0, 15], y: [40, 40], name: 'McDonald\'s Parking-Lot Radius (40 m)', mode: 'lines', line: { color: c.blue, width: 1.5, dash: 'dash' } },
+  ], lay('Malibu Canyon Horizontal Drift (Log Scale · NHC+Odo)', 'Drive Time Without GPS (min)', 'Horizontal Error (m, Log)', {
+    yaxis: { title: 'Horizontal Error (m, Log)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+    legend: legTL,
+  }), cfg);
+
+  Plotly.react('pltAutoHdg', [
+    { x: tAuto, y: at.consumer_mems.hdg_err_deg, name: `Consumer MEMS (max ${at.consumer_mems.max_hdg_err_deg.toFixed(1)}°)`, mode: 'lines', line: { color: c.red, width: 2.3 } },
+    { x: tAuto, y: at.tactical_uncal_130.hdg_err_deg, name: `Uncal 130 dph DRG (max ${at.tactical_uncal_130.max_hdg_err_deg.toFixed(1)}°)`, mode: 'lines', line: { color: c.amber, width: 2.3 } },
+    { x: tAuto, y: at.stage1_v4_selfcal.hdg_err_deg, name: `Stage 1 v4 SelfCal DRG (max ${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}°)`, mode: 'lines', line: { color: c.green, width: 2.8 } },
+  ], lay('Unobservable Heading (Yaw) Drift Across 15-Min Drive', 'Drive Time Without GPS (min)', 'Heading Error (deg)', {
+    legend: legTL,
+  }), cfg);
+
+  // Mission C 2D Diagnostic Plots
+  Plotly.react('plt737Err', [
+    { x: f7.t_min, y: nzKm(ft.consumer_mems.ins_err_km), name: `Consumer MEMS INS (${ft.consumer_mems.ins_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: c.red, width: 2.2 } },
+    { x: f7.t_min, y: nzKm(ft.tactical_uncal_130.ins_err_km), name: `Uncal 130 dph INS (${ft.tactical_uncal_130.ins_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: c.amber, width: 2.2 } },
+    { x: f7.t_min, y: nzKm(ft.stage1_v4_selfcal.ins_err_km), name: `Stage 1 v4 SelfCal INS (${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km)`, mode: 'lines', line: { color: c.green, width: 2.8 } },
+    { x: f7.t_min, y: nzKm(ft.tactical_uncal_130.adc_err_km), name: `Uncal 130 dph ADC-EKF (${ft.tactical_uncal_130.adc_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: c.amber, width: 1.6, dash: 'dot' } },
+    { x: [0, f7.t_min[f7.t_min.length - 1]], y: [18.5, 18.5], name: 'SFO Terminal Approach Area (10 nm)', mode: 'lines', line: { color: c.blue, width: 1.4, dash: 'dash' } },
+  ], lay('737 LAX → SFO Great-Circle Error (Log Scale · Zero GPS)', 'Flight Time Without GPS (min)', 'Great-Circle Error (km, Log)', {
+    yaxis: { title: 'Great-Circle Error (km, Log)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+    legend: legTL,
+  }), cfg);
+
+  Plotly.react('plt737Att', [
+    { x: f7.t_min, y: nzDeg(ft.consumer_mems.ins_att_err_deg), name: `Consumer MEMS (max ${ft.consumer_mems.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', line: { color: c.red, width: 2.2 } },
+    { x: f7.t_min, y: nzDeg(ft.tactical_uncal_130.ins_att_err_deg), name: `Uncal 130 dph DRG (max ${ft.tactical_uncal_130.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', line: { color: c.amber, width: 2.2 } },
+    { x: f7.t_min, y: nzDeg(ft.stage1_v4_selfcal.ins_att_err_deg), name: `Stage 1 v4 SelfCal DRG (max ${ft.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}°)`, mode: 'lines', line: { color: c.green, width: 2.8 } },
+  ], lay('3D SO(3) Attitude Error Across 48-Min Flight (Log Scale)', 'Flight Time Without GPS (min)', '3D Attitude Error (deg, Log)', {
+    yaxis: { title: '3D Attitude Error (deg, Log)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+    legend: legTL,
+  }), cfg);
+
+  // Mission D 2D Diagnostic Plots
+  Plotly.react('pltBqmErr', [
+    { x: bq.t_min, y: nz(bt.consumer_mems.ins_err_m), name: `Consumer MEMS INS (${fmtDist(bt.consumer_mems.ins_end_err_m)})`, mode: 'lines', line: { color: c.red, width: 2.2 } },
+    { x: bq.t_min, y: nz(bt.tactical_uncal_130.ins_err_m), name: `Uncal 130 dph INS (${fmtDist(bt.tactical_uncal_130.ins_end_err_m)})`, mode: 'lines', line: { color: c.amber, width: 2.2 } },
+    { x: bq.t_min, y: nz(bt.stage1_v4_selfcal.ins_err_m), name: `Stage 1 v4 SelfCal INS (${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m)`, mode: 'lines', line: { color: c.green, width: 2.8 } },
+    { x: bq.t_min, y: nz(bt.tactical_uncal_130.adc_err_m), name: `Uncal 130 dph ADC-EKF (${fmtDist(bt.tactical_uncal_130.adc_end_err_m)})`, mode: 'lines', line: { color: c.amber, width: 1.6, dash: 'dot' } },
+    { x: [0, bq.t_min[bq.t_min.length - 1]], y: [1000, 1000], name: 'Terminal Seeker Basket (1,000 m)', mode: 'lines', line: { color: c.blue, width: 1.4, dash: 'dash' } },
+  ], lay('BQM Mach 0.91 Great-Circle Miss Distance (Log Scale · Zero GPS)', 'Mission Time Without GPS (min)', 'Horizontal Miss Distance (m, Log)', {
+    yaxis: { title: 'Horizontal Miss Distance (m, Log)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+    legend: legTL,
+  }), cfg);
+
+  Plotly.react('pltBqmDyn', [
+    { x: bq.t_min, y: bq.load_g, name: `Flight Load Factor (peak ${bq.max_load_g} g)`, mode: 'lines', line: { color: c.blue, width: 2.0 }, fill: 'tozeroy', fillcolor: c.loadFill },
+    { x: bq.t_min, y: bt.tactical_uncal_130.ins_att_err_deg, name: `Uncal 130 dph Att Err (max ${bt.tactical_uncal_130.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', yaxis: 'y2', line: { color: c.amber, width: 2.2 } },
+    { x: bq.t_min, y: bt.stage1_v4_selfcal.ins_att_err_deg, name: `Stage 1 v4 SelfCal Att Err (max ${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}°)`, mode: 'lines', yaxis: 'y2', line: { color: c.green, width: 2.6 } },
+  ], lay('High-g S-Weave Load Factor vs. 3D Attitude Drift', 'Mission Time (min)', 'Load Factor (g)', {
+    yaxis: { title: 'Load Factor (g)', range: [0, 8.2], gridcolor: c.grid },
+    yaxis2: { title: '3D Attitude Error (deg)', overlaying: 'y', side: 'right', showgrid: false },
+    margin: { l: 54, r: 54, t: 44, b: 42 },
+    legend: legTL,
+  }), cfg);
+}
+
+function renderAll() {
+  if (!DATA) return;
+  renderStatic2DPlots();
+  renderWalk3D();
+  renderAuto3D();
+  render7373D();
+  renderBqm3D();
+  renderStarTracker();
+  renderPlate3D();
 }
 
 fetch('hil_imu_missions_data.json')
@@ -881,73 +1185,26 @@ fetch('hil_imu_missions_data.json')
   .then(d => {
     DATA = d;
     const o = d.oracles;
-    document.getElementById('o1Val').textContent = (o.oracle1_closure.pass ? 'PASS · ' : 'FAIL · ') + o.oracle1_closure.max_pos_err_m.toExponential(1) + ' m';
-    document.getElementById('o1Sub').textContent = `Walk/Auto/737/BQM att ${o.oracle1_closure.max_att_err_deg}°`;
-    document.getElementById('o2Val').textContent = (o.oracle2_schuler.pass ? 'PASS · ' : 'FAIL · ') + o.oracle2_schuler.rel_rms_err_pct.toFixed(4) + '%';
-    document.getElementById('o2Sub').textContent = `T_meas = ${o.oracle2_schuler.period_min.toFixed(2)} min · 3D SO(3) (${o.oracle2_schuler.max_abs_err_m} m max)`;
-    document.getElementById('o3Val').textContent = (o.oracle3_ins_zupt.pass ? 'PASS · ' : 'FAIL · ') + o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio + '×';
-    document.getElementById('o3Sub').textContent = `SelfCal vs Consumer OL gain`;
-    document.getElementById('o4Val').textContent = (o.oracle4_auto_nhc.pass ? 'PASS · ' : 'FAIL · ') + o.oracle4_auto_nhc.selfcal_ekf_end_err_m.toFixed(1) + ' m';
-    document.getElementById('o4Sub').textContent = `${o.oracle4_auto_nhc.selfcal_drift_pct}% of 17.3 km (${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}× gain)`;
-    document.getElementById('o5Val').textContent = (o.oracle5_flight737.pass ? 'PASS · ' : 'FAIL · ') + o.oracle5_flight737.selfcal_ins_end_err_km.toFixed(1) + ' km';
-    document.getElementById('o5Sub').textContent = `${o.oracle5_flight737.selfcal_ins_drift_pct}% of 567 km (${o.oracle5_flight737.selfcal_vs_consumer_ins_ratio}× gain)`;
-    document.getElementById('o6Val').textContent = (o.oracle6_bqm_missile.pass ? 'PASS · ' : 'FAIL · ') + o.oracle6_bqm_missile.selfcal_ins_end_err_m.toFixed(0) + ' m';
-    document.getElementById('o6Sub').textContent = `${o.oracle6_bqm_missile.selfcal_ins_drift_pct}% of 165 km (${o.oracle6_bqm_missile.selfcal_vs_consumer_ins_ratio}× gain)`;
-    document.getElementById('o7Val').textContent = (o.oracle7_mci_psf.pass ? 'PASS · ' : 'FAIL · ') + o.oracle7_mci_psf.vib_snr_gain + '× SNR';
-    document.getElementById('o7Sub').textContent = `q_IC err ${o.oracle7_mci_psf.q_ic_err_arcsec}" | FWHM ${o.oracle7_mci_psf.vib_selfcal_fwhm_px} px`;
-
-    // Oracle 2 Schuler curve
-    const s2 = o.oracle2_schuler;
-    Plotly.newPlot('pltSchuler', [
-      { x: s2.t_min, y: s2.p_exact_m, name: 'Small-Angle Schuler R_E·b_g·(t − sin(ω_s t)/ω_s)', line: { color: '#1E4D8C', width: 3 } },
-      { x: s2.t_min, y: s2.p_num_m, name: `3D SO(3) Spherical Strapdown (${s2.rel_rms_err_pct.toFixed(4)}% RMS)`, line: { color: '#B45309', width: 2, dash: 'dot' } },
-    ], lay('Oracle 2: 3D SO(3) Spherical-Earth Schuler Invariant (1.0 dph · Tilted R₀)', 'Time (min)', 'Great-Circle Horizontal Error (m)'), cfg);
-
-    // IEEE 952 ADEV on 1 kHz Quiet Hold CSVs
     const wt = d.walk.tiers;
-    Plotly.newPlot('pltAdev', [
-      { x: wt.consumer_mems.adev_taus, y: wt.consumer_mems.adev_dph, name: 'Consumer MEMS (Live SIL)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.2 } },
-      { x: wt.tactical_uncal_130.adev_taus, y: wt.tactical_uncal_130.adev_dph, name: 'Uncal 130 dph DRG (Live SIL)', mode: 'lines+markers', line: { color: '#B45309', width: 2.2 } },
-      { x: wt.stage1_v4_selfcal.adev_taus, y: wt.stage1_v4_selfcal.adev_dph, name: 'Stage 1 v4 SelfCal DRG (Live SIL)', mode: 'lines+markers', line: { color: '#157F5B', width: 2.6 } },
-    ], lay('IEEE Std 952 ADEV on Real ZUBoard 1 kHz Quiet CSVs', 'Averaging Time τ (s, Log)', 'ADEV (°/hr, Log)', {
-      xaxis: { title: 'τ (s)', type: 'log', gridcolor: '#E8E5DD' },
-      yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: '#E8E5DD' },
-    }), cfg);
+    const at = d.auto.tiers;
+    const f7 = d.flight737;
+    const ft = f7.tiers;
+    const bq = d.bqm;
+    const bt = bq.tiers;
+    const distKm = (d.auto.total_dist_m / 1000.0).toFixed(2);
 
-    // Mission A INS Scorecard Table
+    renderOraclePanels(d);
+
     const labels = [
       ['consumer_mems', 'Consumer MEMS', 'bad'],
       ['tactical_uncal_130', 'Uncal 130 dph Tactical DRG', 'warn'],
       ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', 'ok'],
     ];
+
     document.getElementById('insTableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = wt[k];
       return `<tr><td><strong>${name}</strong></td><td class="${cls}">${t.ol_end_err_m.toFixed(2)} m</td><td class="${cls}">${t.zupt_end_err_m.toFixed(3)} m</td><td>${t.zupt_rmse_m.toFixed(3)} m</td><td>±[${t.zupt_3sig_end_m.join(', ')}] m</td><td>${t.quiet_mean_bias_dph >= 0 ? '+' : ''}${t.quiet_mean_bias_dph.toFixed(1)} dph</td></tr>`;
     }).join('');
-
-    // Mission B Malibu Canyon 2D Diagnostic Plots & Table
-    const at = d.auto.tiers;
-    const tAuto = d.auto.t_min;
-    const distKm = (d.auto.total_dist_m / 1000.0).toFixed(2);
-    const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${m.toFixed(2)} m`;
-    const nz = arr => arr.map(v => Math.max(v, 0.05));
-    Plotly.newPlot('pltAutoErr', [
-      { x: tAuto, y: nz(at.consumer_mems.ekf_err_h_m), name: `Consumer MEMS (${fmtDist(at.consumer_mems.ekf_end_err_m)} end)`, mode: 'lines', line: { color: '#C84B28', width: 2.3 } },
-      { x: tAuto, y: nz(at.tactical_uncal_130.ekf_err_h_m), name: `Uncal 130 dph DRG (${fmtDist(at.tactical_uncal_130.ekf_end_err_m)} end)`, mode: 'lines', line: { color: '#B45309', width: 2.3 } },
-      { x: tAuto, y: nz(at.stage1_v4_selfcal.ekf_err_h_m), name: `Stage 1 v4 SelfCal DRG (${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m end)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
-      { x: [0, 15], y: [40, 40], name: 'McDonald\'s Parking-Lot Radius (40 m)', mode: 'lines', line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
-    ], lay('Malibu Canyon Horizontal Drift (Log Scale · NHC+Odo)', 'Drive Time Without GPS (min)', 'Horizontal Error (m, Log)', {
-      yaxis: { title: 'Horizontal Error (m, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } },
-    }), cfg);
-
-    Plotly.newPlot('pltAutoHdg', [
-      { x: tAuto, y: at.consumer_mems.hdg_err_deg, name: `Consumer MEMS (max ${at.consumer_mems.max_hdg_err_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#C84B28', width: 2.3 } },
-      { x: tAuto, y: at.tactical_uncal_130.hdg_err_deg, name: `Uncal 130 dph DRG (max ${at.tactical_uncal_130.max_hdg_err_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#B45309', width: 2.3 } },
-      { x: tAuto, y: at.stage1_v4_selfcal.hdg_err_deg, name: `Stage 1 v4 SelfCal DRG (max ${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}°)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
-    ], lay('Unobservable Heading (Yaw) Drift Across 15-Min Drive', 'Drive Time Without GPS (min)', 'Heading Error (deg)', {
-      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } },
-    }), cfg);
 
     document.getElementById('autoInsightBar').innerHTML =
       `<strong>PCH Malibu &rarr; McDonald&apos;s Lost Hills Verdict (${distKm} km · 15 min · Zero GPS):</strong> ` +
@@ -960,31 +1217,6 @@ fetch('hil_imu_missions_data.json')
       return `<tr><td><strong>${name}</strong></td><td class="${cls}">${fmtDist(t.ol_end_err_m)}</td><td class="${cls}">${fmtDist(t.ekf_end_err_m)}</td><td>${fmtDist(t.ekf_rmse_m)}</td><td class="${cls}">${t.max_hdg_err_deg.toFixed(2)}&deg;</td><td>${t.drift_pct_dist.toFixed(3)}%</td><td>±[${t.ekf_3sig_end_m.join(', ')}] m</td></tr>`;
     }).join('');
 
-    // Mission C: Boeing 737-800 LAX -> SFO Diagnostic Plots & Table
-    const f7 = d.flight737;
-    const ft = f7.tiers;
-    const nzKm = arr => arr.map(v => Math.max(v, 0.005));
-    const nzDeg = arr => arr.map(v => Math.max(v, 0.002));
-    Plotly.newPlot('plt737Err', [
-      { x: f7.t_min, y: nzKm(ft.consumer_mems.ins_err_km), name: `Consumer MEMS INS (${ft.consumer_mems.ins_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: '#C84B28', width: 2.2 } },
-      { x: f7.t_min, y: nzKm(ft.tactical_uncal_130.ins_err_km), name: `Uncal 130 dph INS (${ft.tactical_uncal_130.ins_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: '#B45309', width: 2.2 } },
-      { x: f7.t_min, y: nzKm(ft.stage1_v4_selfcal.ins_err_km), name: `Stage 1 v4 SelfCal INS (${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
-      { x: f7.t_min, y: nzKm(ft.tactical_uncal_130.adc_err_km), name: `Uncal 130 dph ADC-EKF (${ft.tactical_uncal_130.adc_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: '#B45309', width: 1.6, dash: 'dot' } },
-      { x: [0, f7.t_min[f7.t_min.length - 1]], y: [18.5, 18.5], name: 'SFO Terminal Approach Area (10 nm)', mode: 'lines', line: { color: '#1E4D8C', width: 1.4, dash: 'dash' } },
-    ], lay('737 LAX → SFO Great-Circle Error (Log Scale · Zero GPS)', 'Flight Time Without GPS (min)', 'Great-Circle Error (km, Log)', {
-      yaxis: { title: 'Great-Circle Error (km, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 8.8 } },
-    }), cfg);
-
-    Plotly.newPlot('plt737Att', [
-      { x: f7.t_min, y: nzDeg(ft.consumer_mems.ins_att_err_deg), name: `Consumer MEMS (max ${ft.consumer_mems.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#C84B28', width: 2.2 } },
-      { x: f7.t_min, y: nzDeg(ft.tactical_uncal_130.ins_att_err_deg), name: `Uncal 130 dph DRG (max ${ft.tactical_uncal_130.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#B45309', width: 2.2 } },
-      { x: f7.t_min, y: nzDeg(ft.stage1_v4_selfcal.ins_att_err_deg), name: `Stage 1 v4 SelfCal DRG (max ${ft.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}°)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
-    ], lay('3D SO(3) Attitude Error Across 48-Min Flight (Log Scale)', 'Flight Time Without GPS (min)', '3D Attitude Error (deg, Log)', {
-      yaxis: { title: '3D Attitude Error (deg, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } },
-    }), cfg);
-
     document.getElementById('f737InsightBar').innerHTML =
       `<strong>737-800 LAX &rarr; SFO Verdict (${(f7.total_dist_m / 1000).toFixed(1)} km · ${(f7.duration_s / 60).toFixed(0)} min · FL340 · ${f7.max_speed_kt.toFixed(0)} kt · Zero GPS):</strong> ` +
       `<strong>Stage 1 v4 SelfCal</strong> holds <code>${ft.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}&deg;</code> max attitude error and reaches the SFO terminal area within <code>${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km</code> (<code>${(ft.stage1_v4_selfcal.ins_end_err_km / 1.852).toFixed(1)} nm</code>, <code>${ft.stage1_v4_selfcal.ins_drift_pct.toFixed(2)}%</code> of route) on pure Baro-Damped Schuler INS &mdash; ` +
@@ -994,31 +1226,6 @@ fetch('hil_imu_missions_data.json')
       const t = ft[k];
       return `<tr><td><strong>${name}</strong></td><td class="${cls}">${t.ins_end_err_km.toFixed(2)} km</td><td>${t.ins_drift_pct.toFixed(2)}%</td><td class="${cls}">${t.adc_end_err_km.toFixed(2)} km</td><td>${t.adc_rmse_km.toFixed(2)} km</td><td class="${cls}">${t.max_ins_att_deg.toFixed(2)}&deg;</td></tr>`;
     }).join('');
-
-    // Mission D: Fast BQM Cruise Missile Diagnostic Plots & Table
-    const bq = d.bqm;
-    const bt = bq.tiers;
-    Plotly.newPlot('pltBqmErr', [
-      { x: bq.t_min, y: nz(bt.consumer_mems.ins_err_m), name: `Consumer MEMS INS (${fmtDist(bt.consumer_mems.ins_end_err_m)})`, mode: 'lines', line: { color: '#C84B28', width: 2.2 } },
-      { x: bq.t_min, y: nz(bt.tactical_uncal_130.ins_err_m), name: `Uncal 130 dph INS (${fmtDist(bt.tactical_uncal_130.ins_end_err_m)})`, mode: 'lines', line: { color: '#B45309', width: 2.2 } },
-      { x: bq.t_min, y: nz(bt.stage1_v4_selfcal.ins_err_m), name: `Stage 1 v4 SelfCal INS (${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
-      { x: bq.t_min, y: nz(bt.tactical_uncal_130.adc_err_m), name: `Uncal 130 dph ADC-EKF (${fmtDist(bt.tactical_uncal_130.adc_end_err_m)})`, mode: 'lines', line: { color: '#B45309', width: 1.6, dash: 'dot' } },
-      { x: [0, bq.t_min[bq.t_min.length - 1]], y: [1000, 1000], name: 'Terminal Seeker Basket (1,000 m)', mode: 'lines', line: { color: '#1E4D8C', width: 1.4, dash: 'dash' } },
-    ], lay('BQM Mach 0.91 Great-Circle Miss Distance (Log Scale · Zero GPS)', 'Mission Time Without GPS (min)', 'Horizontal Miss Distance (m, Log)', {
-      yaxis: { title: 'Horizontal Miss Distance (m, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 8.8 } },
-    }), cfg);
-
-    Plotly.newPlot('pltBqmDyn', [
-      { x: bq.t_min, y: bq.load_g, name: `Flight Load Factor (peak ${bq.max_load_g} g)`, mode: 'lines', line: { color: '#1E4D8C', width: 2.0 }, fill: 'tozeroy', fillcolor: 'rgba(30,77,140,0.09)' },
-      { x: bq.t_min, y: bt.tactical_uncal_130.ins_att_err_deg, name: `Uncal 130 dph Att Err (max ${bt.tactical_uncal_130.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', yaxis: 'y2', line: { color: '#B45309', width: 2.2 } },
-      { x: bq.t_min, y: bt.stage1_v4_selfcal.ins_att_err_deg, name: `Stage 1 v4 SelfCal Att Err (max ${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}°)`, mode: 'lines', yaxis: 'y2', line: { color: '#157F5B', width: 2.6 } },
-    ], lay('High-g S-Weave Load Factor vs. 3D Attitude Drift', 'Mission Time (min)', 'Load Factor (g)', {
-      yaxis: { title: 'Load Factor (g)', range: [0, 8.2], gridcolor: '#E8E5DD' },
-      yaxis2: { title: '3D Attitude Error (deg)', overlaying: 'y', side: 'right', showgrid: false },
-      margin: { l: 54, r: 54, t: 44, b: 42 },
-      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 8.8 } },
-    }), cfg);
 
     document.getElementById('bqmInsightBar').innerHTML =
       `<strong>BQM Cruise Missile Verdict (${(bq.total_dist_m / 1000).toFixed(1)} km · ${(bq.duration_s / 60).toFixed(1)} min · Mach ${bq.max_mach} · ${bq.max_load_g}g Peak · Zero GPS):</strong> ` +
@@ -1030,7 +1237,6 @@ fetch('hil_imu_missions_data.json')
       return `<tr><td><strong>${name}</strong></td><td class="${cls}">${fmtDist(t.ins_end_err_m)}</td><td>${t.ins_drift_pct.toFixed(3)}%</td><td class="${cls}">${fmtDist(t.adc_end_err_m)}</td><td>${fmtDist(t.ins_rmse_m)}</td><td class="${cls}">${t.max_ins_att_deg.toFixed(2)}&deg;</td></tr>`;
     }).join('');
 
-    // CSV Download Table
     const ds = d.manifest.datasets;
     const dsRows = [
       ['walk', 'Mission A · Pedestrian 2-Floor Patrol (50 s · 79 m · ZUPT)'],
@@ -1050,12 +1256,7 @@ fetch('hil_imu_missions_data.json')
       return `<tr><td><strong>${title}</strong></td><td><code>${e.fs_hz} Hz</code> · ${e.samples}&times;3<br/>${srcBadge}</td><td>${mk('consumer_mems')}</td><td>${mk('tactical_uncal_130')}</td><td>${mk('stage1_v4_selfcal')}</td></tr>`;
     }).join('');
 
-    renderWalk3D();
-    renderAuto3D();
-    render7373D();
-    renderBqm3D();
-    renderStarTracker();
-    renderPlate3D();
+    renderAll();
   });
 </script>
 </body>
