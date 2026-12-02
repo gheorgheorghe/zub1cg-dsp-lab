@@ -362,11 +362,13 @@
   <!-- MISSION E: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
   <section>
     <h2><span class="badge purple">Mission E</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring: Messier 45 (The Pleiades) &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks of the real <strong>Messier 45 &mdash; The Pleiades (&ldquo;Seven Sisters&rdquo;, Taurus)</strong> cluster from exact <strong>J2000 Hipparcos astrometry</strong> (<code>RA 03h 47m, Dec +24&deg; 12&prime;</code> · <code>1.39&deg;&times;1.39&deg;</code> FOV @ <code>52 arcsec/px</code>, North-up / East-left, real Pogson <code>V</code>-band flux ratios from <strong>Alcyone <code>V=2.85</code></strong> down to <strong>Asterope <code>V=5.64</code></strong>, <code>asinh</code>-stretched) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how <strong>Uncalibrated 130 dph DRG</strong> blurs the <code>5.0&prime;</code> <strong>Atlas&ndash;Pleione</strong> double star together with a ~5 px bias streak, while <strong>Stage 1 v4 SelfCal</strong> cleanly resolves Atlas &amp; Pleione and pulls faint <strong>Celaeno (<code>V=5.45</code>) &amp; Asterope (<code>V=5.64</code>)</strong> out of the sky floor at <code>&approx;&radic;64</code> SNR!</p>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>, short global shutter) photon-shot + CMOS-read-noise + dead-pixel star stacks of the real <strong>Messier 45 &mdash; The Pleiades (&ldquo;Seven Sisters&rdquo;, Taurus)</strong> cluster from exact <strong>J2000 Hipparcos astrometry</strong> (<code>RA 03h 47m, Dec +24&deg; 12&prime;</code> · <code>1.39&deg;&times;1.39&deg;</code> FOV @ <code>52 arcsec/px</code>, North-up / East-left, real Pogson <code>V</code>-band flux ratios from <strong>Alcyone <code>V=2.85</code></strong> down to <strong>Asterope <code>V=5.64</code></strong>, <code>asinh</code>-stretched) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs across <strong>4 vibration platforms</strong>: <strong>Tripod</strong>, <strong>Quiet Hold</strong>, <strong>Airplane-Mounted (fixed-wing <code>7.2 dps</code> · <code>9&ndash;24 Hz</code> · <code>2.2g</code> buffeting)</strong>, and <strong>Helicopter-Mounted (4-blade <code>18.3 dps</code> · <code>1P/4P/8P</code> rotor shake up to <code>36 Hz</code> &amp; <code>2.4g</code>)</strong>. Notice how high-frequency rotorcraft/airframe shake &amp; <code>g</code>-loads expose raw-FTR bandwidth lag and <code>SY</code> <code>g</code>-sensitivity in the uncalibrated DRG, while <strong>Stage 1 v4 SelfCal + Feedforward</strong> collapses Alcyone, the <code>5.0&prime;</code> <strong>Atlas&ndash;Pleione</strong> double, and faint <strong>Celaeno/Asterope</strong> right back to diffraction-limited pinpoints!</p>
 
     <div class="btn-row" id="stScenBtns">
-      <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Strong Tripod Vibration (&plusmn;3.5 dps)</button>
-      <button class="mbtn amber" data-sc="quiet" onclick="setStScenario('quiet')">Scenario B: Quiet Hold (0 dps &mdash; Exposes 130 dph ~5 px Bias Smear!)</button>
+      <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Tripod Vibration (3.6 dps)</button>
+      <button class="mbtn amber" data-sc="quiet" onclick="setStScenario('quiet')">Scenario B: Quiet Hold (0 dps &mdash; 130 dph Smear)</button>
+      <button class="mbtn" data-sc="airplane" onclick="setStScenario('airplane')">Scenario C: Airplane-Mounted (7.2 dps · 9&ndash;24 Hz · 2.2g)</button>
+      <button class="mbtn amber" data-sc="heli" onclick="setStScenario('heli')">Scenario D: Helicopter-Mounted (18.3 dps · 1P/4P/8P · 36 Hz · 2.4g)</button>
     </div>
 
     <div class="btn-row" id="stModeBtns">
@@ -1053,7 +1055,7 @@ function renderStarTracker() {
       marker: { symbol: 'x-thin', size: 9, color: '#FF5A5F', line: { width: 2.0, color: '#FF5A5F' } },
       hovertemplate: 'Sensor Dead Pixel<br>X: %{x} px, Y: %{y} px<extra></extra>',
     },
-  ], lay(`M45 Pleiades (1.39° FOV · ${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X — East ← | → West (52"/px)', 'Pixel Y — South ↓ | ↑ North (52"/px)', {
+  ], lay(`M45 Pleiades (1.39° FOV · ${(sc.env && sc.env.title) || stScen} · ${stMode})`, 'Pixel X — East ← | → West (52"/px)', 'Pixel Y — South ↓ | ↑ North (52"/px)', {
     yaxis: { title: 'Pixel Y — North ↑ (52"/px)', scaleanchor: 'x', range: [-0.5, 95.5], gridcolor: c.grid },
     xaxis: { title: 'Pixel X — East ← (52"/px)', range: [-0.5, 95.5], gridcolor: c.grid },
     annotations: catalog.map(s => {
@@ -1079,11 +1081,15 @@ function renderStarTracker() {
     { x: pxRel, y: sc.tiers.stage1_v4_selfcal.slice_1d, name: `MCI Stage 1 v4 SelfCal (FWHM=${sc.tiers.stage1_v4_selfcal.metrics.fwhm_major_px} px · SNR=${sc.tiers.stage1_v4_selfcal.metrics.peak_snr})`, line: { color: c.green, width: 2.8 } },
   ], lay('Alcyone (η Tau · V = 2.85) 1D PSF Cross-Section', 'Offset from Alcyone Center (pixels)', 'Background-Subtracted Flux (e⁻)'), cfg);
 
+  const envLine = sc.env
+    ? `<br/><span style="color:var(--muted);font-size:12.4px;"><strong>Platform Dynamics (${sc.env.title}):</strong> ${sc.env.spectrum} &nbsp;|&nbsp; Peak Rate = <code>${sc.env.peak_rate_dps} dps</code> (RMS <code>${sc.env.rms_rate_dps} dps</code>) &nbsp;|&nbsp; Peak Load = <code>${sc.env.peak_g} g</code> &nbsp;|&nbsp; Max Star Excursion = <code>${sc.env.max_excursion_px} px</code></span>`
+    : '';
   document.getElementById('stMetricBar').innerHTML =
-    `<strong>Active Stack (${stScen.toUpperCase()} / ${stMode}):</strong> ` +
+    `<strong>Active Stack (${(sc.env && sc.env.title) || stScen.toUpperCase()} / ${stMode}):</strong> ` +
     `Peak SNR = <code>${m.peak_snr}</code> (<strong>${gain}&times;</strong> vs. single frame; ideal &radic;64 = 8.0&times;) &nbsp;|&nbsp; ` +
     `PSF Major FWHM = <code>${m.fwhm_major_px} px</code> (diffraction limit <code>1.32 px</code>) &nbsp;|&nbsp; ` +
-    `Centroid Error = <code>${m.centroid_err_px} px</code> (${(m.centroid_err_px * DATA.startracker.plate_scale_arcsec).toFixed(1)} arcsec)`;
+    `Centroid Error = <code>${m.centroid_err_px} px</code> (${(m.centroid_err_px * DATA.startracker.plate_scale_arcsec).toFixed(1)} arcsec)` +
+    envLine;
 }
 
 function eulerToMat(rx, ry, rz) {
@@ -1477,6 +1483,8 @@ fetch('hil_imu_missions_data.json')
       ['bqm', 'Mission D · Fast BQM-167A Cruise Missile (9.5 min · 165 km · Mach 0.91 · 7g S-Weave)'],
       ['st_vib', 'Mission E · Star-Tracker Tripod Vibration (2 s · 64 frames)'],
       ['st_quiet', 'Mission E · Star-Tracker Quiet Hold (2 s · 64 frames)'],
+      ...(ds.st_airplane ? [['st_airplane', 'Mission E · Star-Tracker Airplane-Mounted Vibration (7.2 dps · 9–24 Hz · 2.2g · 64 frames)']] : []),
+      ...(ds.st_heli ? [['st_heli', 'Mission E · Star-Tracker Helicopter-Mounted Vibration (18.3 dps · 1P/4P/8P · 36 Hz · 2.4g · 64 frames)']] : []),
     ];
     document.getElementById('csvTableBody').innerHTML = dsRows.map(([k, title]) => {
       const e = ds[k];

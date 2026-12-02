@@ -1327,12 +1327,32 @@ def main() -> None:
 
     st_out = {"modes": {}}
     cal_res = None
-    for mode in ["vib", "quiet"]:
-        tr_st = np.load(ds_dir / f"st_{mode}_truth.npz")
-        stack = simulate_64frame_star_stack(tr_st["R_wb"], R_ic_true, seed=101 if mode == "vib" else 202)
+    st_mode_meta = {
+        "vib": ("Tripod Vibration", "0.6–3.4 Hz pan + sway", 101),
+        "quiet": ("Quiet Hold", "0 dps stationary", 202),
+        "airplane": ("Airplane-Mounted", "0.7–2.9 Hz Dutch-roll + 9.6–24 Hz wing/engine + aero buffeting", 303),
+        "heli": ("Helicopter-Mounted", "4-blade 1P 4.5 Hz · 4P 18 Hz · T1P 28.5 Hz · 8P 36 Hz rotor shake", 404),
+    }
+    for mode, (mode_title, mode_spec, mode_seed) in st_mode_meta.items():
+        tr_path = ds_dir / f"st_{mode}_truth.npz"
+        if not tr_path.is_file():
+            continue
+        tr_st = np.load(tr_path)
+        stack = simulate_64frame_star_stack(tr_st["R_wb"], R_ic_true, seed=mode_seed)
         roi = slice(SENSOR_PAD, SENSOR_PAD + IMG_N)
         single = stack[0, roi, roi]
         raw_avg = np.mean(stack[:, roi, roi], axis=0)
+
+        w_dps_true = tr_st["w_b"] * RAD2DEG
+        w_mag = np.linalg.norm(w_dps_true, axis=1)
+        f_g_arr = tr_st["f_g_shock"] if "f_g_shock" in tr_st else np.ones(len(w_mag))
+        # Compute peak pixel excursion of Alcyone across the 64 frames
+        frame_idx = np.linspace(0, len(tr_st["R_wb"]) - 1, N_FRAMES).astype(int)
+        exc_px = 0.0
+        for k in frame_idx:
+            R_cam_rel = R_ic_true @ (tr_st["R_wb"][k].T @ tr_st["R_wb"][frame_idx[0]]) @ R_ic_true.T
+            px, py = project_star_shift_px(R_cam_rel, STARS[0][0], STARS[0][1])
+            exc_px = max(exc_px, math.hypot(px - STARS[0][0], py - STARS[0][1]))
 
         if mode == "vib":
             d_sc = load_euroc_csv(ds_dir / "st_vib_stage1_v4_selfcal.csv")
@@ -1344,6 +1364,14 @@ def main() -> None:
         R_ic_use = cal_res["R_ic_opt"]
 
         m_entry = {
+            "env": {
+                "title": mode_title,
+                "spectrum": mode_spec,
+                "peak_rate_dps": round(float(np.max(w_mag)), 1),
+                "rms_rate_dps": round(float(np.sqrt(np.mean(w_mag ** 2))), 2),
+                "peak_g": round(float(np.max(f_g_arr)), 2),
+                "max_excursion_px": round(float(exc_px), 1),
+            },
             "single": {"metrics": fit_star_psf_and_snr(single), "img": np.round(single, 1).tolist()},
             "raw_stack": {"metrics": fit_star_psf_and_snr(raw_avg), "img": np.round(raw_avg, 1).tolist()},
             "tiers": {},
@@ -1361,7 +1389,7 @@ def main() -> None:
                 "img": np.round(mci_img, 1).tolist(),
                 "slice_1d": slice_1d,
             }
-            print(f"  [ST {mode:5s} | {tk:18s}] SNR={met['peak_snr']:6.1f} (1f={m_entry['single']['metrics']['peak_snr']:.1f}) | FWHM={met['fwhm_major_px']:.2f} px | cent_err={met['centroid_err_px']:.2f} px")
+            print(f"  [ST {mode:8s} | {tk:18s}] SNR={met['peak_snr']:6.1f} (1f={m_entry['single']['metrics']['peak_snr']:.1f}) | FWHM={met['fwhm_major_px']:.2f} px | cent_err={met['centroid_err_px']:.2f} px")
         m_entry["raw_stack"]["slice_1d"] = np.round(raw_avg[y_alc, x_alc - 16:x_alc + 17] - float(np.median(raw_avg[:16, :16])), 1).tolist()
         m_entry["single"]["slice_1d"] = np.round(single[y_alc, x_alc - 16:x_alc + 17] - float(np.median(single[:16, :16])), 1).tolist()
         st_out["modes"][mode] = m_entry
@@ -1379,6 +1407,16 @@ def main() -> None:
         "quiet_uncal_fwhm_px": quiet_uncal["fwhm_major_px"],
         "quiet_selfcal_fwhm_px": quiet_sc["fwhm_major_px"],
     }
+    if "airplane" in st_out["modes"]:
+        ap_sc = st_out["modes"]["airplane"]["tiers"]["stage1_v4_selfcal"]["metrics"]
+        ap_1f = st_out["modes"]["airplane"]["single"]["metrics"]
+        oracle5_st["airplane_snr_gain"] = round(ap_sc["peak_snr"] / max(ap_1f["peak_snr"], 1e-6), 2)
+        oracle5_st["airplane_selfcal_fwhm_px"] = ap_sc["fwhm_major_px"]
+    if "heli" in st_out["modes"]:
+        hl_sc = st_out["modes"]["heli"]["tiers"]["stage1_v4_selfcal"]["metrics"]
+        hl_1f = st_out["modes"]["heli"]["single"]["metrics"]
+        oracle5_st["heli_snr_gain"] = round(hl_sc["peak_snr"] / max(hl_1f["peak_snr"], 1e-6), 2)
+        oracle5_st["heli_selfcal_fwhm_px"] = hl_sc["fwhm_major_px"]
     print(f"[ORACLE 7b - MCI PSF & SNR]      {'PASS' if oracle5_st['pass'] else 'FAIL'} | Vib SNR gain={snr_gain:.2f}x (ideal 8.0x) | Quiet Uncal FWHM={quiet_uncal['fwhm_major_px']:.2f} px vs SelfCal={quiet_sc['fwhm_major_px']:.2f} px!")
 
     gyro_specs = build_long_tau_gyro_specs(ds_dir, tier_order)

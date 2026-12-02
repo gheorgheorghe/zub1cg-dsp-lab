@@ -710,21 +710,92 @@ def build_bqm_missile_truth(duration_s: float = 570.0, fs_hz: float = 20.0) -> d
 
 
 def build_startracker_truth(mode: str = "vib", duration_s: float = 2.0, fs_hz: float = 1000.0) -> dict:
-    """Exact 1 kHz 6-DOF star-tracker tripod motion matching ST_Update_062625.pptx (64 frames = 2.0 s).
+    """Exact 1 kHz 6-DOF star-tracker motion profiles (64 frames = 2.0 s @ 32 fps).
 
-    mode='vib'   : Strong tripod vibration + controlled pan (~3.5 dps peak, Slides 4-7)
-    mode='quiet' : Stationary tripod (0.0 dps true rate, Slides 8-10 exposing 130 dph fixed bias!)
+    mode='vib'      : Strong tripod vibration + controlled pan (~3.5 dps peak)
+    mode='quiet'    : Stationary tripod (0.0 dps true rate, exposing 130 dph fixed bias!)
+    mode='airplane' : Fixed-wing jet/turboprop gimbal (Dutch roll + 9–24 Hz wing/engine modes + turbulence, ~10 dps, 2.4g)
+    mode='heli'     : 4-blade rotorcraft mount (1P 4.5 Hz, 4P 18 Hz, T1P 28.5 Hz, 8P 36 Hz blade-pass shake, ~22 dps, 3.4g)
     """
     n = int(round(duration_s * fs_hz))
     dt = 1.0 / fs_hz
     t = np.arange(n, dtype=np.float64) * dt
     w_b = np.zeros((n, 3))
+    f_g_shock = None
 
     if mode == "vib":
         # Rich 3-axis tripod pan + vibration (~3.0 dps peak) so all 3 axes of q_{I->C} are observable!
         w_b[:, 0] = (1.8 * np.sin(2.0 * math.pi * 0.75 * t) + 0.9 * np.sin(2.0 * math.pi * 2.8 * t + 0.5)) * DEG2RAD
         w_b[:, 1] = (2.1 * np.cos(2.0 * math.pi * 0.60 * t) + 1.0 * np.sin(2.0 * math.pi * 3.4 * t + 1.1)) * DEG2RAD
         w_b[:, 2] = (1.6 * np.sin(2.0 * math.pi * 0.95 * t + 0.3) + 0.7 * np.cos(2.0 * math.pi * 2.2 * t)) * DEG2RAD
+    elif mode == "airplane":
+        # Fixed-wing jet/turboprop EO turret (MIL-STD-810H): Dutch-roll + 9.6/11.2/13.8/18.4/21.5/24 Hz structural modes + aero buffeting
+        rng_a = np.random.default_rng(737_810)
+        freqs = np.fft.rfftfreq(n, d=dt)
+        bp = (freqs >= 6.0) & (freqs <= 28.0)
+        buf = np.zeros((n, 3))
+        for ax in range(3):
+            spec = np.fft.rfft(rng_a.normal(0.0, 1.0, n)) * bp
+            sig = np.fft.irfft(spec, n=n)
+            buf[:, ax] = sig / max(float(np.std(sig)), 1e-9) * 0.55
+        ramp = np.minimum(1.0, t / 0.025)
+        w_b[:, 0] = ramp * (
+            1.6 * np.sin(2.0 * math.pi * 0.85 * t)
+            + 1.0 * np.sin(2.0 * math.pi * 2.3 * t)
+            + 1.9 * np.sin(2.0 * math.pi * 11.2 * t)
+            + 1.1 * np.sin(2.0 * math.pi * 21.5 * t)
+            + buf[:, 0]
+        ) * DEG2RAD
+        w_b[:, 1] = ramp * (
+            1.5 * np.sin(2.0 * math.pi * 0.70 * t + 0.3)
+            + 0.9 * np.sin(2.0 * math.pi * 2.9 * t)
+            + 2.1 * np.sin(2.0 * math.pi * 9.6 * t)
+            + 1.2 * np.sin(2.0 * math.pi * 18.4 * t)
+            + buf[:, 1]
+        ) * DEG2RAD
+        w_b[:, 2] = ramp * (
+            1.2 * np.sin(2.0 * math.pi * 0.90 * t)
+            + 0.7 * np.sin(2.0 * math.pi * 2.1 * t)
+            + 1.4 * np.sin(2.0 * math.pi * 13.8 * t)
+            + 0.9 * np.sin(2.0 * math.pi * 24.0 * t)
+            + buf[:, 2]
+        ) * DEG2RAD
+        f_g_shock = np.clip(
+            1.0 + 0.40 * np.sin(2.0 * math.pi * 1.2 * t)
+            + 0.55 * np.sin(2.0 * math.pi * 11.2 * t)
+            + 0.30 * np.cos(2.0 * math.pi * 18.4 * t),
+            0.1, 2.8,
+        )
+    elif mode == "heli":
+        # 4-blade utility helicopter EO turret (MIL-STD-810H Cat. 14): 270 RPM main rotor -> 1P=4.5 Hz, 4P=18 Hz, T1P=28.5 Hz, 8P=36 Hz
+        ramp = np.minimum(1.0, t / 0.025)
+        w_b[:, 0] = ramp * (
+            1.3 * np.sin(2.0 * math.pi * 0.70 * t)
+            + 2.6 * np.sin(2.0 * math.pi * 4.5 * t)
+            + 5.6 * np.sin(2.0 * math.pi * 18.0 * t)
+            + 1.5 * np.sin(2.0 * math.pi * 28.5 * t)
+            + 2.8 * np.sin(2.0 * math.pi * 36.0 * t)
+        ) * DEG2RAD
+        w_b[:, 1] = ramp * (
+            1.2 * np.sin(2.0 * math.pi * 0.65 * t + 0.2)
+            + 2.4 * np.sin(2.0 * math.pi * 4.5 * t + 0.5)
+            + 6.0 * np.sin(2.0 * math.pi * 18.0 * t + 0.4)
+            + 1.7 * np.sin(2.0 * math.pi * 28.5 * t + 0.6)
+            + 2.6 * np.sin(2.0 * math.pi * 36.0 * t + 0.8)
+        ) * DEG2RAD
+        w_b[:, 2] = ramp * (
+            1.0 * np.sin(2.0 * math.pi * 0.85 * t)
+            + 1.5 * np.sin(2.0 * math.pi * 4.5 * t + 1.0)
+            + 3.6 * np.sin(2.0 * math.pi * 18.0 * t + 1.2)
+            + 2.4 * np.sin(2.0 * math.pi * 28.5 * t + 0.3)
+            + 1.7 * np.sin(2.0 * math.pi * 36.0 * t + 1.5)
+        ) * DEG2RAD
+        f_g_shock = np.clip(
+            1.0 + 0.40 * np.sin(2.0 * math.pi * 4.5 * t)
+            + 1.35 * np.sin(2.0 * math.pi * 18.0 * t)
+            + 0.55 * np.cos(2.0 * math.pi * 36.0 * t),
+            0.05, 3.6,
+        )
 
     Rmats = np.zeros((n, 3, 3))
     R = np.eye(3)
@@ -733,7 +804,7 @@ def build_startracker_truth(mode: str = "vib", duration_s: float = 2.0, fs_hz: f
         R = R @ Rotation.from_rotvec(w_b[i] * dt).as_matrix()
 
     f_b = np.einsum("nji,j->ni", Rmats, np.array([0.0, 0.0, G0]))
-    return {
+    out = {
         "name": f"st_{mode}",
         "fs_hz": fs_hz,
         "t": t,
@@ -741,6 +812,9 @@ def build_startracker_truth(mode: str = "vib", duration_s: float = 2.0, fs_hz: f
         "w_b": w_b,
         "f_b": f_b,
     }
+    if f_g_shock is not None:
+        out["f_g_shock"] = f_g_shock
+    return out
 
 
 TIERS = {
@@ -978,7 +1052,8 @@ def run_triad_on_fpga(
     # 6,144 RX words <= 65,536 DDR4 cap) AND <= 20 s of gyro time (~3.2 s wall @ 6.25x RT).
     has_g_sens = bool(tier_cfg["sy_setpoint_frac"] != 0.0 and float(np.max(np.abs(f_hw_g - 1.0))) > 0.03)
     max_time_frames = max(32, int(round(20.0 * fs_hw)))
-    chunk_frames = min(64 if has_g_sens else 256, max_time_frames)
+    g_chunk = 16 if fs_hw >= 500.0 else 64
+    chunk_frames = min(g_chunk if has_g_sens else 256, max_time_frames)
 
     rx_frames_list = []
     hold_hw = np.zeros((n_hw, 3), dtype=int)
@@ -1192,10 +1267,12 @@ def main() -> None:
         "bqm": lambda: build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0),
         "st_vib": lambda: build_startracker_truth(mode="vib", duration_s=2.0, fs_hz=1000.0),
         "st_quiet": lambda: build_startracker_truth(mode="quiet", duration_s=2.0, fs_hz=1000.0),
+        "st_airplane": lambda: build_startracker_truth(mode="airplane", duration_s=2.0, fs_hz=1000.0),
+        "st_heli": lambda: build_startracker_truth(mode="heli", duration_s=2.0, fs_hz=1000.0),
         "adev_soak": lambda: {**build_startracker_truth(mode="quiet", duration_s=600.0, fs_hz=20.0), "name": "adev_soak"},
     }
-    seed_salts = {"walk": 7, "auto": 20, "flight737": 73, "bqm": 167, "st_vib": 33, "st_quiet": 46, "adev_soak": 91}
-    default_missions = ["walk", "auto", "flight737", "bqm", "st_vib", "st_quiet"]
+    seed_salts = {"walk": 7, "auto": 20, "flight737": 73, "bqm": 167, "st_vib": 33, "st_quiet": 46, "st_airplane": 59, "st_heli": 83, "adev_soak": 91}
+    default_missions = ["walk", "auto", "flight737", "bqm", "st_vib", "st_quiet", "st_airplane", "st_heli"]
     wanted = default_missions if args.only == "all" else [x.strip() for x in args.only.split(",") if x.strip()]
 
     for tr_key in wanted:

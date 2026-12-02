@@ -176,6 +176,56 @@
           "slew_hold_pct": 0.0
         }
       }
+    },
+    "st_airplane": {
+      "fs_hz": 1000.0,
+      "samples": 2000,
+      "source": "live_xczu1cg",
+      "tiers": {
+        "consumer_mems": {
+          "csv": "st_airplane_consumer_mems.csv",
+          "rms_err_dps": 2.38237,
+          "wall_s": 0.79,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "st_airplane_tactical_uncal_130.csv",
+          "rms_err_dps": 1.12305,
+          "wall_s": 0.78,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "st_airplane_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.33998,
+          "wall_s": 0.61,
+          "slew_hold_pct": 0.0
+        }
+      }
+    },
+    "st_heli": {
+      "fs_hz": 1000.0,
+      "samples": 2000,
+      "source": "live_xczu1cg",
+      "tiers": {
+        "consumer_mems": {
+          "csv": "st_heli_consumer_mems.csv",
+          "rms_err_dps": 4.64641,
+          "wall_s": 0.79,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "st_heli_tactical_uncal_130.csv",
+          "rms_err_dps": 4.11239,
+          "wall_s": 0.79,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "st_heli_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.99785,
+          "wall_s": 0.62,
+          "slew_hold_pct": 0.0
+        }
+      }
     }
   },
   "triad_mode": true
