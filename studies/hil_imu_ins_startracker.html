@@ -120,7 +120,7 @@
       <div class="kpi">
         <div class="lbl">Oracle 2: 84.4-min Schuler</div>
         <div class="val" id="o2Val" style="color:var(--blue)">Loading...</div>
-        <div class="sub" id="o2Sub">WGS-84 analytical match</div>
+        <div class="sub" id="o2Sub">3D SO(3) spherical strapdown</div>
       </div>
       <div class="kpi">
         <div class="lbl">Oracle 3: Mission A Walk</div>
@@ -591,7 +591,7 @@ fetch('hil_imu_missions_data.json')
     document.getElementById('o1Val').textContent = (o.oracle1_closure.pass ? 'PASS · ' : 'FAIL · ') + o.oracle1_closure.max_pos_err_m.toExponential(1) + ' m';
     document.getElementById('o1Sub').textContent = `Walk & Auto att ${o.oracle1_closure.max_att_err_deg}°`;
     document.getElementById('o2Val').textContent = (o.oracle2_schuler.pass ? 'PASS · ' : 'FAIL · ') + o.oracle2_schuler.rel_rms_err_pct.toFixed(4) + '%';
-    document.getElementById('o2Sub').textContent = `T = ${o.oracle2_schuler.period_min} min WGS-84`;
+    document.getElementById('o2Sub').textContent = `T_meas = ${o.oracle2_schuler.period_min.toFixed(2)} min · 3D SO(3) (${o.oracle2_schuler.max_abs_err_m} m max)`;
     document.getElementById('o3Val').textContent = (o.oracle3_ins_zupt.pass ? 'PASS · ' : 'FAIL · ') + o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio + '×';
     document.getElementById('o3Sub').textContent = `SelfCal vs Consumer OL gain`;
     document.getElementById('o4Val').textContent = (o.oracle4_auto_nhc.pass ? 'PASS · ' : 'FAIL · ') + o.oracle4_auto_nhc.selfcal_ekf_end_err_m.toFixed(1) + ' m';
@@ -602,9 +602,9 @@ fetch('hil_imu_missions_data.json')
     // Oracle 2 Schuler curve
     const s2 = o.oracle2_schuler;
     Plotly.newPlot('pltSchuler', [
-      { x: s2.t_min, y: s2.p_exact_m, name: 'Closed-Form Schuler R_E·b_g·(t − sin(ω_s t)/ω_s)', line: { color: '#1E4D8C', width: 3 } },
-      { x: s2.t_min, y: s2.p_num_m, name: `RK4 Mechanization (${s2.rel_rms_err_pct.toFixed(4)}% RMS!)`, line: { color: '#B45309', width: 2, dash: 'dot' } },
-    ], lay('Oracle 2: 84.4-min WGS-84 Schuler Invariant (1.0 dph Bias)', 'Time (min)', 'Horizontal Error (m)'), cfg);
+      { x: s2.t_min, y: s2.p_exact_m, name: 'Small-Angle Schuler R_E·b_g·(t − sin(ω_s t)/ω_s)', line: { color: '#1E4D8C', width: 3 } },
+      { x: s2.t_min, y: s2.p_num_m, name: `3D SO(3) Spherical Strapdown (${s2.rel_rms_err_pct.toFixed(4)}% RMS)`, line: { color: '#B45309', width: 2, dash: 'dot' } },
+    ], lay('Oracle 2: 3D SO(3) Spherical-Earth Schuler Invariant (1.0 dph · Tilted R₀)', 'Time (min)', 'Great-Circle Horizontal Error (m)'), cfg);
 
     // IEEE 952 ADEV on 1 kHz Quiet Hold CSVs
     const wt = d.walk.tiers;

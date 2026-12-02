@@ -55,14 +55,33 @@ def load_euroc_csv(path: Path) -> dict:
 # ============================================================================
 # SHARED STRAPDOWN MECHANIZATION & SCHULER INVARIANT
 # ============================================================================
-def strapdown_integrate(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.ndarray, v0: np.ndarray, R0: np.ndarray) -> dict:
-    """Bortz rotation-vector SO(3) x R^3 strapdown integrator with coning/sculling midpoint."""
+def strapdown_integrate(
+    t: np.ndarray,
+    w_b: np.ndarray,
+    f_b: np.ndarray,
+    p0: np.ndarray,
+    v0: np.ndarray,
+    R0: np.ndarray,
+    gravity_mode: str = "flat",
+) -> dict:
+    """Bortz rotation-vector SO(3) x R^3 strapdown integrator with coning/sculling midpoint.
+
+    gravity_mode="flat" uses constant tangent-plane gravity [0, 0, G0].
+    gravity_mode="spherical" uses central radial Earth gravity G0 * (p - c) / ||p - c||
+    with Earth center c = [0, 0, -R_EARTH], evaluated via Heun predictor-corrector.
+    """
     n = len(t)
     pos = np.zeros((n, 3))
     vel = np.zeros((n, 3))
     Rmats = np.zeros((n, 3, 3))
     pos[0], vel[0], Rmats[0] = p0.copy(), v0.copy(), R0.copy()
     g_w = np.array([0.0, 0.0, G0])
+    center = np.array([0.0, 0.0, -R_EARTH])
+    spherical = (gravity_mode == "spherical")
+
+    def grav_up(pos_vec: np.ndarray) -> np.ndarray:
+        r = pos_vec - center
+        return G0 * (r / np.linalg.norm(r))
 
     R = R0.copy()
     v = v0.copy()
@@ -72,8 +91,13 @@ def strapdown_integrate(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.
         dth = w_b[i] * dt
         dR = Rotation.from_rotvec(dth).as_matrix()
         R_next = R @ dR
-        a_w0 = R @ f_b[i] - g_w
-        a_w1 = R_next @ f_b[i + 1] - g_w
+        if spherical:
+            a_w0 = R @ f_b[i] - grav_up(p)
+            p_pred = p + v * dt + 0.5 * a_w0 * dt * dt
+            a_w1 = R_next @ f_b[i + 1] - grav_up(p_pred)
+        else:
+            a_w0 = R @ f_b[i] - g_w
+            a_w1 = R_next @ f_b[i + 1] - g_w
         v_next = v + 0.5 * (a_w0 + a_w1) * dt
         p_next = p + 0.5 * (v + v_next) * dt
 
@@ -82,39 +106,63 @@ def strapdown_integrate(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.
     return {"pos": pos, "vel": vel, "R_wb": Rmats}
 
 
-def oracle2_schuler_check(bias_dph: float = 1.0, duration_min: float = 100.0) -> dict:
-    """Oracle 2: Verify spherical-Earth WGS-84 Schuler oscillation against exact closed form."""
+def oracle2_schuler_check(bias_dph: float = 1.0, duration_min: float = 180.0, dt: float = 1.0) -> dict:
+    """Oracle 2: Run the actual 3D SO(3) x R^3 strapdown_integrate() in spherical-Earth mode
+    from a tilted initial attitude R0 with an off-axis 3D body-frame gyro bias, then compare
+    great-circle horizontal error and empirically measured Schuler period against closed form.
+    """
     b_g = (bias_dph / 3600.0) * DEG2RAD
     omega_s = math.sqrt(G0 / R_EARTH)
-    dt = 2.0
     n = int(round((duration_min * 60.0) / dt)) + 1
-    t = np.arange(n) * dt
+    t = np.arange(n, dtype=np.float64) * dt
 
-    y = np.zeros(3)  # [theta, v, p]
-    p_num = np.zeros(n)
+    # Non-trivial tilted 3D initial attitude + off-axis horizontal bias in body frame
+    # (catches SO(3) left-vs-right multiplication bugs and frame sign errors).
+    R0 = Rotation.from_euler("xyz", [25.0, -15.0, 40.0], degrees=True).as_matrix()
+    b_world = np.array([0.6, 0.8, 0.0]) * b_g  # ||b_world|| == b_g
+    w_b = np.tile(R0.T @ b_world, (n, 1))
+    f_b = np.tile(R0.T @ np.array([0.0, 0.0, G0]), (n, 1))
 
-    def f_ode(s):
-        return np.array([b_g - s[1] / R_EARTH, G0 * s[0], s[1]])
+    res = strapdown_integrate(
+        t, w_b, f_b, np.zeros(3), np.zeros(3), R0, gravity_mode="spherical"
+    )
+    center = np.array([0.0, 0.0, -R_EARTH])
+    r = res["pos"] - center
+    rn = np.linalg.norm(r, axis=1)
+    phi = np.arctan2(np.hypot(r[:, 0], r[:, 1]), r[:, 2])
+    p_num = R_EARTH * phi  # Great-circle horizontal surface arc error (m)
 
-    for i in range(n - 1):
-        p_num[i] = y[2]
-        k1 = f_ode(y)
-        k2 = f_ode(y + 0.5 * dt * k1)
-        k3 = f_ode(y + 0.5 * dt * k2)
-        k4 = f_ode(y + dt * k3)
-        y = y + (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
-    p_num[-1] = y[2]
+    # Empirically measure Schuler period from first local minimum of tangential speed
+    r_hat = r / rn[:, None]
+    v_rad = np.sum(res["vel"] * r_hat, axis=1)
+    v_tan = np.linalg.norm(res["vel"] - v_rad[:, None] * r_hat, axis=1)
+    mask = (t > 20.0 * 60.0) & (t < 120.0 * 60.0)
+    idx_min = int(np.where(mask)[0][np.argmin(v_tan[mask])])
+    t_meas_s = float(t[idx_min])
+    if 0 < idx_min < n - 1:
+        y0, y1, y2 = float(v_tan[idx_min - 1]), float(v_tan[idx_min]), float(v_tan[idx_min + 1])
+        denom = y0 - 2.0 * y1 + y2
+        if abs(denom) > 1e-18:
+            t_meas_s = float(t[idx_min] + 0.5 * (y0 - y2) / denom * dt)
+    period_meas_min = t_meas_s / 60.0
+    period_exact_min = (2.0 * math.pi / omega_s) / 60.0
 
     p_exact = R_EARTH * b_g * (t - np.sin(omega_s * t) / omega_s)
     rel_rms_pct = 100.0 * float(np.sqrt(np.mean((p_num - p_exact) ** 2)) / np.max(np.abs(p_exact)))
-    period_min = (2.0 * math.pi / omega_s) / 60.0
+    max_abs_err_m = float(np.max(np.abs(p_num - p_exact)))
+    alt_drift_m = float(np.max(np.abs(rn - R_EARTH)))
+    stride = max(1, int(round(30.0 / dt)))  # 0.5 min plot spacing
     return {
-        "pass": bool(rel_rms_pct < 0.1),
-        "period_min": round(period_min, 2),
+        "pass": bool(rel_rms_pct < 0.1 and abs(period_meas_min - period_exact_min) < 0.05),
+        "method": "3d_so3_spherical_strapdown",
+        "period_min": round(period_meas_min, 4),
+        "period_exact_min": round(period_exact_min, 4),
         "rel_rms_err_pct": round(rel_rms_pct, 6),
-        "t_min": (t[::15] / 60.0).round(2).tolist(),
-        "p_num_m": p_num[::15].round(2).tolist(),
-        "p_exact_m": p_exact[::15].round(2).tolist(),
+        "max_abs_err_m": round(max_abs_err_m, 2),
+        "alt_drift_m": round(alt_drift_m, 1),
+        "t_min": (t[::stride] / 60.0).round(2).tolist(),
+        "p_num_m": p_num[::stride].round(2).tolist(),
+        "p_exact_m": p_exact[::stride].round(2).tolist(),
     }
 
 
@@ -547,9 +595,9 @@ def main() -> None:
     }
     print(f"[ORACLE 1 - ZERO-ERROR CLOSURE]  {'PASS' if oracle1['pass'] else 'FAIL'} | walk={o1_walk_pos:.2e} m | auto={o1_auto_pos:.2e} m | att={o1_ang_err:.2e} deg")
 
-    # --- ORACLE 2: 84.4-min WGS-84 Schuler Oscillation ---
-    oracle2 = oracle2_schuler_check(bias_dph=1.0, duration_min=100.0)
-    print(f"[ORACLE 2 - SCHULER INVARIANT]   {'PASS' if oracle2['pass'] else 'FAIL'} | T_schuler={oracle2['period_min']} min | rel_RMS={oracle2['rel_rms_err_pct']:.6f}%")
+    # --- ORACLE 2: 84.4-min Spherical-Earth 3D SO(3) Strapdown Schuler Oscillation ---
+    oracle2 = oracle2_schuler_check(bias_dph=1.0, duration_min=180.0, dt=1.0)
+    print(f"[ORACLE 2 - SCHULER INVARIANT]   {'PASS' if oracle2['pass'] else 'FAIL'} | T_meas={oracle2['period_min']:.4f} min (exact {oracle2['period_exact_min']:.4f}) | rel_RMS={oracle2['rel_rms_err_pct']:.4f}% | max_diff={oracle2['max_abs_err_m']} m")
 
     # --- ORACLE 3: MISSION A — Pedestrian Multi-Floor Walk + 15-State ZUPT ES-EKF + IEEE-952 ADEV ---
     tier_order = ["consumer_mems", "tactical_uncal_130", "stage1_v4_selfcal"]
