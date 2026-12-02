@@ -178,10 +178,21 @@ module sv_fft_radix2 #(
     endfunction
 
     // ------------------------------------------------------------------------
-    // In-place Dual-Port Block RAM (18-bit signed I and Q)
+    // Pease Conflict-Free 2-Bank Single-Port Block RAM (packed 36-bit {Q, I})
+    // Bijection: (bank = ^addr, slot = addr[LOG2_N-1:1]).
+    // Because bf_idx1 = bf_idx0 ^ (1 << stage), ^bf_idx0 != ^bf_idx1 ALWAYS!
+    // Each bank is a pure 1-port synchronous BRAM -> 100% guaranteed RAMB18E2
+    // inference in Vivado (2x RAMB18E2 = 1x BRAM36K total) with zero stalls.
     // ------------------------------------------------------------------------
-    (* ram_style = "block" *) logic signed [INT_W-1:0] mem_i [0:N_FFT-1];
-    (* ram_style = "block" *) logic signed [INT_W-1:0] mem_q [0:N_FFT-1];
+    (* ram_style = "block" *) logic [2*INT_W-1:0] bank0 [0:HALF_N-1];
+    (* ram_style = "block" *) logic [2*INT_W-1:0] bank1 [0:HALF_N-1];
+
+    logic                     b0_en, b0_we, b1_en, b1_we;
+    logic [BF_W-1:0]          b0_addr, b1_addr;
+    logic [2*INT_W-1:0]       b0_din, b1_din;
+    logic [2*INT_W-1:0]       b0_dout, b1_dout;
+    logic                     bf_p0_reg;
+    logic                     unload_p_reg;
 
     // ------------------------------------------------------------------------
     // FSM & Datapath State
@@ -269,6 +280,15 @@ module sv_fft_radix2 #(
     logic signed [INT_W-1:0]  a_i_d1, a_q_d1;
     logic signed [INT_W-1:0]  t_i_reg, t_q_reg;
 
+    logic [2*INT_W-1:0] a_word_comb, b_word_comb;
+    assign a_word_comb = bf_p0_reg ? b1_dout : b0_dout;
+    assign b_word_comb = bf_p0_reg ? b0_dout : b1_dout;
+
+    assign a_i_reg = signed'(a_word_comb[INT_W-1:0]);
+    assign a_q_reg = signed'(a_word_comb[2*INT_W-1:INT_W]);
+    assign b_i_reg = signed'(b_word_comb[INT_W-1:0]);
+    assign b_q_reg = signed'(b_word_comb[2*INT_W-1:INT_W]);
+
     // Butterfly complex multiply combinational products (registered at ST_BF_MUL)
     logic signed [PROD_W-1:0] p_br_wr, p_bi_wi, p_br_wi, p_bi_wr;
     logic signed [PROD_W:0]   t_i_wide, t_q_wide;
@@ -298,8 +318,86 @@ module sv_fft_radix2 #(
         wb1_q = sat_int(diff_q_w);
     end
 
-    // Unload registered output buffer
+    // Unload registered output directly from parity-selected BRAM bank
+    logic [2*INT_W-1:0]       unload_word_comb;
     logic signed [INT_W-1:0]  unload_i_reg, unload_q_reg;
+    assign unload_word_comb = unload_p_reg ? b1_dout : b0_dout;
+    assign unload_i_reg     = signed'(unload_word_comb[INT_W-1:0]);
+    assign unload_q_reg     = signed'(unload_word_comb[2*INT_W-1:INT_W]);
+
+    // Parity-banked single-port BRAM address/data crossbar
+    always_comb begin
+        logic p_load, p_bf0, p_ul;
+        b0_en   = 1'b0; b0_we   = 1'b0; b0_addr = '0; b0_din = '0;
+        b1_en   = 1'b0; b1_we   = 1'b0; b1_addr = '0; b1_din = '0;
+
+        p_load  = ^load_wr_addr;
+        p_bf0   = ^bf_idx0;
+        p_ul    = ^sample_cnt;
+
+        unique case (state)
+            ST_LOAD: begin
+                if (in_valid) begin
+                    if (!p_load) begin
+                        b0_en   = 1'b1;
+                        b0_we   = 1'b1;
+                        b0_addr = load_wr_addr[LOG2_N-1:1];
+                        b0_din  = {in_q_scaled, in_i_scaled};
+                    end else begin
+                        b1_en   = 1'b1;
+                        b1_we   = 1'b1;
+                        b1_addr = load_wr_addr[LOG2_N-1:1];
+                        b1_din  = {in_q_scaled, in_i_scaled};
+                    end
+                end
+            end
+            ST_BF_RD: begin
+                b0_en   = 1'b1;
+                b1_en   = 1'b1;
+                b0_addr = p_bf0 ? bf_idx1[LOG2_N-1:1] : bf_idx0[LOG2_N-1:1];
+                b1_addr = p_bf0 ? bf_idx0[LOG2_N-1:1] : bf_idx1[LOG2_N-1:1];
+            end
+            ST_BF_WB: begin
+                b0_en   = 1'b1; b0_we = 1'b1;
+                b1_en   = 1'b1; b1_we = 1'b1;
+                b0_addr = bf_p0_reg ? idx1_reg[LOG2_N-1:1] : idx0_reg[LOG2_N-1:1];
+                b0_din  = bf_p0_reg ? {wb1_q, wb1_i}       : {wb0_q, wb0_i};
+                b1_addr = bf_p0_reg ? idx0_reg[LOG2_N-1:1] : idx1_reg[LOG2_N-1:1];
+                b1_din  = bf_p0_reg ? {wb0_q, wb0_i}       : {wb1_q, wb1_i};
+            end
+            ST_UNLOAD_RD: begin
+                if (!p_ul) begin
+                    b0_en   = 1'b1;
+                    b0_addr = sample_cnt[LOG2_N-1:1];
+                end else begin
+                    b1_en   = 1'b1;
+                    b1_addr = sample_cnt[LOG2_N-1:1];
+                end
+            end
+            default: begin
+                // Idle / ST_BF_MUL / ST_UNLOAD_TX: hold BRAM output regs
+            end
+        endcase
+    end
+
+    // Two clean single-port synchronous BRAMs (guaranteed RAMB18E2 inference)
+    always_ff @(posedge clk) begin
+        if (b0_en) begin
+            if (b0_we) begin
+                bank0[b0_addr] <= b0_din;
+            end
+            b0_dout <= bank0[b0_addr];
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (b1_en) begin
+            if (b1_we) begin
+                bank1[b1_addr] <= b1_din;
+            end
+            b1_dout <= bank1[b1_addr];
+        end
+    end
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -308,10 +406,6 @@ module sv_fft_radix2 #(
             stage          <= '0;
             bf_idx         <= '0;
             win_en_latched <= 1'b0;
-            a_i_reg        <= '0;
-            a_q_reg        <= '0;
-            b_i_reg        <= '0;
-            b_q_reg        <= '0;
             tw_r_reg       <= '0;
             tw_i_reg       <= '0;
             idx0_reg       <= '0;
@@ -320,8 +414,8 @@ module sv_fft_radix2 #(
             a_q_d1         <= '0;
             t_i_reg        <= '0;
             t_q_reg        <= '0;
-            unload_i_reg   <= '0;
-            unload_q_reg   <= '0;
+            bf_p0_reg      <= 1'b0;
+            unload_p_reg   <= 1'b0;
         end else begin
             unique case (state)
                 ST_LOAD: begin
@@ -329,8 +423,6 @@ module sv_fft_radix2 #(
                         if (sample_cnt == '0) begin
                             win_en_latched <= win_en;
                         end
-                        mem_i[load_wr_addr] <= in_i_scaled;
-                        mem_q[load_wr_addr] <= in_q_scaled;
                         if (sample_cnt == LOG2_N'(N_FFT - 1)) begin
                             sample_cnt <= '0;
                             stage      <= '0;
@@ -343,15 +435,12 @@ module sv_fft_radix2 #(
                 end
 
                 ST_BF_RD: begin
-                    a_i_reg  <= mem_i[bf_idx0];
-                    a_q_reg  <= mem_q[bf_idx0];
-                    b_i_reg  <= mem_i[bf_idx1];
-                    b_q_reg  <= mem_q[bf_idx1];
-                    tw_r_reg <= tw_r_comb;
-                    tw_i_reg <= tw_i_comb;
-                    idx0_reg <= bf_idx0;
-                    idx1_reg <= bf_idx1;
-                    state    <= ST_BF_MUL;
+                    tw_r_reg  <= tw_r_comb;
+                    tw_i_reg  <= tw_i_comb;
+                    idx0_reg  <= bf_idx0;
+                    idx1_reg  <= bf_idx1;
+                    bf_p0_reg <= ^bf_idx0;
+                    state     <= ST_BF_MUL;
                 end
 
                 ST_BF_MUL: begin
@@ -363,11 +452,6 @@ module sv_fft_radix2 #(
                 end
 
                 ST_BF_WB: begin
-                    mem_i[idx0_reg] <= wb0_i;
-                    mem_q[idx0_reg] <= wb0_q;
-                    mem_i[idx1_reg] <= wb1_i;
-                    mem_q[idx1_reg] <= wb1_q;
-
                     if (bf_idx == BF_W'(HALF_N - 1)) begin
                         bf_idx <= '0;
                         if (stage == STAGE_W'(LOG2_N - 1)) begin
@@ -385,8 +469,7 @@ module sv_fft_radix2 #(
                 end
 
                 ST_UNLOAD_RD: begin
-                    unload_i_reg <= mem_i[sample_cnt];
-                    unload_q_reg <= mem_q[sample_cnt];
+                    unload_p_reg <= ^sample_cnt;
                     state        <= ST_UNLOAD_TX;
                 end
 
@@ -422,6 +505,7 @@ module sv_fft_radix2 #(
     logic unused_ok;
     assign unused_ok = &{
         1'b0,
+        idx0_reg[0], idx1_reg[0],
         hann_diff[0],
         win_prod_i[WIN_PROD_W-1], win_prod_i[14:0],
         win_prod_q[WIN_PROD_W-1], win_prod_q[14:0],
