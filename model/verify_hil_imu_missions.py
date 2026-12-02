@@ -722,27 +722,80 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
 
 
 # ============================================================================
-# MISSION C: MCI 64-Frame Star-Tracker Deblurring + SO(3) LM q_{I->C} Recovery
-#            Directly modeled after ST_Update_062625.pptx (Slides 1-10 & 65-73)!
+# MISSION E: MCI 64-Frame Star-Tracker Deblurring + SO(3) LM q_{I->C} Recovery
+#            Real Messier 45 (The Pleiades / Seven Sisters, Taurus) J2000
+#            Hipparcos astrometry projected via exact gnomonic tangent plane
+#            onto 96x96 px @ 52"/px (1.39 deg x 1.39 deg FOV, North-up, East-left).
 # ============================================================================
 IMG_N = 96
 SENSOR_PAD = 48  # Full 192x192 CMOS detector around the 96x96 ROI -> zero border clamping under +/-3.5 dps vib!
 SENSOR_N = IMG_N + 2 * SENSOR_PAD
 N_FRAMES = 64
-PLATE_SCALE_ARCSEC = 52.0  # 130 dph * 2.0 s = 260 arcsec = 5.00 pixels (Slide 10 match!)
+PLATE_SCALE_ARCSEC = 52.0  # 130 dph * 2.0 s = 260 arcsec = 5.00 pixels!
 FOCAL_PX = ARCSEC_PER_RAD / PLATE_SCALE_ARCSEC
 PSF_SIGMA_PX = 0.56  # FWHM = 2.355 * 0.56 = 1.32 px diffraction limit
 
-STARS = [
-    (48.0, 48.0, 4200.0),  # Primary guide star (Altair-like!)
-    (24.0, 30.0, 2600.0),
-    (72.0, 26.0, 1950.0),
-    (28.0, 71.0, 2200.0),
-    (70.0, 68.0, 3100.0),
-    (52.0, 20.0, 1500.0),
-    (18.0, 52.0, 1350.0),
+
+def _hms_rad(h: float, m: float, s: float) -> float:
+    return math.radians((h + m / 60.0 + s / 3600.0) * 15.0)
+
+
+def _dms_rad(d: float, m: float, s: float) -> float:
+    return math.radians(d + m / 60.0 + s / 3600.0)
+
+
+# Exact Hipparcos J2000 astrometry for Messier 45 (The Pleiades, Taurus)
+_M45_RA0 = _hms_rad(3, 47, 0.0)
+_M45_DEC0 = _dms_rad(24, 12, 0.0)
+_M45_RAW = [
+    ("Alcyone",  "η Tau",  "HIP 17702", (3, 47, 29.1), (24,  6, 19), 2.85),
+    ("Atlas",    "27 Tau", "HIP 17847", (3, 49,  9.7), (24,  3, 13), 3.62),
+    ("Electra",  "17 Tau", "HIP 17499", (3, 44, 52.5), (24,  6, 48), 3.72),
+    ("Maia",     "20 Tau", "HIP 17573", (3, 45, 49.6), (24, 22,  4), 3.87),
+    ("Merope",   "23 Tau", "HIP 17608", (3, 46, 19.6), (23, 56, 22), 4.14),
+    ("Taygeta",  "19 Tau", "HIP 17531", (3, 45, 12.5), (24, 28,  2), 4.30),
+    ("Pleione",  "28 Tau", "HIP 17851", (3, 49, 11.2), (24,  8, 12), 5.09),
+    ("Celaeno",  "16 Tau", "HIP 17489", (3, 44, 48.2), (24, 17, 22), 5.45),
+    ("Asterope", "21 Tau", "HIP 17544", (3, 45, 54.5), (24, 33, 51), 5.64),
 ]
-DEAD_PIXELS = [(42, 36), (62, 58)]
+
+
+def _build_pleiades_catalog() -> tuple[list[tuple[float, float, float]], list[dict]]:
+    cx, cy = IMG_N * 0.5, IMG_N * 0.5
+    stars_xyf: list[tuple[float, float, float]] = []
+    catalog: list[dict] = []
+    for name, bayer, hip, ra_t, dec_t, vmag in _M45_RAW:
+        ra = _hms_rad(*ra_t)
+        dec = _dms_rad(*dec_t)
+        dra = ra - _M45_RA0
+        denom = math.sin(_M45_DEC0) * math.sin(dec) + math.cos(_M45_DEC0) * math.cos(dec) * math.cos(dra)
+        xi = (math.cos(dec) * math.sin(dra)) / denom
+        eta = (math.cos(_M45_DEC0) * math.sin(dec) - math.sin(_M45_DEC0) * math.cos(dec) * math.cos(dra)) / denom
+        # Standard sky orientation: North up (+Y), East left (-X)
+        px = cx - FOCAL_PX * xi
+        py = cy + FOCAL_PX * eta
+        # Authentic Pogson V-band flux ratio normalized so Alcyone (V=2.85) = 4800 e-
+        flux = 4800.0 * (10.0 ** (-0.4 * (vmag - 2.85)))
+        stars_xyf.append((px, py, flux))
+        catalog.append({
+            "name": name,
+            "bayer": bayer,
+            "hip": hip,
+            "ra_str": f"{ra_t[0]:02d}h {ra_t[1]:02d}m {ra_t[2]:04.1f}s",
+            "dec_str": f"+{dec_t[0]:02d}° {dec_t[1]:02d}' {dec_t[2]:02d}\"",
+            "vmag": vmag,
+            "x": round(px, 2),
+            "y": round(py, 2),
+            "flux": round(flux, 1),
+        })
+    return stars_xyf, catalog
+
+
+STARS, STAR_CATALOG = _build_pleiades_catalog()
+# Classic Pleiades (M45) mini-dipper asterism edges (indices into STAR_CATALOG):
+# Pleione(6)-Atlas(1)-Alcyone(0)-Merope(4)-Electra(2)-Celaeno(7)-Taygeta(5)-Maia(3)-Alcyone(0) & Maia(3)-Asterope(8)
+CONSTELLATION_EDGES = [(6, 1), (1, 0), (0, 4), (4, 2), (2, 7), (7, 5), (5, 3), (3, 0), (3, 8)]
+DEAD_PIXELS = [(30, 62), (74, 20)]
 
 
 def project_star_shift_px(R_cam_delta: np.ndarray, x0: float, y0: float) -> tuple[float, float]:
@@ -798,7 +851,9 @@ def mci_shift_and_add(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_est: np.nd
     return acc / float(N_FRAMES)
 
 
-def fit_star_psf_and_snr(img: np.ndarray, x_guess: float = 48.0, y_guess: float = 48.0) -> dict:
+def fit_star_psf_and_snr(img: np.ndarray, x_guess: float | None = None, y_guess: float | None = None) -> dict:
+    if x_guess is None or y_guess is None:
+        x_guess, y_guess = STARS[0][0], STARS[0][1]  # Alcyone (η Tau) primary guide star
     bg = float(np.median(img[:16, :16]))
     noise_std = float(np.std(img[:16, :16]))
     r = 12
@@ -844,8 +899,8 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
     vx, vy, vz = (xx - cx) / FOCAL_PX, (yy - cy) / FOCAL_PX, np.ones_like(xx)
 
     mask = np.zeros((IMG_N, IMG_N), dtype=bool)
-    for sx, sy, _ in STARS[:5]:
-        mask |= ((xx - sx) ** 2 + (yy - sy) ** 2) <= (14.0 ** 2)
+    for sx, sy, _ in STARS[:6]:
+        mask |= ((xx - sx) ** 2 + (yy - sy) ** 2) <= (12.0 ** 2)
 
     traj_eul = []
     R_cur = R_ic_init.copy()
@@ -1257,20 +1312,22 @@ def main() -> None:
             "raw_stack": {"metrics": fit_star_psf_and_snr(raw_avg), "img": np.round(raw_avg, 1).tolist()},
             "tiers": {},
         }
+        y_alc = int(round(STARS[0][1]))
+        x_alc = int(round(STARS[0][0]))
         for tk in tier_order:
             d_st = load_euroc_csv(ds_dir / f"st_{mode}_{tk}.csv")
             R_meas = integrate_imu_attitude(d_st["t"], d_st["w_b"])
             mci_img = mci_shift_and_add(stack, R_meas, R_ic_use)
             met = fit_star_psf_and_snr(mci_img)
-            slice_1d = np.round(mci_img[48, 32:65] - float(np.median(mci_img[:16, :16])), 1).tolist()
+            slice_1d = np.round(mci_img[y_alc, x_alc - 16:x_alc + 17] - float(np.median(mci_img[:16, :16])), 1).tolist()
             m_entry["tiers"][tk] = {
                 "metrics": met,
                 "img": np.round(mci_img, 1).tolist(),
                 "slice_1d": slice_1d,
             }
             print(f"  [ST {mode:5s} | {tk:18s}] SNR={met['peak_snr']:6.1f} (1f={m_entry['single']['metrics']['peak_snr']:.1f}) | FWHM={met['fwhm_major_px']:.2f} px | cent_err={met['centroid_err_px']:.2f} px")
-        m_entry["raw_stack"]["slice_1d"] = np.round(raw_avg[48, 32:65] - float(np.median(raw_avg[:16, :16])), 1).tolist()
-        m_entry["single"]["slice_1d"] = np.round(single[48, 32:65] - float(np.median(single[:16, :16])), 1).tolist()
+        m_entry["raw_stack"]["slice_1d"] = np.round(raw_avg[y_alc, x_alc - 16:x_alc + 17] - float(np.median(raw_avg[:16, :16])), 1).tolist()
+        m_entry["single"]["slice_1d"] = np.round(single[y_alc, x_alc - 16:x_alc + 17] - float(np.median(single[:16, :16])), 1).tolist()
         st_out["modes"][mode] = m_entry
 
     vib_sc = st_out["modes"]["vib"]["tiers"]["stage1_v4_selfcal"]["metrics"]
@@ -1318,8 +1375,14 @@ def main() -> None:
         "bqm": bqm_out,
         "startracker": {
             "source": manifest["datasets"]["st_vib"].get("source", "live_xczu1cg"),
+            "constellation": "Messier 45 — The Pleiades (Seven Sisters, Taurus · J2000 Hipparcos)",
+            "center_j2000": "RA 03h 47m 00s · Dec +24° 12' 00\"",
+            "fov_deg": round(IMG_N * PLATE_SCALE_ARCSEC / 3600.0, 2),
             "plate_scale_arcsec": PLATE_SCALE_ARCSEC,
             "n_frames": N_FRAMES,
+            "catalog": STAR_CATALOG,
+            "constellation_edges": CONSTELLATION_EDGES,
+            "dead_pixels": DEAD_PIXELS,
             "calibration": {k: v for k, v in cal_res.items() if k != "R_ic_opt"},
             "modes": st_out["modes"],
         },

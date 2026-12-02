@@ -361,8 +361,8 @@
 
   <!-- MISSION E: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
   <section>
-    <h2><span class="badge purple">Mission E</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (<code>52 arcsec/px</code> plate scale, <code>asinh</code>-stretched to reveal the sky noise floor &amp; dead pixels alongside bright star cores) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
+    <h2><span class="badge purple">Mission E</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring: Messier 45 (The Pleiades) &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks of the real <strong>Messier 45 &mdash; The Pleiades (&ldquo;Seven Sisters&rdquo;, Taurus)</strong> cluster from exact <strong>J2000 Hipparcos astrometry</strong> (<code>RA 03h 47m, Dec +24&deg; 12&prime;</code> · <code>1.39&deg;&times;1.39&deg;</code> FOV @ <code>52 arcsec/px</code>, North-up / East-left, real Pogson <code>V</code>-band flux ratios from <strong>Alcyone <code>V=2.85</code></strong> down to <strong>Asterope <code>V=5.64</code></strong>, <code>asinh</code>-stretched) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how <strong>Uncalibrated 130 dph DRG</strong> blurs the <code>5.0&prime;</code> <strong>Atlas&ndash;Pleione</strong> double star together with a ~5 px bias streak, while <strong>Stage 1 v4 SelfCal</strong> cleanly resolves Atlas &amp; Pleione and pulls faint <strong>Celaeno (<code>V=5.45</code>) &amp; Asterope (<code>V=5.64</code>)</strong> out of the sky floor at <code>&approx;&radic;64</code> SNR!</p>
 
     <div class="btn-row" id="stScenBtns">
       <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Strong Tripod Vibration (&plusmn;3.5 dps)</button>
@@ -942,17 +942,27 @@ function renderBqm3D() {
   }, cfg);
 }
 
-const REAL_STARS_XY = [[48, 48], [24, 30], [72, 26], [28, 71], [70, 68], [52, 20], [18, 52]];
-const DEAD_PIXELS_XY = [[42, 36], [62, 58]];
-
 function renderStarTracker() {
   if (!DATA) return;
   const c = getThemeColors();
-  const sc = DATA.startracker.modes[stScen];
+  const stRoot = DATA.startracker;
+  const sc = stRoot.modes[stScen];
   const obj = (stMode === 'single' || stMode === 'raw_stack') ? sc[stMode] : sc.tiers[stMode];
   const m = obj.metrics;
   const snr1f = sc.single.metrics.peak_snr;
   const gain = (m.peak_snr / Math.max(snr1f, 1e-6)).toFixed(2);
+  const catalog = stRoot.catalog || [];
+  const edges = stRoot.constellation_edges || [];
+  const deadPx = stRoot.dead_pixels || [[30, 62], [74, 20]];
+
+  // Build Pleiades (M45) asterism stick-figure coordinates
+  const edgeX = [], edgeY = [];
+  for (const [i0, i1] of edges) {
+    if (catalog[i0] && catalog[i1]) {
+      edgeX.push(catalog[i0].x, catalog[i1].x, null);
+      edgeY.push(catalog[i0].y, catalog[i1].y, null);
+    }
+  }
 
   // Estimate background noise floor from corner patch & apply astronomical asinh stretch
   // so both the sky noise background and bright star cores / dead pixels are clearly visible.
@@ -985,6 +995,19 @@ function renderStarTracker() {
     Math.round(imgMax),
   ].filter((v, idx, arr) => v <= imgMax && (idx === 0 || v > arr[idx - 1]));
 
+  // Subtle non-overlapping label positions for the 9 named Pleiades stars
+  const labelOffsets = {
+    Alcyone:  [0, -14],
+    Atlas:    [0, -14],
+    Pleione:  [0, 14],
+    Electra:  [-4, -14],
+    Maia:     [-18, 12],
+    Merope:   [0, -14],
+    Taygeta:  [2, 13],
+    Celaeno:  [-6, 13],
+    Asterope: [0, 13],
+  };
+
   Plotly.react('pltStarImg', [
     {
       type: 'heatmap',
@@ -1004,29 +1027,46 @@ function renderStarTracker() {
     },
     {
       type: 'scatter',
+      mode: 'lines',
+      name: 'M45 Pleiades Asterism',
+      x: edgeX,
+      y: edgeY,
+      line: { color: 'rgba(186, 230, 253, 0.50)', width: 1.2, dash: 'dot' },
+      hoverinfo: 'skip',
+    },
+    {
+      type: 'scatter',
       mode: 'markers',
-      name: 'Real Target Stars',
-      x: REAL_STARS_XY.map(p => p[0]),
-      y: REAL_STARS_XY.map(p => p[1]),
-      marker: { symbol: 'circle-open', size: 12, color: '#FFFFFF', line: { width: 1.8, color: '#FFFFFF' } },
-      hovertemplate: 'Real Star Target<br>X: %{x} px, Y: %{y} px<extra></extra>',
+      name: 'M45 Catalog (J2000)',
+      x: catalog.map(s => s.x),
+      y: catalog.map(s => s.y),
+      customdata: catalog.map(s => [s.name, s.bayer, s.hip, s.vmag.toFixed(2), s.ra_str, s.dec_str]),
+      marker: { symbol: 'circle-open', size: 11, color: '#FFFFFF', line: { width: 1.5, color: 'rgba(255,255,255,0.85)' } },
+      hovertemplate: '<b>%{customdata[0]}</b> (%{customdata[1]} · %{customdata[2]})<br>V = %{customdata[3]}<br>J2000: %{customdata[4]}, %{customdata[5]}<br>ROI: (%{x:.1f}, %{y:.1f}) px<extra></extra>',
     },
     {
       type: 'scatter',
       mode: 'markers',
       name: 'Dead Pixels',
-      x: DEAD_PIXELS_XY.map(p => p[0]),
-      y: DEAD_PIXELS_XY.map(p => p[1]),
+      x: deadPx.map(p => p[0]),
+      y: deadPx.map(p => p[1]),
       marker: { symbol: 'x-thin', size: 9, color: '#FF5A5F', line: { width: 2.0, color: '#FF5A5F' } },
       hovertemplate: 'Sensor Dead Pixel<br>X: %{x} px, Y: %{y} px<extra></extra>',
     },
-  ], lay(`64-Frame Star-Field ROI (${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X (52"/px)', 'Pixel Y (52"/px)', {
-    yaxis: { title: 'Pixel Y (52"/px)', scaleanchor: 'x', range: [-0.5, 95.5], gridcolor: c.grid },
-    xaxis: { title: 'Pixel X (52"/px)', range: [-0.5, 95.5], gridcolor: c.grid },
+  ], lay(`M45 Pleiades (1.39° FOV · ${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X — East ← | → West (52"/px)', 'Pixel Y — South ↓ | ↑ North (52"/px)', {
+    yaxis: { title: 'Pixel Y — North ↑ (52"/px)', scaleanchor: 'x', range: [-0.5, 95.5], gridcolor: c.grid },
+    xaxis: { title: 'Pixel X — East ← (52"/px)', range: [-0.5, 95.5], gridcolor: c.grid },
+    annotations: catalog.map(s => {
+      const [ax, ay] = labelOffsets[s.name] || [0, -13];
+      return {
+        x: s.x, y: s.y, xshift: ax, yshift: ay, showarrow: false,
+        text: s.name, font: { size: 8.8, color: 'rgba(224, 242, 254, 0.92)' },
+      };
+    }),
     legend: {
       x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top',
       bgcolor: 'rgba(22, 27, 34, 0.80)', bordercolor: 'rgba(255,255,255,0.35)', borderwidth: 1,
-      font: { size: 9.4, color: '#FFFFFF' },
+      font: { size: 9.0, color: '#FFFFFF' },
     },
   }), cfg);
 
@@ -1037,7 +1077,7 @@ function renderStarTracker() {
     { x: pxRel, y: sc.raw_stack.slice_1d, name: `Raw 64-Stack (FWHM=${sc.raw_stack.metrics.fwhm_major_px} px)`, line: { color: c.red, width: 2.0, dash: 'dash' } },
     { x: pxRel, y: sc.tiers.tactical_uncal_130.slice_1d, name: `MCI Uncal 130 dph (FWHM=${sc.tiers.tactical_uncal_130.metrics.fwhm_major_px} px)`, line: { color: c.amber, width: 2.3 } },
     { x: pxRel, y: sc.tiers.stage1_v4_selfcal.slice_1d, name: `MCI Stage 1 v4 SelfCal (FWHM=${sc.tiers.stage1_v4_selfcal.metrics.fwhm_major_px} px · SNR=${sc.tiers.stage1_v4_selfcal.metrics.peak_snr})`, line: { color: c.green, width: 2.8 } },
-  ], lay('Primary Guide-Star 1D PSF Cross-Section (y = 48)', 'Offset from Star Center (pixels)', 'Background-Subtracted Flux (e⁻)'), cfg);
+  ], lay('Alcyone (η Tau · V = 2.85) 1D PSF Cross-Section', 'Offset from Alcyone Center (pixels)', 'Background-Subtracted Flux (e⁻)'), cfg);
 
   document.getElementById('stMetricBar').innerHTML =
     `<strong>Active Stack (${stScen.toUpperCase()} / ${stMode}):</strong> ` +
