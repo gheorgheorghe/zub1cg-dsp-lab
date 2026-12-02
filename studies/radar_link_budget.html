@@ -796,7 +796,8 @@
         <div class="plot-frame"><div id="plt-7" class="plt"></div></div>
         <div class="rcs-presets">
           <button data-rcs="-30" data-shape="stealth" class="btn rcs-btn">Stealth (-30)</button>
-          <button data-rcs="-17" data-shape="drone" class="btn rcs-btn">Drone (-17)</button>
+          <button data-rcs="-17" data-shape="drone" class="btn rcs-btn">Quad Drone (-17)</button>
+          <button data-rcs="-10" data-shape="drone" class="btn rcs-btn">Small UAV (-10)</button>
           <button data-rcs="7" data-shape="fighter" class="btn rcs-btn">Fighter (+7)</button>
           <button data-rcs="10" data-shape="airliner" class="btn rcs-btn">737 / Airliner (+10)</button>
           <button data-rcs="30" data-shape="ship" class="btn rcs-btn">Ship (+30)</button>
@@ -1063,12 +1064,12 @@
           name: '2×2-Tile Ground (Ku)',
           txArrKey: 'tile2x2', rxArrKey: 'tile2x2',
           ptW: 705, gt: 40.52, ltx: 0.0,
-          freqGHz: 13.6, rangeKm: 72.5,
+          freqGHz: 13.6, rangeKm: 52.5,
           scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
           rainMmH: 0, elevDeg: 3,
           ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
-          rcsDbsm: 0.0, rcsShape: 'fighter', aspectDeg: 0,
+          rcsDbsm: -10.0, rcsShape: 'drone', aspectDeg: 0,
           gr: 40.52, coupleGr: true,
           bwMHz: 60.0, tempK: 290,
           lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
