@@ -108,6 +108,23 @@
     font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; color: #364152;
     max-height: 145px; overflow-y: auto; line-height: 1.55; margin-top: 8px;
   }
+  .btn.active {
+    background: var(--blue); border-color: var(--blue); color: #FFFFFF;
+  }
+  .run-pre {
+    background: #FAF9F6; border: 1px solid var(--border); border-left: 3px solid var(--green);
+    border-radius: 10px; padding: 12px 14px; margin: 10px 0 0;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 11.7px; color: #161B22;
+    overflow-x: auto; max-height: 390px; overflow-y: auto; line-height: 1.5; white-space: pre;
+  }
+  .run-meta {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+    background: var(--card2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 12px; margin: 8px 0; font-size: 12.6px; color: #364152;
+  }
+  .run-meta strong { color: #161B22; }
+  .mini-grid4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }
+  @media (max-width: 760px) { .mini-grid4 { grid-template-columns: 1fr; } }
   .gloss { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
   @media (max-width: 700px) { .gloss { grid-template-columns: 1fr; } }
   .gcard { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #364152; }
@@ -294,6 +311,77 @@
       </div>
     </div>
   </section>
+
+  <!-- 5 EXAMPLE RUNS & GRADIENT DESCENT COST (dF) IN BT / BX SPACE -->
+  <section id="secBtBx">
+    <h2><span class="badge green">BT / BX Cost Landscape</span> Example Runs &amp; Gradient Descent Cost (<code>&Delta;f</code>) in <code>BT / BX</code> Space</h2>
+    <p style="margin:0 0 8px;color:#364152;font-size:13.8px;">
+      Projecting the 4-electrode tuning problem onto the differential modal plane
+      <code>V<sub>BT</sub> = (BT1 &minus; BT2)/2</code> and <code>V<sub>BX</sub> = (BX1 &minus; BX2)/2</code>
+      (sliced at each run&rsquo;s converged common-mode voltage) exposes the <strong>mode-split cost surface</strong>
+      <code>&Delta;f(V<sub>BT</sub>, V<sub>BX</sub>) = |f<sub>1</sub> &minus; f<sub>2</sub>|</code>.
+      Compare how <strong>Steepest Gradient Descent</strong> (<code>&Delta;v = &minus;&eta; J<sup>T</sup>r</code>, orthogonal to contours)
+      crawls down tilted/anisotropic valleys caused by lithographic tilt and gap asymmetry, while
+      <strong>Gauss-Newton</strong> (<code>&Delta;v = &minus;(J<sup>T</sup>J + &lambda;I)<sup>&minus;1</sup>J<sup>T</sup>r</code>)
+      jumps straight into the <code>&Delta;f = 0</code> bullseye in 2&ndash;5 steps.
+    </p>
+
+    <div class="btn-row" id="runSelectorRow">
+      <button class="btn active" data-run="run1" onclick="selectExampleRun('run1')">Run 1: Nominal Die</button>
+      <button class="btn" data-run="run2" onclick="selectExampleRun('run2')">Run 2: High Tilt &amp; Gap Asym</button>
+      <button class="btn" data-run="run3" onclick="selectExampleRun('run3')">Run 3: +30 &deg;C Thermal Shock</button>
+      <button class="btn" data-run="run4" onclick="selectExampleRun('run4')">Run 4: Corner Die + 12-bit DAC</button>
+      <button class="btn purple" data-run="live" onclick="selectExampleRun('live')">Live Bench State</button>
+      <button class="btn blue" id="btnScaleToggle" onclick="toggleBtBxScale()" style="margin-left:auto;">Scale: Log&#x2081;&#x2080;(&Delta;f)</button>
+      <button class="btn primary" id="btnLoadPreset" onclick="loadSelectedRunIntoBench()">&#x21B3; Load into Live Bench</button>
+    </div>
+
+    <div class="run-meta" id="runMetaBar"></div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltBtBxContour" style="width:100%;height:380px;"></div>
+        <div id="pltBtBx3D" style="width:100%;height:380px;"></div>
+      </div>
+    </div>
+
+    <h3>All 4 Example Runs Side-by-Side in <code>BT / BX</code> Cost Space</h3>
+    <div class="fig">
+      <div class="mini-grid4">
+        <div id="pltMiniRun1" style="width:100%;height:270px;"></div>
+        <div id="pltMiniRun2" style="width:100%;height:270px;"></div>
+        <div id="pltMiniRun3" style="width:100%;height:270px;"></div>
+        <div id="pltMiniRun4" style="width:100%;height:270px;"></div>
+      </div>
+    </div>
+
+    <h3>Example Runs Summary Scorecard (Gauss-Newton vs. Steepest Gradient Descent)</h3>
+    <div class="tbl-wrap">
+      <table id="runSummaryTable">
+        <thead>
+          <tr>
+            <th>Example Run</th>
+            <th>Init |&Delta;f| (Hz)</th>
+            <th>GN Iters (&lt;10 mHz)</th>
+            <th>GN Final |&Delta;f|</th>
+            <th>GD @ k=15 |&Delta;f|</th>
+            <th>Converged (V<sub>BT</sub>*, V<sub>BX</sub>*)</th>
+            <th>Final [BT1, BT2, BX1, BX2] (V)</th>
+          </tr>
+        </thead>
+        <tbody id="runSummaryBody"></tbody>
+      </table>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px;">
+      <h3 style="margin:0;">Printed Iteration-by-Iteration Example Run Transcript</h3>
+      <div style="display:flex;gap:7px;">
+        <button class="btn" id="btnPrintScope" onclick="togglePrintAllRuns()">Show All 4 Runs</button>
+        <button class="btn blue" onclick="copyRunPrintout()">Copy Printout</button>
+      </div>
+    </div>
+    <pre class="run-pre" id="runPrintout"></pre>
+  </section>
 </div>
 
 <script>
@@ -314,13 +402,16 @@ let history = [];
 let autoTimer = null;
 
 // Deterministic PRNG for repeatable measurement noise when desired
-let rngSeed = 4242;
-function randn() {
-  rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
-  const u1 = Math.max(1e-7, rngSeed / 4294967296);
-  rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0;
-  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * (rngSeed / 4294967296));
+function makeRng(seed = 4242) {
+  let s = seed >>> 0;
+  return function () {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const u1 = Math.max(1e-7, s / 4294967296);
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * (s / 4294967296));
+  };
 }
+const randn = makeRng(4242);
 
 function getPlantParams() {
   const dfFab = parseFloat(document.getElementById('slFabSplit').value);
@@ -331,7 +422,7 @@ function getPlantParams() {
   const lam = parseFloat(document.getElementById('slLambda').value);
   const dacBits = parseInt(document.getElementById('selDac').value, 10);
   const noiseMHz = parseFloat(document.getElementById('slNoise').value);
-  return { dfFab, quadFab, tiltDeg, gapAsym, deltaV, lam, dacBits, noiseMHz };
+  return { dfFab, quadFab, tiltDeg, gapAsym, deltaV, lam, dacBits, noiseMHz, tempOffsetHz };
 }
 
 function quantizeV(vArr, dacBits) {
@@ -343,8 +434,9 @@ function quantizeV(vArr, dacBits) {
   });
 }
 
-function evalPlant(vRaw, addNoise = false) {
-  const p = getPlantParams();
+function evalPlant(vRaw, addNoise = false, paramsOverride = null, rngFn = randn) {
+  const p = paramsOverride || getPlantParams();
+  const tOff = (typeof p.tempOffsetHz === 'number') ? p.tempOffsetHz : tempOffsetHz;
   const v = quantizeV(vRaw, p.dacBits);
 
   // Base softening gains (Hz / V^2) around 100V: at 100V, 2*c*100 ~ 0.90 Hz/V per electrode!
@@ -378,7 +470,7 @@ function evalPlant(vRaw, addNoise = false) {
   const fQuadHz = (p.quadFab / HZ_TO_QUAD_DPS) + (sa * dDiagRaw + ca * dCrossRaw);
 
   // Common-mode center frequency shift (all 4 electrodes soften average frequency)
-  const dfCenter = tempOffsetHz + 0.5 * (pull[0] + pull[1] + pull[2] + pull[3]);
+  const dfCenter = tOff + 0.5 * (pull[0] + pull[1] + pull[2] + pull[3]);
 
   // Eigenvalues of 2x2 modal stiffness matrix: f1, f2 = f0 +- 0.5 * sqrt(dfDiag^2 + fQuadHz^2)
   const splitNet = Math.hypot(dfDiag, fQuadHz);
@@ -392,9 +484,9 @@ function evalPlant(vRaw, addNoise = false) {
   let dfDiagMeas = dfDiag;
   if (addNoise && p.noiseMHz > 0) {
     const sigHz = p.noiseMHz * 1e-3;
-    dfCenterMeas += sigHz * randn();
-    dfDiagMeas += sigHz * randn();
-    clqDps += sigHz * HZ_TO_QUAD_DPS * randn();
+    dfCenterMeas += sigHz * rngFn();
+    dfDiagMeas += sigHz * rngFn();
+    clqDps += sigHz * HZ_TO_QUAD_DPS * rngFn();
   }
 
   // 4th residual: gentle common-mode rail-centering (mean(V) in V, weighted at 0.15)
@@ -448,16 +540,16 @@ function frobNorm(A) {
 // ============================================================================
 // 3. Finite-Difference Jacobian Probing & Damped Gauss-Newton Step
 // ============================================================================
-function computeJacobian(vCurr, addNoise = true) {
-  const p = getPlantParams();
-  const base = evalPlant(vCurr, addNoise);
+function computeJacobian(vCurr, addNoise = true, paramsOverride = null, rngFn = randn) {
+  const p = paramsOverride || getPlantParams();
+  const base = evalPlant(vCurr, addNoise, p, rngFn);
   const J = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
   for (let j = 0; j < 4; j++) {
     const vp = [...vCurr];
     // Stay inside +-20V rails when probing
     const step = (vp[j] + p.deltaV > 20.0) ? -p.deltaV : p.deltaV;
     vp[j] += step;
-    const pert = evalPlant(vp, addNoise);
+    const pert = evalPlant(vp, addNoise, p, rngFn);
     for (let i = 0; i < 4; i++) {
       J[i][j] = (pert.r[i] - base.r[i]) / step;
     }
@@ -481,6 +573,19 @@ function gnUpdate(vCurr, J, r, lam) {
   }
   const dv = solve4x4(H, g);
   // Clip max single-step voltage jump to 10 V for safety (just like real HV tuning limits!)
+  const maxStep = Math.max(...dv.map(Math.abs));
+  const scale = maxStep > 10.0 ? (10.0 / maxStep) : 1.0;
+  return dv.map(d => d * scale);
+}
+
+function gdUpdate(J, r, lr = 0.25) {
+  // First-order Steepest Gradient Descent on E(v) = 1/2 ||r(v)||^2: dv = -lr * J^T r
+  const dv = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    let sg = 0;
+    for (let k = 0; k < 4; k++) sg += J[k][i] * r[k];
+    dv[i] = -lr * sg;
+  }
   const maxStep = Math.max(...dv.map(Math.abs));
   const scale = maxStep > 10.0 ? (10.0 / maxStep) : 1.0;
   return dv.map(d => d * scale);
@@ -617,6 +722,9 @@ function onSolverParam() {
   document.getElementById('vDacBits').textContent = p.dacBits === 0 ? 'Float64' : `${p.dacBits}-bit`;
   document.getElementById('vNoise').textContent = `${p.noiseMHz.toFixed(1)} mHz`;
   renderComparisonPlot();
+  if (typeof selectedRunId !== 'undefined' && selectedRunId === 'live') {
+    renderBtBxSection();
+  }
 }
 
 function resetHistory() {
@@ -755,6 +863,9 @@ function updateUI() {
   ], lay('C. Dual-Mode Resonance Spectrum (Merging to Δf = 0)', 'Frequency Offset f − f_target (Hz)', 'Norm |H(f)|'), cfg);
 
   renderComparisonPlot();
+  if (typeof selectedRunId !== 'undefined' && selectedRunId === 'live') {
+    renderBtBxSection();
+  }
 }
 
 // ============================================================================
@@ -844,10 +955,580 @@ function drawRing() {
   requestAnimationFrame(drawRing);
 }
 
+// ============================================================================
+// 6. Example Runs & Gradient Descent Cost (dF) Landscape in BT / BX Space
+// ============================================================================
+let selectedRunId = 'run1';
+let btBxLogScale = true;
+let printAllRunsMode = false;
+let cachedExampleRuns = null;
+
+// Observatory Light sequential palette (deep indigo at dF->0, warm cream/amber at high dF)
+const COST_COLORSCALE = [
+  [0.00, '#0B3558'],
+  [0.18, '#1E5F8A'],
+  [0.38, '#3FA3A0'],
+  [0.62, '#B6DEC4'],
+  [0.82, '#F3E5B1'],
+  [1.00, '#E29E73'],
+];
+
+function btBxCoords(v) {
+  return {
+    bt: 0.5 * (v[0] - v[1]),
+    bx: 0.5 * (v[2] - v[3]),
+    cmBT: 0.5 * (v[0] + v[1]),
+    cmBX: 0.5 * (v[2] + v[3]),
+  };
+}
+
+function simulateOptimizerRun(params, method, nIter, vInit = [0, 0, 0, 0], seed = 4242) {
+  const rng = makeRng(seed);
+  let vc = [...vInit];
+  const st0 = evalPlant(vc, false, params, rng);
+  const traj = [{ k: 0, v: [...st0.v], st: st0, stepNorm: 0 }];
+  const J0 = computeJacobian(vc, false, params, rng).J;
+
+  for (let k = 1; k <= nIter; k++) {
+    let dv;
+    if (method === 'gn') {
+      const { J, base } = computeJacobian(vc, true, params, rng);
+      dv = gnUpdate(vc, J, base.r, params.lam);
+    } else if (method === 'lm') {
+      const { J, base } = computeJacobian(vc, true, params, rng);
+      dv = gnUpdate(vc, J, base.r, 0.25);
+    } else if (method === 'gd') {
+      const { J, base } = computeJacobian(vc, true, params, rng);
+      dv = gdUpdate(J, base.r, 0.25);
+    } else {
+      const base = evalPlant(vc, true, params, rng);
+      dv = gnUpdate(vc, J0, base.r, params.lam);
+    }
+    const vNext = quantizeV(vc.map((x, i) => x + dv[i]), params.dacBits);
+    const stepNorm = Math.hypot(vNext[0] - vc[0], vNext[1] - vc[1], vNext[2] - vc[2], vNext[3] - vc[3]);
+    vc = vNext;
+    const st = evalPlant(vc, false, params, rng);
+    traj.push({ k, v: [...vc], st, stepNorm });
+  }
+  return traj;
+}
+
+function buildExampleRuns() {
+  const p1 = { dfFab: 12.5, quadFab: 135.0, tiltDeg: 6.5, gapAsym: 0.12, deltaV: 0.50, lam: 0.02, dacBits: 16, noiseMHz: 0.5, tempOffsetHz: 0.0 };
+  const gn1 = simulateOptimizerRun(p1, 'gn', 8, [0, 0, 0, 0], 4242);
+  const vRoomLocked = [...gn1[gn1.length - 1].v];
+
+  const defs = [
+    {
+      id: 'run1',
+      name: 'Run 1: Nominal Wafer Die',
+      shortName: 'Run 1 · Nominal Die',
+      desc: 'Typical fabrication split (+12.5 Hz) & quadrature (+135 dps) with 6.5° tilt, 12% gap asymmetry, 16-bit DAC.',
+      params: p1,
+      vInit: [0, 0, 0, 0],
+    },
+    {
+      id: 'run2',
+      name: 'Run 2: Severe Crosstalk & Gap Asymmetry',
+      shortName: 'Run 2 · 14° Tilt + 24% Asym',
+      desc: 'Strong 14° electrode tilt (56° modal rotation) + 24% gap asymmetry stretches Δf(BT, BX) into a tilted anisotropic valley.',
+      params: { dfFab: -16.0, quadFab: 175.0, tiltDeg: 14.0, gapAsym: 0.24, deltaV: 0.50, lam: 0.02, dacBits: 16, noiseMHz: 0.5, tempOffsetHz: 0.0 },
+      vInit: [0, 0, 0, 0],
+    },
+    {
+      id: 'run3',
+      name: 'Run 3: +30 °C Thermal Shock Re-Lock',
+      shortName: 'Run 3 · +30 °C Shock',
+      desc: 'Starts from Run 1 room-temp lock, hit by +30 °C Si TCF kick (Δf₀ = −7.50 Hz, +1.6 Hz split drift); re-locks common + diff modes.',
+      params: { dfFab: 14.1, quadFab: 135.0, tiltDeg: 6.5, gapAsym: 0.12, deltaV: 0.50, lam: 0.02, dacBits: 16, noiseMHz: 0.5, tempOffsetHz: -7.5 },
+      vInit: vRoomLocked,
+    },
+    {
+      id: 'run4',
+      name: 'Run 4: Corner Die + 12-bit DAC + Noise',
+      shortName: 'Run 4 · 12-bit + 8 mHz Noise',
+      desc: 'Large +18.5 Hz / −165 dps corner die on coarse 12-bit DAC (9.77 mV LSB) & 8 mHz loop noise; settles to quantization floor.',
+      params: { dfFab: 18.5, quadFab: -165.0, tiltDeg: 10.5, gapAsym: 0.20, deltaV: 0.50, lam: 0.05, dacBits: 12, noiseMHz: 8.0, tempOffsetHz: 0.0 },
+      vInit: [0, 0, 0, 0],
+    },
+  ];
+
+  const out = {};
+  defs.forEach(d => {
+    const gn = simulateOptimizerRun(d.params, 'gn', 8, d.vInit, 4242);
+    const gd = simulateOptimizerRun(d.params, 'gd', 15, d.vInit, 4242);
+    const lm = simulateOptimizerRun(d.params, 'lm', 8, d.vInit, 4242);
+    out[d.id] = { ...d, gn, gd, lm };
+  });
+  return out;
+}
+
+function getRunObject(runId) {
+  if (!cachedExampleRuns) cachedExampleRuns = buildExampleRuns();
+  if (runId !== 'live' && cachedExampleRuns[runId]) return cachedExampleRuns[runId];
+  const p = getPlantParams();
+  const vInit = history.length > 0 ? [...history[0].v] : [0, 0, 0, 0];
+  return {
+    id: 'live',
+    name: 'Live Bench State',
+    shortName: 'Live Bench',
+    desc: 'Evaluated from your current Plant & Solver Knobs above (overlays your live interactive step history in purple).',
+    params: p,
+    vInit,
+    gn: simulateOptimizerRun(p, 'gn', 8, vInit, 4242),
+    gd: simulateOptimizerRun(p, 'gd', 15, vInit, 4242),
+    lm: simulateOptimizerRun(p, 'lm', 8, vInit, 4242),
+    liveHist: history,
+  };
+}
+
+function computeBtBxGrid(params, cmBT, cmBX, nGrid = 57) {
+  // Use continuous (dacBits=0) analytical surface for smooth contours while trajectories remain quantized
+  const pSurf = { ...params, dacBits: 0 };
+  const xs = [], ys = [];
+  for (let i = 0; i < nGrid; i++) {
+    const val = -20.0 + (40.0 * i) / (nGrid - 1);
+    xs.push(val);
+    ys.push(val);
+  }
+  const zLin = [];
+  const zLog = [];
+  const flatLin = [];
+  const flatLog = [];
+
+  for (let r = 0; r < nGrid; r++) {
+    const uBX = ys[r];
+    const rowLin = [];
+    const rowLog = [];
+    for (let c = 0; c < nGrid; c++) {
+      const uBT = xs[c];
+      const vGrid = [cmBT + uBT, cmBT - uBT, cmBX + uBX, cmBX - uBX];
+      const st = evalPlant(vGrid, false, pSurf);
+      const df = st.splitNet;
+      const lg = Math.log10(Math.max(df, 1e-4));
+      rowLin.push(df);
+      rowLog.push(lg);
+      if (isFinite(df)) flatLin.push(df);
+      if (isFinite(lg)) flatLog.push(lg);
+    }
+    zLin.push(rowLin);
+    zLog.push(rowLog);
+  }
+
+  flatLin.sort((a, b) => a - b);
+  flatLog.sort((a, b) => a - b);
+  const p995Lin = flatLin[Math.min(flatLin.length - 1, Math.floor(0.995 * flatLin.length))];
+  const p995Log = flatLog[Math.min(flatLog.length - 1, Math.floor(0.995 * flatLog.length))];
+  const minLog = flatLog[0];
+
+  // Dynamic range anchored to preserve basin floor contrast without single-pixel -inf nulls
+  const logMin = Math.max(-3.0, Math.min(-1.5, minLog - 0.15));
+  const logMax = Math.max(1.2, p995Log);
+  return { xs, ys, zLin, zLog, linMax: p995Lin, logMin, logMax };
+}
+
+function buildBtBxPlotData(runObj, nGrid, compact = false) {
+  const gnEnd = runObj.gn[runObj.gn.length - 1];
+  const opt = btBxCoords(gnEnd.v);
+  const grid = computeBtBxGrid(runObj.params, opt.cmBT, opt.cmBX, nGrid);
+  const isLog = btBxLogScale;
+  const zMat = isLog ? grid.zLog : grid.zLin;
+  const zMin = isLog ? grid.logMin : 0.0;
+  const zMax = isLog ? grid.logMax : grid.linMax;
+
+  const mapTraj = (traj) => ({
+    x: traj.map(h => btBxCoords(h.v).bt),
+    y: traj.map(h => btBxCoords(h.v).bx),
+    z: traj.map(h => isLog ? Math.log10(Math.max(h.st.splitNet, 1e-4)) : h.st.splitNet),
+    df: traj.map(h => h.st.splitNet),
+    text: traj.map(h => {
+      const c = btBxCoords(h.v);
+      const dfStr = h.st.splitNet < 0.1 ? `${(h.st.splitNet * 1000).toFixed(2)} mHz` : `${h.st.splitNet.toFixed(3)} Hz`;
+      return `k=${h.k}<br>V_BT=${c.bt.toFixed(2)} V, V_BX=${c.bx.toFixed(2)} V<br>|Δf|=${dfStr}, Δf₀=${h.st.dfCenter.toFixed(3)} Hz<br>CLQ=${h.st.clqDps.toFixed(2)} dps`;
+    }),
+  });
+
+  const tGN = mapTraj(runObj.gn);
+  const tGD = mapTraj(runObj.gd);
+  const tLM = mapTraj(runObj.lm);
+  const startPt = btBxCoords(runObj.gn[0].v);
+
+  const colorbarCfg = isLog ? {
+    title: { text: compact ? 'Δf' : 'Mode Split Δf', side: 'right', font: { size: 10.5 } },
+    tickvals: [-3, -2, -1, 0, 1, 1.5],
+    ticktext: ['1 mHz', '10 mHz', '0.1 Hz', '1 Hz', '10 Hz', '32 Hz'],
+    thickness: compact ? 10 : 13,
+    len: 0.9,
+  } : {
+    title: { text: compact ? 'Δf (Hz)' : 'Mode Split Δf (Hz)', side: 'right', font: { size: 10.5 } },
+    thickness: compact ? 10 : 13,
+    len: 0.9,
+  };
+
+  const traces2D = [
+    {
+      type: 'contour',
+      x: grid.xs,
+      y: grid.ys,
+      z: zMat,
+      zmin: zMin,
+      zmax: zMax,
+      colorscale: COST_COLORSCALE,
+      contours: { coloring: 'heatmap', showlines: true, ncontours: compact ? 12 : 18 },
+      line: { color: 'rgba(22,27,34,0.22)', width: 0.7 },
+      colorbar: colorbarCfg,
+      hovertemplate: isLog
+        ? 'V_BT=%{x:.2f} V<br>V_BX=%{y:.2f} V<br>log₁₀(Δf)=%{z:.2f}<extra>Δf Surface</extra>'
+        : 'V_BT=%{x:.2f} V<br>V_BX=%{y:.2f} V<br>Δf=%{z:.3f} Hz<extra>Δf Surface</extra>',
+      showscale: !compact,
+    },
+    {
+      type: 'scatter',
+      x: tGD.x,
+      y: tGD.y,
+      text: tGD.text,
+      hoverinfo: 'text+name',
+      name: compact ? 'GD (15 iters)' : 'Steepest Gradient Descent (−η Jᵀr, 15 steps)',
+      mode: 'lines+markers',
+      line: { color: '#C84B28', width: compact ? 2.0 : 2.5 },
+      marker: { size: compact ? 4.5 : 6, color: '#C84B28', line: { color: '#FFFFFF', width: 1.0 } },
+    },
+  ];
+
+  if (!compact) {
+    traces2D.push({
+      type: 'scatter',
+      x: tLM.x,
+      y: tLM.y,
+      text: tLM.text,
+      hoverinfo: 'text+name',
+      name: 'Damped LM (λ=0.25, 8 steps)',
+      mode: 'lines+markers',
+      line: { color: '#1E4D8C', width: 2.0, dash: 'dash' },
+      marker: { size: 5.2, color: '#1E4D8C', symbol: 'diamond', line: { color: '#FFFFFF', width: 1.0 } },
+    });
+  }
+
+  traces2D.push({
+    type: 'scatter',
+    x: tGN.x,
+    y: tGN.y,
+    text: compact ? undefined : runObj.gn.map((h, idx) => (idx <= 3 ? `k${h.k}` : '')),
+    hovertext: tGN.text,
+    hoverinfo: 'text+name',
+    name: compact ? 'Gauss-Newton' : `Gauss-Newton (λ=${runObj.params.lam}, 8 steps)`,
+    mode: compact ? 'lines+markers' : 'lines+markers+text',
+    textposition: 'top right',
+    textfont: { size: 9.5, color: '#161B22', family: 'monospace' },
+    line: { color: '#157F5B', width: compact ? 2.4 : 3.0 },
+    marker: { size: compact ? 6.0 : 7.5, color: '#157F5B', line: { color: '#FFFFFF', width: 1.4 } },
+  });
+
+  if (runObj.liveHist && runObj.liveHist.length > 1) {
+    const tLive = mapTraj(runObj.liveHist);
+    traces2D.push({
+      type: 'scatter',
+      x: tLive.x,
+      y: tLive.y,
+      text: tLive.text,
+      hoverinfo: 'text+name',
+      name: 'Your Live Bench Steps',
+      mode: 'lines+markers',
+      line: { color: '#7A4B94', width: 2.6, dash: 'dot' },
+      marker: { size: 7, color: '#7A4B94', symbol: 'square', line: { color: '#FFFFFF', width: 1.2 } },
+    });
+  }
+
+  traces2D.push(
+    {
+      type: 'scatter',
+      x: [startPt.bt],
+      y: [startPt.bx],
+      name: 'Start (k=0)',
+      mode: 'markers',
+      marker: { size: compact ? 7 : 9, color: '#FFFFFF', line: { color: '#161B22', width: 2 } },
+      hovertemplate: `Start (k=0)<br>V_BT=${startPt.bt.toFixed(2)} V, V_BX=${startPt.bx.toFixed(2)} V<extra></extra>`,
+      showlegend: !compact,
+    },
+    {
+      type: 'scatter',
+      x: [opt.bt],
+      y: [opt.bx],
+      name: 'Matched Optimum ★',
+      mode: 'markers',
+      marker: { size: compact ? 10 : 13, color: '#F59E0B', symbol: 'star', line: { color: '#161B22', width: 1.2 } },
+      hovertemplate: `Optimum ★<br>V_BT*=${opt.bt.toFixed(2)} V, V_BX*=${opt.bx.toFixed(2)} V<br>|Δf|=${(gnEnd.st.splitNet*1000).toFixed(2)} mHz<extra></extra>`,
+      showlegend: !compact,
+    }
+  );
+
+  return { traces2D, grid, tGN, tGD, opt, startPt, zMin, zMax, isLog };
+}
+
+function formatDf(hz) {
+  return hz < 0.1 ? `${(hz * 1000).toFixed(2)} mHz` : `${hz.toFixed(4)} Hz`;
+}
+
+function formatRunTranscript(runObj) {
+  const p = runObj.params;
+  const pad = (s, n) => String(s).padStart(n, ' ');
+  const fSign = (x, d = 2) => `${x >= 0 ? '+' : ''}${x.toFixed(d)}`;
+  const lines = [];
+  lines.push(`==================================================================================================================`);
+  lines.push(` ${runObj.name}`);
+  lines.push(` Plant: Δf_fab=${fSign(p.dfFab,1)} Hz | Quad=${fSign(p.quadFab,0)} dps | Tilt=${p.tiltDeg.toFixed(1)}° | GapAsym=${(p.gapAsym*100).toFixed(0)}% | ΔT_f0=${fSign(p.tempOffsetHz||0,2)} Hz | DAC=${p.dacBits===0?'Float64':p.dacBits+'-bit'} | Noise=${p.noiseMHz.toFixed(1)} mHz | λ=${p.lam}`);
+  lines.push(`==================================================================================================================`);
+
+  const emitBlock = (label, traj) => {
+    lines.push(`--- ${label} ---`);
+    lines.push(`  k |    BT1    BT2    BX1    BX2 |   V_BT   V_BX |     |Δf| (Hz) |   Δf0 (Hz) |   CLQ (dps) |   ||r||2 |  ||ΔV||`);
+    lines.push(`----+-----------------------------+---------------+---------------+------------+-------------+----------+--------`);
+    traj.forEach(h => {
+      const c = btBxCoords(h.v);
+      const dfStr = h.st.splitNet < 0.05
+        ? `${(h.st.splitNet * 1000).toFixed(2)} mHz`
+        : `${h.st.splitNet.toFixed(4)} Hz`;
+      lines.push(
+        `${pad(h.k, 3)} |` +
+        `${pad(fSign(h.v[0], 2), 7)}${pad(fSign(h.v[1], 2), 7)}${pad(fSign(h.v[2], 2), 7)}${pad(fSign(h.v[3], 2), 7)} |` +
+        `${pad(fSign(c.bt, 2), 7)}${pad(fSign(c.bx, 2), 7)} |` +
+        `${pad(dfStr, 14)} |` +
+        `${pad(fSign(h.st.dfCenter, 4), 11)} |` +
+        `${pad(fSign(h.st.clqDps, 2), 12)} |` +
+        `${pad(h.st.cost.toFixed(4), 9)} |` +
+        `${pad(h.stepNorm.toFixed(2) + 'V', 7)}`
+      );
+    });
+  };
+
+  emitBlock('Gauss-Newton (Re-Probed Jacobian, 8 iterations)', runObj.gn);
+  lines.push('');
+  emitBlock('Steepest Gradient Descent (Δv = −0.25·Jᵀr, 15 iterations)', runObj.gd);
+  return lines.join('\n');
+}
+
+function renderRunSummaryTable() {
+  if (!cachedExampleRuns) cachedExampleRuns = buildExampleRuns();
+  const tbody = document.getElementById('runSummaryBody');
+  tbody.innerHTML = '';
+  ['run1', 'run2', 'run3', 'run4'].forEach(id => {
+    const r = cachedExampleRuns[id];
+    const initDf = r.gn[0].st.splitNet;
+    const gnHit = r.gn.find(h => h.st.splitNet < 0.01);
+    const gnEnd = r.gn[r.gn.length - 1];
+    const gdEnd = r.gd[r.gd.length - 1];
+    const opt = btBxCoords(gnEnd.v);
+    const tr = document.createElement('tr');
+    tr.style.cursor = 'pointer';
+    if (selectedRunId === id) tr.style.background = '#EFF6FF';
+    tr.onclick = () => selectExampleRun(id);
+    tr.innerHTML =
+      `<td>${r.shortName}</td>` +
+      `<td>${initDf.toFixed(2)} Hz</td>` +
+      `<td style="color:var(--green);font-weight:700;">${gnHit ? 'k = ' + gnHit.k : 'floor'}</td>` +
+      `<td style="color:var(--green);font-weight:700;">${formatDf(gnEnd.st.splitNet)}</td>` +
+      `<td style="color:var(--red);">${formatDf(gdEnd.st.splitNet)}</td>` +
+      `<td>(${opt.bt >= 0 ? '+' : ''}${opt.bt.toFixed(2)}, ${opt.bx >= 0 ? '+' : ''}${opt.bx.toFixed(2)}) V</td>` +
+      `<td>[${gnEnd.v.map(x => (x >= 0 ? '+' : '') + x.toFixed(2)).join(', ')}]</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderMiniGallery() {
+  if (typeof Plotly === 'undefined') return;
+  if (!cachedExampleRuns) cachedExampleRuns = buildExampleRuns();
+  const mapIds = [
+    ['run1', 'pltMiniRun1'],
+    ['run2', 'pltMiniRun2'],
+    ['run3', 'pltMiniRun3'],
+    ['run4', 'pltMiniRun4'],
+  ];
+  mapIds.forEach(([id, divId]) => {
+    const r = cachedExampleRuns[id];
+    const d = buildBtBxPlotData(r, 37, true);
+    const gnEnd = r.gn[r.gn.length - 1];
+    const gdEnd = r.gd[r.gd.length - 1];
+    Plotly.react(divId, d.traces2D, {
+      title: {
+        text: `${r.shortName} · GN ${formatDf(gnEnd.st.splitNet)} vs GD ${formatDf(gdEnd.st.splitNet)}`,
+        font: { size: 11.2, color: selectedRunId === id ? '#1E4D8C' : '#161B22' },
+      },
+      paper_bgcolor: '#FFFFFF',
+      plot_bgcolor: '#FFFFFF',
+      font: { color: '#364152', size: 9.8 },
+      margin: { l: 48, r: 12, t: 32, b: 56 },
+      xaxis: { title: 'V_BT = (BT1−BT2)/2 (V)', range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+      yaxis: { title: 'V_BX = (BX1−BX2)/2 (V)', range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', scaleanchor: 'x', scaleratio: 1 },
+      legend: { orientation: 'h', y: -0.32, x: 0.5, xanchor: 'center', font: { size: 8.8 }, bgcolor: 'rgba(255,255,255,0.85)' },
+      hovermode: 'closest',
+    }, cfg);
+  });
+}
+
+function renderBtBxSection() {
+  const runObj = getRunObject(selectedRunId);
+  const gnEnd = runObj.gn[runObj.gn.length - 1];
+  const gdEnd = runObj.gd[runObj.gd.length - 1];
+  const opt = btBxCoords(gnEnd.v);
+
+  // Update active button state
+  document.querySelectorAll('#runSelectorRow button[data-run]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-run') === selectedRunId);
+  });
+  document.getElementById('btnScaleToggle').textContent = btBxLogScale ? 'Scale: Log₁₀(Δf)' : 'Scale: Linear Δf';
+  document.getElementById('btnLoadPreset').disabled = (selectedRunId === 'live');
+  document.getElementById('btnLoadPreset').style.opacity = (selectedRunId === 'live') ? '0.45' : '1';
+
+  // Meta banner
+  document.getElementById('runMetaBar').innerHTML =
+    `<div><strong>${runObj.name}:</strong> ${runObj.desc}</div>` +
+    `<div style="font-family:monospace;font-size:12px;">Slice: V<sub>cm,BT</sub>=${opt.cmBT >= 0 ? '+' : ''}${opt.cmBT.toFixed(2)} V, V<sub>cm,BX</sub>=${opt.cmBX >= 0 ? '+' : ''}${opt.cmBX.toFixed(2)} V &middot; ` +
+    `<span style="color:var(--green);font-weight:700;">GN: ${formatDf(gnEnd.st.splitNet)}</span> vs ` +
+    `<span style="color:var(--red);font-weight:700;">GD(k=15): ${formatDf(gdEnd.st.splitNet)}</span></div>`;
+
+  renderRunSummaryTable();
+
+  // Printout box
+  if (printAllRunsMode) {
+    if (!cachedExampleRuns) cachedExampleRuns = buildExampleRuns();
+    document.getElementById('runPrintout').textContent =
+      ['run1', 'run2', 'run3', 'run4'].map(id => formatRunTranscript(cachedExampleRuns[id])).join('\n\n');
+  } else {
+    document.getElementById('runPrintout').textContent = formatRunTranscript(runObj);
+  }
+
+  if (typeof Plotly === 'undefined') return;
+
+  // Main Plot E: 2D BT/BX Cost Contour with GN, LM, and GD Trajectories
+  const d = buildBtBxPlotData(runObj, 57, false);
+  Plotly.react('pltBtBxContour', d.traces2D, {
+    title: {
+      text: `E. ${btBxLogScale ? 'Log₁₀(Δf)' : 'Linear Δf'} Cost Contours in BT / BX Space (${runObj.shortName})`,
+      font: { size: 12.2, color: '#161B22' },
+    },
+    paper_bgcolor: '#FFFFFF',
+    plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10.5 },
+    margin: { l: 54, r: 74, t: 38, b: 46 },
+    xaxis: { title: 'V_BT = (BT1 − BT2) / 2  (V)', range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    yaxis: { title: 'V_BX = (BX1 − BX2) / 2  (V)', range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', scaleanchor: 'x', scaleratio: 1 },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 }, x: 0.01, y: 0.99 },
+    hovermode: 'closest',
+  }, cfg);
+
+  // Main Plot F: 3D Cost Bowl Surface with Draped GN vs. GD Trajectories
+  const g3 = computeBtBxGrid(runObj.params, d.opt.cmBT, d.opt.cmBX, 37);
+  const z3Surf = btBxLogScale ? g3.zLog : g3.zLin;
+  const zLift = btBxLogScale ? 0.06 : 0.35;
+  Plotly.react('pltBtBx3D', [
+    {
+      type: 'surface',
+      x: g3.xs,
+      y: g3.ys,
+      z: z3Surf,
+      cmin: d.zMin,
+      cmax: d.zMax,
+      colorscale: COST_COLORSCALE,
+      opacity: 0.90,
+      showscale: false,
+      contours: { z: { show: true, usecolormap: false, color: 'rgba(22,27,34,0.22)', project: { z: true } } },
+      hovertemplate: btBxLogScale
+        ? 'V_BT=%{x:.1f} V<br>V_BX=%{y:.1f} V<br>log₁₀(Δf)=%{z:.2f}<extra>Surface</extra>'
+        : 'V_BT=%{x:.1f} V<br>V_BX=%{y:.1f} V<br>Δf=%{z:.2f} Hz<extra>Surface</extra>',
+    },
+    {
+      type: 'scatter3d',
+      x: d.tGD.x,
+      y: d.tGD.y,
+      z: d.tGD.z.map(v => v + zLift),
+      name: 'Gradient Descent (15 steps)',
+      mode: 'lines+markers',
+      line: { color: '#C84B28', width: 5 },
+      marker: { size: 3.5, color: '#C84B28' },
+    },
+    {
+      type: 'scatter3d',
+      x: d.tGN.x,
+      y: d.tGN.y,
+      z: d.tGN.z.map(v => v + zLift * 1.4),
+      name: 'Gauss-Newton (8 steps)',
+      mode: 'lines+markers',
+      line: { color: '#157F5B', width: 6 },
+      marker: { size: 4.5, color: '#157F5B' },
+    },
+  ], {
+    title: {
+      text: `F. 3D Cost Funnel ${btBxLogScale ? 'log₁₀(Δf)' : 'Δf (Hz)'} vs. (V_BT, V_BX)`,
+      font: { size: 12.2, color: '#161B22' },
+    },
+    paper_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10 },
+    margin: { l: 8, r: 8, t: 36, b: 10 },
+    legend: { bgcolor: 'rgba(255,255,255,0.90)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 }, x: 0.01, y: 0.99 },
+    scene: {
+      bgcolor: '#FAF9F6',
+      xaxis: { title: 'V_BT (V)', range: [-20, 20], gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },
+      yaxis: { title: 'V_BX (V)', range: [-20, 20], gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },
+      zaxis: { title: btBxLogScale ? 'log₁₀(Δf / Hz)' : 'Δf (Hz)', gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },
+      camera: { eye: { x: 1.55, y: -1.45, z: 1.05 } },
+    },
+  }, cfg);
+
+  renderMiniGallery();
+}
+
+function selectExampleRun(runId) {
+  selectedRunId = runId;
+  renderBtBxSection();
+}
+
+function toggleBtBxScale() {
+  btBxLogScale = !btBxLogScale;
+  renderBtBxSection();
+}
+
+function togglePrintAllRuns() {
+  printAllRunsMode = !printAllRunsMode;
+  document.getElementById('btnPrintScope').textContent = printAllRunsMode ? 'Show Selected Run Only' : 'Show All 4 Runs';
+  renderBtBxSection();
+}
+
+function copyRunPrintout() {
+  const txt = document.getElementById('runPrintout').textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => {
+      logMsg('📋 Copied example run printout to clipboard.', '#1E4D8C');
+    }).catch(() => {});
+  }
+}
+
+function loadSelectedRunIntoBench() {
+  if (selectedRunId === 'live') return;
+  const runObj = getRunObject(selectedRunId);
+  const p = runObj.params;
+  if (autoTimer) toggleAutoTune();
+  document.getElementById('slFabSplit').value = p.dfFab.toFixed(1);
+  document.getElementById('slFabQuad').value = Math.round(p.quadFab);
+  document.getElementById('slTilt').value = p.tiltDeg.toFixed(1);
+  document.getElementById('slGapAsym').value = Math.round(p.gapAsym * 100);
+  document.getElementById('slDeltaV').value = p.deltaV.toFixed(2);
+  document.getElementById('slLambda').value = p.lam.toFixed(3);
+  document.getElementById('selDac').value = String(p.dacBits);
+  document.getElementById('slNoise').value = p.noiseMHz.toFixed(1);
+  V = [...runObj.vInit];
+  tempOffsetHz = p.tempOffsetHz || 0.0;
+  syncSliders();
+  onPlantChange();
+  onSolverParam();
+  logMsg(`↳ Loaded "${runObj.name}" into Live Bench. Click "Step" or "Auto-Tune" to watch it run!`, '#157F5B');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 // Initialize!
 syncSliders();
 onPlantChange();
 onSolverParam();
+renderBtBxSection();
 drawRing();
 </script>
 </body>
