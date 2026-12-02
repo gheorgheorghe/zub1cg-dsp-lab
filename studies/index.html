@@ -464,7 +464,7 @@ function renderList() {
 
   listEl.innerHTML = items.map(s => `
     <a class="card ${s.featured}" href="${s.href}">
-      <div class="thumb"><img src="${s.thumb}" alt="${s.title}" /></div>
+      <div class="thumb"><img src="${s.thumb}?v=light" alt="${s.title}" /></div>
       <div class="body">
         <h2>${s.title}</h2>
         <p class="desc">${s.desc}</p>
