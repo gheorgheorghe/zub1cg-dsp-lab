@@ -48,6 +48,7 @@ class ZUBoardClient:
         self.sock = None
         if not mock:
             self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
             self.sock.settimeout(timeout)
 
     def reg_read(self, offset: int) -> int:
@@ -143,17 +144,30 @@ class ZUBoardClient:
 
         n_tx = self.dma_tx_load(arr) if arr.size > 0 else 0
         assert self.sock is not None
-        self.sock.sendto(struct.pack("<III", CMD_DMA_STREAM, n_tx, rx_words), (self.host, self.port))
         expected_pkts = math.ceil(rx_words / SAMPLES_PER_PKT)
-        chunks: dict[int, bytes] = {}
-        for _ in range(expected_pkts):
-            data, _ = self.sock.recvfrom(2048)
-            rsp, seq = struct.unpack("<II", data[:8])
-            assert rsp == 0x85, f"Unexpected DMA_STREAM response: 0x{rsp:02x}"
-            chunks[seq] = data[8:]
-
-        raw = b"".join(chunks[i] for i in range(expected_pkts))
-        return np.frombuffer(raw[: rx_words * 4], dtype="<i4").copy()
+        for attempt in range(3):
+            self.sock.sendto(struct.pack("<III", CMD_DMA_STREAM, n_tx, rx_words), (self.host, self.port))
+            chunks: dict[int, bytes] = {}
+            try:
+                for _ in range(expected_pkts):
+                    data, _ = self.sock.recvfrom(2048)
+                    rsp, seq = struct.unpack("<II", data[:8])
+                    assert rsp == 0x85, f"Unexpected DMA_STREAM response: 0x{rsp:02x}"
+                    chunks[seq] = data[8:]
+                raw = b"".join(chunks[i] for i in range(expected_pkts))
+                return np.frombuffer(raw[: rx_words * 4], dtype="<i4").copy()
+            except socket.timeout:
+                if attempt == 2:
+                    raise
+                # Drain any stale packets before retrying the burst
+                self.sock.settimeout(0.05)
+                try:
+                    while True:
+                        self.sock.recvfrom(2048)
+                except socket.timeout:
+                    pass
+                self.sock.settimeout(15.0)
+        raise RuntimeError("unreachable")
 
 
 def main() -> None:

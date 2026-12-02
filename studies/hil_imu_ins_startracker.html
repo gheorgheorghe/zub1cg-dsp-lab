@@ -183,7 +183,7 @@
   <header>
     <div class="kicker">ZUBoard 1CG (XCZU1CG · 0x5A550104) · 6-DOF 5-Mission HIL Benchmark + 7 Independent Oracles</div>
     <h1>HIL Inertial Benchmark: Walk, Malibu Canyon, 737 LAX&rarr;SFO, BQM Cruise Missile &amp; Star-Tracker</h1>
-    <p>3-axis MEMS DRG telemetry anchored to our <strong>Avnet ZUBoard 1CG FPGA</strong> (<code>9.2&times;</code> faster than <code>1 MHz</code> Python, <code>~4,400&times;</code> faster than Verilator RTL) across <strong>3 sensor tiers</strong> &mdash; <em>Consumer MEMS</em>, <em>Uncalibrated 130 dph Tactical DRG</em>, and <em>Stage 1 v4 SelfCal + Schmitt-Freeze DRG</em> &mdash; audited end-to-end across <strong>5 distinct inertial missions</strong> (pedestrian, automotive, commercial airliner, high-speed cruise missile, and star-tracker) and <strong>7 independent physical &amp; mathematical oracles</strong>.</p>
+    <p>3-axis MEMS DRG telemetry anchored to our <strong>Avnet ZUBoard 1CG FPGA</strong> running a <strong>200 MHz 3-Axis Lockstep Triad + MM2S/S2MM DMA</strong> bitstream (<code>18.75 MHz</code> aggregate / <code>18.69&times;</code> real-time sustained end-to-end &mdash; <code>~103&times;</code> faster than 1-core <code>1 MHz</code> CPython, <code>34.5&times;</code> per axis, <code>10.9&times;</code> faster than our original 100 MHz single-axis build) across <strong>3 sensor tiers</strong> &mdash; <em>Consumer MEMS</em>, <em>Uncalibrated 130 dph Tactical DRG</em>, and <em>Stage 1 v4 SelfCal + Schmitt-Freeze DRG</em> &mdash; audited end-to-end across <strong>5 distinct inertial missions</strong> (pedestrian, automotive, commercial airliner, high-speed cruise missile, and star-tracker) and <strong>7 independent physical &amp; mathematical oracles</strong>.</p>
   </header>
 
   <!-- 7 INDEPENDENT FALSIFIABLE ORACLES -->
@@ -370,7 +370,7 @@
   <!-- EUROC CSV DOWNLOADS -->
   <section>
     <h2><span class="badge amber">EuRoC Dataset Exports</span> Download 6-DOF HIL IMU CSVs (Missions A &ndash; E)</h2>
-    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Standard EuRoC-schema CSVs (<code>timestamp_ns, w_x_rads, w_y_rads, w_z_rads, a_x_mps2, a_y_mps2, a_z_mps2, w_true_*, clq_peak, slew_hold</code>) targeting ZUBoard 1CG <code>VERSION = 0x5A550104</code>. Mission E star-tracker streams are direct live <code>XCZU1CG</code> silicon captures; Missions A&ndash;D use the silicon-calibrated 2-DOF slow-envelope DRG model (re-run <code>host/generate_hil_imu_csvs.py</code> with board powered on to re-capture on live silicon):</p>
+    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Standard EuRoC-schema CSVs (<code>timestamp_ns, w_x_rads, w_y_rads, w_z_rads, a_x_mps2, a_y_mps2, a_z_mps2, w_true_*, clq_peak, slew_hold</code>) targeting ZUBoard 1CG <code>VERSION = 0x5A550104</code> (<code>STATUS[15:8]=3</code> Triad @ <code>200 MHz</code>, <code>TICK_DIV=32</code>). Missions A (50 s walk), B (15 min Malibu Canyon drive), and E (star-tracker) are direct live <code>XCZU1CG</code> 3-Axis Triad silicon captures; Missions C &amp; D (48 min 737 &amp; BQM cruise missile) use the silicon-calibrated 2-DOF slow-envelope DRG model (re-run <code>host/generate_hil_imu_csvs.py</code> with board powered on to re-capture any mission on live silicon):</p>
     <div class="tbl-wrap">
       <table>
         <thead>

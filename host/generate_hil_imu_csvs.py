@@ -780,11 +780,12 @@ TIERS = {
         "bias_dph": [0.08, -0.06, 0.05],  # SelfCal + Mode-Reversal nulled!
         "adc_noise": 25,
         "force_noise": 60,
-        "rrw_step": 20,
+        "rrw_step": 2,  # ~0.1-0.3 dph 15-min RRW stability on 1 MHz 52-bit hardware accumulator
         "sy_setpoint_frac": 0.0,
         "g_sens_hz_per_g": 0.05,
         "split_hz": 0.0,
         "slew_freeze": True,
+        "drive_phi_base_lsb": -51,  # Live XCZU1CG lockstep SelfCal phase trim (-12.2 urad) nulling -5.08 dph k_xy leakage!
         "accel_noise_mps2": 0.003,
         "accel_bias_mps2": [0.001, -0.001, 0.001],
         "arw_dps_sqrt_hz": 0.0022,
@@ -845,7 +846,7 @@ def run_axis_on_fpga(
 
     client.reg_write(REG_SLEW_SX_THRESH, 8000)
     client.reg_write(REG_CLQ_DECOUPLE_K, 0)
-    client.reg_write(REG_DRIVE_PHI_BASE, 0)
+    client.reg_write(REG_DRIVE_PHI_BASE, int(tier_cfg.get("drive_phi_base_lsb", 0)) & 0xFFFFFF)
     client.reg_write(REG_DRIVE_PHI_FREQCO, 0)
     ctrl_base = CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR
     ctrl_run = ctrl_base | (CTRL_CLQ_SLEW_FREEZE if tier_cfg["slew_freeze"] else 0)
@@ -893,15 +894,27 @@ def run_triad_on_fpga(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Stream all 3 IMU axes (X, Y, Z) simultaneously via 200 MHz Triad + MM2S/S2MM DMA!"""
     p = PRESETS["drg_11khz_q100k"]
-    decim = int(round(HIL_FS_HZ / fs_out_hz))
     n = len(w_true_dps)
+    # Anti-aliasing delta-angle oversampling: capture at >= 100 Hz (5x oversampling for 20 Hz auto)
+    # and boxcar-average onto fs_out_hz, matching a real IMU's integrated dTheta output.
+    osr = max(1, int(round(100.0 / fs_out_hz))) if fs_out_hz < 100.0 else 1
+    fs_hw = fs_out_hz * osr
+    decim = int(round(HIL_FS_HZ / fs_hw))
+    n_hw = n * osr
+    if osr > 1:
+        t_out = np.arange(n, dtype=np.float64)
+        t_hw = np.linspace(0.0, n - 1.0, n_hw, dtype=np.float64)
+        w_hw_dps = np.column_stack([np.interp(t_hw, t_out, w_true_dps[:, ax]) for ax in range(3)])
+        f_hw_g = np.interp(t_hw, t_out, f_norm_g)
+    else:
+        w_hw_dps = w_true_dps
+        f_hw_g = f_norm_g
 
-    # 1. Broadcast base preset + shared parameters to all 3 axes (axis_sel = 3)
+    # 1. Program shared PI/init gains via program_cvg_preset, then clean lockstep soft-reset all 3 axes!
     ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR
-    client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
-    client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
     program_cvg_preset(client, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
-    # Re-broadcast plant registers to Axes 1 & 2 after program_cvg_preset
+    # Clean lockstep soft-reset clears Axis 0's phase/LPF/integrator state so all 3 axes start bit-identical
+    client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
     client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
     dt = 1.0 / HIL_FS_HZ
     w0 = p.w0
@@ -927,7 +940,7 @@ def run_triad_on_fpga(
     client.reg_write(REG_SY_SETPOINT, sy_sp)
     client.reg_write(REG_SLEW_SX_THRESH, 8000)
     client.reg_write(REG_CLQ_DECOUPLE_K, 0)
-    client.reg_write(REG_DRIVE_PHI_BASE, 0)
+    client.reg_write(REG_DRIVE_PHI_BASE, int(tier_cfg.get("drive_phi_base_lsb", 0)) & 0xFFFFFF)
     client.reg_write(REG_DRIVE_PHI_FREQCO, 0)
 
     # 2. Program per-axis independent bias (half_gxy_dt), PRNG seed, and initial rate
@@ -942,31 +955,38 @@ def run_triad_on_fpga(
         client.reg_write(0x94, lo_c)
         client.reg_write(0x98, hi_c)
 
-    # 3. Preload state & PI on all 3 axes, start lockstep Triad and settle before enabling slew-freeze/MM2S
+    # 3. Preload state & PI on all 3 axes, start lockstep Triad and settle
     client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
     ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en
     ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | (CTRL_CLQ_SLEW_FREEZE if tier_cfg["slew_freeze"] else 0)
     client.reg_write(0x00, ctrl_triad_base)
-    time.sleep(0.05)
+    time.sleep(0.25)  # ~1.56 s gyro time @ 6.25x RT so CLQ & PLL lock cleanly before slew-freeze/MM2S
     _ = client.capture_words(16 * 24)
-    client.reg_write(0x00, ctrl_triad_stream)
 
     # 4. Pre-quantize 3-axis MM2S rate stream (signed 32-bit Q-6.42 half_cor_dt, covers +-69,941 dps!)
     cor_scale = 0.5 * (2.0 * p.angular_gain * DEG2RAD) / HIL_FS_HZ * float(1 << SMALL_COEFF_FRAC)
-    tx_all = np.round(w_true_dps * cor_scale).astype(np.int64).astype(np.int32).astype("<u4")  # shape (n, 3)
+    tx_all = np.round(w_hw_dps * cor_scale).astype(np.int64).astype(np.int32).astype("<u4")  # shape (n_hw, 3)
 
-    # Max 2,048 Triad frames per DMA burst (49,152 RX words <= 65,536 DDR4 cap; 6,144 TX words <= 16,384)
+    # Prime MM2S stream_cor_reg[0..2] with w_hw_dps[0] and settle any 0->w0 step transient
+    # BEFORE recording frame 0 (eliminates startup d(SX)/dt feedforward kick!).
+    client.reg_write(0x00, ctrl_triad_stream)
+    warm_frames = max(16, min(64, int(round(0.05 * fs_hw))))
+    _ = client.dma_stream(np.tile(tx_all[0], warm_frames), warm_frames * 24)
+
+    # Cap each DMA burst to <= 256 Triad frames (24 UDP pkts <= 64-desc GEM3 TX ring,
+    # 6,144 RX words <= 65,536 DDR4 cap) AND <= 20 s of gyro time (~3.2 s wall @ 6.25x RT).
     has_g_sens = (tier_cfg["sy_setpoint_frac"] != 0.0)
-    chunk_frames = 64 if has_g_sens else 2048
+    max_time_frames = max(32, int(round(20.0 * fs_hw)))
+    chunk_frames = min(64 if has_g_sens else 256, max_time_frames)
 
     rx_frames_list = []
-    hold_all = np.zeros((n, 3), dtype=int)
-    for i0 in range(0, n, chunk_frames):
-        i1 = min(n, i0 + chunk_frames)
+    hold_hw = np.zeros((n_hw, 3), dtype=int)
+    for i0 in range(0, n_hw, chunk_frames):
+        i1 = min(n_hw, i0 + chunk_frames)
         cnt = i1 - i0
         if has_g_sens:
             mid = (i0 + i1 - 1) // 2
-            dg = float(f_norm_g[mid]) - 1.0
+            dg = float(f_hw_g[mid]) - 1.0
             if abs(dg) > 0.03:
                 set_plant_g_shift_atomic(
                     client, p.f0_hz, dg * tier_cfg["g_sens_hz_per_g"],
@@ -977,15 +997,22 @@ def run_triad_on_fpga(
         rx_frames_list.append(rx_raw.reshape(cnt, 3, 8))
         st_reg = client.reg_read(0xE4)
         if st_reg & 0x10:
-            hold_all[i0:i1, :] = 1
+            hold_hw[i0:i1, :] = 1
 
-    rx_all = np.concatenate(rx_frames_list, axis=0)  # shape (n, 3, 8)
-    w_out = np.zeros((n, 3), dtype=np.float64)
-    clq_out = np.zeros((n, 3), dtype=np.float64)
+    rx_all = np.concatenate(rx_frames_list, axis=0)  # shape (n_hw, 3, 8)
+    w_hw_out = np.zeros((n_hw, 3), dtype=np.float64)
+    clq_hw_out = np.zeros((n_hw, 3), dtype=np.float64)
     for ax in range(3):
-        res_ax = decode_hw_frames(rx_all[:, ax, :], p, decim_hz=fs_out_hz, omega_true=w_true_dps[:, ax])
-        w_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
-        clq_out[:, ax] = res_ax.clq_adj
+        res_ax = decode_hw_frames(rx_all[:, ax, :], p, decim_hz=fs_hw, omega_true=w_hw_dps[:, ax])
+        w_hw_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
+        clq_hw_out[:, ax] = res_ax.clq_adj
+
+    if osr > 1:
+        w_out = w_hw_out.reshape(n, osr, 3).mean(axis=1)
+        clq_out = clq_hw_out.reshape(n, osr, 3).mean(axis=1)
+        hold_all = hold_hw.reshape(n, osr, 3).max(axis=1)
+    else:
+        w_out, clq_out, hold_all = w_hw_out, clq_hw_out, hold_hw
     return w_out, clq_out, hold_all
 
 
@@ -1122,6 +1149,7 @@ def main() -> None:
     ap.add_argument("--no-triad", action="store_true", help="Force legacy single-axis mode even on 3-axis Triad bitstream")
     ap.add_argument("--offline-model", action="store_true", help="Use silicon-calibrated closed-loop DRG model when ZUBoard 1CG is offline")
     ap.add_argument("--only", default="all", help="Comma-separated subset of trajectories: walk,auto,st_vib,st_quiet (default: all)")
+    ap.add_argument("--tiers", default="all", help="Comma-separated subset of tiers: consumer_mems,tactical_uncal_130,stage1_v4_selfcal")
     args = ap.parse_args()
 
     out_dir = Path(__file__).resolve().parent.parent / "studies" / "hil_datasets"
@@ -1177,14 +1205,19 @@ def main() -> None:
         f_norm_g = tr["f_g_shock"] if "f_g_shock" in tr else (np.linalg.norm(tr["f_b"], axis=1) / G0)
         w_true_dps = tr["w_b"] / DEG2RAD
         source_tag = "calibrated_drg_model" if args.offline_model else "live_xczu1cg"
-        manifest["datasets"][name] = {
+        manifest["datasets"].setdefault(name, {
             "fs_hz": fs_hz,
             "samples": len(tr["t"]),
             "source": source_tag,
             "tiers": {},
-        }
+        })
+        manifest["datasets"][name]["fs_hz"] = fs_hz
+        manifest["datasets"][name]["samples"] = len(tr["t"])
+        manifest["datasets"][name]["source"] = source_tag
 
-        for tier_key, tier_cfg in TIERS.items():
+        wanted_tiers = list(TIERS.keys()) if args.tiers == "all" else [x.strip() for x in args.tiers.split(",") if x.strip()]
+        for tier_key in wanted_tiers:
+            tier_cfg = TIERS[tier_key]
             t0 = time.time()
             w_meas_dps = np.zeros_like(w_true_dps)
             clq_all = np.zeros((len(tr["t"]), 3))
