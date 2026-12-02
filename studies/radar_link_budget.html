@@ -246,7 +246,7 @@
   }
   .engage-card {
     display: grid;
-    grid-template-columns: 172px 1fr;
+    grid-template-columns: 204px 1fr;
     gap: 12px;
     align-items: center;
     background: var(--bg);
@@ -254,11 +254,14 @@
     border-radius: 12px;
     padding: 10px 12px;
   }
+  @media (max-width: 520px) {
+    .engage-card { grid-template-columns: 1fr; }
+  }
   .engage-card.radar-side { border-left: 3px solid var(--accent); }
   .engage-card.target-side { border-right: 3px solid var(--purple); }
   .engage-art {
-    width: 172px;
-    height: 112px;
+    width: 204px;
+    height: 132px;
     border-radius: 9px;
     border: 1px solid var(--border-strong);
     background: var(--surface);
@@ -268,7 +271,10 @@
     justify-content: center;
     flex-shrink: 0;
   }
-  .engage-art svg { width: 100%; height: 100%; display: block; }
+  @media (max-width: 520px) {
+    .engage-art { width: 100%; height: 180px; }
+  }
+  .engage-art img, .engage-art svg { width: 100%; height: 100%; object-fit: cover; display: block; }
   .engage-info { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .engage-kicker {
     font-size: 10.5px;
@@ -2176,102 +2182,38 @@
           tile6x8: {
             title: '6×8-Tile Space Radar (LEO Ku)',
             sub: '48 tiles · 96 subarrays · 76,800 elem · 2.65×3.53 m @ λ/2',
-            svg: `<svg viewBox="0 0 180 116" aria-label="LEO 6x8-Tile Satellite Radar">
-              <rect width="180" height="116" fill="rgba(30,77,140,0.08)"/>
-              <circle cx="24" cy="18" r="1.5" fill="var(--accent)" opacity="0.6"/>
-              <circle cx="154" cy="22" r="1.5" fill="var(--accent)" opacity="0.6"/>
-              <circle cx="140" cy="12" r="1.1" fill="var(--accent)" opacity="0.4"/>
-              <path d="M-10,118 Q90,82 190,118" fill="rgba(21,127,91,0.12)" stroke="var(--ok)" stroke-width="1.2" opacity="0.7"/>
-              <g stroke="var(--accent)" fill="none" stroke-width="1.6">
-                <rect x="65" y="24" width="50" height="28" rx="3" fill="var(--accent)" fill-opacity="0.22"/>
-                <line x1="77" y1="24" x2="77" y2="52" stroke-width="0.9"/><line x1="90" y1="24" x2="90" y2="52" stroke-width="0.9"/><line x1="103" y1="24" x2="103" y2="52" stroke-width="0.9"/>
-                <line x1="65" y1="33" x2="115" y2="33" stroke-width="0.9"/><line x1="65" y1="43" x2="115" y2="43" stroke-width="0.9"/>
-                <rect x="14" y="28" width="46" height="20" rx="2" fill="var(--accent)" fill-opacity="0.14"/>
-                <rect x="120" y="28" width="46" height="20" rx="2" fill="var(--accent)" fill-opacity="0.14"/>
-                <line x1="30" y1="28" x2="30" y2="48" stroke-width="0.9"/><line x1="45" y1="28" x2="45" y2="48" stroke-width="0.9"/>
-                <line x1="135" y1="28" x2="135" y2="48" stroke-width="0.9"/><line x1="150" y1="28" x2="150" y2="48" stroke-width="0.9"/>
-                <polygon points="82,52 98,52 124,98 56,98" fill="var(--accent)" fill-opacity="0.10" stroke="var(--accent)" stroke-dasharray="3 3" stroke-width="1.1"/>
-                <path d="M78,62 Q90,71 102,62 M71,72 Q90,85 109,72" stroke-width="1.5" stroke-linecap="round"/>
-              </g>
-            </svg>`
+            img: 'img/radar_tile6x8.jpg',
+            alt: 'LEO Spaceborne Phased-Array Radar Satellite over Earth (NASA/JPL)'
           },
           tile3x2: {
             title: '3×2-Tile Ground AESA (Ku)',
             sub: '6 tiles · 12 subarrays · 9,600 elem · 1.32×0.88 m @ λ/2',
-            svg: `<svg viewBox="0 0 180 116" aria-label="3x2-Tile Ground AESA">
-              <rect width="180" height="116" fill="rgba(30,77,140,0.08)"/>
-              <line x1="10" y1="98" x2="170" y2="98" stroke="var(--border-strong)" stroke-width="1.5"/>
-              <g stroke="var(--accent)" fill="none" stroke-width="1.6">
-                <rect x="34" y="20" width="78" height="44" rx="3" fill="var(--accent)" fill-opacity="0.20"/>
-                <line x1="60" y1="20" x2="60" y2="64" stroke-width="1.1"/><line x1="86" y1="20" x2="86" y2="64" stroke-width="1.1"/>
-                <line x1="34" y1="42" x2="112" y2="42" stroke-width="1.1"/>
-                <rect x="65" y="64" width="16" height="14" fill="var(--accent)" fill-opacity="0.16"/>
-                <path d="M73,78 L50,98 M73,78 L96,98 M73,78 L73,98" stroke-width="2"/>
-                <path d="M122,30 Q133,42 122,54 M131,22 Q147,42 131,62 M141,14 Q161,42 141,70" stroke-width="1.6" stroke-linecap="round"/>
-              </g>
-            </svg>`
+            img: 'img/radar_tile3x2.jpg',
+            alt: 'Ground Rectangular Phased-Array AESA Radar (Thales Ground Master 400)'
           },
           tile2x2: {
             title: '2×2-Tile Ground AESA (Ku)',
             sub: '4 tiles · 8 subarrays · 6,400 elem · 0.88×0.88 m @ λ/2',
-            svg: `<svg viewBox="0 0 180 116" aria-label="2x2-Tile Ground AESA">
-              <rect width="180" height="116" fill="rgba(30,77,140,0.08)"/>
-              <line x1="10" y1="98" x2="170" y2="98" stroke="var(--border-strong)" stroke-width="1.5"/>
-              <g stroke="var(--accent)" fill="none" stroke-width="1.6">
-                <rect x="44" y="18" width="52" height="52" rx="3" fill="var(--accent)" fill-opacity="0.20"/>
-                <line x1="70" y1="18" x2="70" y2="70" stroke-width="1.2"/>
-                <line x1="44" y1="44" x2="96" y2="44" stroke-width="1.2"/>
-                <line x1="70" y1="70" x2="50" y2="98" stroke-width="2"/>
-                <line x1="70" y1="70" x2="90" y2="98" stroke-width="2"/>
-                <line x1="57" y1="87" x2="83" y2="87" stroke-width="1.3"/>
-                <path d="M108,32 Q119,44 108,56 M118,23 Q134,44 118,65 M129,14 Q149,44 129,74" stroke-width="1.6" stroke-linecap="round"/>
-              </g>
-            </svg>`
+            img: 'img/radar_tile2x2.jpg',
+            alt: 'Tactical Ground Square-Aperture Phased-Array AESA Radar (MMR-Compact)'
           },
           xband: {
             title: 'X-Band Airborne AESA Fighter',
             sub: 'Nose-mounted 10 GHz fire-control phased array (10 kW, 34 dBi)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="X-Band Fighter Nose AESA">
-              <rect width="180" height="116" fill="rgba(30,77,140,0.08)"/>
-              <g stroke="var(--accent)" fill="none" stroke-width="1.7">
-                <path d="M12,72 L78,42 L114,56 L78,72 L12,72 Z" fill="var(--accent)" fill-opacity="0.16"/>
-                <path d="M40,56 Q62,38 78,42" stroke-width="1.4"/>
-                <ellipse cx="78" cy="57" rx="6" ry="13" fill="var(--accent)" fill-opacity="0.45"/>
-                <path d="M120,44 Q132,57 120,70 M130,35 Q148,57 130,79 M141,26 Q164,57 141,88" stroke-width="1.6" stroke-linecap="round"/>
-              </g>
-            </svg>`
+            img: 'img/radar_xband.jpg',
+            alt: 'Fighter Jet Nose-Mounted X-Band AESA Phased-Array Antenna'
           },
           sband: {
             title: 'S-Band Airport Surveillance (ASR)',
             sub: '3 GHz high-power rotating dish tower (150 kW, 0.7 kHz PRF)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="S-Band Surveillance Radar Tower">
-              <rect width="180" height="116" fill="rgba(30,77,140,0.08)"/>
-              <line x1="12" y1="102" x2="168" y2="102" stroke="var(--border-strong)" stroke-width="1.5"/>
-              <g stroke="var(--accent)" fill="none" stroke-width="1.6">
-                <path d="M46,16 Q76,40 46,64" fill="var(--accent)" fill-opacity="0.18" stroke-width="2.2"/>
-                <line x1="60" y1="40" x2="88" y2="40" stroke-width="1.8"/>
-                <circle cx="90" cy="40" r="3.5" fill="var(--accent)"/>
-                <path d="M50,64 L36,102 L72,102 L58,64" fill="var(--accent)" fill-opacity="0.10"/>
-                <line x1="42" y1="84" x2="66" y2="84" stroke-width="1.2"/>
-                <path d="M104,26 Q118,40 104,54 M116,18 Q136,40 116,62 M129,10 Q154,40 129,70" stroke-width="1.6" stroke-linecap="round"/>
-              </g>
-            </svg>`
+            img: 'img/radar_sband.jpg',
+            alt: 'S-Band Rotating Airport Surveillance Radar (ASR) Tower'
           },
           wband: {
             title: '77 GHz Automotive FMCW LRR',
             sub: 'Bumper MIMO separate Tx/Rx patch radar (0 dB eclipsing, 250 MHz)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="77 GHz Automotive Radar">
-              <rect width="180" height="116" fill="rgba(30,77,140,0.08)"/>
-              <line x1="8" y1="86" x2="172" y2="86" stroke="var(--border-strong)" stroke-width="1.6"/>
-              <g stroke="var(--accent)" fill="none" stroke-width="1.7">
-                <path d="M12,72 L24,46 L68,46 L86,61 L104,64 L104,80 L12,80 Z" fill="var(--accent)" fill-opacity="0.18"/>
-                <path d="M30,49 L64,49 L78,61 L26,61 Z" fill="var(--surface)" stroke-width="1.1"/>
-                <circle cx="34" cy="80" r="9" fill="var(--surface)" stroke-width="2"/>
-                <circle cx="84" cy="80" r="9" fill="var(--surface)" stroke-width="2"/>
-                <rect x="101" y="67" width="5" height="8" fill="var(--accent)"/>
-                <path d="M114,61 Q124,71 114,81 M125,52 Q141,71 125,90 M137,43 Q158,71 137,99" stroke-width="1.6" stroke-linecap="round"/>
-              </g>
-            </svg>`
+            img: 'img/radar_wband.jpg',
+            alt: 'Automotive mmWave MIMO Imaging Radar RF Module'
           }
         };
 
@@ -2279,97 +2221,57 @@
           b737: {
             title: 'Boeing 737 / Commercial Airliner',
             sub: 'Large swept-wing transport jet (+10 dBsm nominal)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="Boeing 737 Airliner">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <g transform="translate(36,10)" fill="var(--purple)">
-                <path d="M54,4 L61,32 L106,54 L106,63 L61,51 L59,77 L77,86 L77,92 L54,87 L31,92 L31,86 L49,77 L47,51 L2,63 L2,54 L47,32 Z"/>
-              </g>
-            </svg>`
+            img: 'img/target_b737.jpg',
+            alt: 'Boeing 737 Commercial Airliner in Flight'
           },
           t38: {
             title: 'Northrop T-38 Talon',
             sub: 'Sleek twin-jet supersonic trainer (−2 dBsm nose / +2 dBsm side / −1 dBsm tail)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="T-38 Talon">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <g transform="translate(38,8)" fill="var(--purple)">
-                <path d="M52,3 L58,34 L94,58 L94,65 L58,61 L57,80 L74,90 L74,96 L56,92 L52,98 L48,92 L30,96 L30,90 L47,80 L46,61 L10,65 L10,58 L46,34 Z"/>
-              </g>
-            </svg>`
+            img: 'img/target_t38.jpg',
+            alt: 'USAF Northrop T-38 Talon Supersonic Jet in Flight'
           },
           fighter: {
             title: 'Supersonic Fighter Jet',
             sub: 'Tactical multirole fighter (+7 dBsm nominal)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="Fighter Jet">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <g transform="translate(36,8)" fill="var(--purple)">
-                <path d="M54,4 L62,32 L102,62 L102,70 L62,64 L62,82 L80,92 L80,98 L54,90 L28,98 L28,92 L46,82 L46,64 L6,70 L6,62 L46,32 Z"/>
-              </g>
-            </svg>`
+            img: 'img/target_fighter.jpg',
+            alt: 'USAF F-16 Fighting Falcon Fighter Jet in Flight'
           },
           smalluav: {
             title: 'Small Tactical Fixed-Wing UAV',
             sub: 'Composite reconnaissance drone (−10 dBsm / 0.1 m²)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="Small UAV">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <g transform="translate(30,16)" fill="var(--purple)">
-                <path d="M60,8 L65,32 L116,40 L116,48 L65,46 L63,68 L82,78 L82,84 L60,79 L38,84 L38,78 L57,68 L55,46 L4,48 L4,40 L55,32 Z"/>
-              </g>
-            </svg>`
+            img: 'img/target_smalluav.jpg',
+            alt: 'ScanEagle Tactical Fixed-Wing UAV in Flight'
           },
           quaddrone: {
             title: 'Quadcopter Micro-UAV',
             sub: 'Consumer / C-UAS rotorcraft (−17 dBsm / 0.02 m²)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="Quadcopter Drone">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <g stroke="var(--purple)" fill="none" stroke-width="2.4">
-                <line x1="48" y1="30" x2="132" y2="86"/><line x1="132" y1="30" x2="48" y2="86"/>
-                <rect x="74" y="46" width="32" height="24" rx="6" fill="var(--purple)"/>
-                <circle cx="48" cy="30" r="16" fill="var(--purple)" fill-opacity="0.16" stroke-dasharray="4 3"/>
-                <circle cx="132" cy="30" r="16" fill="var(--purple)" fill-opacity="0.16" stroke-dasharray="4 3"/>
-                <circle cx="48" cy="86" r="16" fill="var(--purple)" fill-opacity="0.16" stroke-dasharray="4 3"/>
-                <circle cx="132" cy="86" r="16" fill="var(--purple)" fill-opacity="0.16" stroke-dasharray="4 3"/>
-              </g>
-            </svg>`
+            img: 'img/target_quaddrone.jpg',
+            alt: 'Quadcopter Camera Drone in Flight'
           },
           animal: {
             title: 'Roadway Animal / Pedestrian',
             sub: 'Deer or pedestrian crossing lane (−5 dBsm / 0.32 m²)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="Roadway Animal">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <line x1="12" y1="98" x2="168" y2="98" stroke="var(--border-strong)" stroke-width="1.6"/>
-              <g transform="translate(46,16)" fill="var(--purple)">
-                <path d="M58,12 L63,2 L68,9 L75,4 L71,16 L66,22 L74,28 L66,34 L59,34 L56,48 L26,50 L20,45 L15,52 L22,57 L22,82 L28,82 L29,60 L47,60 L49,82 L55,82 L54,58 L61,44 L59,28 Z"/>
-              </g>
-            </svg>`
+            img: 'img/target_animal.jpg',
+            alt: 'White-Tailed Deer Crossing Road'
           },
           stealth: {
             title: 'Low-Observable Stealth Aircraft',
             sub: 'Faceted flying-wing LO airframe (−30 dBsm / 0.001 m²)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="Stealth Aircraft">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <polygon points="90,18 164,74 134,88 112,72 90,86 68,72 46,88 16,74" fill="var(--purple)" fill-opacity="0.85"/>
-            </svg>`
+            img: 'img/target_stealth.jpg',
+            alt: 'USAF Northrop B-2 Spirit Stealth Aircraft in Flight'
           },
           ship: {
             title: 'Surface Maritime Vessel',
             sub: 'Large metallic hull & superstructure (+30 dBsm / 1,000 m²)',
-            svg: `<svg viewBox="0 0 180 116" aria-label="Maritime Vessel">
-              <rect width="180" height="116" fill="rgba(122,75,148,0.08)"/>
-              <path d="M10,92 Q45,86 90,92 T170,92" fill="none" stroke="var(--accent)" stroke-width="1.5" opacity="0.5"/>
-              <g fill="var(--purple)">
-                <polygon points="22,68 158,68 144,90 34,90"/>
-                <rect x="52" y="48" width="58" height="20" rx="2"/>
-                <rect x="72" y="34" width="24" height="14"/>
-                <rect x="82" y="20" width="4" height="14"/>
-              </g>
-            </svg>`
+            img: 'img/target_ship.jpg',
+            alt: 'Guided-Missile Destroyer USS Roosevelt Underway at Sea'
           }
         };
 
         const rInfo = RADAR_ART[radarKey] || RADAR_ART.tile2x2;
         const tInfo = TARGET_ART[targetKey] || TARGET_ART.t38;
 
-        document.getElementById('engage-radar-svg').innerHTML = rInfo.svg;
+        document.getElementById('engage-radar-svg').innerHTML = `<img src="${rInfo.img}" alt="${rInfo.alt}" title="${rInfo.alt}" loading="eager" />`;
         document.getElementById('engage-radar-name').textContent = rInfo.title;
         document.getElementById('engage-radar-sub').textContent = rInfo.sub;
         const aeS = b.aeM2 >= 0.01 ? `${b.aeM2.toFixed(2)} m²` : `${(b.aeM2 * 1e4).toFixed(1)} cm²`;
@@ -2378,7 +2280,7 @@
           `<span class="spec-chip tx">Ae ${aeS}</span>` +
           `<span class="spec-chip">&theta;s ${state.scanDeg}&deg;</span>`;
 
-        document.getElementById('engage-target-svg').innerHTML = tInfo.svg;
+        document.getElementById('engage-target-svg').innerHTML = `<img src="${tInfo.img}" alt="${tInfo.alt}" title="${tInfo.alt}" loading="eager" />`;
         document.getElementById('engage-target-name').textContent = tInfo.title;
         document.getElementById('engage-target-sub').textContent = tInfo.sub;
         const m2 = Math.pow(10, b.rcsEffDbsm / 10);
