@@ -88,7 +88,14 @@ if {[llength $zub_boards] > 0} {
         -config {apply_board_preset "1"} [get_bd_cells zynq_ps]
 }
 
-# Configure 100 MHz PL clock, AXI-Lite master (HPM0_LPD), and High-Perf DDR slave (HP0_FPD)
+# Configure PS8 pl_clk0 = 100 MHz (preserving Avnet board preset IOPLL/GbE/LPDDR4),
+# and for stage1_mems synthesize an exact 200.000 MHz PL clock via MMCM (clk_wiz_pl).
+set pl_clk_mhz [expr {$project_sel eq "stage1_mems" ? 200 : 100}]
+if {[info exists ::env(PL_CLK_MHZ)] && $::env(PL_CLK_MHZ) ne ""} {
+    set pl_clk_mhz $::env(PL_CLK_MHZ)
+}
+puts "INFO: Target PL fabric clock = ${pl_clk_mhz} MHz"
+
 set_property -dict [list \
     CONFIG.PSU__USE__M_AXI_GP0 {0} \
     CONFIG.PSU__USE__M_AXI_GP1 {0} \
@@ -99,10 +106,29 @@ set_property -dict [list \
     CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ {100} \
 ] [get_bd_cells zynq_ps]
 
-# 2. Processor System Reset for 100 MHz pl_clk0
+# 2. PL Clocking & Processor System Reset
 create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 rst_pl_100m
-connect_bd_net [get_bd_pins zynq_ps/pl_clk0] [get_bd_pins rst_pl_100m/slowest_sync_clk]
 connect_bd_net [get_bd_pins zynq_ps/pl_resetn0] [get_bd_pins rst_pl_100m/ext_reset_in]
+
+if {$pl_clk_mhz != 100} {
+    create_bd_cell -type ip -vlnv xilinx.com:ip:clk_wiz:6.0 clk_wiz_pl
+    set_property -dict [list \
+        CONFIG.PRIM_SOURCE {Global_buffer} \
+        CONFIG.PRIM_IN_FREQ {100.000} \
+        CONFIG.CLKOUT1_REQUESTED_OUT_FREQ [format "%.3f" $pl_clk_mhz] \
+        CONFIG.USE_RESET {true} \
+        CONFIG.RESET_TYPE {ACTIVE_LOW} \
+        CONFIG.USE_LOCKED {true} \
+    ] [get_bd_cells clk_wiz_pl]
+    connect_bd_net [get_bd_pins zynq_ps/pl_clk0]    [get_bd_pins clk_wiz_pl/clk_in1]
+    connect_bd_net [get_bd_pins zynq_ps/pl_resetn0] [get_bd_pins clk_wiz_pl/resetn]
+    connect_bd_net [get_bd_pins clk_wiz_pl/clk_out1] [get_bd_pins rst_pl_100m/slowest_sync_clk]
+    connect_bd_net [get_bd_pins clk_wiz_pl/locked]   [get_bd_pins rst_pl_100m/dcm_locked]
+    set pl_clk_src [get_bd_pins clk_wiz_pl/clk_out1]
+} else {
+    connect_bd_net [get_bd_pins zynq_ps/pl_clk0] [get_bd_pins rst_pl_100m/slowest_sync_clk]
+    set pl_clk_src [get_bd_pins zynq_ps/pl_clk0]
+}
 
 # 3. AXI-DMA (Simple Register Mode, 32-bit AXI-Stream MM2S & S2MM)
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_dma:7.1 axi_dma_0
@@ -142,7 +168,7 @@ foreach clk_pin [list \
     smc_ctrl/aclk \
     smc_dma/aclk \
 ] {
-    connect_bd_net [get_bd_pins zynq_ps/pl_clk0] [get_bd_pins $clk_pin]
+    connect_bd_net $pl_clk_src [get_bd_pins $clk_pin]
 }
 
 foreach rst_pin [list \

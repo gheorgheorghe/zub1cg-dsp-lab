@@ -61,11 +61,11 @@ module mems_hil_top #(
     output logic signed [31:0] pll_adj_out, agc_adj_out, clq_adj_out, ftr_adj_out
 );
 
-    // Runtime-programmable Turbo tick divider (clamped >= 58 so 20-cyc NCO + 32-cyc plant = 52 cyc never overruns!)
+    // Runtime-programmable Turbo tick divider (clamped >= 32 so 14-cyc ctrl + 15-cyc 4-lane plant = 29 cyc never overruns!)
     logic [7:0] eff_tick_div;
     logic [7:0] div_cnt;
     assign eff_tick_div = (tick_div_cfg == 8'd0)  ? 8'(TICK_DIV) :
-                          (tick_div_cfg < 8'd58)  ? 8'd58        :
+                          (tick_div_cfg < 8'd32)  ? 8'd32        :
                                                     tick_div_cfg;
 
     always_ff @(posedge clk) begin

@@ -127,3 +127,22 @@ def test_runner():
         test_module="test_nco",
         extra_env={"PYTHONPATH": str(root / "sim")},
     )
+
+
+def test_lut_dsp_runner():
+    """Verify 3-cycle BRAM+DSP Taylor NCO mode (USE_LUT_DSP=1) SFDR & backpressure."""
+    root = Path(__file__).resolve().parents[1]
+    runner = get_runner("verilator")
+    runner.build(
+        verilog_sources=[root / "rtl" / "common" / "sv_nco_cordic.sv"],
+        hdl_toplevel="sv_nco_cordic",
+        parameters={"USE_LUT_DSP": "1'b1"},
+        build_dir=root / "sim" / "sim_build" / "nco_lut_dsp",
+        build_args=["--sv", "-Wall"],
+        always=False,
+    )
+    runner.test(
+        hdl_toplevel="sv_nco_cordic",
+        test_module="test_nco",
+        extra_env={"PYTHONPATH": str(root / "sim")},
+    )

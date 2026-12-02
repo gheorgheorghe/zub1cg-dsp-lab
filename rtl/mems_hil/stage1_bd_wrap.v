@@ -47,7 +47,7 @@ module stage1_bd_wrap (
 );
 
     mems_hil_axis_wrap #(
-        .TICK_DIV(100)
+        .TICK_DIV(200)
     ) u_mems_hil_axis (
         .aclk          (aclk),
         .aresetn       (aresetn),
