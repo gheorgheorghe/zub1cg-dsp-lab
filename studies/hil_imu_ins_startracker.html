@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Live ZUBoard 1CG HIL IMU Benchmark: 3D Strapdown INS, ZUPT &amp; MCI Star-Tracker Deblurring</title>
+<title>ZUBoard 1CG HIL IMU Benchmark: 3D Pedestrian INS, Automotive NHC &amp; MCI Star-Tracker</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
@@ -26,7 +26,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     line-height: 1.56; font-size: 15.2px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 18px 14px 64px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 18px 14px 64px; }
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 20px;
@@ -43,16 +43,18 @@
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
   }
   .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
+  .badge.teal { background: rgba(15,118,110,0.14); color: var(--teal); border-color: rgba(15,118,110,0.36); }
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
   code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
 
-  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0 4px; }
-  @media (max-width: 800px) { .kpis { grid-template-columns: 1fr 1fr; } }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 10px 0 4px; }
+  @media (max-width: 960px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 640px) { .kpis { grid-template-columns: 1fr 1fr; } }
   .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px; }
-  .kpi .lbl { font-size: 10.4px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-  .kpi .val { font-size: 18px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
-  .kpi .sub { font-size: 11.8px; color: var(--muted); margin-top: 3px; }
+  .kpi .lbl { font-size: 10.2px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi .val { font-size: 17px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .kpi .sub { font-size: 11.4px; color: var(--muted); margin-top: 3px; }
 
   .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 10px; }
   .mbtn {
@@ -78,6 +80,7 @@
     font-size: 13.8px; color: #1E4D8C;
   }
   .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #0F5132; }
+  .callout.teal { background: rgba(15,118,110,0.07); border-color: rgba(15,118,110,0.30); border-left-color: var(--teal); color: #115E59; }
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -85,6 +88,12 @@
   .ok { color: var(--green); font-weight: 700; }
   .warn { color: var(--amber); font-weight: 700; }
   .bad { color: var(--red); font-weight: 700; }
+  .src-pill {
+    display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    margin-top: 3px;
+  }
+  .src-pill.sil { background: rgba(21,127,91,0.14); color: var(--green); border: 1px solid rgba(21,127,91,0.34); }
+  .src-pill.mod { background: rgba(30,77,140,0.12); color: var(--blue); border: 1px solid rgba(30,77,140,0.30); }
   a.dl { color: #1E4D8C; font-weight: 700; text-decoration: none; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.2px; }
   a.dl:hover { text-decoration: underline; }
 </style>
@@ -94,19 +103,19 @@
   <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
 
   <header>
-    <div class="kicker">Live ZUBoard 1CG (XCZU1CG · 0x5A550104) · 6-DOF HIL Silicon Datasets + Independent Oracles</div>
-    <h1>HIL Inertial Benchmark: 3D Strapdown INS, ZUPT EKF &amp; MCI Star-Tracker Deblurring</h1>
-    <p>Real 3-axis MEMS DRG telemetry streamed live off our <strong>Avnet ZUBoard 1CG FPGA</strong> (<code>9.2&times;</code> faster than <code>1 MHz</code> Python, <code>~4,400&times;</code> faster than Verilator RTL) across <strong>3 sensor tiers</strong> &mdash; <em>Consumer MEMS</em>, <em>Uncalibrated 130 dph Tactical DRG</em>, and <em>Stage 1 v4 SelfCal + Schmitt-Freeze DRG</em> &mdash; audited end-to-end against <strong>4 independent physical &amp; mathematical oracles</strong>.</p>
+    <div class="kicker">ZUBoard 1CG (XCZU1CG · 0x5A550104) · 6-DOF Triple-Mission HIL Benchmark + 5 Independent Oracles</div>
+    <h1>HIL Inertial Benchmark: Pedestrian 3D Patrol, Automotive GNSS-Outage &amp; MCI Star-Tracker</h1>
+    <p>3-axis MEMS DRG telemetry anchored to our <strong>Avnet ZUBoard 1CG FPGA</strong> (<code>9.2&times;</code> faster than <code>1 MHz</code> Python, <code>~4,400&times;</code> faster than Verilator RTL) across <strong>3 sensor tiers</strong> &mdash; <em>Consumer MEMS</em>, <em>Uncalibrated 130 dph Tactical DRG</em>, and <em>Stage 1 v4 SelfCal + Schmitt-Freeze DRG</em> &mdash; audited end-to-end across <strong>3 distinct inertial missions</strong> and <strong>5 independent physical &amp; mathematical oracles</strong>.</p>
   </header>
 
-  <!-- 4 INDEPENDENT FALSIFIABLE ORACLES -->
+  <!-- 5 INDEPENDENT FALSIFIABLE ORACLES -->
   <section>
     <h2><span class="badge green">Independent Oracles</span> Falsifiable Verification Scorecard (Zero Hand-Waving)</h2>
     <div class="kpis">
       <div class="kpi">
         <div class="lbl">Oracle 1: Zero-Error Closure</div>
         <div class="val" id="o1Val" style="color:var(--green)">Loading...</div>
-        <div class="sub" id="o1Sub">SO(3)&times;R&sup3; Bortz coning/sculling</div>
+        <div class="sub" id="o1Sub">SO(3)&times;R&sup3; Walk + Auto</div>
       </div>
       <div class="kpi">
         <div class="lbl">Oracle 2: 84.4-min Schuler</div>
@@ -114,22 +123,27 @@
         <div class="sub" id="o2Sub">WGS-84 analytical match</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Oracle 3: Live INS + ZUPT</div>
+        <div class="lbl">Oracle 3: Mission A Walk</div>
         <div class="val" id="o3Val" style="color:var(--amber)">Loading...</div>
-        <div class="sub" id="o3Sub">15-state so(3) ES-EKF</div>
+        <div class="sub" id="o3Sub">15-state ZUPT ES-EKF</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Oracle 4: MCI Star-Tracker</div>
-        <div class="val" id="o4Val" style="color:var(--purple)">Loading...</div>
-        <div class="sub" id="o4Sub">PSF FWHM + q<sub>I&rarr;C</sub> recovery</div>
+        <div class="lbl">Oracle 4: Mission B Auto</div>
+        <div class="val" id="o4Val" style="color:var(--teal)">Loading...</div>
+        <div class="sub" id="o4Sub">15-state NHC+Odo ES-EKF</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Oracle 5: Mission C MCI</div>
+        <div class="val" id="o5Val" style="color:var(--purple)">Loading...</div>
+        <div class="sub" id="o5Sub">PSF FWHM + q<sub>I&rarr;C</sub></div>
       </div>
     </div>
   </section>
 
-  <!-- MISSION A: 3D STRAPDOWN INS + ZUPT ES-EKF -->
+  <!-- MISSION A: 3D PEDESTRIAN MULTI-FLOOR PATROL -->
   <section>
-    <h2><span class="badge blue">Mission A</span> 3D Pedestrian Dead Reckoning: Open-Loop Strapdown vs. 15-State ZUPT ES-EKF</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">A 30 s closed-loop foot-mounted walk (<code>24 m &times; 16 m</code> loop with <code>1 Hz</code> gait pitch/roll swings, stance ZUPT phases, and heel-strike <code>g</code>-loads) run live through all 3 axes of our <strong>ZUBoard 1CG</strong> silicon for all 3 sensor grades. Orbit the 3D view below and toggle between <strong>15-State ZUPT ES-EKF</strong> and <strong>Pure Open-Loop Strapdown</strong>:</p>
+    <h2><span class="badge blue">Mission A</span> 3D Pedestrian Dead Reckoning: Multi-Wing Building, 2nd-Floor Staircase &amp; Courtyard Patrol</h2>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">A <strong>50 s, 79 m</strong> closed-loop foot-mounted building patrol featuring <strong>9 alternating left &amp; right 90&deg; corridor turns</strong>, a full <strong>staircase climb to the 2nd-floor gallery (<code>z = +3.6 m</code>)</strong>, a switchback landing descent (<code>1.8 m &rarr; 0 m</code>), and a diagonal courtyard return &mdash; with <code>1 Hz</code> gait pitch/roll swings, stance ZUPT windows, and <code>~3 g</code> heel-strike shocks exciting DRG <code>SY_SETPOINT</code> <code>g</code>-sensitivity. Orbit the 3D view and toggle between <strong>15-State ZUPT ES-EKF</strong> and <strong>Pure Open-Loop Strapdown</strong>:</p>
 
     <div class="btn-row" id="insBtns">
       <button class="mbtn active" data-m="zupt" onclick="setInsMode('zupt')">15-State ZUPT ES-EKF (Aided)</button>
@@ -137,7 +151,7 @@
     </div>
 
     <div class="fig">
-      <div id="pltWalk3D" style="width:100%;height:470px;"></div>
+      <div id="pltWalk3D" style="width:100%;height:480px;"></div>
     </div>
 
     <div class="fig">
@@ -150,17 +164,51 @@
     <div class="tbl-wrap">
       <table>
         <thead>
-          <tr><th>Live ZUBoard 1CG Tier</th><th>Open-Loop End Err</th><th>ZUPT ES-EKF End Err</th><th>ZUPT 3D RMSE</th><th>3&sigma; Final Pos Bound</th><th>Quiet Silicon Bias (1 kHz)</th></tr>
+          <tr><th>Sensor Tier</th><th>Open-Loop End Err</th><th>ZUPT ES-EKF End Err</th><th>ZUPT 3D RMSE</th><th>3&sigma; Final Pos Bound</th><th>Quiet Silicon Bias (1 kHz)</th></tr>
         </thead>
         <tbody id="insTableBody"></tbody>
       </table>
     </div>
   </section>
 
-  <!-- MISSION B: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
+  <!-- MISSION B: 3D AUTOMOTIVE MALIBU CANYON -> LOST HILLS BENCHMARK -->
   <section>
-    <h2><span class="badge purple">Mission B</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (`52 arcsec/px` plate scale) deblurred using <code>1 kHz</code> real ZUBoard 1CG silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight dead-pixel drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
+    <h2><span class="badge teal">Mission B</span> 3D Automotive Dead Reckoning: PCH Malibu &rarr; Northbound Malibu Canyon Rd &rarr; McDonald&apos;s Lost Hills</h2>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">A real <strong>15.0 min, 17.28 km (10.74 mi) GNSS-denied canyon drive</strong> anchored to the exact OpenStreetMap road centerline and 15.8 m/px AWS Terrarium DEM of the Santa Monica Mountains: westbound along <strong>Pacific Coast Highway</strong> from Malibu Lagoon, an 8 s traffic-light stop and right turn onto <strong>northbound Malibu Canyon Rd</strong>, climbing through the steep gorge and <strong>Malibu Canyon Tunnel</strong> (<code>34.0693&deg;N, &minus;118.7078&deg;W</code>), past <strong>Mulholland Hwy</strong> onto <strong>Las Virgenes Rd</strong>, and pulling into <strong>McDonald&apos;s Lost Hills</strong> (<code>4785 Las Virgenes Rd, Calabasas · z = 236 m</code>). A <strong>15-State <code>so(3)</code> ES-EKF</strong> fuses <code>10 Hz</code> <strong>Non-Holonomic Constraints</strong> (<code>v<sub>y,b</sub> = v<sub>z,b</sub> = 0</code>) and <strong>Wheel-Speed Odometry</strong> (<code>0.15%</code> tire scale error + slip) &mdash; because yaw stays unobservable without GPS, gyro bias and canyon cornering <code>g</code>-sensitivity determine whether you reach Lost Hills or drift kilometers into the mountains:</p>
+
+    <div class="btn-row" id="autoBtns">
+      <button class="mbtn active" data-m="ekf" onclick="setAutoMode('ekf')">15-State NHC + Wheel-Odo ES-EKF (Malibu Canyon · 17.3 km)</button>
+      <button class="mbtn amber" data-m="ol" onclick="setAutoMode('ol')">Pure Open-Loop Strapdown (15 min Uncorrected Drift!)</button>
+      <button class="mbtn active" id="btnDemToggle" onclick="toggleAutoDem()">3D Canyon Terrain DEM: ON</button>
+    </div>
+
+    <div class="fig">
+      <div id="pltAuto3D" style="width:100%;height:520px;"></div>
+    </div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltAutoErr" style="width:100%;height:300px;"></div>
+        <div id="pltAutoHdg" style="width:100%;height:300px;"></div>
+      </div>
+    </div>
+
+    <div class="callout teal" id="autoInsightBar">Loading Malibu Canyon GNSS-outage scorecard...</div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Sensor Tier</th><th>Open-Loop End Err</th><th>NHC+Odo EKF End Err</th><th>EKF 3D RMSE</th><th>Max Heading Err</th><th>Drift (% of 17.3 km)</th><th>3&sigma; Final Bound</th></tr>
+        </thead>
+        <tbody id="autoTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MISSION C: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
+  <section>
+    <h2><span class="badge purple">Mission C</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (<code>52 arcsec/px</code> plate scale, rendered in <strong>MATLAB Parula</strong>) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight dead-pixel drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
 
     <div class="btn-row" id="stScenBtns">
       <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Strong Tripod Vibration (&plusmn;3.5 dps)</button>
@@ -177,8 +225,8 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltStarImg" style="width:100%;height:385px;"></div>
-        <div id="pltStarPsf" style="width:100%;height:385px;"></div>
+        <div id="pltStarImg" style="width:100%;height:395px;"></div>
+        <div id="pltStarPsf" style="width:100%;height:395px;"></div>
       </div>
     </div>
 
@@ -194,14 +242,14 @@
     </div>
   </section>
 
-  <!-- REAL LIVE-SILICON EUROC CSV DOWNLOADS -->
+  <!-- EUROC CSV DOWNLOADS -->
   <section>
-    <h2><span class="badge amber">Real Silicon Exports</span> Download Live ZUBoard 1CG EuRoC-Schema HIL CSVs</h2>
-    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Every CSV below was captured live from <code>XCZU1CG</code> programmable logic (<code>VERSION = 0x5A550104</code>, <code>Turbo TICK_DIV = 58</code>) with columns <code>timestamp_ns, w_x_rads, w_y_rads, w_z_rads, a_x_mps2, a_y_mps2, a_z_mps2, w_true_*, clq_peak, slew_hold</code>:</p>
+    <h2><span class="badge amber">EuRoC Dataset Exports</span> Download 6-DOF HIL IMU CSVs (Missions A, B &amp; C)</h2>
+    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Standard EuRoC-schema CSVs (<code>timestamp_ns, w_x_rads, w_y_rads, w_z_rads, a_x_mps2, a_y_mps2, a_z_mps2, w_true_*, clq_peak, slew_hold</code>) targeting ZUBoard 1CG <code>VERSION = 0x5A550104</code>. Mission C star-tracker streams are direct live <code>XCZU1CG</code> silicon captures; Missions A &amp; B use the silicon-calibrated 2-DOF slow-envelope DRG model (re-run <code>host/generate_hil_imu_csvs.py</code> with board powered on to re-capture on live silicon):</p>
     <div class="tbl-wrap">
       <table>
         <thead>
-          <tr><th>Trajectory</th><th>Rate / Samples</th><th>Consumer MEMS</th><th>Uncal 130 dph DRG</th><th>Stage 1 v4 SelfCal DRG</th></tr>
+          <tr><th>Mission / Trajectory</th><th>Rate / Source</th><th>Consumer MEMS</th><th>Uncal 130 dph DRG</th><th>Stage 1 v4 SelfCal DRG</th></tr>
         </thead>
         <tbody id="csvTableBody"></tbody>
       </table>
@@ -212,24 +260,74 @@
 <script>
 let DATA = null;
 let insMode = 'zupt';
+let autoMode = 'ekf';
+let showAutoDem = true;
 let stScen = 'vib';
 let stMode = 'stage1_v4_selfcal';
 
+// Authentic MathWorks MATLAB Parula perceptual colorscale (32 exact RGB stops)
+const PARULA_COLORSCALE = [
+  [0.0000, 'rgb(62, 38, 168)'],
+  [0.0323, 'rgb(66, 44, 180)'],
+  [0.0645, 'rgb(70, 52, 193)'],
+  [0.0968, 'rgb(72, 62, 206)'],
+  [0.1290, 'rgb(72, 72, 218)'],
+  [0.1613, 'rgb(70, 84, 229)'],
+  [0.1935, 'rgb(66, 97, 237)'],
+  [0.2258, 'rgb(59, 109, 241)'],
+  [0.2581, 'rgb(49, 121, 240)'],
+  [0.2903, 'rgb(40, 132, 235)'],
+  [0.3226, 'rgb(33, 143, 228)'],
+  [0.3548, 'rgb(29, 152, 220)'],
+  [0.3871, 'rgb(26, 160, 211)'],
+  [0.4194, 'rgb(22, 168, 202)'],
+  [0.4516, 'rgb(16, 175, 192)'],
+  [0.4839, 'rgb(15, 181, 180)'],
+  [0.5161, 'rgb(25, 186, 165)'],
+  [0.5484, 'rgb(41, 191, 148)'],
+  [0.5806, 'rgb(64, 194, 131)'],
+  [0.6129, 'rgb(91, 196, 114)'],
+  [0.6452, 'rgb(122, 196, 99)'],
+  [0.6774, 'rgb(152, 195, 86)'],
+  [0.7097, 'rgb(180, 193, 75)'],
+  [0.7419, 'rgb(205, 190, 67)'],
+  [0.7742, 'rgb(227, 187, 62)'],
+  [0.8065, 'rgb(244, 187, 58)'],
+  [0.8387, 'rgb(253, 192, 54)'],
+  [0.8710, 'rgb(254, 203, 47)'],
+  [0.9032, 'rgb(251, 216, 40)'],
+  [0.9355, 'rgb(248, 229, 32)'],
+  [0.9677, 'rgb(246, 241, 26)'],
+  [1.0000, 'rgb(249, 251, 21)'],
+];
+
 const lay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, font: { size: 12.4, color: '#161B22' } },
+  title: { text: title, x: 0.02, xanchor: 'left', font: { size: 12.2, color: '#161B22' } },
   paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
   font: { color: '#364152', size: 10.6 },
-  margin: { l: 54, r: 16, t: 38, b: 42 },
+  margin: { l: 54, r: 18, t: 44, b: 42 },
   xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
   yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
   legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.4 } },
 }, extra || {});
-const cfg = { responsive: true, displaylogo: false };
+const cfg = { responsive: true, displaylogo: false, displayModeBar: 'hover' };
 
 function setInsMode(m) {
   insMode = m;
   document.querySelectorAll('#insBtns .mbtn').forEach(b => b.classList.toggle('active', b.dataset.m === m));
   renderWalk3D();
+}
+function setAutoMode(m) {
+  autoMode = m;
+  document.querySelectorAll('#autoBtns .mbtn[data-m]').forEach(b => b.classList.toggle('active', b.dataset.m === m));
+  renderAuto3D();
+}
+function toggleAutoDem() {
+  showAutoDem = !showAutoDem;
+  const btn = document.getElementById('btnDemToggle');
+  btn.textContent = `3D Canyon Terrain DEM: ${showAutoDem ? 'ON' : 'OFF'}`;
+  btn.classList.toggle('active', showAutoDem);
+  renderAuto3D();
 }
 function setStScenario(sc) {
   stScen = sc;
@@ -249,20 +347,29 @@ function renderWalk3D() {
   const key = insMode === 'zupt' ? 'zupt_pos' : 'ol_pos';
   const traces = [
     {
-      type: 'scatter3d', mode: 'lines', name: 'Ground Truth (Closed Loop)',
+      type: 'scatter3d', mode: 'lines', name: 'Ground Truth (2-Floor Building Patrol)',
       x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2]),
       line: { color: '#161B22', width: 5, dash: 'dash' },
     },
     {
       type: 'scatter3d', mode: 'markers', name: 'ZUPT Stance Points',
       x: w.zupt_pts.map(p => p[0]), y: w.zupt_pts.map(p => p[1]), z: w.zupt_pts.map(p => p[2]),
-      marker: { size: 3.5, color: '#1E4D8C', opacity: 0.65 },
+      marker: { size: 3.3, color: '#1E4D8C', opacity: 0.65 },
+    },
+    {
+      type: 'scatter3d', mode: 'markers+text', name: 'Landmarks',
+      x: [0, 4.5, -4.5], y: [0, 11.5, 17.0], z: [0, 3.6, 3.6],
+      text: ['Start/End (Lobby)', 'Stairs Top (+3.6 m)', '2F Gallery'],
+      textposition: 'top center',
+      textfont: { size: 10, color: '#1E4D8C' },
+      marker: { size: 5, color: '#1E4D8C', symbol: 'diamond' },
+      showlegend: false,
     },
   ];
   const cfgTiers = [
-    ['consumer_mems', 'Consumer MEMS (Live SIL)', '#C84B28', 3.5],
-    ['tactical_uncal_130', 'Uncal 130 dph DRG (Live SIL)', '#B45309', 4.0],
-    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Live SIL)', '#157F5B', 5.0],
+    ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
+    ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
+    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.0],
   ];
   for (const [tk, lbl, col, wid] of cfgTiers) {
     const pts = w.tiers[tk][key];
@@ -273,15 +380,107 @@ function renderWalk3D() {
     });
   }
   Plotly.react('pltWalk3D', traces, {
-    title: { text: insMode === 'zupt' ? '3D Pedestrian Loop: 15-State ZUPT ES-EKF (Live ZUBoard 1CG HIL)' : '3D Pedestrian Loop: Pure Open-Loop Strapdown INS (Uncorrected Drift!)', font: { size: 13, color: '#161B22' } },
+    title: {
+      text: insMode === 'zupt'
+        ? 'Mission A · 3D Multi-Floor Pedestrian Patrol: 15-State ZUPT ES-EKF (79 m · 9 Turns · 0→3.7 m Up)'
+        : 'Mission A · 3D Multi-Floor Pedestrian Patrol: Pure Open-Loop Strapdown INS (Uncorrected Drift!)',
+      font: { size: 12.6, color: '#161B22' },
+    },
     paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
     margin: { l: 0, r: 0, t: 40, b: 0 },
     scene: {
       bgcolor: '#FFFFFF',
+      aspectmode: insMode === 'zupt' ? 'manual' : 'auto',
+      aspectratio: insMode === 'zupt' ? { x: 1.35, y: 1.15, z: 0.48 } : undefined,
       xaxis: { title: 'East (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
       yaxis: { title: 'North (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
       zaxis: { title: 'Up (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
-      camera: { eye: { x: 1.55, y: -1.55, z: 0.95 } },
+      camera: { eye: { x: 1.55, y: -1.65, z: 1.0 } },
+    },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
+  }, cfg);
+}
+
+function renderAuto3D() {
+  if (!DATA || !DATA.auto) return;
+  const a = DATA.auto;
+  const tr = a.truth_pos;
+  const key = autoMode === 'ekf' ? 'ekf_pos' : 'ol_pos';
+  const zLift = (autoMode === 'ekf' && showAutoDem) ? 22 : 0; // slight visual lift so road stays crisp above DEM triangles
+  const traces = [];
+
+  if (autoMode === 'ekf' && showAutoDem && a.dem) {
+    traces.push({
+      type: 'surface',
+      name: 'Santa Monica Mtns DEM (15.8 m/px)',
+      x: a.dem.e,
+      y: a.dem.n,
+      z: a.dem.z,
+      colorscale: [
+        [0.00, '#BFD7EA'],
+        [0.03, '#E8DFC8'],
+        [0.20, '#D4DEC6'],
+        [0.45, '#B7C8A6'],
+        [0.72, '#C8B99B'],
+        [1.00, '#9E8B76'],
+      ],
+      opacity: 0.50,
+      showscale: false,
+      hoverinfo: 'skip',
+      contours: { z: { show: true, usecolormap: false, color: 'rgba(92,103,120,0.22)', width: 1 } },
+    });
+  }
+
+  traces.push({
+    type: 'scatter3d', mode: 'lines', name: 'Ground Truth (PCH → Malibu Cyn → McDonald\'s)',
+    x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2] + zLift),
+    line: { color: '#161B22', width: 5.5, dash: 'dash' },
+  });
+
+  if (a.landmarks && a.landmarks.length) {
+    traces.push({
+      type: 'scatter3d', mode: 'markers+text', name: 'Route Landmarks',
+      x: a.landmarks.map(l => l.xyz[0]),
+      y: a.landmarks.map(l => l.xyz[1]),
+      z: a.landmarks.map(l => l.xyz[2] + zLift + 28),
+      text: a.landmarks.map(l => l.name),
+      textposition: 'top center',
+      textfont: { size: 9.8, color: '#0F766E' },
+      marker: { size: 5.5, color: '#0F766E', symbol: 'diamond' },
+      showlegend: false,
+    });
+  }
+
+  const cfgTiers = [
+    ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
+    ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
+    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.5],
+  ];
+  for (const [tk, lbl, col, wid] of cfgTiers) {
+    const pts = a.tiers[tk][key];
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: lbl,
+      x: pts.map(p => p[0]), y: pts.map(p => p[1]), z: pts.map(p => p[2] + zLift),
+      line: { color: col, width: wid },
+    });
+  }
+  Plotly.react('pltAuto3D', traces, {
+    title: {
+      text: autoMode === 'ekf'
+        ? 'Mission B · PCH Malibu → Malibu Canyon Rd → McDonald\'s Lost Hills (17.28 km · 15 min · NHC+Odo ES-EKF)'
+        : 'Mission B · PCH Malibu → McDonald\'s Lost Hills (15 min · Pure Open-Loop Strapdown Drift!)',
+      font: { size: 12.4, color: '#161B22' },
+    },
+    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    margin: { l: 0, r: 0, t: 40, b: 0 },
+    scene: {
+      bgcolor: '#FFFFFF',
+      aspectmode: autoMode === 'ekf' ? 'manual' : 'auto',
+      aspectratio: autoMode === 'ekf' ? { x: 0.82, y: 1.75, z: 0.34 } : undefined,
+      xaxis: { title: 'East from PCH Start (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      yaxis: { title: 'North toward Lost Hills (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      zaxis: { title: 'Elevation (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      camera: { eye: { x: 1.32, y: -1.22, z: 0.82 } },
     },
     legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
   }, cfg);
@@ -298,14 +497,20 @@ function renderStarTracker() {
   Plotly.react('pltStarImg', [{
     type: 'heatmap',
     z: obj.img,
-    colorscale: 'Inferno',
+    colorscale: PARULA_COLORSCALE,
     zmin: 60, zmax: 900,
     colorbar: { title: 'e⁻', thickness: 12 },
-  }], lay(`64-Frame Star-Field ROI (${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X (52"/px)', 'Pixel Y (52"/px)', {
+  }], lay(`64-Frame Star-Field ROI · Parula (${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X (52"/px)', 'Pixel Y (52"/px)', {
     yaxis: { title: 'Pixel Y', scaleanchor: 'x', gridcolor: '#E8E5DD' },
     annotations: [{
-      x: 42, y: 36, text: 'Dead px', showarrow: true, ax: -22, ay: -22,
-      font: { color: '#1E4D8C', size: 10 }, arrowcolor: '#1E4D8C',
+      x: 42, y: 36, text: 'Dead px', showarrow: true, ax: -26, ay: -24,
+      font: { color: '#FFFFFF', size: 10.5 },
+      bgcolor: 'rgba(22, 27, 34, 0.78)',
+      bordercolor: '#F9FB15',
+      borderwidth: 1,
+      borderpad: 3,
+      arrowcolor: '#F9FB15',
+      arrowwidth: 1.6,
     }],
   }), cfg);
 
@@ -384,13 +589,15 @@ fetch('hil_imu_missions_data.json')
     DATA = d;
     const o = d.oracles;
     document.getElementById('o1Val').textContent = (o.oracle1_closure.pass ? 'PASS · ' : 'FAIL · ') + o.oracle1_closure.max_pos_err_m.toExponential(1) + ' m';
-    document.getElementById('o1Sub').textContent = `Attitude err ${o.oracle1_closure.max_att_err_deg}°`;
+    document.getElementById('o1Sub').textContent = `Walk & Auto att ${o.oracle1_closure.max_att_err_deg}°`;
     document.getElementById('o2Val').textContent = (o.oracle2_schuler.pass ? 'PASS · ' : 'FAIL · ') + o.oracle2_schuler.rel_rms_err_pct.toFixed(4) + '%';
     document.getElementById('o2Sub').textContent = `T = ${o.oracle2_schuler.period_min} min WGS-84`;
     document.getElementById('o3Val').textContent = (o.oracle3_ins_zupt.pass ? 'PASS · ' : 'FAIL · ') + o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio + '×';
     document.getElementById('o3Sub').textContent = `SelfCal vs Consumer OL gain`;
-    document.getElementById('o4Val').textContent = (o.oracle4_mci_psf.pass ? 'PASS · ' : 'FAIL · ') + o.oracle4_mci_psf.vib_snr_gain + '× SNR';
-    document.getElementById('o4Sub').textContent = `q_IC err ${o.oracle4_mci_psf.q_ic_err_arcsec}" | FWHM ${o.oracle4_mci_psf.vib_selfcal_fwhm_px} px`;
+    document.getElementById('o4Val').textContent = (o.oracle4_auto_nhc.pass ? 'PASS · ' : 'FAIL · ') + o.oracle4_auto_nhc.selfcal_ekf_end_err_m.toFixed(1) + ' m';
+    document.getElementById('o4Sub').textContent = `${o.oracle4_auto_nhc.selfcal_drift_pct}% of 17.3 km (${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}× gain)`;
+    document.getElementById('o5Val').textContent = (o.oracle5_mci_psf.pass ? 'PASS · ' : 'FAIL · ') + o.oracle5_mci_psf.vib_snr_gain + '× SNR';
+    document.getElementById('o5Sub').textContent = `q_IC err ${o.oracle5_mci_psf.q_ic_err_arcsec}" | FWHM ${o.oracle5_mci_psf.vib_selfcal_fwhm_px} px`;
 
     // Oracle 2 Schuler curve
     const s2 = o.oracle2_schuler;
@@ -410,7 +617,7 @@ fetch('hil_imu_missions_data.json')
       yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: '#E8E5DD' },
     }), cfg);
 
-    // INS Scorecard Table
+    // Mission A INS Scorecard Table
     const labels = [
       ['consumer_mems', 'Consumer MEMS', 'bad'],
       ['tactical_uncal_130', 'Uncal 130 dph Tactical DRG', 'warn'],
@@ -421,20 +628,61 @@ fetch('hil_imu_missions_data.json')
       return `<tr><td><strong>${name}</strong></td><td class="${cls}">${t.ol_end_err_m.toFixed(2)} m</td><td class="${cls}">${t.zupt_end_err_m.toFixed(3)} m</td><td>${t.zupt_rmse_m.toFixed(3)} m</td><td>±[${t.zupt_3sig_end_m.join(', ')}] m</td><td>${t.quiet_mean_bias_dph >= 0 ? '+' : ''}${t.quiet_mean_bias_dph.toFixed(1)} dph</td></tr>`;
     }).join('');
 
+    // Mission B Malibu Canyon 2D Diagnostic Plots & Table
+    const at = d.auto.tiers;
+    const tAuto = d.auto.t_min;
+    const distKm = (d.auto.total_dist_m / 1000.0).toFixed(2);
+    const fmtDist = m => m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${m.toFixed(2)} m`;
+    const nz = arr => arr.map(v => Math.max(v, 0.05));
+    Plotly.newPlot('pltAutoErr', [
+      { x: tAuto, y: nz(at.consumer_mems.ekf_err_h_m), name: `Consumer MEMS (${fmtDist(at.consumer_mems.ekf_end_err_m)} end)`, mode: 'lines', line: { color: '#C84B28', width: 2.3 } },
+      { x: tAuto, y: nz(at.tactical_uncal_130.ekf_err_h_m), name: `Uncal 130 dph DRG (${fmtDist(at.tactical_uncal_130.ekf_end_err_m)} end)`, mode: 'lines', line: { color: '#B45309', width: 2.3 } },
+      { x: tAuto, y: nz(at.stage1_v4_selfcal.ekf_err_h_m), name: `Stage 1 v4 SelfCal DRG (${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m end)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
+      { x: [0, 15], y: [40, 40], name: 'McDonald\'s Parking-Lot Radius (40 m)', mode: 'lines', line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
+    ], lay('Malibu Canyon Horizontal Drift (Log Scale · NHC+Odo)', 'Drive Time Without GPS (min)', 'Horizontal Error (m, Log)', {
+      yaxis: { title: 'Horizontal Error (m, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } },
+    }), cfg);
+
+    Plotly.newPlot('pltAutoHdg', [
+      { x: tAuto, y: at.consumer_mems.hdg_err_deg, name: `Consumer MEMS (max ${at.consumer_mems.max_hdg_err_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#C84B28', width: 2.3 } },
+      { x: tAuto, y: at.tactical_uncal_130.hdg_err_deg, name: `Uncal 130 dph DRG (max ${at.tactical_uncal_130.max_hdg_err_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#B45309', width: 2.3 } },
+      { x: tAuto, y: at.stage1_v4_selfcal.hdg_err_deg, name: `Stage 1 v4 SelfCal DRG (max ${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}°)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
+    ], lay('Unobservable Heading (Yaw) Drift Across 15-Min Drive', 'Drive Time Without GPS (min)', 'Heading Error (deg)', {
+      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } },
+    }), cfg);
+
+    document.getElementById('autoInsightBar').innerHTML =
+      `<strong>PCH Malibu &rarr; McDonald&apos;s Lost Hills Verdict (${distKm} km · 15 min · Zero GPS):</strong> ` +
+      `<strong>Stage 1 v4 SelfCal</strong> pulls right into the Lost Hills McDonald&apos;s lot with <code>${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m</code> end error ` +
+      `(<code>${at.stage1_v4_selfcal.drift_pct_dist.toFixed(3)}%</code> of distance, <code>${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}&deg;</code> max yaw drift) &mdash; ` +
+      `<strong>${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}&times;</strong> tighter than Consumer MEMS (<code>${fmtDist(at.consumer_mems.ekf_end_err_m)}</code> off-course, <code>${at.consumer_mems.max_hdg_err_deg.toFixed(1)}&deg;</code> yaw runaway) and <strong>${o.oracle4_auto_nhc.selfcal_vs_consumer_ol_ratio}&times;</strong> tighter open-loop!`;
+
+    document.getElementById('autoTableBody').innerHTML = labels.map(([k, name, cls]) => {
+      const t = at[k];
+      return `<tr><td><strong>${name}</strong></td><td class="${cls}">${fmtDist(t.ol_end_err_m)}</td><td class="${cls}">${fmtDist(t.ekf_end_err_m)}</td><td>${fmtDist(t.ekf_rmse_m)}</td><td class="${cls}">${t.max_hdg_err_deg.toFixed(2)}&deg;</td><td>${t.drift_pct_dist.toFixed(3)}%</td><td>±[${t.ekf_3sig_end_m.join(', ')}] m</td></tr>`;
+    }).join('');
+
     // CSV Download Table
     const ds = d.manifest.datasets;
     const dsRows = [
-      ['walk', 'Pedestrian Closed Loop (30 s · ZUPT + 3.5g)'],
-      ['st_vib', 'Star-Tracker Tripod Vibration (2 s · 64 frames)'],
-      ['st_quiet', 'Star-Tracker Quiet Hold (2 s · 64 frames)'],
+      ['walk', 'Mission A · Pedestrian 2-Floor Patrol (50 s · 79 m · ZUPT)'],
+      ['auto', 'Mission B · PCH Malibu → Malibu Canyon → McDonald\'s Lost Hills (15 min · 17.3 km)'],
+      ['st_vib', 'Mission C · Star-Tracker Tripod Vibration (2 s · 64 frames)'],
+      ['st_quiet', 'Mission C · Star-Tracker Quiet Hold (2 s · 64 frames)'],
     ];
     document.getElementById('csvTableBody').innerHTML = dsRows.map(([k, title]) => {
       const e = ds[k];
+      const isLive = (e.source || 'live_xczu1cg') === 'live_xczu1cg';
+      const srcBadge = isLive
+        ? '<span class="src-pill sil">Live XCZU1CG Silicon</span>'
+        : '<span class="src-pill mod">Calibrated DRG Model</span>';
       const mk = tk => `<a class="dl" href="hil_datasets/${e.tiers[tk].csv}" download>${e.tiers[tk].csv}</a><br/><span style="color:var(--muted);font-size:11.5px;">RMS ${e.tiers[tk].rms_err_dps.toFixed(3)} dps</span>`;
-      return `<tr><td><strong>${title}</strong></td><td><code>${e.fs_hz} Hz</code> · ${e.samples}&times;3</td><td>${mk('consumer_mems')}</td><td>${mk('tactical_uncal_130')}</td><td>${mk('stage1_v4_selfcal')}</td></tr>`;
+      return `<tr><td><strong>${title}</strong></td><td><code>${e.fs_hz} Hz</code> · ${e.samples}&times;3<br/>${srcBadge}</td><td>${mk('consumer_mems')}</td><td>${mk('tactical_uncal_130')}</td><td>${mk('stage1_v4_selfcal')}</td></tr>`;
     }).join('');
 
     renderWalk3D();
+    renderAuto3D();
     renderStarTracker();
     renderPlate3D();
   });

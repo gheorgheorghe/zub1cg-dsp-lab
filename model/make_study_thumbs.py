@@ -242,6 +242,51 @@ def make_r5f_selfcal_gn_thumb() -> None:
     plt.close(fig)
 
 
+def make_hil_imu_benchmark_thumb() -> None:
+    """2-panel light-mode thumbnail: Multi-Floor Walk + Auto route (left) & Parula MCI Star-Field (right)."""
+    import json
+    from matplotlib.colors import LinearSegmentedColormap
+
+    data_path = STUDIES_DIR / "hil_imu_missions_data.json"
+    if not data_path.is_file():
+        return
+    data = json.loads(data_path.read_text())
+
+    parula_rgb = [
+        (62/255, 38/255, 168/255), (72/255, 72/255, 218/255), (49/255, 121/255, 240/255),
+        (26/255, 160/255, 211/255), (25/255, 186/255, 165/255), (91/255, 196/255, 114/255),
+        (180/255, 193/255, 75/255), (244/255, 187/255, 58/255), (249/255, 251/255, 21/255),
+    ]
+    parula_cmap = LinearSegmentedColormap.from_list("parula", parula_rgb, N=256)
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(2.8, 1.8), dpi=100, facecolor="#FFFFFF")
+    ax1.set_facecolor("#FAF9F6")
+    for sp in ax1.spines.values():
+        sp.set_color("#C9C4B8")
+    ax1.grid(True, color="#E8E5DD", ls="--", lw=0.5)
+
+    tr = np.array(data["walk"]["truth_pos"])
+    sc = np.array(data["walk"]["tiers"]["stage1_v4_selfcal"]["zupt_pos"])
+    cm = np.array(data["walk"]["tiers"]["consumer_mems"]["zupt_pos"])
+    ax1.plot(tr[:, 0], tr[:, 1], "--", color="#161B22", lw=1.1)
+    ax1.plot(cm[:, 0], cm[:, 1], color="#C84B28", lw=1.1, alpha=0.8)
+    ax1.plot(sc[:, 0], sc[:, 1], color="#157F5B", lw=1.7)
+    ax1.set_title("Walk + Auto INS", color="#161B22", fontsize=6.8, fontweight="bold", pad=3)
+    ax1.set_aspect("equal", adjustable="datalim")
+    ax1.set_xticks([]); ax1.set_yticks([])
+
+    img = np.array(data["startracker"]["modes"]["vib"]["tiers"]["stage1_v4_selfcal"]["img"])
+    ax2.imshow(img, origin="lower", cmap=parula_cmap, vmin=60, vmax=900, interpolation="nearest")
+    ax2.set_title("MCI Parula (6.95×)", color="#161B22", fontsize=6.8, fontweight="bold", pad=3)
+    ax2.set_xticks([]); ax2.set_yticks([])
+    for sp in ax2.spines.values():
+        sp.set_color("#C9C4B8")
+
+    fig.subplots_adjust(left=0.04, right=0.97, top=0.84, bottom=0.06, wspace=0.10)
+    fig.savefig(THUMBS_DIR / "hil_imu_benchmark.png", dpi=100, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
 def main() -> None:
     # 1. Crop flagship panels from the 9 existing high-res PNGs + dedicated Master Summary thumb
     make_summary_thumb()
@@ -265,6 +310,7 @@ def main() -> None:
     make_bug01_ddr_thumb()
     make_bug03_split_reg_tear_thumb()
     make_r5f_selfcal_gn_thumb()
+    make_hil_imu_benchmark_thumb()
 
     # 3. Build a 5x3 contact sheet in /tmp to visually inspect all 15 thumbnails in one read!
     names = [

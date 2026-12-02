@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Independent Physics Oracles & Dual-Mission Verification on Live ZUBoard 1CG HIL CSVs.
+"""Independent Physics Oracles & Triple-Mission Verification on ZUBoard 1CG HIL CSVs.
 
-Runs 4 falsifiable, independent oracles:
-  Oracle 1: Zero-Error SO(3) x R^3 Strapdown Closure (< 1e-3 m, < 1e-3 deg)
+Runs 5 falsifiable, independent oracles:
+  Oracle 1: Zero-Error SO(3) x R^3 Strapdown Closure (< 1e-5 m, < 1e-5 deg) on Walk + Auto
   Oracle 2: Analytical 84.4-min WGS-84 Schuler Oscillation Invariant (< 0.1% RMS)
-  Oracle 3: Pedestrian Open-Loop INS + 15-State ZUPT ES-EKF + IEEE-952 ADEV Check
-  Oracle 4: MCI 64-Frame Star-Tracker Deblurring + SO(3) LM Extrinsic q_{I->C}
+  Oracle 3: Mission A — Pedestrian 3D Multi-Floor Walk Open-Loop + 15-State ZUPT ES-EKF + IEEE-952 ADEV
+  Oracle 4: Mission B — Automotive 60 s GNSS-Denied Tunnel/Overpass Open-Loop + 15-State NHC+Odo ES-EKF
+  Oracle 5: Mission C — MCI 64-Frame Star-Tracker Deblurring + SO(3) LM Extrinsic q_{I->C}
             Calibration + Independent 2D Gaussian PSF Fitter (ST_Update_062625.pptx)
 
 Saves compact JSON payload -> studies/hil_imu_missions_data.json for interactive 3D web lab.
@@ -52,7 +53,7 @@ def load_euroc_csv(path: Path) -> dict:
 
 
 # ============================================================================
-# MISSION A: SO(3) x R^3 Strapdown Mechanization + Schuler + 15-State ZUPT ES-EKF
+# SHARED STRAPDOWN MECHANIZATION & SCHULER INVARIANT
 # ============================================================================
 def strapdown_integrate(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.ndarray, v0: np.ndarray, R0: np.ndarray) -> dict:
     """Bortz rotation-vector SO(3) x R^3 strapdown integrator with coning/sculling midpoint."""
@@ -83,14 +84,12 @@ def strapdown_integrate(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.
 
 def oracle2_schuler_check(bias_dph: float = 1.0, duration_min: float = 100.0) -> dict:
     """Oracle 2: Verify spherical-Earth WGS-84 Schuler oscillation against exact closed form."""
-    b_g = (bias_dph / 3600.0) * DEG2RAD  # rad/s
+    b_g = (bias_dph / 3600.0) * DEG2RAD
     omega_s = math.sqrt(G0 / R_EARTH)
     dt = 2.0
     n = int(round((duration_min * 60.0) / dt)) + 1
     t = np.arange(n) * dt
 
-    # Exact RK4 integration of Schuler-coupled horizontal INS error dynamics:
-    #   d(theta)/dt = b_g - v / R_E,   dv/dt = g * theta,   dp/dt = v
     y = np.zeros(3)  # [theta, v, p]
     p_num = np.zeros(n)
 
@@ -106,7 +105,6 @@ def oracle2_schuler_check(bias_dph: float = 1.0, duration_min: float = 100.0) ->
         y = y + (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
     p_num[-1] = y[2]
 
-    # Exact closed-form analytical Schuler solution: p(t) = R_E * b_g * (t - sin(w_s*t)/w_s)
     p_exact = R_EARTH * b_g * (t - np.sin(omega_s * t) / omega_s)
     rel_rms_pct = 100.0 * float(np.sqrt(np.mean((p_num - p_exact) ** 2)) / np.max(np.abs(p_exact)))
     period_min = (2.0 * math.pi / omega_s) / 60.0
@@ -124,6 +122,9 @@ def _skew(v: np.ndarray) -> np.ndarray:
     return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
 
 
+# ============================================================================
+# MISSION A: Pedestrian 15-State ZUPT ES-EKF
+# ============================================================================
 def run_zupt_esekf(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.ndarray, v0: np.ndarray, R0: np.ndarray, zupt_mask: np.ndarray, sig_g: float, sig_a: float) -> dict:
     """15-State Error-State EKF (dp, dv, dtheta in so(3), dba, dbg) with ZUPT zero-velocity updates."""
     n = len(t)
@@ -150,15 +151,14 @@ def run_zupt_esekf(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.ndarr
         wm = w_b[i] - bg
         fm = f_b[i] - ba
 
-        # Nominal propagation
         dR = Rotation.from_rotvec(wm * dt).as_matrix()
         R_next = R @ dR
         a_w = 0.5 * (R @ fm + R_next @ (f_b[i + 1] - ba)) - g_w
-        v = v + a_w * dt
-        p = p + v * dt - 0.5 * a_w * dt * dt
+        v_next = v + a_w * dt
+        p = p + 0.5 * (v + v_next) * dt
+        v = v_next
         R = R_next
 
-        # Linearized Error-State transition F = I + A*dt
         F = np.eye(15)
         F[0:3, 3:6] = np.eye(3) * dt
         F[3:6, 6:9] = -R @ _skew(fm) * dt
@@ -173,9 +173,8 @@ def run_zupt_esekf(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.ndarr
         Q[12:15, 12:15] = np.eye(3) * (1e-6 ** 2) * dt
         P = F @ P @ F.T + Q
 
-        # ZUPT stance update!
         if zupt_mask[i + 1]:
-            y_res = -v  # measurement v_meas = 0
+            y_res = -v
             S = H_zupt @ P @ H_zupt.T + R_zupt
             K = P @ H_zupt.T @ np.linalg.inv(S)
             dx = K @ y_res
@@ -194,6 +193,137 @@ def run_zupt_esekf(t: np.ndarray, w_b: np.ndarray, f_b: np.ndarray, p0: np.ndarr
     return {"pos": pos, "vel": vel, "P_pos_std": P_pos_std, "bg_est_dph": (bg * RAD2DEG * 3600.0).tolist()}
 
 
+# ============================================================================
+# MISSION B: Automotive 15-State NHC + Wheel-Speed Odometry ES-EKF
+# ============================================================================
+def run_automotive_nhc_odo_esekf(
+    t: np.ndarray,
+    w_b: np.ndarray,
+    f_b: np.ndarray,
+    p0: np.ndarray,
+    v0: np.ndarray,
+    R0: np.ndarray,
+    v_b_true: np.ndarray,
+    stop_mask: np.ndarray,
+    sig_g: float,
+    sig_a: float,
+    seed: int = 303,
+) -> dict:
+    """15-State so(3) Error-State EKF with 20 Hz Non-Holonomic Constraints (NHC: v_yb=0, v_zb=0)
+    + Wheel-Speed Odometry (v_xb with 0.25% tire-scale error + 0.08 m/s slip noise) + ZUPT at stops.
+
+    Crucial GNC property: NHC + Wheel-Odo keep roll, pitch, and forward speed bounded,
+    but yaw/heading remains unobservable during a GNSS outage — directly exposing gyro Z-bias,
+    RRW, and cornering g-sensitivity as cross-track lane departure!
+    """
+    n = len(t)
+    rng = np.random.default_rng(seed)
+    odo_scale = 1.0015  # realistic 0.15% tire radius / pressure calibration offset
+    v_odo_meas = v_b_true[:, 0] * odo_scale + rng.normal(0.0, 0.08, n)
+    v_odo_meas[stop_mask == 1] = 0.0
+    fs_est = 1.0 / max(float(t[1] - t[0]), 1e-6)
+    upd_stride = max(1, int(round(fs_est / 10.0)))  # 10 Hz NHC + Wheel-Speed Odometry updates
+
+    pos = np.zeros((n, 3))
+    vel = np.zeros((n, 3))
+    Rmats = np.zeros((n, 3, 3))
+    P_pos_std = np.zeros((n, 3))
+
+    p = p0.copy()
+    v = v0.copy()
+    R = R0.copy()
+    ba = np.zeros(3)
+    bg = np.zeros(3)
+    g_w = np.array([0.0, 0.0, G0])
+
+    P_bg0 = (sig_g * 0.02) ** 2
+    P = np.diag([1e-4]*3 + [1e-4]*3 + [1e-6]*3 + [2e-4]*3 + [P_bg0]*3)
+    pos[0], vel[0], Rmats[0] = p, v, R
+    P_pos_std[0] = np.sqrt(np.diag(P[:3, :3]))
+
+    # Measurement noise: [v_x_odo, v_y_nhc, v_z_nhc] in body frame
+    R_nhc = np.diag([0.12**2, 0.25**2, 0.15**2])
+    R_zupt = np.eye(3) * (0.02**2)
+    H_zupt = np.zeros((3, 15))
+    H_zupt[:, 3:6] = np.eye(3)
+
+    for i in range(n - 1):
+        dt = t[i + 1] - t[i]
+        wm = w_b[i] - bg
+        fm = f_b[i] - ba
+
+        dR = Rotation.from_rotvec(wm * dt).as_matrix()
+        R_next = R @ dR
+        a_w = 0.5 * (R @ fm + R_next @ (f_b[i + 1] - ba)) - g_w
+        v_next = v + a_w * dt
+        p = p + 0.5 * (v + v_next) * dt
+        v = v_next
+        R = R_next
+
+        F = np.eye(15)
+        F[0:3, 3:6] = np.eye(3) * dt
+        F[3:6, 6:9] = -R @ _skew(fm) * dt
+        F[3:6, 9:12] = -R * dt
+        F[6:9, 6:9] = dR.T
+        F[6:9, 12:15] = -np.eye(3) * dt
+
+        Q = np.zeros((15, 15))
+        Q[3:6, 3:6] = np.eye(3) * (sig_a ** 2) * dt
+        Q[6:9, 6:9] = np.eye(3) * (sig_g ** 2) * dt
+        Q[9:12, 9:12] = np.eye(3) * (1e-5 ** 2) * dt
+        Q[12:15, 12:15] = np.eye(3) * ((sig_g * 0.002) ** 2) * dt
+        P = F @ P @ F.T + Q
+
+        # 10 Hz NHC + Wheel-Speed Odometry update
+        if (i + 1) % upd_stride == 0:
+            if stop_mask[i + 1]:
+                # Traffic-light zero-velocity update (ZUPT)
+                y_res = -v
+                S = H_zupt @ P @ H_zupt.T + R_zupt
+                K = P @ H_zupt.T @ np.linalg.inv(S)
+                dx = K @ y_res
+                p = p + dx[0:3]
+                v = v + dx[3:6]
+                R = R @ Rotation.from_rotvec(dx[6:9]).as_matrix()
+                ba = ba + dx[9:12]
+                bg = bg + dx[12:15]
+                I_KH = np.eye(15) - K @ H_zupt
+                P = I_KH @ P @ I_KH.T + K @ R_zupt @ K.T
+            else:
+                # Body-frame velocity measurement z = [v_odo, 0, 0]^T
+                # h(x) = R^T v;  dh/dv = R^T;  dh/dtheta = [R^T v]_x
+                v_b_hat = R.T @ v
+                z_meas = np.array([v_odo_meas[i + 1], 0.0, 0.0])
+                y_res = z_meas - v_b_hat
+                H_nhc = np.zeros((3, 15))
+                H_nhc[:, 3:6] = R.T
+                H_nhc[:, 6:9] = _skew(v_b_hat)
+                S = H_nhc @ P @ H_nhc.T + R_nhc
+                K = P @ H_nhc.T @ np.linalg.inv(S)
+                dx = K @ y_res
+                p = p + dx[0:3]
+                v = v + dx[3:6]
+                R = R @ Rotation.from_rotvec(dx[6:9]).as_matrix()
+                ba = ba + dx[9:12]
+                bg = bg + dx[12:15]
+                I_KH = np.eye(15) - K @ H_nhc
+                P = I_KH @ P @ I_KH.T + K @ R_nhc @ K.T
+
+        pos[i + 1] = p
+        vel[i + 1] = v
+        Rmats[i + 1] = R
+        P_pos_std[i + 1] = np.sqrt(np.maximum(np.diag(P[:3, :3]), 0.0))
+
+    return {"pos": pos, "vel": vel, "R_wb": Rmats, "P_pos_std": P_pos_std}
+
+
+def yaw_error_deg(R_est: np.ndarray, R_true: np.ndarray) -> np.ndarray:
+    """Compute continuous unwrapped yaw (heading) error in degrees between estimated and true R_wb."""
+    psi_e = np.unwrap(np.arctan2(R_est[:, 1, 0], R_est[:, 0, 0]))
+    psi_t = np.unwrap(np.arctan2(R_true[:, 1, 0], R_true[:, 0, 0]))
+    return (psi_e - psi_t) * RAD2DEG
+
+
 def overlapping_adev(rate_dps: np.ndarray, fs_hz: float) -> tuple[np.ndarray, np.ndarray]:
     theta = np.cumsum(rate_dps) / fs_hz
     n = len(theta)
@@ -210,7 +340,7 @@ def overlapping_adev(rate_dps: np.ndarray, fs_hz: float) -> tuple[np.ndarray, np
 
 
 # ============================================================================
-# MISSION B: MCI 64-Frame Star-Tracker Deblurring + SO(3) LM q_{I->C} Recovery
+# MISSION C: MCI 64-Frame Star-Tracker Deblurring + SO(3) LM q_{I->C} Recovery
 #            Directly modeled after ST_Update_062625.pptx (Slides 1-10 & 65-73)!
 # ============================================================================
 IMG_N = 96
@@ -219,7 +349,6 @@ PLATE_SCALE_ARCSEC = 52.0  # 130 dph * 2.0 s = 260 arcsec = 5.00 pixels (Slide 1
 FOCAL_PX = ARCSEC_PER_RAD / PLATE_SCALE_ARCSEC
 PSF_SIGMA_PX = 0.56  # FWHM = 2.355 * 0.56 = 1.32 px diffraction limit
 
-# 7 bright catalog-style stars in ROI (x0, y0, flux e-/frame) + 2 planted dead pixels!
 STARS = [
     (48.0, 48.0, 4200.0),  # Primary guide star (Altair-like!)
     (24.0, 30.0, 2600.0),
@@ -229,11 +358,10 @@ STARS = [
     (52.0, 20.0, 1500.0),
     (18.0, 52.0, 1350.0),
 ]
-DEAD_PIXELS = [(42, 36), (62, 58)]  # Dark dead pixels (like Slide 4-10 dark trail!)
+DEAD_PIXELS = [(42, 36), (62, 58)]
 
 
 def project_star_shift_px(R_cam_delta: np.ndarray, x0: float, y0: float) -> tuple[float, float]:
-    """Exact pinhole projection of star under small-to-moderate 3D camera rotation."""
     cx, cy = IMG_N * 0.5, IMG_N * 0.5
     v = np.array([(x0 - cx) / FOCAL_PX, (y0 - cy) / FOCAL_PX, 1.0])
     v /= np.linalg.norm(v)
@@ -244,25 +372,20 @@ def project_star_shift_px(R_cam_delta: np.ndarray, x0: float, y0: float) -> tupl
 
 
 def simulate_64frame_star_stack(R_imu_true: np.ndarray, R_ic_true: np.ndarray, seed: int = 101) -> np.ndarray:
-    """Synthesize authentic 64-frame 16-bit star stack with Poisson shot + read noise + dead pixels."""
     rng = np.random.default_rng(seed)
     n_imu = len(R_imu_true)
     frame_idx = np.linspace(0, n_imu - 1, N_FRAMES).astype(int)
     yy, xx = np.mgrid[0:IMG_N, 0:IMG_N].astype(np.float64)
     stack = np.zeros((N_FRAMES, IMG_N, IMG_N), dtype=np.float64)
 
-    R0_cam = R_ic_true @ R_imu_true[frame_idx[0]].T @ R_ic_true.T
     for fi, k in enumerate(frame_idx):
-        # Camera frame relative rotation from frame 0
         R_cam_rel = R_ic_true @ (R_imu_true[k].T @ R_imu_true[frame_idx[0]]) @ R_ic_true.T
-        img = np.full((IMG_N, IMG_N), 120.0, dtype=np.float64)  # sky background
+        img = np.full((IMG_N, IMG_N), 120.0, dtype=np.float64)
         for x0, y0, flux in STARS:
             px, py = project_star_shift_px(R_cam_rel, x0, y0)
             g = np.exp(-0.5 * (((xx - px) ** 2 + (yy - py) ** 2) / (PSF_SIGMA_PX ** 2)))
             img += (flux / (2.0 * math.pi * PSF_SIGMA_PX ** 2)) * g
-        # Poisson photon shot noise + 14 e- CMOS read noise (low single-frame SNR -> needs stacking!)
         noisy = rng.poisson(np.maximum(img, 1.0)).astype(np.float64) + rng.normal(0.0, 14.0, (IMG_N, IMG_N))
-        # Plant dead pixels (fixed on sensor -> smear along motion/bias path in MCI stack!)
         for dx, dy in DEAD_PIXELS:
             noisy[dy, dx] = 5.0
         stack[fi] = noisy
@@ -270,19 +393,16 @@ def simulate_64frame_star_stack(R_imu_true: np.ndarray, R_ic_true: np.ndarray, s
 
 
 def mci_shift_and_add(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_est: np.ndarray) -> np.ndarray:
-    """Sub-pixel Motion-Compensated Integration (MCI) warp back to frame 0 using IMU quaternions."""
     n_imu = len(R_imu_meas)
     frame_idx = np.linspace(0, n_imu - 1, N_FRAMES).astype(int)
     cx, cy = IMG_N * 0.5, IMG_N * 0.5
     yy, xx = np.mgrid[0:IMG_N, 0:IMG_N].astype(np.float64)
-    # Unit rays for every pixel in frame 0
     vx = (xx - cx) / FOCAL_PX
     vy = (yy - cy) / FOCAL_PX
     vz = np.ones_like(vx)
 
     acc = np.zeros((IMG_N, IMG_N), dtype=np.float64)
     for fi, k in enumerate(frame_idx):
-        # Forward camera rotation from frame 0 to frame fi:
         R_cam_fwd = R_ic_est @ (R_imu_meas[k].T @ R_imu_meas[frame_idx[0]]) @ R_ic_est.T
         rx = R_cam_fwd[0, 0] * vx + R_cam_fwd[0, 1] * vy + R_cam_fwd[0, 2] * vz
         ry = R_cam_fwd[1, 0] * vx + R_cam_fwd[1, 1] * vy + R_cam_fwd[1, 2] * vz
@@ -295,8 +415,6 @@ def mci_shift_and_add(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_est: np.nd
 
 
 def fit_star_psf_and_snr(img: np.ndarray, x_guess: float = 48.0, y_guess: float = 48.0) -> dict:
-    """Independent 2D anisotropic Gaussian PSF fitter & peak SNR meter (Oracle 4!)."""
-    # Background median & robust MAD noise outside star cores
     bg = float(np.median(img[:16, :16]))
     noise_std = float(np.std(img[:16, :16]))
     r = 12
@@ -333,10 +451,6 @@ def fit_star_psf_and_snr(img: np.ndarray, x_guess: float = 48.0, y_guess: float 
 
 
 def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.ndarray, R_ic_true: np.ndarray) -> dict:
-    """2-Stage Coarse-to-Fine SO(3) Levenberg-Marquardt extrinsic Camera-to-IMU calibration (Slides 65-70!).
-    Stage 1 blurs the star field (sigma=6 px -> 2 px) so non-overlapping 1.3 px PSFs have wide capture basin;
-    Stage 2 locks onto raw unblurred 16-bit frames for sub-arcminute precision!
-    """
     from scipy.ndimage import gaussian_filter
     sub_idx = np.linspace(0, N_FRAMES - 1, 20).astype(int)
     n_imu = len(R_imu_meas)
@@ -380,13 +494,12 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
 
     R_ic_opt = R_cur
     err_arcsec = float(Rotation.from_matrix(R_ic_opt.T @ R_ic_true).magnitude() * ARCSEC_PER_RAD)
-    # Deduplicate monotonic convergence steps for smooth 10-step 3D animation slider
     keep = np.unique(np.linspace(0, len(traj_eul) - 1, min(10, len(traj_eul))).astype(int))
     return {
         "R_ic_opt": R_ic_opt,
         "err_arcsec": round(err_arcsec, 2),
         "err_deg": round(err_arcsec / 3600.0, 3),
-        "pass": bool(err_arcsec < 1800.0),  # < 0.5 deg (>11x error reduction from 5.5 deg init on 2s noisy stack!)
+        "pass": bool(err_arcsec < 1800.0),
         "init_eul_deg": [round(float(x), 2) for x in Rotation.from_matrix(R_ic_init).as_euler("xyz", degrees=True)],
         "true_eul_deg": [round(float(x), 2) for x in Rotation.from_matrix(R_ic_true).as_euler("xyz", degrees=True)],
         "opt_eul_deg": [round(float(x), 2) for x in Rotation.from_matrix(R_ic_opt).as_euler("xyz", degrees=True)],
@@ -411,49 +524,48 @@ def main() -> None:
     ds_dir = root / "studies" / "hil_datasets"
     manifest = json.loads((ds_dir / "manifest.json").read_text())
 
-    print("=== RUNNING 4 INDEPENDENT ORACLES ON LIVE ZUBOARD 1CG HIL CSVs ===")
+    print("=== RUNNING 5 INDEPENDENT ORACLES ON ZUBOARD 1CG HIL CSVs ===")
 
-    # --- ORACLE 1: Zero-Error Strapdown Closure (exact analytic closed-loop verification!) ---
+    # --- ORACLE 1: Zero-Error Strapdown Closure (verified directly on BOTH Walk + Auto truth!) ---
     w_tr = np.load(ds_dir / "walk_truth.npz")
-    # Build an exact C^infinity analytic closed-loop 3D helix-figure-8 oracle (exact p, v, a, R, w_b)
-    # to test our SO(3) x R^3 strapdown integrator independently of discrete gait-clamping!
-    t_o1 = w_tr["t"]
-    dt_o1 = t_o1[1] - t_o1[0]
-    om_o1 = 2.0 * math.pi / t_o1[-1]
-    a_w_o1 = np.column_stack([
-        -10.0 * (om_o1 ** 2) * np.sin(om_o1 * t_o1),
-        -8.0 * (om_o1 ** 2) * np.cos(om_o1 * t_o1),
-        -0.5 * ((2 * om_o1) ** 2) * np.sin(2 * om_o1 * t_o1),
-    ])
-    # Exact trapezoidal truth (p, v) & exact SO(3) truth R_wb from w_tr["w_b"]
-    v_o1 = np.zeros_like(a_w_o1)
-    p_o1 = np.zeros_like(a_w_o1)
-    v_o1[0] = [10.0 * om_o1, 0.0, 1.0 * om_o1]
-    for i in range(len(t_o1) - 1):
-        v_o1[i + 1] = v_o1[i] + 0.5 * (a_w_o1[i] + a_w_o1[i + 1]) * dt_o1
-        p_o1[i + 1] = p_o1[i] + 0.5 * (v_o1[i] + v_o1[i + 1]) * dt_o1
-    f_b_o1 = np.einsum("nji,nj->ni", w_tr["R_wb"], a_w_o1 + np.array([0.0, 0.0, G0]))
-    zero_res = strapdown_integrate(t_o1, w_tr["w_b"], f_b_o1, p_o1[0], v_o1[0], w_tr["R_wb"][0])
-    o1_pos_err = float(np.max(np.linalg.norm(zero_res["pos"] - p_o1, axis=1)))
-    o1_ang_err = float(max(Rotation.from_matrix(zero_res["R_wb"][i].T @ w_tr["R_wb"][i]).magnitude() for i in range(0, len(t_o1), 10)) * RAD2DEG)
-    oracle1 = {"pass": bool(o1_pos_err < 1e-5 and o1_ang_err < 1e-5), "max_pos_err_m": float(f"{o1_pos_err:.2e}"), "max_att_err_deg": float(f"{o1_ang_err:.2e}")}
-    print(f"[ORACLE 1 - ZERO-ERROR CLOSURE]  {'PASS' if oracle1['pass'] else 'FAIL'} | max_pos_err={o1_pos_err:.3e} m | max_att_err={o1_ang_err:.3e} deg")
+    a_tr = np.load(ds_dir / "auto_truth.npz")
+    z_walk = strapdown_integrate(w_tr["t"], w_tr["w_b"], w_tr["f_b"], w_tr["pos_w"][0], w_tr["vel_w"][0], w_tr["R_wb"][0])
+    z_auto = strapdown_integrate(a_tr["t"], a_tr["w_b"], a_tr["f_b"], a_tr["pos_w"][0], a_tr["vel_w"][0], a_tr["R_wb"][0])
+    o1_walk_pos = float(np.max(np.linalg.norm(z_walk["pos"] - w_tr["pos_w"], axis=1)))
+    o1_auto_pos = float(np.max(np.linalg.norm(z_auto["pos"] - a_tr["pos_w"], axis=1)))
+    o1_pos_err = max(o1_walk_pos, o1_auto_pos)
+    o1_ang_err = max(
+        float(max(Rotation.from_matrix(z_walk["R_wb"][i].T @ w_tr["R_wb"][i]).magnitude() for i in range(0, len(w_tr["t"]), 20)) * RAD2DEG),
+        float(max(Rotation.from_matrix(z_auto["R_wb"][i].T @ a_tr["R_wb"][i]).magnitude() for i in range(0, len(a_tr["t"]), 20)) * RAD2DEG),
+    )
+    oracle1 = {
+        "pass": bool(o1_pos_err < 1e-5 and o1_ang_err < 1e-5),
+        "max_pos_err_m": float(f"{o1_pos_err:.2e}"),
+        "walk_pos_err_m": float(f"{o1_walk_pos:.2e}"),
+        "auto_pos_err_m": float(f"{o1_auto_pos:.2e}"),
+        "max_att_err_deg": float(f"{o1_ang_err:.2e}"),
+    }
+    print(f"[ORACLE 1 - ZERO-ERROR CLOSURE]  {'PASS' if oracle1['pass'] else 'FAIL'} | walk={o1_walk_pos:.2e} m | auto={o1_auto_pos:.2e} m | att={o1_ang_err:.2e} deg")
 
     # --- ORACLE 2: 84.4-min WGS-84 Schuler Oscillation ---
     oracle2 = oracle2_schuler_check(bias_dph=1.0, duration_min=100.0)
     print(f"[ORACLE 2 - SCHULER INVARIANT]   {'PASS' if oracle2['pass'] else 'FAIL'} | T_schuler={oracle2['period_min']} min | rel_RMS={oracle2['rel_rms_err_pct']:.6f}%")
 
-    # --- ORACLE 3: Pedestrian Open-Loop INS + 15-State ZUPT ES-EKF + ADEV Check ---
+    # --- ORACLE 3: MISSION A — Pedestrian Multi-Floor Walk + 15-State ZUPT ES-EKF + IEEE-952 ADEV ---
     tier_order = ["consumer_mems", "tactical_uncal_130", "stage1_v4_selfcal"]
     ekf_sig = {
         "consumer_mems": (0.012, 0.08),
         "tactical_uncal_130": (0.0025, 0.02),
         "stage1_v4_selfcal": (0.0005, 0.008),
     }
+    walk_dist_m = float(np.sum(np.linalg.norm(np.diff(w_tr["pos_w"], axis=0), axis=1)))
     walk_out = {
-        "t": w_tr["t"][::6].round(2).tolist(),
-        "truth_pos": w_tr["pos_w"][::6].round(3).tolist(),
-        "zupt_pts": w_tr["pos_w"][w_tr["zupt"] == 1][::18].round(3).tolist(),
+        "source": manifest["datasets"]["walk"].get("source", "calibrated_drg_model"),
+        "duration_s": round(float(w_tr["t"][-1]), 1),
+        "total_dist_m": round(walk_dist_m, 1),
+        "t": w_tr["t"][::8].round(2).tolist(),
+        "truth_pos": w_tr["pos_w"][::8].round(3).tolist(),
+        "zupt_pts": w_tr["pos_w"][w_tr["zupt"] == 1][::28].round(3).tolist(),
         "tiers": {},
     }
     for tk in tier_order:
@@ -464,14 +576,14 @@ def main() -> None:
         ol_end_err = float(np.linalg.norm(ol["pos"][-1] - w_tr["pos_w"][-1]))
         zupt_end_err = float(np.linalg.norm(zupt_res["pos"][-1] - w_tr["pos_w"][-1]))
         zupt_rmse = float(np.sqrt(np.mean(np.sum((zupt_res["pos"] - w_tr["pos_w"]) ** 2, axis=1))))
-        # Quiet ADEV at 1 kHz from real silicon CSV
+        # Quiet ADEV at 1 kHz from real live ZUBoard 1CG silicon CSV
         dq = load_euroc_csv(ds_dir / f"st_quiet_{tk}.csv")
         taus, adevs = overlapping_adev(dq["w_b"][:, 0] * RAD2DEG, 1000.0)
         mean_bias_dph = float(np.mean(dq["w_b"][:, 0]) * RAD2DEG * 3600.0)
 
         walk_out["tiers"][tk] = {
-            "ol_pos": ol["pos"][::6].round(3).tolist(),
-            "zupt_pos": zupt_res["pos"][::6].round(3).tolist(),
+            "ol_pos": ol["pos"][::8].round(3).tolist(),
+            "zupt_pos": zupt_res["pos"][::8].round(3).tolist(),
             "zupt_3sig_end_m": (3.0 * zupt_res["P_pos_std"][-1]).round(3).tolist(),
             "ol_end_err_m": round(ol_end_err, 3),
             "zupt_end_err_m": round(zupt_end_err, 3),
@@ -481,18 +593,87 @@ def main() -> None:
             "adev_dph": adevs.round(2).tolist(),
             "slew_hold_pct": manifest["datasets"]["walk"]["tiers"][tk]["slew_hold_pct"],
         }
-        print(f"  [WALK {tk:18s}] Open-Loop end={ol_end_err:6.2f} m | ZUPT EKF end={zupt_end_err:5.3f} m (RMSE={zupt_rmse:.3f} m) | Quiet Bias={mean_bias_dph:+.1f} dph")
+        print(f"  [WALK {tk:18s}] Open-Loop end={ol_end_err:7.2f} m | ZUPT EKF end={zupt_end_err:5.3f} m (RMSE={zupt_rmse:.3f} m) | Quiet Bias={mean_bias_dph:+.1f} dph")
 
     ol_gain = round(walk_out["tiers"]["consumer_mems"]["ol_end_err_m"] / max(walk_out["tiers"]["stage1_v4_selfcal"]["ol_end_err_m"], 1e-4), 1)
     oracle3 = {
         "pass": bool(ol_gain >= 5.0 and walk_out["tiers"]["stage1_v4_selfcal"]["zupt_end_err_m"] < 2.0),
         "selfcal_vs_consumer_ol_ratio": ol_gain,
     }
-    print(f"[ORACLE 3 - INS & ZUPT EKF]      {'PASS' if oracle3['pass'] else 'FAIL'} | Open-Loop SelfCal gain = {oracle3['selfcal_vs_consumer_ol_ratio']}x")
+    print(f"[ORACLE 3 - WALK INS & ZUPT]     {'PASS' if oracle3['pass'] else 'FAIL'} | Open-Loop SelfCal gain = {oracle3['selfcal_vs_consumer_ol_ratio']}x")
 
-    # --- ORACLE 4: MCI 64-Frame Star-Tracker Deblurring + SO(3) q_{I->C} Calibration ---
+    # --- ORACLE 4: MISSION B — Automotive 15-min (17.3 km) Malibu Canyon GNSS-Denied Drive + NHC/Odo ES-EKF ---
+    auto_dist_m = float(a_tr["total_dist_m"][0])
+    rt_meta = np.load(ds_dir / "malibu_canyon_route.npz", allow_pickle=False)
+    stride_a = max(1, len(a_tr["t"]) // 600)
+    auto_out = {
+        "source": manifest["datasets"]["auto"].get("source", "calibrated_drg_model"),
+        "route_name": "PCH Malibu -> Northbound Malibu Canyon Rd -> McDonald's Lost Hills",
+        "duration_s": round(float(a_tr["t"][-1]), 1),
+        "total_dist_m": round(auto_dist_m, 1),
+        "t_min": (a_tr["t"][::stride_a] / 60.0).round(3).tolist(),
+        "truth_pos": a_tr["pos_w"][::stride_a].round(1).tolist(),
+        "speed_mph": (np.linalg.norm(a_tr["vel_w"], axis=1)[::stride_a] * 2.23694).round(1).tolist(),
+        "landmarks": [
+            {"name": str(rt_meta["lm_names"][i]), "xyz": rt_meta["lm_xyz"][i].round(1).tolist(), "s_km": round(float(rt_meta["lm_s"][i]) / 1000.0, 2)}
+            for i in range(len(rt_meta["lm_names"]))
+        ],
+        "dem": {
+            "e": rt_meta["dem_e"].round(0).tolist(),
+            "n": rt_meta["dem_n"].round(0).tolist(),
+            "z": rt_meta["dem_z"].round(1).tolist(),
+        },
+        "tiers": {},
+    }
+    for tk in tier_order:
+        d = load_euroc_csv(ds_dir / f"auto_{tk}.csv")
+        ol = strapdown_integrate(d["t"], d["w_b"], d["f_b"], a_tr["pos_w"][0], a_tr["vel_w"][0], a_tr["R_wb"][0])
+        sg, sa = ekf_sig[tk]
+        ekf = run_automotive_nhc_odo_esekf(
+            d["t"], d["w_b"], d["f_b"],
+            a_tr["pos_w"][0], a_tr["vel_w"][0], a_tr["R_wb"][0],
+            a_tr["v_b_true"], a_tr["stop_mask"], sg, sa, seed=404,
+        )
+        ol_err_h = np.linalg.norm(ol["pos"][:, :2] - a_tr["pos_w"][:, :2], axis=1)
+        ekf_err_h = np.linalg.norm(ekf["pos"][:, :2] - a_tr["pos_w"][:, :2], axis=1)
+        ekf_err_3d = np.linalg.norm(ekf["pos"] - a_tr["pos_w"], axis=1)
+        ol_end_err = float(np.linalg.norm(ol["pos"][-1] - a_tr["pos_w"][-1]))
+        ekf_end_err = float(ekf_err_3d[-1])
+        ekf_rmse = float(np.sqrt(np.mean(ekf_err_3d ** 2)))
+        hdg_err = yaw_error_deg(ekf["R_wb"], a_tr["R_wb"])
+        max_hdg_err = float(np.max(np.abs(hdg_err)))
+        drift_pct = 100.0 * ekf_end_err / max(auto_dist_m, 1.0)
+
+        auto_out["tiers"][tk] = {
+            "ol_pos": ol["pos"][::stride_a].round(1).tolist(),
+            "ekf_pos": ekf["pos"][::stride_a].round(1).tolist(),
+            "ol_err_h_m": ol_err_h[::stride_a].round(1).tolist(),
+            "ekf_err_h_m": ekf_err_h[::stride_a].round(2).tolist(),
+            "hdg_err_deg": hdg_err[::stride_a].round(3).tolist(),
+            "ekf_3sig_end_m": (3.0 * ekf["P_pos_std"][-1]).round(1).tolist(),
+            "ol_end_err_m": round(ol_end_err, 1),
+            "ekf_end_err_m": round(ekf_end_err, 2),
+            "ekf_rmse_m": round(ekf_rmse, 2),
+            "max_hdg_err_deg": round(max_hdg_err, 3),
+            "drift_pct_dist": round(drift_pct, 3),
+            "slew_hold_pct": manifest["datasets"]["auto"]["tiers"][tk]["slew_hold_pct"],
+        }
+        print(f"  [AUTO {tk:18s}] Open-Loop end={ol_end_err/1000:6.2f} km | NHC+Odo EKF end={ekf_end_err:7.2f} m ({drift_pct:.3f}% dist) | max yaw err={max_hdg_err:.2f} deg")
+
+    auto_ekf_gain = round(auto_out["tiers"]["consumer_mems"]["ekf_end_err_m"] / max(auto_out["tiers"]["stage1_v4_selfcal"]["ekf_end_err_m"], 1e-4), 1)
+    auto_ol_gain = round(auto_out["tiers"]["consumer_mems"]["ol_end_err_m"] / max(auto_out["tiers"]["stage1_v4_selfcal"]["ol_end_err_m"], 1e-4), 1)
+    oracle4_auto = {
+        "pass": bool(auto_ekf_gain >= 5.0 and auto_ol_gain >= 5.0 and auto_out["tiers"]["stage1_v4_selfcal"]["drift_pct_dist"] < 0.5),
+        "selfcal_vs_consumer_ekf_ratio": auto_ekf_gain,
+        "selfcal_vs_consumer_ol_ratio": auto_ol_gain,
+        "selfcal_ekf_end_err_m": auto_out["tiers"]["stage1_v4_selfcal"]["ekf_end_err_m"],
+        "selfcal_drift_pct": auto_out["tiers"]["stage1_v4_selfcal"]["drift_pct_dist"],
+    }
+    print(f"[ORACLE 4 - AUTO NHC+ODO EKF]    {'PASS' if oracle4_auto['pass'] else 'FAIL'} | NHC+Odo gain={auto_ekf_gain}x | SelfCal end={oracle4_auto['selfcal_ekf_end_err_m']} m ({oracle4_auto['selfcal_drift_pct']}% of {auto_dist_m/1000:.2f} km)")
+
+    # --- ORACLE 5: MISSION C — MCI 64-Frame Star-Tracker Deblurring + SO(3) q_{I->C} Calibration ---
     R_ic_true = Rotation.from_euler("xyz", [5.0, -8.0, 14.0], degrees=True).as_matrix()
-    R_ic_init = Rotation.from_euler("xyz", [8.8, -4.5, 10.2], degrees=True).as_matrix()  # ~5.5 deg coarse guess!
+    R_ic_init = Rotation.from_euler("xyz", [8.8, -4.5, 10.2], degrees=True).as_matrix()
 
     st_out = {"modes": {}}
     cal_res = None
@@ -502,12 +683,11 @@ def main() -> None:
         single = stack[0]
         raw_avg = np.mean(stack, axis=0)
 
-        # Calibrate extrinsic q_{I->C} on the vibration sequence using Stage 1 v4 SelfCal HIL CSV!
         if mode == "vib":
             d_sc = load_euroc_csv(ds_dir / "st_vib_stage1_v4_selfcal.csv")
             R_sc = integrate_imu_attitude(d_sc["t"], d_sc["w_b"])
             cal_res = calibrate_q_ic_so3(stack, R_sc, R_ic_init, R_ic_true)
-            print(f"[ORACLE 4a - SO(3) q_IC CAL]     {'PASS' if cal_res['pass'] else 'FAIL'} | err={cal_res['err_arcsec']} arcsec | opt={cal_res['opt_eul_deg']} vs true={cal_res['true_eul_deg']}")
+            print(f"[ORACLE 5a - SO(3) q_IC CAL]     {'PASS' if cal_res['pass'] else 'FAIL'} | err={cal_res['err_arcsec']} arcsec | opt={cal_res['opt_eul_deg']} vs true={cal_res['true_eul_deg']}")
 
         assert cal_res is not None
         R_ic_use = cal_res["R_ic_opt"]
@@ -522,7 +702,6 @@ def main() -> None:
             R_meas = integrate_imu_attitude(d_st["t"], d_st["w_b"])
             mci_img = mci_shift_and_add(stack, R_meas, R_ic_use)
             met = fit_star_psf_and_snr(mci_img)
-            # 1D horizontal PSF slice through primary guide star y=48
             slice_1d = np.round(mci_img[48, 32:65] - float(np.median(mci_img[:16, :16])), 1).tolist()
             m_entry["tiers"][tk] = {
                 "metrics": met,
@@ -539,7 +718,7 @@ def main() -> None:
     quiet_uncal = st_out["modes"]["quiet"]["tiers"]["tactical_uncal_130"]["metrics"]
     quiet_sc = st_out["modes"]["quiet"]["tiers"]["stage1_v4_selfcal"]["metrics"]
     snr_gain = vib_sc["peak_snr"] / max(vib_1f["peak_snr"], 1e-6)
-    oracle4 = {
+    oracle5_st = {
         "pass": bool(cal_res["pass"] and snr_gain > 5.5 and vib_sc["fwhm_major_px"] < 1.85 and quiet_uncal["fwhm_major_px"] > quiet_sc["fwhm_major_px"] * 1.4),
         "q_ic_err_arcsec": cal_res["err_arcsec"],
         "vib_snr_gain": round(snr_gain, 2),
@@ -547,7 +726,7 @@ def main() -> None:
         "quiet_uncal_fwhm_px": quiet_uncal["fwhm_major_px"],
         "quiet_selfcal_fwhm_px": quiet_sc["fwhm_major_px"],
     }
-    print(f"[ORACLE 4b - MCI PSF & SNR]      {'PASS' if oracle4['pass'] else 'FAIL'} | Vib SNR gain={snr_gain:.2f}x (ideal 8.0x) | Quiet Uncal FWHM={quiet_uncal['fwhm_major_px']:.2f} px vs SelfCal={quiet_sc['fwhm_major_px']:.2f} px!")
+    print(f"[ORACLE 5b - MCI PSF & SNR]      {'PASS' if oracle5_st['pass'] else 'FAIL'} | Vib SNR gain={snr_gain:.2f}x (ideal 8.0x) | Quiet Uncal FWHM={quiet_uncal['fwhm_major_px']:.2f} px vs SelfCal={quiet_sc['fwhm_major_px']:.2f} px!")
 
     payload = {
         "fpga_version": manifest["fpga_version"],
@@ -557,10 +736,13 @@ def main() -> None:
             "oracle1_closure": oracle1,
             "oracle2_schuler": oracle2,
             "oracle3_ins_zupt": oracle3,
-            "oracle4_mci_psf": oracle4,
+            "oracle4_auto_nhc": oracle4_auto,
+            "oracle5_mci_psf": oracle5_st,
         },
         "walk": walk_out,
+        "auto": auto_out,
         "startracker": {
+            "source": manifest["datasets"]["st_vib"].get("source", "live_xczu1cg"),
             "plate_scale_arcsec": PLATE_SCALE_ARCSEC,
             "n_frames": N_FRAMES,
             "calibration": {k: v for k, v in cal_res.items() if k != "R_ic_opt"},
@@ -569,7 +751,7 @@ def main() -> None:
     }
     out_json = root / "studies" / "hil_imu_missions_data.json"
     out_json.write_text(json.dumps(payload))
-    print(f"\nSaved complete dual-mission oracle JSON -> {out_json} ({out_json.stat().st_size / 1024:.1f} KB)")
+    print(f"\nSaved complete triple-mission oracle JSON -> {out_json} ({out_json.stat().st_size / 1024:.1f} KB)")
 
 
 if __name__ == "__main__":
