@@ -4166,6 +4166,34 @@
       // ================================================================
       let trajCamMode = 'iso'; // 'iso' | 'xy'
 
+      function radialUTurn(u, yFar, yNear, rTurn, zIn, zOut, xOff = 0) {
+        const legLen = yFar - yNear;
+        let x, y, z, vx, vy, vz;
+        if (u <= 0.40) {
+          const f = u / 0.40;
+          x = xOff - rTurn;
+          y = yFar - f * legLen;
+          z = zIn + 0.35 * f * (zOut - zIn);
+          vx = 0; vy = -legLen / 0.40; vz = 0.35 * (zOut - zIn) / 0.40;
+        } else if (u < 0.60) {
+          const psi = Math.PI * (u - 0.40) / 0.20;
+          x = xOff - rTurn * Math.cos(psi);
+          y = yNear - rTurn * Math.sin(psi);
+          z = zIn + (0.35 + 0.30 * (psi / Math.PI)) * (zOut - zIn) + 0.08 * rTurn * Math.sin(psi);
+          const dpsi = Math.PI / 0.20;
+          vx = rTurn * Math.sin(psi) * dpsi;
+          vy = -rTurn * Math.cos(psi) * dpsi;
+          vz = 0.30 * (zOut - zIn) / 0.20 + 0.08 * rTurn * Math.cos(psi) * dpsi;
+        } else {
+          const f = (u - 0.60) / 0.40;
+          x = xOff + rTurn;
+          y = yNear + f * legLen;
+          z = zIn + (0.65 + 0.35 * f) * (zOut - zIn);
+          vx = 0; vy = legLen / 0.40; vz = 0.35 * (zOut - zIn) / 0.40;
+        }
+        return { x, y, z, vx, vy, vz };
+      }
+
       function buildTrajectoryScenario(presetKey) {
         const N = 160;
         const pts = [];
@@ -4176,65 +4204,63 @@
           const u = i / (N - 1); // 0 .. 1
           const s = u * 2 - 1;   // -1 .. +1
           let t = 0, rx = 0, ry = 0, rz = 0, tx = 0, ty = 0, tz = 0;
-          let bx = 0, by = 1, bz = 0; // radar boresight unit vector
-          let vx = 1, vy = 0, vz = 0; // target velocity vector
+          let bx = 0, by = 1, bz = 0;
+          let vx = 0, vy = -1, vz = 0;
 
           if (key === 'tile6x8') {
-            title = 'LEO Spaceborne 6×8-Tile Ku Pass Over 737 Airliner (500 km Altitude)';
+            title = 'LEO 6×8-Tile Space Pass: 737 Radial Inbound → Banking U-Turn → Radial Outbound';
             radarLabel = 'LEO Satellite Radar (500 km)';
             targetLabel = '737 Airliner (10 km alt)';
-            t = u * 340; // seconds (~7.5 km/s orbital speed)
-            rx = s * 1280; ry = 0; rz = 500;
-            tx = s * 42; ty = 430; tz = 10;
-            // Boresight tilted cross-track down at ~40 deg off-nadir (+Y, -Z)
-            bx = 0; by = Math.sin(42 * Math.PI / 180); bz = -Math.cos(42 * Math.PI / 180);
-            vx = 1; vy = 0; vz = 0;
+            t = u * 420;
+            rx = s * 860; ry = 0; rz = 500;
+            const tr = radialUTurn(u, 1520, 410, 48, 10.0, 10.8, 0);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
+            bx = 0; by = Math.sin(48 * Math.PI / 180); bz = -Math.cos(48 * Math.PI / 180);
           } else if (key === 'tile3x2') {
-            title = '3×2-Tile Ground Ku AESA Tracking Crossing Low-RCS Target';
+            title = '3×2-Tile Ground Ku AESA: Low-RCS Target Radial Inbound → U-Turn → Outbound';
             radarLabel = 'Ground 3×2-Tile AESA';
-            targetLabel = 'Crossing UAV (-10 dBsm)';
+            targetLabel = 'Small UAV (-10 dBsm)';
             t = u * 720;
             rx = 0; ry = 0; rz = 0.1;
-            tx = s * 98; ty = 58 + 12 * s * s; tz = 1.6 + 1.8 * u;
+            const tr = radialUTurn(u, 115, 50, 8, 1.6, 3.0, 18);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
             bx = 0; by = 0.996; bz = 0.087;
-            vx = 196; vy = 24 * s; vz = 1.8;
           } else if (key === 'tile2x2') {
-            title = '2×2-Tile Ground Ku AESA Tracking Crossing T-38 Talon (-2 dBsm Nose)';
+            title = '2×2-Tile Ground Ku AESA: T-38 Radial Nose-On Inbound → Broadside U-Turn → Tail-On Egress';
             radarLabel = 'Ground 2×2-Tile AESA';
             targetLabel = 'T-38 Talon (-2 dBsm nose)';
-            t = u * 900;
+            t = u * 780;
             rx = 0; ry = 0; rz = 0.1;
-            tx = s * 135; ty = 62 + 16 * s * s; tz = 3.2 + 1.8 * u;
+            const tr = radialUTurn(u, 138, 52, 9, 3.2, 4.8, 16);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
             bx = 0; by = 0.996; bz = 0.087;
-            vx = 270; vy = 32 * s; vz = 1.8;
           } else if (key === 'xband') {
-            title = 'X-Band Airborne AESA Fighter Intercept & Egress';
+            title = 'X-Band AESA Fighter: Bandit Head-On Radial Approach → Combat U-Turn → Tail Chase';
             radarLabel = 'Ownship Fighter Radar';
-            targetLabel = 'Crossing Fighter Target';
-            t = u * 240;
-            rx = 0; ry = s * 30; rz = 9.0;
-            tx = s * 135; ty = 95 - 15 * s; tz = 10.6 - 2.2 * u;
+            targetLabel = 'Fighter Target (+7 dBsm)';
+            t = u * 260;
+            rx = 0; ry = s * 18; rz = 9.0;
+            const tr = radialUTurn(u, 185, 62, 8, 10.5, 8.6, 15);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
             bx = 0; by = 1; bz = 0;
-            vx = 270; vy = -15; vz = -2.2;
           } else if (key === 'sband') {
-            title = 'S-Band Air Surveillance Sector Pass (FL350 Airliner)';
+            title = 'S-Band Air Surveillance: 737 Radial Inbound → Holding U-Turn → Radial Outbound';
             radarLabel = 'Airport S-Band ASR';
             targetLabel = '737 Airliner (FL350)';
-            t = u * 2200;
+            t = u * 2800;
             rx = 0; ry = 0; rz = 0.05;
-            tx = s * 320; ty = 175 + 35 * s * s; tz = 10.8 - 1.2 * u;
+            const tr = radialUTurn(u, 465, 130, 18, 10.6, 9.6, 25);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
             bx = 0; by = 0.998; bz = 0.06;
-            vx = 640; vy = 70 * s; vz = -1.2;
           } else {
-            // wband automotive FMCW LRR vs -5 dBsm animal/deer crossing ahead in rain
-            title = '77 GHz FMCW Automotive Radar vs. -5 dBsm Animal Crossing Roadway (10 mm/h Rain)';
+            title = '77 GHz FMCW Automotive Radar: -5 dBsm Roadway Animal Radial Approach → Turn-Back';
             radarLabel = 'Ego Vehicle FMCW Radar';
             targetLabel = 'Roadway Animal (-5 dBsm)';
-            t = u * 14;
-            rx = 0; ry = u * 0.10; rz = 0.0006;
-            tx = s * 0.24; ty = 0.21; tz = 0.0010;
+            t = u * 16;
+            rx = 0; ry = 0; rz = 0.0006;
+            const tr = radialUTurn(u, 0.27, 0.085, 0.012, 0.0010, 0.0010, 0.012);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
             bx = 0; by = 1; bz = 0;
-            vx = 0.48; vy = 0; vz = 0;
           }
 
           const dx = tx - rx, dy = ty - ry, dz = tz - rz;
