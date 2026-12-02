@@ -725,98 +725,106 @@
       <div class="panel-head" style="margin-bottom:10px">
         <div>
           <h2>Link Budget Parameters (Overwriteable)</h2>
-          <p class="sub">Type directly into any field or drag sliders below &mdash; all 14 Plotly figures and the block diagram recalculate live.</p>
+          <p class="sub">Sweep Target Range &amp; Scan Angle directly, or expand all overwriteable RF, channel, noise &amp; DSP fields.</p>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <button id="btn-clear-overrides" class="btn" style="display:none;border-color:var(--warn);color:var(--warn)">Reset Manual Overrides</button>
           <div class="global-readouts mono" style="padding:5px 10px">
             <div><span class="lbl">&lambda; = </span><strong id="top-lambda-val">2.20 cm</strong></div>
             <div><span class="lbl">Est. R<sub>max</sub> = </span><strong id="top-rmax-val" class="c-tx">61 km</strong></div>
           </div>
+          <button id="btn-toggle-params" class="btn" aria-expanded="false">Show All Parameters (13) &#9662;</button>
         </div>
       </div>
 
-      <div class="param-grid">
-        <label class="pfield">
-          <span class="pfield-top"><span>Range R</span></span>
-          <span class="pfield-input-wrap"><input id="pf-range" type="number" step="0.5" min="0.05" max="1500" /><span class="pfield-unit mono">km</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Frequency f</span></span>
-          <span class="pfield-input-wrap"><input id="pf-freq" type="number" step="0.1" min="0.5" max="100" /><span class="pfield-unit mono">GHz</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>EIRP (Peak)</span></span>
-          <span class="pfield-input-wrap"><input id="pf-eirp" type="number" step="0.5" min="-20" max="130" /><span class="pfield-unit mono">dBW</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Rx Gain G<sub>r</sub></span></span>
-          <span class="pfield-input-wrap"><input id="pf-gr" type="number" step="0.1" min="0" max="65" /><span class="pfield-unit mono">dBi</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Target RCS &sigma;</span></span>
-          <span class="pfield-input-wrap"><input id="pf-rcs" type="number" step="0.5" min="-50" max="60" /><span class="pfield-unit mono">dBsm</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Scan Angle &theta;<sub>s</sub></span></span>
-          <span class="pfield-input-wrap"><input id="pf-scan" type="number" step="1" min="0" max="70" /><span class="pfield-unit mono">&deg;</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Scan Loss Exp &alpha;</span></span>
-          <span class="pfield-input-wrap"><input id="pf-alpha" type="number" step="0.05" min="0" max="3" /><span class="pfield-unit mono">cos<sup>&alpha;</sup></span></span>
-        </label>
-        <label class="pfield" id="pf-atmo-wrap">
-          <span class="pfield-top"><span>Atmo Loss (2-way)</span><span class="pfield-tag">manual</span></span>
-          <span class="pfield-input-wrap"><input id="pf-atmo" type="number" step="0.1" min="0" max="60" /><span class="pfield-unit mono">dB</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Pointing Offset</span></span>
-          <span class="pfield-input-wrap"><input id="pf-pt" type="number" step="0.01" min="0" max="0.8" /><span class="pfield-unit mono">BW</span></span>
-        </label>
-        <label class="pfield" id="pf-ktb-wrap">
-          <span class="pfield-top"><span>Noise Power kT<sub>0</sub>B</span><span class="pfield-tag">manual</span></span>
-          <span class="pfield-input-wrap"><input id="pf-ktb" type="number" step="0.5" min="-200" max="-60" /><span class="pfield-unit mono">dBW</span></span>
-        </label>
-        <label class="pfield" id="pf-nf-wrap">
-          <span class="pfield-top"><span>Noise Figure NF</span><span class="pfield-tag">manual</span></span>
-          <span class="pfield-input-wrap"><input id="pf-nf" type="number" step="0.1" min="0" max="30" /><span class="pfield-unit mono">dB</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>PRF f<sub>r</sub></span></span>
-          <span class="pfield-input-wrap"><input id="pf-prf" type="number" step="0.5" min="0.1" max="200" /><span class="pfield-unit mono">kHz</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Pulse Width &tau;</span></span>
-          <span class="pfield-input-wrap"><input id="pf-tau" type="number" step="0.5" min="0.1" max="200" /><span class="pfield-unit mono">&mu;s</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>Coherent Pulses N<sub>p</sub></span></span>
-          <span class="pfield-input-wrap"><input id="pf-np" type="number" step="1" min="1" max="8192" /><span class="pfield-unit mono">pls</span></span>
-        </label>
-        <label class="pfield">
-          <span class="pfield-top"><span>DSP Loss / Thresh</span></span>
-          <span class="pfield-input-wrap">
-            <input id="pf-ldsp" type="number" step="0.1" min="0" max="15" title="DSP implementation loss (dB)" />
-            <span class="pfield-unit mono">/</span>
-            <input id="pf-thresh" type="number" step="0.5" min="0" max="30" title="Detection threshold (dB)" />
-          </span>
-        </label>
+      <!-- Always-Visible Target Range & Scan Controls -->
+      <div class="controls-2">
+        <div class="pfield">
+          <div class="pfield-top">
+            <span>Target Range R</span>
+            <strong id="top-range-val" class="mono" style="color:var(--ink)">72.5 km</strong>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 96px;gap:10px;align-items:center">
+            <input id="top-range" type="range" min="-1.3" max="3.08" step="0.005" />
+            <span class="pfield-input-wrap"><input id="pf-range" type="number" step="0.5" min="0.05" max="1500" /><span class="pfield-unit mono">km</span></span>
+          </div>
+        </div>
+        <div class="pfield">
+          <div class="pfield-top">
+            <span>Array Scan Angle &theta;<sub>s</sub></span>
+            <strong id="top-scan-val" class="mono" style="color:var(--ink)">30&deg;</strong>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 84px;gap:10px;align-items:center">
+            <input id="top-scan" type="range" min="0" max="70" step="1" />
+            <span class="pfield-input-wrap"><input id="pf-scan" type="number" step="1" min="0" max="70" /><span class="pfield-unit mono">&deg;</span></span>
+          </div>
+        </div>
       </div>
 
-      <!-- Quick Coupled Sliders -->
-      <div class="global-grid" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);grid-template-columns:repeat(3,1fr)">
-        <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Range Slider R</span><strong id="top-range-val" class="mono">52.5 km</strong></span>
-          <input id="top-range" type="range" min="-1.3" max="3.08" step="0.005" />
-        </label>
-        <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Frequency Slider f</span><strong id="top-freq-val" class="mono">13.6 GHz (Ku)</strong></span>
-          <input id="top-freq" type="range" min="0" max="2" step="0.005" />
-        </label>
-        <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Scan Angle Slider &theta;<sub>s</sub></span><strong id="top-scan-val" class="mono">30&deg;</strong></span>
-          <input id="top-scan" type="range" min="0" max="70" step="1" />
-        </label>
+      <!-- Expandable Full Overwriteable Parameters (Default Hidden) -->
+      <div id="params-drawer" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+        <div class="param-grid">
+          <label class="pfield">
+            <span class="pfield-top"><span>Frequency f</span></span>
+            <span class="pfield-input-wrap"><input id="pf-freq" type="number" step="0.1" min="0.5" max="100" /><span class="pfield-unit mono">GHz</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>EIRP (Peak)</span></span>
+            <span class="pfield-input-wrap"><input id="pf-eirp" type="number" step="0.5" min="-20" max="130" /><span class="pfield-unit mono">dBW</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>Rx Gain G<sub>r</sub></span></span>
+            <span class="pfield-input-wrap"><input id="pf-gr" type="number" step="0.1" min="0" max="65" /><span class="pfield-unit mono">dBi</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>Target RCS &sigma;</span></span>
+            <span class="pfield-input-wrap"><input id="pf-rcs" type="number" step="0.5" min="-50" max="60" /><span class="pfield-unit mono">dBsm</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>Scan Loss Exp &alpha;</span></span>
+            <span class="pfield-input-wrap"><input id="pf-alpha" type="number" step="0.05" min="0" max="3" /><span class="pfield-unit mono">cos<sup>&alpha;</sup></span></span>
+          </label>
+          <label class="pfield" id="pf-atmo-wrap">
+            <span class="pfield-top"><span>Atmo Loss (2-way)</span><span class="pfield-tag">manual</span></span>
+            <span class="pfield-input-wrap"><input id="pf-atmo" type="number" step="0.1" min="0" max="60" /><span class="pfield-unit mono">dB</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>Pointing Offset</span></span>
+            <span class="pfield-input-wrap"><input id="pf-pt" type="number" step="0.01" min="0" max="0.8" /><span class="pfield-unit mono">BW</span></span>
+          </label>
+          <label class="pfield" id="pf-ktb-wrap">
+            <span class="pfield-top"><span>Noise Power kT<sub>0</sub>B</span><span class="pfield-tag">manual</span></span>
+            <span class="pfield-input-wrap"><input id="pf-ktb" type="number" step="0.5" min="-200" max="-60" /><span class="pfield-unit mono">dBW</span></span>
+          </label>
+          <label class="pfield" id="pf-nf-wrap">
+            <span class="pfield-top"><span>Noise Figure NF</span><span class="pfield-tag">manual</span></span>
+            <span class="pfield-input-wrap"><input id="pf-nf" type="number" step="0.1" min="0" max="30" /><span class="pfield-unit mono">dB</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>PRF f<sub>r</sub></span></span>
+            <span class="pfield-input-wrap"><input id="pf-prf" type="number" step="0.5" min="0.1" max="200" /><span class="pfield-unit mono">kHz</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>Pulse Width &tau;</span></span>
+            <span class="pfield-input-wrap"><input id="pf-tau" type="number" step="0.5" min="0.1" max="200" /><span class="pfield-unit mono">&mu;s</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>Coherent Pulses N<sub>p</sub></span></span>
+            <span class="pfield-input-wrap"><input id="pf-np" type="number" step="1" min="1" max="8192" /><span class="pfield-unit mono">pls</span></span>
+          </label>
+          <label class="pfield">
+            <span class="pfield-top"><span>DSP Loss / Thresh</span></span>
+            <span class="pfield-input-wrap">
+              <input id="pf-ldsp" type="number" step="0.1" min="0" max="15" title="DSP implementation loss (dB)" />
+              <span class="pfield-unit mono">/</span>
+              <input id="pf-thresh" type="number" step="0.5" min="0" max="30" title="Detection threshold (dB)" />
+            </span>
+          </label>
+          <label class="pfield" style="grid-column:span 2">
+            <span class="pfield-top"><span>Frequency Slider f</span><strong id="top-freq-val" class="mono" style="color:var(--ink)">13.6 GHz (Ku)</strong></span>
+            <input id="top-freq" type="range" min="0" max="2" step="0.005" style="margin-top:6px" />
+          </label>
+        </div>
       </div>
     </section>
 
@@ -3047,6 +3055,15 @@
         state.nfOverrideDb = null;
         syncInputsFromState();
         updateAll();
+      });
+
+      document.getElementById('btn-toggle-params').addEventListener('click', () => {
+        const drawer = document.getElementById('params-drawer');
+        const btn = document.getElementById('btn-toggle-params');
+        const isOpen = drawer.style.display !== 'none';
+        drawer.style.display = isOpen ? 'none' : 'block';
+        btn.setAttribute('aria-expanded', String(!isOpen));
+        btn.innerHTML = isOpen ? 'Show All Parameters (13) &#9662;' : 'Hide All Parameters &#9652;';
       });
 
       // ================================================================
