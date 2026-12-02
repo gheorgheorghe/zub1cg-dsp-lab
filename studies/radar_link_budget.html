@@ -636,7 +636,7 @@
       <div class="preset-list" id="preset-list">
         <button data-preset="tile6x8" class="preset-row preset-btn">
           <span class="preset-row-title"><i class="preset-radio"></i>6&times;8-Tile Space (LEO Ku)</span>
-          <span class="preset-row-desc">Hypothetical LEO spaceborne Ku-band AESA (48 tiles / 96 subarrays / 76.8k el) tracking a 737-sized plane (+10 dBsm) at 452.5 km slant range with ~1.5 dB 2-way atmo loss.</span>
+          <span class="preset-row-desc">Hypothetical LEO spaceborne Ku-band AESA (48 tiles / 96 subarrays / 76.8k el) tracking a 737-sized plane (+10 dBsm) at 452.5 km (350&ndash;1200 km sweep), 50&deg; scan, ~1.5 dB 2-way atmo loss.</span>
           <span class="preset-row-meta mono">13.6 GHz &middot; 90.6 dBW &middot; kTB -126 / 3 dB NF</span>
         </button>
         <button data-preset="tile3x2" class="preset-row preset-btn">
@@ -698,7 +698,7 @@
       <div class="param-grid">
         <label class="pfield">
           <span class="pfield-top"><span>Range R</span></span>
-          <span class="pfield-input-wrap"><input id="pf-range" type="number" step="0.5" min="0.05" max="1000" /><span class="pfield-unit mono">km</span></span>
+          <span class="pfield-input-wrap"><input id="pf-range" type="number" step="0.5" min="0.05" max="1500" /><span class="pfield-unit mono">km</span></span>
         </label>
         <label class="pfield">
           <span class="pfield-top"><span>Frequency f</span></span>
@@ -766,7 +766,7 @@
       <div class="global-grid" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);grid-template-columns:repeat(3,1fr)">
         <label class="ctrl-row">
           <span class="ctrl-lbl"><span>Range Slider R</span><strong id="top-range-val" class="mono">52.5 km</strong></span>
-          <input id="top-range" type="range" min="-1.3" max="3.0" step="0.005" />
+          <input id="top-range" type="range" min="-1.3" max="3.08" step="0.005" />
         </label>
         <label class="ctrl-row">
           <span class="ctrl-lbl"><span>Frequency Slider f</span><strong id="top-freq-val" class="mono">13.6 GHz (Ku)</strong></span>
@@ -774,7 +774,7 @@
         </label>
         <label class="ctrl-row">
           <span class="ctrl-lbl"><span>Scan Angle Slider &theta;<sub>s</sub></span><strong id="top-scan-val" class="mono">30&deg;</strong></span>
-          <input id="top-scan" type="range" min="0" max="65" step="1" />
+          <input id="top-scan" type="range" min="0" max="70" step="1" />
         </label>
       </div>
     </section>
@@ -925,7 +925,7 @@
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Scan Angle &theta;<sub>s</sub></span><strong id="val-scan" class="mono">35&deg;</strong></span>
-            <input id="in-scan" type="range" min="0" max="65" step="1" />
+            <input id="in-scan" type="range" min="0" max="70" step="1" />
           </label>
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Scan Exponent &alpha;</span><strong id="val-alpha" class="mono">1.30</strong></span>
@@ -953,7 +953,7 @@
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Target Range R</span><strong id="val-range3" class="mono">80.0 km</strong></span>
-            <input id="in-range3" type="range" min="-1.3" max="3.0" step="0.005" />
+            <input id="in-range3" type="range" min="-1.3" max="3.08" step="0.005" />
           </label>
           <div class="readout-chip mono">
             <span style="color:var(--ink-muted)">Incident Flux S<sub>i</sub>:</span>
@@ -1336,9 +1336,10 @@
         tile6x8: {
           name: '6×8-Tile Space (LEO Ku)',
           txArrKey: 'tile6x8', rxArrKey: 'tile6x8', defaultRcsKey: 'b737',
+          rangeSliderMinKm: 350, rangeSliderMaxKm: 1200,
           ptW: 8460, gt: 51.31, ltx: 0.0,
           freqGHz: 13.6, rangeKm: 452.5,
-          scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
+          scanDeg: 50, alphaTx: 1.55, alphaRx: 1.55,
           rainMmH: 2, elevDeg: 35,
           ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
@@ -1894,8 +1895,8 @@
         if (!isCardVisible('plt-3')) return;
         const c = getThemeColors();
         const rKms = [], spreads = [], fluxes = [];
-        for (let i = 0; i <= 65; i++) {
-          const rKm = Math.pow(10, -1.3 + (i / 65) * 4.3);
+        for (let i = 0; i <= 70; i++) {
+          const rKm = Math.pow(10, -1.3 + (i / 70) * 4.4);
           const rM = rKm * 1000;
           const sp = -10 * Math.log10(4 * Math.PI * rM * rM);
           rKms.push(rKm);
@@ -2163,7 +2164,7 @@
         if (!isCardVisible('plt-9')) return;
         const c = getThemeColors();
         const degs = [], l1 = [], l2 = [];
-        for (let d = 0; d <= 65; d++) {
+        for (let d = 0; d <= 70; d++) {
           const cs = Math.max(0.05, Math.cos(d * Math.PI / 180));
           degs.push(d);
           l1.push(10 * state.alphaRx * Math.log10(cs));
@@ -2395,8 +2396,15 @@
       }
 
       function syncInputsFromState() {
-        document.getElementById('top-range').value = Math.log10(state.rangeKm);
-        document.getElementById('in-range3').value = Math.log10(state.rangeKm);
+        const useSpaceSweep = activePreset === 'tile6x8' || state.txArrKey === 'tile6x8';
+        const rMinLog = useSpaceSweep ? Math.log10(350) : -1.3;
+        const rMaxLog = Math.log10(1200);
+        ['top-range', 'in-range3'].forEach(id => {
+          const el = document.getElementById(id);
+          el.min = rMinLog.toFixed(4);
+          el.max = rMaxLog.toFixed(4);
+          el.value = Math.max(rMinLog, Math.min(rMaxLog, Math.log10(state.rangeKm)));
+        });
         document.getElementById('top-freq').value = Math.log10(state.freqGHz);
         document.getElementById('in-freq4').value = Math.log10(state.freqGHz);
         document.getElementById('top-scan').value = state.scanDeg;
@@ -2700,7 +2708,7 @@
         const k = Math.max(1, Math.round(state.rangeKm / e.rUnambKm));
         const targetTmod = Math.max(0.2, e.blank - 0.5 * e.effTau);
         const targetTdUs = k * e.Tr + targetTmod;
-        state.rangeKm = Math.max(0.05, Math.min(1000, (targetTdUs * 1e-6 * C) / 2000));
+        state.rangeKm = Math.max(0.05, Math.min(1200, (targetTdUs * 1e-6 * C) / 2000));
         syncInputsFromState();
         updateAll();
       });
