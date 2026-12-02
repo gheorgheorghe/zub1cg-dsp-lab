@@ -107,7 +107,159 @@
     color: #FFFFFF;
     border-color: var(--accent);
   }
-  [data-theme="dark"] .btn.active { color: #0E131B; }
+  .btn.rcs-active {
+    background: var(--purple);
+    color: #FFFFFF;
+    border-color: var(--purple);
+  }
+  [data-theme="dark"] .btn.active,
+  [data-theme="dark"] .btn.rcs-active { color: #0E131B; }
+  .rcs-global-row {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .rcs-global-lbl {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--purple);
+    white-space: nowrap;
+  }
+
+  /* Presets List near top */
+  .preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .preset-row {
+    display: grid;
+    grid-template-columns: 185px 1fr auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+  }
+  .preset-row:hover { border-color: var(--accent); background: var(--surface-alt); }
+  .preset-row.active {
+    border-color: var(--accent);
+    background: rgba(30, 77, 140, 0.07);
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+  [data-theme="dark"] .preset-row.active { background: rgba(95, 164, 248, 0.12); }
+  .preset-row-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .preset-radio {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--border-strong);
+    flex-shrink: 0;
+  }
+  .preset-row.active .preset-radio {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .preset-row-desc {
+    font-size: 12.2px;
+    color: var(--ink-secondary);
+    line-height: 1.38;
+  }
+  .preset-row-meta {
+    font-size: 11px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    text-align: right;
+  }
+  @media (max-width: 820px) {
+    .preset-row { grid-template-columns: 1fr; gap: 4px; }
+    .preset-row-meta { text-align: left; white-space: normal; }
+  }
+
+  /* Overwriteable Parameter Fields Grid */
+  .param-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+  }
+  @media (max-width: 1080px) { .param-grid { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 640px)  { .param-grid { grid-template-columns: repeat(2, 1fr); } }
+  .pfield {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 7px 9px;
+  }
+  .pfield.is-override {
+    border-color: var(--warn);
+    background: rgba(180, 83, 9, 0.07);
+  }
+  .pfield-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--ink-muted);
+    font-weight: 600;
+  }
+  .pfield-tag {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(180, 83, 9, 0.16);
+    color: var(--warn);
+    font-weight: 700;
+    display: none;
+  }
+  .pfield.is-override .pfield-tag { display: inline-block; }
+  .pfield-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .pfield input[type="number"] {
+    width: 100%;
+    min-width: 0;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 4px 6px;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    font-weight: 700;
+    outline: none;
+  }
+  .pfield input[type="number"]:focus { border-color: var(--accent); }
+  .pfield-unit {
+    font-size: 11px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
   .kpi-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .kpi-item { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
   .kpi-item .lbl { font-size: 11px; color: var(--ink-muted); }
@@ -434,19 +586,12 @@
 </head>
 <body>
 
-  <!-- Sticky Navigation, Presets & Live KPI Strip -->
+  <!-- Sticky Navigation & Live KPI Strip -->
   <div class="sticky-bar">
     <div class="sticky-inner">
       <div class="nav-left">
         <a class="back" href="index.html">&larr; All Studies</a>
-        <div class="preset-bar" id="preset-bar">
-          <button data-preset="tile6x8" class="btn preset-btn">6&times;8-Tile Space (LEO)</button>
-          <button data-preset="tile3x2" class="btn preset-btn">3&times;2-Tile Ground</button>
-          <button data-preset="tile2x2" class="btn preset-btn">2&times;2-Tile Ground</button>
-          <button data-preset="xband" class="btn preset-btn">X-Band AESA</button>
-          <button data-preset="sband" class="btn preset-btn">S-Band Surv.</button>
-          <button data-preset="wband" class="btn preset-btn">77 GHz Auto</button>
-        </div>
+        <span id="sticky-preset-name" class="mono" style="font-size:12px;font-weight:700;color:var(--ink-secondary);padding:3px 9px;border-radius:999px;background:var(--surface-alt);border:1px solid var(--border)">2&times;2-Tile Ground (Ku)</span>
       </div>
 
       <div class="kpi-strip">
@@ -480,31 +625,157 @@
       </p>
     </header>
 
-    <!-- Global Coupled Controls -->
+    <!-- LINK PRESETS LIST -->
     <section class="panel">
-      <div class="global-grid">
+      <div class="panel-head" style="margin-bottom:10px">
+        <div>
+          <h2>Radar Link Presets</h2>
+          <p class="sub">Select a baseline scenario below &mdash; switching presets snaps Target RCS to that link's paired target and resets manual overrides.</p>
+        </div>
+      </div>
+      <div class="preset-list" id="preset-list">
+        <button data-preset="tile6x8" class="preset-row preset-btn">
+          <span class="preset-row-title"><i class="preset-radio"></i>6&times;8-Tile Space (LEO Ku)</span>
+          <span class="preset-row-desc">Hypothetical LEO spaceborne Ku-band AESA (48 tiles / 96 subarrays / 76.8k el) tracking a 737-sized plane (+10 dBsm) at 452.5 km slant range with ~1.5 dB 2-way atmo loss.</span>
+          <span class="preset-row-meta mono">13.6 GHz &middot; 90.6 dBW &middot; kTB -126 / 3 dB NF</span>
+        </button>
+        <button data-preset="tile3x2" class="preset-row preset-btn">
+          <span class="preset-row-title"><i class="preset-radio"></i>3&times;2-Tile Ground (Ku)</span>
+          <span class="preset-row-desc">Hypothetical medium ground Ku-band AESA (6 tiles / 12 subarrays / 9.6k el; +5.3 dB over 2&times;2) tracking a &minus;10 dBsm low-RCS target at 67.5 km.</span>
+          <span class="preset-row-meta mono">13.6 GHz &middot; 72.5 dBW &middot; kTB -126 / 3 dB NF</span>
+        </button>
+        <button data-preset="tile2x2" class="preset-row preset-btn">
+          <span class="preset-row-title"><i class="preset-radio"></i>2&times;2-Tile Ground (Ku)</span>
+          <span class="preset-row-desc">Hypothetical compact 80&times;80 ground Ku-band AESA (4 tiles / 8 subarrays / 6.4k el) for ~50&ndash;100 km tactical links against a &minus;10 dBsm target at 52.5 km.</span>
+          <span class="preset-row-meta mono">13.6 GHz &middot; 69.0 dBW &middot; kTB -126 / 3 dB NF</span>
+        </button>
+        <button data-preset="xband" class="preset-row preset-btn">
+          <span class="preset-row-title"><i class="preset-radio"></i>X-Band AESA Fighter</span>
+          <span class="preset-row-desc">Airborne X-band fire-control phased array (10 kW, 34 dBi, 10 MHz BW) tracking a +7 dBsm fighter target at 80 km.</span>
+          <span class="preset-row-meta mono">10.0 GHz &middot; 72.5 dBW &middot; 10 MHz / 3.6 dB NF</span>
+        </button>
+        <button data-preset="sband" class="preset-row preset-btn">
+          <span class="preset-row-title"><i class="preset-radio"></i>S-Band Air Surveillance</span>
+          <span class="preset-row-desc">Long-range low-attenuation S-band airport/airspace surveillance radar (150 kW, 0.7 kHz PRF) tracking a +10 dBsm airliner at 180 km.</span>
+          <span class="preset-row-meta mono">3.0 GHz &middot; 83.3 dBW &middot; 2 MHz / 2.8 dB NF</span>
+        </button>
+        <button data-preset="wband" class="preset-row preset-btn">
+          <span class="preset-row-title"><i class="preset-radio"></i>77 GHz Automotive Radar</span>
+          <span class="preset-row-desc">Short-range W-band automotive radar (20 mW, 200 MHz BW, 0.75 m range resolution) detecting a +10 dBsm vehicle at 180 m in 10 mm/h rain.</span>
+          <span class="preset-row-meta mono">77.0 GHz &middot; 0.0 dBW &middot; 200 MHz / 8.0 dB NF</span>
+        </button>
+      </div>
+
+      <div class="rcs-global-row">
+        <span class="rcs-global-lbl">Target RCS Preset <span style="font-weight:500;text-transform:none;color:var(--ink-muted)">(independent &middot; snaps on link switch)</span></span>
+        <div class="preset-bar" id="top-rcs-presets">
+          <button data-rcskey="stealth" class="btn rcs-btn">Stealth (-30)</button>
+          <button data-rcskey="quaddrone" class="btn rcs-btn">Quad Drone (-17)</button>
+          <button data-rcskey="smalluav" class="btn rcs-btn">Small UAV (-10)</button>
+          <button data-rcskey="fighter" class="btn rcs-btn">Fighter (+7)</button>
+          <button data-rcskey="b737" class="btn rcs-btn">737 / Airliner (+10)</button>
+          <button data-rcskey="ship" class="btn rcs-btn">Ship (+30)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- OVERWRITEABLE LINK BUDGET PARAMETERS -->
+    <section class="panel">
+      <div class="panel-head" style="margin-bottom:10px">
+        <div>
+          <h2>Link Budget Parameters (Overwriteable)</h2>
+          <p class="sub">Type directly into any field or drag sliders below &mdash; all 14 Plotly figures and the block diagram recalculate live.</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <button id="btn-clear-overrides" class="btn" style="display:none;border-color:var(--warn);color:var(--warn)">Reset Manual Overrides</button>
+          <div class="global-readouts mono" style="padding:5px 10px">
+            <div><span class="lbl">&lambda; = </span><strong id="top-lambda-val">2.20 cm</strong></div>
+            <div><span class="lbl">Est. R<sub>max</sub> = </span><strong id="top-rmax-val" class="c-tx">61 km</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="param-grid">
+        <label class="pfield">
+          <span class="pfield-top"><span>Range R</span></span>
+          <span class="pfield-input-wrap"><input id="pf-range" type="number" step="0.5" min="0.05" max="1000" /><span class="pfield-unit mono">km</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Frequency f</span></span>
+          <span class="pfield-input-wrap"><input id="pf-freq" type="number" step="0.1" min="0.5" max="100" /><span class="pfield-unit mono">GHz</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>EIRP (Peak)</span></span>
+          <span class="pfield-input-wrap"><input id="pf-eirp" type="number" step="0.5" min="-20" max="130" /><span class="pfield-unit mono">dBW</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Rx Gain G<sub>r</sub></span></span>
+          <span class="pfield-input-wrap"><input id="pf-gr" type="number" step="0.1" min="0" max="65" /><span class="pfield-unit mono">dBi</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Target RCS &sigma;</span></span>
+          <span class="pfield-input-wrap"><input id="pf-rcs" type="number" step="0.5" min="-50" max="60" /><span class="pfield-unit mono">dBsm</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Scan Angle &theta;<sub>s</sub></span></span>
+          <span class="pfield-input-wrap"><input id="pf-scan" type="number" step="1" min="0" max="70" /><span class="pfield-unit mono">&deg;</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Scan Loss Exp &alpha;</span></span>
+          <span class="pfield-input-wrap"><input id="pf-alpha" type="number" step="0.05" min="0" max="3" /><span class="pfield-unit mono">cos<sup>&alpha;</sup></span></span>
+        </label>
+        <label class="pfield" id="pf-atmo-wrap">
+          <span class="pfield-top"><span>Atmo Loss (2-way)</span><span class="pfield-tag">manual</span></span>
+          <span class="pfield-input-wrap"><input id="pf-atmo" type="number" step="0.1" min="0" max="60" /><span class="pfield-unit mono">dB</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Pointing Offset</span></span>
+          <span class="pfield-input-wrap"><input id="pf-pt" type="number" step="0.01" min="0" max="0.8" /><span class="pfield-unit mono">BW</span></span>
+        </label>
+        <label class="pfield" id="pf-ktb-wrap">
+          <span class="pfield-top"><span>Noise Power kT<sub>0</sub>B</span><span class="pfield-tag">manual</span></span>
+          <span class="pfield-input-wrap"><input id="pf-ktb" type="number" step="0.5" min="-200" max="-60" /><span class="pfield-unit mono">dBW</span></span>
+        </label>
+        <label class="pfield" id="pf-nf-wrap">
+          <span class="pfield-top"><span>Noise Figure NF</span><span class="pfield-tag">manual</span></span>
+          <span class="pfield-input-wrap"><input id="pf-nf" type="number" step="0.1" min="0" max="30" /><span class="pfield-unit mono">dB</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>PRF f<sub>r</sub></span></span>
+          <span class="pfield-input-wrap"><input id="pf-prf" type="number" step="0.5" min="0.1" max="200" /><span class="pfield-unit mono">kHz</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Pulse Width &tau;</span></span>
+          <span class="pfield-input-wrap"><input id="pf-tau" type="number" step="0.5" min="0.1" max="200" /><span class="pfield-unit mono">&mu;s</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>Coherent Pulses N<sub>p</sub></span></span>
+          <span class="pfield-input-wrap"><input id="pf-np" type="number" step="1" min="1" max="8192" /><span class="pfield-unit mono">pls</span></span>
+        </label>
+        <label class="pfield">
+          <span class="pfield-top"><span>DSP Loss / Thresh</span></span>
+          <span class="pfield-input-wrap">
+            <input id="pf-ldsp" type="number" step="0.1" min="0" max="15" title="DSP implementation loss (dB)" />
+            <span class="pfield-unit mono">/</span>
+            <input id="pf-thresh" type="number" step="0.5" min="0" max="30" title="Detection threshold (dB)" />
+          </span>
+        </label>
+      </div>
+
+      <!-- Quick Coupled Sliders -->
+      <div class="global-grid" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);grid-template-columns:repeat(3,1fr)">
         <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Target Range R</span><strong id="top-range-val" class="mono">80.0 km</strong></span>
+          <span class="ctrl-lbl"><span>Range Slider R</span><strong id="top-range-val" class="mono">52.5 km</strong></span>
           <input id="top-range" type="range" min="-1.3" max="3.0" step="0.005" />
         </label>
         <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Carrier Frequency f</span><strong id="top-freq-val" class="mono">10.0 GHz (X)</strong></span>
+          <span class="ctrl-lbl"><span>Frequency Slider f</span><strong id="top-freq-val" class="mono">13.6 GHz (Ku)</strong></span>
           <input id="top-freq" type="range" min="0" max="2" step="0.005" />
         </label>
         <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Array Scan Angle &theta;<sub>s</sub></span><strong id="top-scan-val" class="mono">35&deg;</strong></span>
+          <span class="ctrl-lbl"><span>Scan Angle Slider &theta;<sub>s</sub></span><strong id="top-scan-val" class="mono">30&deg;</strong></span>
           <input id="top-scan" type="range" min="0" max="65" step="1" />
         </label>
-        <div class="global-readouts mono">
-          <div>
-            <div class="lbl">Wavelength &lambda;</div>
-            <div id="top-lambda-val" class="val">3.00 cm</div>
-          </div>
-          <div style="text-align:right">
-            <div class="lbl">Est. Max Range R<sub>max</sub></div>
-            <div id="top-rmax-val" class="val c-tx">109 km</div>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -797,12 +1068,12 @@
         </div>
         <div class="plot-frame"><div id="plt-7" class="plt"></div></div>
         <div class="rcs-presets">
-          <button data-rcs="-30" data-shape="stealth" class="btn rcs-btn">Stealth (-30)</button>
-          <button data-rcs="-17" data-shape="drone" class="btn rcs-btn">Quad Drone (-17)</button>
-          <button data-rcs="-10" data-shape="drone" class="btn rcs-btn">Small UAV (-10)</button>
-          <button data-rcs="7" data-shape="fighter" class="btn rcs-btn">Fighter (+7)</button>
-          <button data-rcs="10" data-shape="airliner" class="btn rcs-btn">737 / Airliner (+10)</button>
-          <button data-rcs="30" data-shape="ship" class="btn rcs-btn">Ship (+30)</button>
+          <button data-rcskey="stealth" class="btn rcs-btn">Stealth (-30)</button>
+          <button data-rcskey="quaddrone" class="btn rcs-btn">Quad Drone (-17)</button>
+          <button data-rcskey="smalluav" class="btn rcs-btn">Small UAV (-10)</button>
+          <button data-rcskey="fighter" class="btn rcs-btn">Fighter (+7)</button>
+          <button data-rcskey="b737" class="btn rcs-btn">737 / Airliner (+10)</button>
+          <button data-rcskey="ship" class="btn rcs-btn">Ship (+30)</button>
         </div>
         <div class="controls-2">
           <label class="ctrl-row">
@@ -1052,10 +1323,19 @@
         }
       };
 
+      const RCS_PRESETS = {
+        stealth:   { label: 'Stealth (-30)',        rcsDbsm: -30.0, rcsShape: 'stealth' },
+        quaddrone: { label: 'Quad Drone (-17)',     rcsDbsm: -17.0, rcsShape: 'drone' },
+        smalluav:  { label: 'Small UAV (-10)',      rcsDbsm: -10.0, rcsShape: 'drone' },
+        fighter:   { label: 'Fighter (+7)',         rcsDbsm: 7.0,   rcsShape: 'fighter' },
+        b737:      { label: '737 / Airliner (+10)', rcsDbsm: 10.0,  rcsShape: 'airliner' },
+        ship:      { label: 'Ship (+30)',           rcsDbsm: 30.0,  rcsShape: 'ship' }
+      };
+
       const PRESETS = {
         tile6x8: {
           name: '6×8-Tile Space (LEO Ku)',
-          txArrKey: 'tile6x8', rxArrKey: 'tile6x8',
+          txArrKey: 'tile6x8', rxArrKey: 'tile6x8', defaultRcsKey: 'b737',
           ptW: 8460, gt: 51.31, ltx: 0.0,
           freqGHz: 13.6, rangeKm: 452.5,
           scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
@@ -1064,13 +1344,14 @@
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
           rcsDbsm: 10.0, rcsShape: 'airliner', aspectDeg: 0,
           gr: 51.31, coupleGr: true,
-          bwMHz: 60.0, tempK: 290,
-          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
-          npPow: 10, ldsp: 2.5, threshDb: 13.0
+          bwMHz: 62.74, tempK: 290,
+          lfe: 1.0, flna: 1.93, glna: 25, fback: 10.0,
+          npPow: 10, npExact: null, ldsp: 2.5, threshDb: 13.0,
+          atmoOverrideDb: null, ktbOverrideDbw: null, nfOverrideDb: null
         },
         tile3x2: {
           name: '3×2-Tile Ground (Ku)',
-          txArrKey: 'tile3x2', rxArrKey: 'tile3x2',
+          txArrKey: 'tile3x2', rxArrKey: 'tile3x2', defaultRcsKey: 'smalluav',
           ptW: 1057.5, gt: 42.28, ltx: 0.0,
           freqGHz: 13.6, rangeKm: 67.5,
           scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
@@ -1079,13 +1360,14 @@
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
           rcsDbsm: -10.0, rcsShape: 'drone', aspectDeg: 0,
           gr: 42.28, coupleGr: true,
-          bwMHz: 60.0, tempK: 290,
-          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
-          npPow: 10, ldsp: 2.5, threshDb: 13.0
+          bwMHz: 62.74, tempK: 290,
+          lfe: 1.0, flna: 1.93, glna: 25, fback: 10.0,
+          npPow: 10, npExact: null, ldsp: 2.5, threshDb: 13.0,
+          atmoOverrideDb: null, ktbOverrideDbw: null, nfOverrideDb: null
         },
         tile2x2: {
           name: '2×2-Tile Ground (Ku)',
-          txArrKey: 'tile2x2', rxArrKey: 'tile2x2',
+          txArrKey: 'tile2x2', rxArrKey: 'tile2x2', defaultRcsKey: 'smalluav',
           ptW: 705, gt: 40.52, ltx: 0.0,
           freqGHz: 13.6, rangeKm: 52.5,
           scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
@@ -1094,13 +1376,14 @@
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
           rcsDbsm: -10.0, rcsShape: 'drone', aspectDeg: 0,
           gr: 40.52, coupleGr: true,
-          bwMHz: 60.0, tempK: 290,
-          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
-          npPow: 10, ldsp: 2.5, threshDb: 13.0
+          bwMHz: 62.74, tempK: 290,
+          lfe: 1.0, flna: 1.93, glna: 25, fback: 10.0,
+          npPow: 10, npExact: null, ldsp: 2.5, threshDb: 13.0,
+          atmoOverrideDb: null, ktbOverrideDbw: null, nfOverrideDb: null
         },
         xband: {
-          name: 'X-Band AESA',
-          txArrKey: null, rxArrKey: null,
+          name: 'X-Band AESA Fighter',
+          txArrKey: null, rxArrKey: null, defaultRcsKey: 'fighter',
           ptW: 10000, gt: 34.0, ltx: 1.5,
           freqGHz: 10.0, rangeKm: 80.0,
           scanDeg: 35, alphaTx: 1.30, alphaRx: 1.30,
@@ -1111,11 +1394,12 @@
           gr: 34.0, coupleGr: true,
           bwMHz: 10.0, tempK: 290,
           lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
-          npPow: 7, ldsp: 2.5, threshDb: 13.0
+          npPow: 7, npExact: null, ldsp: 2.5, threshDb: 13.0,
+          atmoOverrideDb: null, ktbOverrideDbw: null, nfOverrideDb: null
         },
         sband: {
-          name: 'S-Band Surveillance',
-          txArrKey: null, rxArrKey: null,
+          name: 'S-Band Air Surveillance',
+          txArrKey: null, rxArrKey: null, defaultRcsKey: 'b737',
           ptW: 150000, gt: 33.0, ltx: 1.5,
           freqGHz: 3.0, rangeKm: 180.0,
           scanDeg: 15, alphaTx: 1.25, alphaRx: 1.25,
@@ -1126,11 +1410,12 @@
           gr: 33.0, coupleGr: true,
           bwMHz: 2.0, tempK: 290,
           lfe: 1.2, flna: 1.5, glna: 26, fback: 9.0,
-          npPow: 4, ldsp: 2.2, threshDb: 13.0
+          npPow: 4, npExact: null, ldsp: 2.2, threshDb: 13.0,
+          atmoOverrideDb: null, ktbOverrideDbw: null, nfOverrideDb: null
         },
         wband: {
-          name: '77 GHz Auto',
-          txArrKey: null, rxArrKey: null,
+          name: '77 GHz Automotive Radar',
+          txArrKey: null, rxArrKey: null, defaultRcsKey: null,
           ptW: 0.02, gt: 18.0, ltx: 1.0,
           freqGHz: 77.0, rangeKm: 0.18,
           scanDeg: 20, alphaTx: 1.35, alphaRx: 1.35,
@@ -1141,12 +1426,14 @@
           gr: 18.0, coupleGr: true,
           bwMHz: 200.0, tempK: 290,
           lfe: 2.0, flna: 6.0, glna: 18, fback: 12.0,
-          npPow: 7, ldsp: 2.0, threshDb: 13.0
+          npPow: 7, npExact: null, ldsp: 2.0, threshDb: 13.0,
+          atmoOverrideDb: null, ktbOverrideDbw: null, nfOverrideDb: null
         }
       };
 
       let state = { ...PRESETS.tile2x2 };
       let activePreset = 'tile2x2';
+      let activeRcsPreset = PRESETS.tile2x2.defaultRcsKey;
       let activeBlockId = 1;
       let lastBudget = null;
 
@@ -1251,8 +1538,9 @@
         const att = specificAtmoAtten(s.freqGHz, s.rainMmH);
         const rEffGas = effectiveAtmoPathKm(Rkm, s.elevDeg, 6.0);
         const rEffRain = effectiveAtmoPathKm(Rkm, s.elevDeg, 3.5);
-        const lAtm1Way = (att.dry + att.wet) * rEffGas + att.rain * rEffRain;
-        const lAtm2Way = 2 * lAtm1Way;
+        const lAtm1WayItu = (att.dry + att.wet) * rEffGas + att.rain * rEffRain;
+        const lAtm2Way = (s.atmoOverrideDb !== null && s.atmoOverrideDb !== undefined) ? s.atmoOverrideDb : (2 * lAtm1WayItu);
+        const lAtm1Way = lAtm2Way / 2;
 
         const lPtTx = 12 * s.ptTxBw * s.ptTxBw;
 
@@ -1278,21 +1566,23 @@
           + rcsEffDbsm + rxPathAndAeDb - lScanRx - lPtRx;
 
         const bwHz = s.bwMHz * 1e6;
-        const nThDbw = 10 * Math.log10(K_B * s.tempK * bwHz);
+        const nThDbwCalc = 10 * Math.log10(K_B * s.tempK * bwHz);
+        const nThDbw = (s.ktbOverrideDbw !== null && s.ktbOverrideDbw !== undefined) ? s.ktbOverrideDbw : nThDbwCalc;
 
         const lfeLin = Math.pow(10, s.lfe / 10);
         const flnaLin = Math.pow(10, s.flna / 10);
         const glnaLin = Math.pow(10, s.glna / 10);
         const fbackLin = Math.pow(10, s.fback / 10);
         const fSysLin = lfeLin * (flnaLin + (fbackLin - 1) / glnaLin);
-        const nfSysDb = 10 * Math.log10(fSysLin);
+        const nfSysDbCalc = 10 * Math.log10(fSysLin);
+        const nfSysDb = (s.nfOverrideDb !== null && s.nfOverrideDb !== undefined) ? s.nfOverrideDb : nfSysDbCalc;
 
         const noiseTotalDbw = nThDbw + nfSysDb;
         const snrPreDb = prDbw - noiseTotalDbw;
 
         const bt = Math.max(1, bwHz * (ecl.effTau * 1e-6));
         const gPcDb = 10 * Math.log10(bt);
-        const np = Math.pow(2, s.npPow);
+        const np = (s.npExact !== null && s.npExact !== undefined) ? Math.max(1, s.npExact) : Math.pow(2, s.npPow);
         const gCohDb = 10 * Math.log10(np);
         const gDspNetDb = gPcDb + gCohDb - s.ldsp;
 
@@ -2261,6 +2551,42 @@
         document.querySelectorAll('.preset-btn').forEach(btn => {
           btn.classList.toggle('active', btn.dataset.preset === activePreset);
         });
+        document.querySelectorAll('.rcs-btn').forEach(btn => {
+          btn.classList.toggle('rcs-active', btn.dataset.rcskey === activeRcsPreset);
+        });
+        document.getElementById('sticky-preset-name').textContent =
+          activePreset ? PRESETS[activePreset].name : 'Custom Link';
+
+        // Sync overwriteable parameter input boxes (without disrupting active typing)
+        const setNum = (id, val, dec) => {
+          const el = document.getElementById(id);
+          if (!el || document.activeElement === el) return;
+          el.value = dec === 0 ? Math.round(val) : Number(val.toFixed(dec));
+        };
+        setNum('pf-range', state.rangeKm, state.rangeKm < 1 ? 3 : 1);
+        setNum('pf-freq', state.freqGHz, 1);
+        setNum('pf-eirp', b.eirpDbw, 2);
+        setNum('pf-gr', b.grEff, 2);
+        setNum('pf-rcs', state.rcsDbsm, 1);
+        setNum('pf-scan', state.scanDeg, 0);
+        setNum('pf-alpha', state.alphaTx, 2);
+        setNum('pf-atmo', b.lAtm2Way, 2);
+        setNum('pf-pt', state.ptTxBw, 2);
+        setNum('pf-ktb', b.nThDbw, 1);
+        setNum('pf-nf', b.nfSysDb, 2);
+        setNum('pf-prf', state.prfKHz, 1);
+        setNum('pf-tau', state.tauUs, 1);
+        setNum('pf-np', b.np, 0);
+        setNum('pf-ldsp', state.ldsp, 1);
+        setNum('pf-thresh', state.threshDb, 1);
+
+        const hasAtmoOv = state.atmoOverrideDb !== null;
+        const hasKtbOv = state.ktbOverrideDbw !== null;
+        const hasNfOv = state.nfOverrideDb !== null;
+        document.getElementById('pf-atmo-wrap').classList.toggle('is-override', hasAtmoOv);
+        document.getElementById('pf-ktb-wrap').classList.toggle('is-override', hasKtbOv);
+        document.getElementById('pf-nf-wrap').classList.toggle('is-override', hasNfOv);
+        document.getElementById('btn-clear-overrides').style.display = (hasAtmoOv || hasKtbOv || hasNfOv) ? 'inline-block' : 'none';
 
         renderBlockDiagram(b);
         renderLedger(b);
@@ -2299,10 +2625,22 @@
         btn.addEventListener('click', () => setFilter(btn.dataset.filter));
       });
 
+      function applyRcsPreset(key) {
+        activeRcsPreset = key;
+        const r = key ? RCS_PRESETS[key] : null;
+        if (r) {
+          state.rcsDbsm = r.rcsDbsm;
+          state.rcsShape = r.rcsShape;
+          state.aspectDeg = 0;
+        }
+      }
+
       document.querySelectorAll('.preset-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           activePreset = btn.dataset.preset;
           state = { ...PRESETS[activePreset] };
+          // Snap Target RCS preset to the new link preset's paired target
+          applyRcsPreset(PRESETS[activePreset].defaultRcsKey);
           syncInputsFromState();
           updateAll();
         });
@@ -2310,9 +2648,8 @@
 
       document.querySelectorAll('.rcs-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          activePreset = null;
-          state.rcsDbsm = parseFloat(btn.dataset.rcs);
-          state.rcsShape = btn.dataset.shape;
+          // Independent RCS switch: keeps the active Link Preset selected
+          applyRcsPreset(btn.dataset.rcskey);
           syncInputsFromState();
           updateAll();
         });
@@ -2403,8 +2740,8 @@
 
       bind('top-range', el => { state.rangeKm = Math.pow(10, parseFloat(el.value)); });
       bind('in-range3', el => { state.rangeKm = Math.pow(10, parseFloat(el.value)); });
-      bind('top-freq', el => { state.freqGHz = Math.pow(10, parseFloat(el.value)); });
-      bind('in-freq4', el => { state.freqGHz = Math.pow(10, parseFloat(el.value)); });
+      bind('top-freq', el => { state.atmoOverrideDb = null; state.freqGHz = Math.pow(10, parseFloat(el.value)); });
+      bind('in-freq4', el => { state.atmoOverrideDb = null; state.freqGHz = Math.pow(10, parseFloat(el.value)); });
       bind('top-scan', el => { state.scanDeg = parseInt(el.value, 10); });
       bind('in-scan', el => { state.scanDeg = parseInt(el.value, 10); });
 
@@ -2412,26 +2749,96 @@
       bind('in-gt', el => { state.txArrKey = null; state.gt = parseFloat(el.value); });
       bind('in-ltx', el => { state.txArrKey = null; state.ltx = parseFloat(el.value); });
       bind('in-alpha', el => { state.alphaTx = parseFloat(el.value); });
-      bind('in-rain', el => { state.rainMmH = parseInt(el.value, 10); });
-      bind('in-elev', el => { state.elevDeg = parseInt(el.value, 10); });
+      bind('in-rain', el => { state.atmoOverrideDb = null; state.rainMmH = parseInt(el.value, 10); });
+      bind('in-elev', el => { state.atmoOverrideDb = null; state.elevDeg = parseInt(el.value, 10); });
       bind('in-pt-tx', el => { state.ptTxBw = parseFloat(el.value); });
       bind('in-prf', el => { state.prfKHz = parseFloat(el.value); });
       bind('in-tau', el => { state.tauUs = parseFloat(el.value); });
-      bind('in-rcs', el => { state.rcsDbsm = parseFloat(el.value); });
-      bind('in-aspect', el => { state.aspectDeg = parseInt(el.value, 10); });
+      document.getElementById('in-rcs').addEventListener('input', (ev) => {
+        activeRcsPreset = null;
+        state.rcsDbsm = parseFloat(ev.target.value);
+        syncInputsFromState();
+        updateAll();
+      });
+      document.getElementById('in-aspect').addEventListener('input', (ev) => {
+        state.aspectDeg = parseInt(ev.target.value, 10);
+        syncInputsFromState();
+        updateAll();
+      });
       bind('in-gr', el => { state.rxArrKey = null; state.gr = parseFloat(el.value); });
       bind('in-couple-gr', el => { state.coupleGr = el.checked; if (el.checked) { state.gr = state.gt; state.rxArrKey = state.txArrKey; } });
       bind('in-alpha-rx', el => { state.alphaRx = parseFloat(el.value); });
       bind('in-pt-rx', el => { state.ptRxBw = parseFloat(el.value); });
       bind('in-couple-pt', el => { state.couplePt = el.checked; if (el.checked) state.ptRxBw = state.ptTxBw; });
-      bind('in-bw', el => { state.bwMHz = Math.pow(10, parseFloat(el.value)); });
-      bind('in-temp', el => { state.tempK = parseInt(el.value, 10); });
-      bind('in-lfe', el => { state.lfe = parseFloat(el.value); });
-      bind('in-flna', el => { state.flna = parseFloat(el.value); });
-      bind('in-glna', el => { state.glna = parseInt(el.value, 10); });
-      bind('in-np', el => { state.npPow = parseInt(el.value, 10); });
+      bind('in-bw', el => { state.ktbOverrideDbw = null; state.bwMHz = Math.pow(10, parseFloat(el.value)); });
+      bind('in-temp', el => { state.ktbOverrideDbw = null; state.tempK = parseInt(el.value, 10); });
+      bind('in-lfe', el => { state.nfOverrideDb = null; state.lfe = parseFloat(el.value); });
+      bind('in-flna', el => { state.nfOverrideDb = null; state.flna = parseFloat(el.value); });
+      bind('in-glna', el => { state.nfOverrideDb = null; state.glna = parseInt(el.value, 10); });
+      bind('in-np', el => { state.npExact = null; state.npPow = parseInt(el.value, 10); });
       bind('in-ldsp', el => { state.ldsp = parseFloat(el.value); });
       bind('in-thresh', el => { state.threshDb = parseFloat(el.value); });
+
+      // Overwriteable numeric parameter field bindings
+      const bindField = (id, fn, keepPreset = false) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const handler = () => {
+          const v = parseFloat(el.value);
+          if (!Number.isFinite(v)) return;
+          if (!keepPreset) activePreset = null;
+          fn(v);
+          syncInputsFromState();
+          updateAll();
+        };
+        el.addEventListener('input', handler);
+        el.addEventListener('change', handler);
+      };
+
+      bindField('pf-range', v => { state.rangeKm = Math.max(0.01, Math.min(2000, v)); });
+      bindField('pf-freq', v => { state.atmoOverrideDb = null; state.freqGHz = Math.max(0.3, Math.min(120, v)); });
+      bindField('pf-eirp', v => {
+        state.txArrKey = null;
+        const ptDbw = v - state.gt + state.ltx;
+        state.ptW = Math.max(1e-6, Math.pow(10, ptDbw / 10));
+      });
+      bindField('pf-gr', v => {
+        state.rxArrKey = null;
+        state.gr = v;
+        if (Math.abs(v - state.gt) > 0.02) state.coupleGr = false;
+      });
+      bindField('pf-rcs', v => { activeRcsPreset = null; state.rcsDbsm = v; }, true);
+      bindField('pf-scan', v => { state.scanDeg = Math.max(0, Math.min(80, v)); });
+      bindField('pf-alpha', v => {
+        const a = Math.max(0, Math.min(3, v));
+        state.alphaTx = a;
+        state.alphaRx = a;
+      });
+      bindField('pf-atmo', v => { state.atmoOverrideDb = Math.max(0, v); });
+      bindField('pf-pt', v => {
+        const p = Math.max(0, Math.min(1, v));
+        state.ptTxBw = p;
+        if (state.couplePt) state.ptRxBw = p;
+      });
+      bindField('pf-ktb', v => { state.ktbOverrideDbw = v; });
+      bindField('pf-nf', v => { state.nfOverrideDb = Math.max(0, v); });
+      bindField('pf-prf', v => { state.prfKHz = Math.max(0.05, Math.min(500, v)); });
+      bindField('pf-tau', v => { state.tauUs = Math.max(0.05, Math.min(500, v)); });
+      bindField('pf-np', v => {
+        const n = Math.max(1, Math.round(v));
+        state.npExact = n;
+        state.npPow = Math.max(0, Math.min(10, Math.round(Math.log2(n))));
+      });
+      bindField('pf-ldsp', v => { state.ldsp = Math.max(0, v); });
+      bindField('pf-thresh', v => { state.threshDb = v; });
+
+      document.getElementById('btn-clear-overrides').addEventListener('click', () => {
+        state.atmoOverrideDb = null;
+        state.ktbOverrideDbw = null;
+        state.nfOverrideDb = null;
+        syncInputsFromState();
+        updateAll();
+      });
 
       syncInputsFromState();
       updateAll();
