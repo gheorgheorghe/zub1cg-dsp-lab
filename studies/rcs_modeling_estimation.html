@@ -319,11 +319,28 @@
   }
   .t38-grid { display: grid; grid-template-columns: 1.08fr 1fr; gap: 14px; }
   @media (max-width: 960px) { .t38-grid { grid-template-columns: 1fr; } }
+  .conops-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+  @media (max-width: 980px) { .conops-grid { grid-template-columns: 1fr; } }
   .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   @media (max-width: 920px) { .two-col { grid-template-columns: 1fr; } }
   .plt-polar { width: 100%; height: 470px; }
+  .plt-3d { width: 100%; height: 430px; }
+  .plt-trace { width: 100%; height: 265px; }
   .plt-sub { width: 100%; height: 270px; }
   .plt-med { width: 100%; height: 325px; }
+  .check-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-chip input { accent-color: var(--purple); }
 
   /* Callouts & Formula Box */
   .callout {
@@ -526,11 +543,76 @@
       </div>
     </section>
 
-    <!-- SECTION 3: TOBIT LEFT-CENSORED MLE RECOVERY -->
+    <!-- SECTION 3: 3D RADAR & TARGET TRAJECTORY CONOPS + TIME TRACES -->
+    <section class="panel" id="panel-conops">
+      <div class="panel-head">
+        <div>
+          <div class="kicker" style="margin-bottom:2px">3 &middot; Dynamic Aspect-Sweeping Pass Engagement</div>
+          <h2>3D Radar &amp; Target Trajectory: Detection Fade-In, Peak Track &amp; Fade-Out</h2>
+          <p class="sub" id="conops-subtitle">True 3D radial inbound &rarr; banking U-turn &rarr; radial outbound geometry showing how aspect angle (&phi;: 0&deg; nose &rarr; 90&deg; broadside &rarr; 180&deg; tail), slant range, and scan angle drive detection fade-in, peak track, and fade-out.</p>
+        </div>
+        <div class="preset-bar">
+          <button id="btn-cam-iso" class="btn active">3D Isometric</button>
+          <button id="btn-cam-xy" class="btn">Bird's-Eye XY</button>
+          <label class="check-chip">
+            <input id="chk-traj-aspect" type="checkbox" checked />
+            <span>Aspect RCS Mod</span>
+          </label>
+          <label class="check-chip">
+            <input id="chk-traj-ecl" type="checkbox" />
+            <span>Eclipsing Notches</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="preset-bar" id="conops-preset-bar" style="margin-bottom:12px">
+        <button data-cpre="tile2x2" class="btn rcs-active">2&times;2-Tile Ku &middot; T-38</button>
+        <button data-cpre="tile3x2" class="btn">3&times;2-Tile Ku &middot; Small UAV</button>
+        <button data-cpre="tile6x8" class="btn">6&times;8-Tile Space LEO &middot; 737</button>
+        <button data-cpre="xband" class="btn">X-Band AESA &middot; Fighter</button>
+        <button data-cpre="sband" class="btn">S-Band ASR &middot; 737</button>
+        <button data-cpre="wband" class="btn">77 GHz Auto &middot; Animal (&minus;5 dBsm)</button>
+      </div>
+
+      <div class="kpi-row-4">
+        <div class="mini-kpi">
+          <div class="lbl">First Detection</div>
+          <div id="traj-kpi-det" class="val mono c-dsp">t = 42 s</div>
+          <div id="traj-kpi-det-sub" class="sub mono">R = 60.4 km</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl">Peak Output SNR (CPA)</div>
+          <div id="traj-kpi-peak" class="val mono c-tx">+24.1 dB</div>
+          <div id="traj-kpi-peak-sub" class="sub mono">R_min = 40.0 km</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl">Detected Track Window</div>
+          <div id="traj-kpi-dur" class="val mono">68 s (45%)</div>
+          <div id="traj-kpi-dur-sub" class="sub mono">SNR &ge; Thresh</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl">Fade-Out</div>
+          <div id="traj-kpi-fade" class="val mono c-loss">t = 110 s</div>
+          <div id="traj-kpi-fade-sub" class="sub mono">R = 60.4 km</div>
+        </div>
+      </div>
+
+      <div class="conops-grid">
+        <div class="plot-frame">
+          <div id="plt-traj-3d" class="plt-3d"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="plot-frame"><div id="plt-traj-snr" class="plt-trace"></div></div>
+          <div class="plot-frame"><div id="plt-traj-terms" class="plt-trace"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: TOBIT LEFT-CENSORED MLE RECOVERY -->
     <section class="panel" id="panel-tobit">
       <div class="panel-head">
         <div>
-          <div class="kicker" style="margin-bottom:2px">3 &middot; Statistical Recovery Under Range Constraints</div>
+          <div class="kicker" style="margin-bottom:2px">4 &middot; Statistical Recovery Under Range Constraints</div>
           <h2>When You Can't Fly Close: Left-Censored (Tobit) MLE vs. Geometry Filtering</h2>
           <p class="sub">
             If airspace or safety limits force flight tests into marginal SNR (P<sub>d</sub> &approx; 50&ndash;85%), discarding misses guarantees upward bias. By logging every <strong>non-detection</strong> together with its per-pulse minimum detectable RCS &sigma;<sub>min</sub>(t), Tobit maximum-likelihood estimation recovers the unbiased P50 and &sigma;<sub>local</sub> directly from the marginal dataset.
@@ -556,7 +638,7 @@
     <section class="panel" id="panel-cal">
       <div class="panel-head">
         <div>
-          <div class="kicker" style="margin-bottom:2px">4 &middot; Radar Calibration &amp; Metrology Error Budget</div>
+          <div class="kicker" style="margin-bottom:2px">5 &middot; Radar Calibration &amp; Metrology Error Budget</div>
           <h2>End-to-End Link Inversion Calibration &amp; Required Pass Range R<sub>cal</sub></h2>
           <p class="sub">
             Link-budget inversion is only as accurate as the radar's radiometric calibration. Pick one of our Stage 2 radars to see the exact calibration pass range R<sub>cal</sub> required for +12 dB nose margin on the active target, plus the RSS error budget and canonical sphere/trihedral references.
@@ -622,7 +704,7 @@
     <section class="panel" id="panel-physics">
       <div class="panel-head">
         <div>
-          <div class="kicker" style="margin-bottom:2px">5 &middot; Backscatter Physics &amp; Fluctuation Models</div>
+          <div class="kicker" style="margin-bottom:2px">6 &middot; Backscatter Physics &amp; Fluctuation Models</div>
           <h2>Scintillation PDFs (Swerling 1/3 vs. Log-Normal) &amp; Mie Frequency Scaling</h2>
           <p class="sub">
             Why complex aircraft exhibit ~3&ndash;4 dB local dBsm spread inside a 5&deg; aspect window (between Swerling 3 and Swerling 1), and how canonical metallic calibration spheres transition from Rayleigh (f<sup>4</sup>) through Mie resonance to the optical plateau (&pi;a&sup2;).
@@ -1616,8 +1698,358 @@
         }), PLT_CFG);
       }
 
+      // ----------------------------------------------------------------
+      // 6B. SECTION 3: 3D RADAR & TARGET TRAJECTORY CONOPS
+      // ----------------------------------------------------------------
+      const K_B = 1.380649e-23;
+      const CONOPS_PRESETS = {
+        tile6x8: {
+          name: '6×8-Tile Space (LEO Ku)',
+          ptW: 8460, gt: 51.31, ltx: 0.0, freqGHz: 13.6,
+          alphaTx: 1.55, alphaRx: 1.55, rainMmH: 2, ptTxBw: 0.15,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5, fmcwNoEclipse: false,
+          rcsDbsm: 10.0, rcsShape: 'airliner', gr: 51.31,
+          bwMHz: 62.74, tempK: 290, lfe: 1.0, flna: 1.93, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        tile3x2: {
+          name: '3×2-Tile Ground (Ku)',
+          ptW: 1057.5, gt: 42.28, ltx: 0.0, freqGHz: 13.6,
+          alphaTx: 1.55, alphaRx: 1.55, rainMmH: 0, ptTxBw: 0.15,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5, fmcwNoEclipse: false,
+          rcsDbsm: -10.0, rcsShape: 'drone', gr: 42.28,
+          bwMHz: 62.74, tempK: 290, lfe: 1.0, flna: 1.93, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        tile2x2: {
+          name: '2×2-Tile Ground (Ku)',
+          ptW: 705, gt: 40.52, ltx: 0.0, freqGHz: 13.6,
+          alphaTx: 1.55, alphaRx: 1.55, rainMmH: 0, ptTxBw: 0.15,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5, fmcwNoEclipse: false,
+          rcsDbsm: -2.0, rcsShape: 't38', gr: 40.52,
+          bwMHz: 62.74, tempK: 290, lfe: 1.0, flna: 1.93, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        xband: {
+          name: 'X-Band AESA Fighter',
+          ptW: 10000, gt: 34.0, ltx: 1.5, freqGHz: 10.0,
+          alphaTx: 1.30, alphaRx: 1.30, rainMmH: 0, ptTxBw: 0.20,
+          prfKHz: 10.0, tauUs: 10.0, guardUs: 2.0, fmcwNoEclipse: false,
+          rcsDbsm: 7.0, rcsShape: 'fighter', gr: 34.0,
+          bwMHz: 10.0, tempK: 290, lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 7, ldsp: 2.5, threshDb: 13.0
+        },
+        sband: {
+          name: 'S-Band Air Surveillance',
+          ptW: 150000, gt: 33.0, ltx: 1.5, freqGHz: 3.0,
+          alphaTx: 1.25, alphaRx: 1.25, rainMmH: 4, ptTxBw: 0.18,
+          prfKHz: 0.7, tauUs: 30.0, guardUs: 5.0, fmcwNoEclipse: false,
+          rcsDbsm: 10.0, rcsShape: 'airliner', gr: 33.0,
+          bwMHz: 2.0, tempK: 290, lfe: 1.2, flna: 1.5, glna: 26, fback: 9.0,
+          npPow: 4, ldsp: 2.2, threshDb: 13.0
+        },
+        wband: {
+          name: '77 GHz Automotive Radar',
+          ptW: 0.05, gt: 19.0, ltx: 1.0, freqGHz: 77.0,
+          alphaTx: 1.35, alphaRx: 1.35, rainMmH: 10, ptTxBw: 0.12,
+          prfKHz: 22.0, tauUs: 35.0, guardUs: 0.0, fmcwNoEclipse: true,
+          rcsDbsm: -5.0, rcsShape: 'drone', gr: 19.0,
+          bwMHz: 250.0, tempK: 290, lfe: 1.5, flna: 9.0, glna: 18, fback: 12.0,
+          npPow: 8, ldsp: 2.0, threshDb: 13.0
+        }
+      };
+
+      let activeConopsKey = 'tile2x2';
+      let trajCamMode = 'iso';
+
+      function fmtRange(rKm) {
+        if (rKm < 1.0) return `${(rKm * 1000).toFixed(0)} m`;
+        return `${rKm.toFixed(1)} km`;
+      }
+
+      function specificAtmoAtten(fGHz, rainMmH) {
+        const f = Math.max(0.5, fGHz);
+        const o2NonRes = 0.0065 * Math.pow(f / 10, 1.3) / (1 + Math.pow(f / 35, 1.4));
+        const o2Peak60 = 14.8 * Math.exp(-Math.pow((f - 60.0) / 4.2, 2)) + 1.8 * Math.exp(-Math.pow((f - 58.0) / 8.5, 2));
+        const o2Peak118 = 1.6 * Math.exp(-Math.pow((f - 118.75) / 6.0, 2));
+        const gammaDry = o2NonRes + o2Peak60 + o2Peak118;
+        const gammaWet = 0.165 * Math.exp(-Math.pow((f - 22.235) / 2.6, 2)) + 0.00018 * Math.pow(f, 1.85);
+        let gammaRain = 0;
+        if (rainMmH > 0) {
+          const lf = Math.log10(f);
+          const kRain = Math.pow(10, -4.1 + 2.65 * lf - 0.36 * lf * lf);
+          const aRain = 0.72 + 0.58 * Math.exp(-Math.pow((lf - 1.0) / 0.62, 2));
+          gammaRain = Math.min(35, kRain * Math.pow(rainMmH, aRain));
+        }
+        return { dry: gammaDry, wet: gammaWet, rain: gammaRain };
+      }
+
+      function effectiveAtmoPathKm(rangeKm, elevDeg, scaleHeightKm) {
+        const Re = 8500;
+        const sinE = Math.sin(elevDeg * Math.PI / 180);
+        const slantToTop = Math.sqrt(Re * Re * sinE * sinE + 2 * Re * scaleHeightKm + scaleHeightKm * scaleHeightKm) - Re * sinE;
+        return Math.min(rangeKm, slantToTop);
+      }
+
+      function aspectModDbConops(shape, aspectDeg) {
+        const rad = aspectDeg * Math.PI / 180;
+        if (shape === 't38') return t38TrueP50(aspectDeg) - (-2.0);
+        if (shape === 'drone') return 2.5 * Math.sin(rad) + 1.2 * Math.cos(4 * rad) - 1.2;
+        if (shape === 'fighter') {
+          return 11 * Math.exp(-Math.pow((aspectDeg - 90) / 10, 2))
+            + 4 * Math.exp(-Math.pow((aspectDeg - 180) / 18, 2))
+            + 1.8 * Math.sin(6 * rad);
+        }
+        if (shape === 'airliner') {
+          return 13 * Math.exp(-Math.pow((aspectDeg - 90) / 8, 2))
+            + 3 * Math.exp(-Math.pow((aspectDeg - 180) / 20, 2))
+            + 1.2 * Math.sin(8 * rad);
+        }
+        return 0;
+      }
+
+      function computeEclipsingConops(rangeKm, prfKHz, tauUs, guardUs, fmcwNoEclipse) {
+        const Tr = 1000 / prfKHz;
+        const td = (2 * rangeKm * 1000 / C) * 1e6;
+        const tMod = ((td % Tr) + Tr) % Tr;
+        if (fmcwNoEclipse) return { effTau: Math.min(tauUs, Tr * 0.95), lossDb: 0.0, blind: false };
+        const effTau = Math.min(tauUs, Tr * 0.45);
+        const blank = Math.min(effTau + guardUs, Tr * 0.85);
+        let eclipsed = 0;
+        const segments = (tMod + effTau <= Tr) ? [[tMod, tMod + effTau]] : [[tMod, Tr], [0, tMod + effTau - Tr]];
+        for (const [a, b] of segments) {
+          const ovStart = Math.max(a, 0), ovEnd = Math.min(b, blank);
+          if (ovEnd > ovStart) eclipsed += (ovEnd - ovStart);
+        }
+        const eta = Math.max(0, Math.min(1, 1 - eclipsed / effTau));
+        return { effTau, lossDb: eta <= 0.005 ? 40.0 : -10 * Math.log10(eta), blind: eta <= 0.005 };
+      }
+
+      function computeConopsBudget(p, rangeKm, scanDeg, elevDeg, aspectDeg, useAspect) {
+        const Rm = rangeKm * 1000;
+        const lambda = C / (p.freqGHz * 1e9);
+        const eirpDbw = 10 * Math.log10(p.ptW) + p.gt - p.ltx;
+        const cosS = Math.cos(scanDeg * Math.PI / 180);
+        const lScanTx = -10 * p.alphaTx * Math.log10(Math.max(0.05, cosS));
+        const lScanRx = -10 * p.alphaRx * Math.log10(Math.max(0.05, cosS));
+        const lSpreadTx = -10 * Math.log10(4 * Math.PI * Rm * Rm);
+        const att = specificAtmoAtten(p.freqGHz, p.rainMmH);
+        const lAtm2Way = 2 * ((att.dry + att.wet) * effectiveAtmoPathKm(rangeKm, elevDeg, 6.0) + att.rain * effectiveAtmoPathKm(rangeKm, elevDeg, 3.5));
+        const lPt2Way = 24 * p.ptTxBw * p.ptTxBw;
+        const ecl = computeEclipsingConops(rangeKm, p.prfKHz, p.tauUs, p.guardUs, p.fmcwNoEclipse);
+        const rcsEffDbsm = p.rcsDbsm + (useAspect ? aspectModDbConops(p.rcsShape, aspectDeg) : 0);
+        const aeDbsm = 10 * Math.log10(Math.pow(10, p.gr / 10) * (lambda * lambda) / (4 * Math.PI));
+        const rxPathAndAeDb = lSpreadTx + aeDbsm;
+        const prDbw = eirpDbw - lScanTx + lSpreadTx - lAtm2Way - lPt2Way - ecl.lossDb + rcsEffDbsm + rxPathAndAeDb - lScanRx;
+        const bwHz = p.bwMHz * 1e6;
+        const nThDbw = 10 * Math.log10(K_B * p.tempK * bwHz);
+        const fSys = Math.pow(10, p.lfe / 10) * (Math.pow(10, p.flna / 10) + (Math.pow(10, p.fback / 10) - 1) / Math.pow(10, p.glna / 10));
+        const snrPreDb = prDbw - (nThDbw + 10 * Math.log10(fSys));
+        const gDspNetDb = 10 * Math.log10(Math.max(1, bwHz * ecl.effTau * 1e-6)) + 10 * Math.log10(Math.pow(2, p.npPow)) - p.ldsp;
+        return { snrOutDb: snrPreDb + gDspNetDb, snrPreDb, lSpreadTx, rxPathAndAeDb, lScanTx, lScanRx, lAtm2Way, rcsEffDbsm, lEcl: ecl.lossDb, blind: ecl.blind };
+      }
+
+      function radialUTurn(u, yFar, yNear, rTurn, zIn, zOut, xOff = 0) {
+        const legLen = yFar - yNear;
+        let x, y, z, vx, vy, vz;
+        if (u <= 0.40) {
+          const f = u / 0.40;
+          x = xOff - rTurn; y = yFar - f * legLen; z = zIn + 0.35 * f * (zOut - zIn);
+          vx = 0; vy = -legLen / 0.40; vz = 0.35 * (zOut - zIn) / 0.40;
+        } else if (u < 0.60) {
+          const psi = Math.PI * (u - 0.40) / 0.20;
+          x = xOff - rTurn * Math.cos(psi); y = yNear - rTurn * Math.sin(psi);
+          z = zIn + (0.35 + 0.30 * (psi / Math.PI)) * (zOut - zIn) + 0.08 * rTurn * Math.sin(psi);
+          const dpsi = Math.PI / 0.20;
+          vx = rTurn * Math.sin(psi) * dpsi; vy = -rTurn * Math.cos(psi) * dpsi;
+          vz = 0.30 * (zOut - zIn) / 0.20 + 0.08 * rTurn * Math.cos(psi) * dpsi;
+        } else {
+          const f = (u - 0.60) / 0.40;
+          x = xOff + rTurn; y = yNear + f * legLen; z = zIn + (0.65 + 0.35 * f) * (zOut - zIn);
+          vx = 0; vy = legLen / 0.40; vz = 0.35 * (zOut - zIn) / 0.40;
+        }
+        return { x, y, z, vx, vy, vz };
+      }
+
+      function buildTrajectoryScenario(key) {
+        const N = 160;
+        const pts = [];
+        let title = '', radarLabel = 'Radar', targetLabel = 'Target';
+        for (let i = 0; i < N; i++) {
+          const u = i / (N - 1), s = u * 2 - 1;
+          let t = 0, rx = 0, ry = 0, rz = 0, tx = 0, ty = 0, tz = 0;
+          let bx = 0, by = 1, bz = 0, vx = 0, vy = -1, vz = 0;
+          if (key === 'tile6x8') {
+            title = 'LEO 6×8-Tile Space Pass: 737 Radial Inbound → Banking U-Turn → Radial Outbound';
+            radarLabel = 'LEO Satellite Radar (500 km)'; targetLabel = '737 Airliner (10 km alt)';
+            t = u * 420; rx = s * 860; ry = 0; rz = 500;
+            const tr = radialUTurn(u, 1520, 410, 48, 10.0, 10.8, 0);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
+            bx = 0; by = Math.sin(48 * Math.PI / 180); bz = -Math.cos(48 * Math.PI / 180);
+          } else if (key === 'tile3x2') {
+            title = '3×2-Tile Ground Ku AESA: Low-RCS Target Radial Inbound → U-Turn → Outbound';
+            radarLabel = 'Ground 3×2-Tile AESA'; targetLabel = 'Small UAV (-10 dBsm)';
+            t = u * 720; rx = 0; ry = 0; rz = 0.1;
+            const tr = radialUTurn(u, 115, 50, 8, 1.6, 3.0, 18);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
+            bx = 0; by = 0.996; bz = 0.087;
+          } else if (key === 'tile2x2') {
+            title = '2×2-Tile Ground Ku AESA: T-38 Radial Nose-On Inbound → Broadside U-Turn → Tail-On Egress';
+            radarLabel = 'Ground 2×2-Tile AESA'; targetLabel = 'T-38 Talon (-2 dBsm nose)';
+            t = u * 780; rx = 0; ry = 0; rz = 0.1;
+            const tr = radialUTurn(u, 138, 52, 9, 3.2, 4.8, 16);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
+            bx = 0; by = 0.996; bz = 0.087;
+          } else if (key === 'xband') {
+            title = 'X-Band AESA Fighter: Bandit Head-On Radial Approach → Combat U-Turn → Tail Chase';
+            radarLabel = 'Ownship Fighter Radar'; targetLabel = 'Fighter Target (+7 dBsm)';
+            t = u * 260; rx = 0; ry = s * 18; rz = 9.0;
+            const tr = radialUTurn(u, 185, 62, 8, 10.5, 8.6, 15);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
+            bx = 0; by = 1; bz = 0;
+          } else if (key === 'sband') {
+            title = 'S-Band Air Surveillance: 737 Radial Inbound → Holding U-Turn → Radial Outbound';
+            radarLabel = 'Airport S-Band ASR'; targetLabel = '737 Airliner (FL350)';
+            t = u * 2800; rx = 0; ry = 0; rz = 0.05;
+            const tr = radialUTurn(u, 465, 130, 18, 10.6, 9.6, 25);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
+            bx = 0; by = 0.998; bz = 0.06;
+          } else {
+            title = '77 GHz FMCW Automotive Radar: -5 dBsm Roadway Animal Radial Approach → Turn-Back';
+            radarLabel = 'Ego Vehicle FMCW Radar'; targetLabel = 'Roadway Animal (-5 dBsm)';
+            t = u * 16; rx = 0; ry = 0; rz = 0.0006;
+            const tr = radialUTurn(u, 0.27, 0.085, 0.012, 0.0010, 0.0010, 0.012);
+            tx = tr.x; ty = tr.y; tz = tr.z; vx = tr.vx; vy = tr.vy; vz = tr.vz;
+            bx = 0; by = 1; bz = 0;
+          }
+          const dx = tx - rx, dy = ty - ry, dz = tz - rz;
+          const R = Math.max(0.01, Math.sqrt(dx * dx + dy * dy + dz * dz));
+          const ux = dx / R, uy = dy / R, uz = dz / R;
+          const bNorm = Math.sqrt(bx * bx + by * by + bz * bz);
+          const scanDeg = Math.min(82, Math.acos(Math.max(-1, Math.min(1, (ux * bx + uy * by + uz * bz) / bNorm))) * 180 / Math.PI);
+          const elevDeg = Math.abs(Math.asin(Math.max(-1, Math.min(1, dz / R))) * 180 / Math.PI);
+          const vNorm = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+          const aspectDeg = Math.acos(Math.max(-1, Math.min(1, (-ux * vx - uy * vy - uz * vz) / vNorm))) * 180 / Math.PI;
+          pts.push({ t, rx, ry, rz, tx, ty, tz, R, scanDeg, elevDeg, aspectDeg, bx: bx / bNorm, by: by / bNorm, bz: bz / bNorm });
+        }
+        return { key, title, radarLabel, targetLabel, pts };
+      }
+
+      function renderTrajectoryPanel() {
+        if (typeof Plotly === 'undefined') return;
+        const c = getThemeColors();
+        const useAspect = document.getElementById('chk-traj-aspect').checked;
+        const useEcl = document.getElementById('chk-traj-ecl').checked;
+        const pCfg = CONOPS_PRESETS[activeConopsKey];
+        const scen = buildTrajectoryScenario(activeConopsKey);
+        document.getElementById('conops-subtitle').textContent = scen.title;
+
+        const ts = [], snrOut = [], snrPre = [], path2w = [], scan2w = [], atmo2w = [], rcsT = [], eclT = [];
+        const detMask = [];
+        let firstDet = null, lastDet = null, peakIdx = 0, peakSnr = -999;
+
+        scen.pts.forEach((pt, idx) => {
+          const bt = computeConopsBudget(pCfg, pt.R, Math.min(82, pt.scanDeg), pt.elevDeg, pt.aspectDeg, useAspect);
+          const eclDrop = useEcl ? bt.lEcl : 0;
+          const snr = bt.snrOutDb + bt.lEcl - eclDrop;
+          const snrP = bt.snrPreDb + bt.lEcl - eclDrop;
+          const detected = snr >= pCfg.threshDb && (!useEcl || !bt.blind);
+          ts.push(pt.t); snrOut.push(snr); snrPre.push(snrP);
+          path2w.push(bt.lSpreadTx + bt.rxPathAndAeDb);
+          scan2w.push(-(bt.lScanTx + bt.lScanRx));
+          atmo2w.push(-bt.lAtm2Way);
+          rcsT.push(bt.rcsEffDbsm);
+          eclT.push(-eclDrop);
+          detMask.push(detected);
+          if (detected) { if (firstDet === null) firstDet = idx; lastDet = idx; }
+          if (snr > peakSnr) { peakSnr = snr; peakIdx = idx; }
+        });
+
+        const detCount = detMask.filter(Boolean).length;
+        const pctDet = (detCount / scen.pts.length * 100).toFixed(0);
+        if (firstDet !== null) {
+          document.getElementById('traj-kpi-det').textContent = `t = ${ts[firstDet].toFixed(0)} s`;
+          document.getElementById('traj-kpi-det-sub').textContent = `R = ${fmtRange(scen.pts[firstDet].R)} | θ=${scen.pts[firstDet].scanDeg.toFixed(0)}°`;
+          document.getElementById('traj-kpi-fade').textContent = `t = ${ts[lastDet].toFixed(0)} s`;
+          document.getElementById('traj-kpi-fade-sub').textContent = `R = ${fmtRange(scen.pts[lastDet].R)} | θ=${scen.pts[lastDet].scanDeg.toFixed(0)}°`;
+          document.getElementById('traj-kpi-dur').textContent = `${(ts[lastDet] - ts[firstDet]).toFixed(0)} s (${pctDet}%)`;
+        } else {
+          document.getElementById('traj-kpi-det').textContent = 'Never Detected';
+          document.getElementById('traj-kpi-det-sub').textContent = `Max SNR ${fmtSign(peakSnr)} dB`;
+          document.getElementById('traj-kpi-fade').textContent = '—';
+          document.getElementById('traj-kpi-fade-sub').textContent = 'Increase EIRP/RCS';
+          document.getElementById('traj-kpi-dur').textContent = '0 s (0%)';
+        }
+        document.getElementById('traj-kpi-peak').textContent = `${fmtSign(peakSnr)} dB`;
+        document.getElementById('traj-kpi-peak-sub').textContent = `R = ${fmtRange(scen.pts[peakIdx].R)} @ t=${ts[peakIdx].toFixed(0)} s`;
+        document.getElementById('traj-kpi-dur-sub').textContent = `Thresh = +${pCfg.threshDb.toFixed(1)} dB`;
+
+        const txDet = [], tyDet = [], tzDet = [], txtDet = [];
+        const txUnd = [], tyUnd = [], tzUnd = [], txtUnd = [];
+        scen.pts.forEach((pt, i) => {
+          const tip = `t=${pt.t.toFixed(0)}s | R=${fmtRange(pt.R)}<br>Aspect=${pt.aspectDeg.toFixed(0)}° | SNR=${fmtSign(snrOut[i])} dB`;
+          if (detMask[i]) {
+            txDet.push(pt.tx); tyDet.push(pt.ty); tzDet.push(pt.tz); txtDet.push(tip);
+            txUnd.push(null); tyUnd.push(null); tzUnd.push(null); txtUnd.push('');
+          } else {
+            txUnd.push(pt.tx); tyUnd.push(pt.ty); tzUnd.push(pt.tz); txtUnd.push(tip);
+            txDet.push(null); tyDet.push(null); tzDet.push(null); txtDet.push('');
+          }
+        });
+
+        const midR = scen.pts[peakIdx];
+        const boreLen = Math.max(0.08, midR.R * 0.35);
+        const traces3d = [
+          { type: 'scatter3d', mode: 'lines', name: 'Target (Undetected / Faded)', x: txUnd, y: tyUnd, z: tzUnd, text: txtUnd, line: { color: c.accent2, width: 4, dash: 'dot' }, hovertemplate: '<b>Undetected</b><br>%{text}<extra></extra>' },
+          { type: 'scatter3d', mode: 'lines', name: 'Target (Detected · SNR ≥ Thresh)', x: txDet, y: tyDet, z: tzDet, text: txtDet, line: { color: c.ok, width: 6 }, hovertemplate: '<b>DETECTED</b><br>%{text}<extra></extra>' },
+          { type: 'scatter3d', mode: 'lines+markers', name: scen.radarLabel, x: scen.pts.map(p => p.rx), y: scen.pts.map(p => p.ry), z: scen.pts.map(p => p.rz), line: { color: c.accent, width: 4 }, marker: { size: scen.pts.map((_, i) => i === peakIdx ? 7 : 0), color: c.accent, symbol: 'diamond' }, hovertemplate: `${scen.radarLabel}<br>X=%{x:.1f} km, Y=%{y:.1f} km, Z=%{z:.2f} km<extra></extra>` },
+          { type: 'scatter3d', mode: 'lines', name: 'LOS @ Peak SNR (CPA)', x: [midR.rx, midR.tx], y: [midR.ry, midR.ty], z: [midR.rz, midR.tz], line: { color: c.purple, width: 3, dash: 'dash' }, hoverinfo: 'skip' },
+          { type: 'scatter3d', mode: 'lines', name: 'Array Boresight', x: [midR.rx, midR.rx + midR.bx * boreLen], y: [midR.ry, midR.ry + midR.by * boreLen], z: [midR.rz, midR.rz + midR.bz * boreLen], line: { color: c.accent, width: 3 }, hoverinfo: 'skip' }
+        ];
+        const mX = [midR.tx], mY = [midR.ty], mZ = [midR.tz], mTxt = [`Peak SNR ${fmtSign(peakSnr)} dB`], mCol = [c.purple];
+        if (firstDet !== null) {
+          mX.push(scen.pts[firstDet].tx, scen.pts[lastDet].tx);
+          mY.push(scen.pts[firstDet].ty, scen.pts[lastDet].ty);
+          mZ.push(scen.pts[firstDet].tz, scen.pts[lastDet].tz);
+          mTxt.push(`First Detect (t=${ts[firstDet].toFixed(0)}s)`, `Fade-Out (t=${ts[lastDet].toFixed(0)}s)`);
+          mCol.push(c.ok, c.err);
+        }
+        traces3d.push({ type: 'scatter3d', mode: 'markers+text', name: 'Key Events', showlegend: false, x: mX, y: mY, z: mZ, text: mTxt, textposition: 'top center', textfont: { size: 10, color: c.ink }, marker: { size: 6, color: mCol, line: { color: c.paper, width: 1 } }, hovertemplate: '%{text}<extra></extra>' });
+
+        const hasZVar = (Math.max(...scen.pts.map(p => Math.max(p.rz, p.tz))) - Math.min(...scen.pts.map(p => Math.min(p.rz, p.tz)))) > 0.05;
+        const eyeCam = (trajCamMode === 'xy' || !hasZVar) ? { x: 0.001, y: -0.001, z: 2.35 } : { x: 1.55, y: -1.65, z: 0.95 };
+        Plotly.react('plt-traj-3d', traces3d, {
+          paper_bgcolor: c.paper, plot_bgcolor: c.plot, font: { color: c.ink, size: 10.5 },
+          margin: { l: 0, r: 0, t: 28, b: 0 },
+          title: { text: `3D Engagement Geometry (${trajCamMode === 'xy' ? "Bird's-Eye XY" : '3D Isometric'})`, font: { size: 12, color: c.ink }, x: 0.02, y: 0.98 },
+          scene: { bgcolor: c.plot, aspectmode: 'data', camera: { eye: eyeCam }, xaxis: { title: 'Cross-Track X (km)', gridcolor: c.grid, backgroundcolor: c.plot, color: c.muted }, yaxis: { title: 'Down-Range Y (km)', gridcolor: c.grid, backgroundcolor: c.plot, color: c.muted }, zaxis: { title: 'Altitude Z (km)', gridcolor: c.grid, backgroundcolor: c.plot, color: c.muted } },
+          legend: { orientation: 'h', x: 0.01, y: 0.02, font: { size: 9.8, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
+        }, PLT_CFG);
+
+        const snrDetY = snrOut.map((v, i) => detMask[i] ? v : null);
+        Plotly.react('plt-traj-snr', [
+          { type: 'scatter', mode: 'lines', name: 'Output SNR (Full Pass)', x: ts, y: snrOut, line: { color: c.accent2, width: 1.8, dash: 'dot' }, hovertemplate: 't=%{x:.0f}s<br>Output SNR: %{y:+.1f} dB<extra></extra>' },
+          { type: 'scatter', mode: 'lines', name: 'Detected (≥ Thresh)', x: ts, y: snrDetY, line: { color: c.ok, width: 3 }, fill: 'tonexty', fillcolor: c.dark ? 'rgba(52,211,153,0.14)' : 'rgba(21,127,91,0.11)', hovertemplate: 't=%{x:.0f}s<br><b>Detected SNR: %{y:+.1f} dB</b><extra></extra>' },
+          { type: 'scatter', mode: 'lines', name: 'Pre-DSP (ADC) SNR', x: ts, y: snrPre, line: { color: c.muted, width: 1.3, dash: 'dash' }, visible: 'legendonly', hovertemplate: 't=%{x:.0f}s<br>Pre-DSP SNR: %{y:+.1f} dB<extra></extra>' },
+          { type: 'scatter', mode: 'lines', name: `CFAR Thresh (+${pCfg.threshDb.toFixed(1)} dB)`, x: [ts[0], ts[ts.length - 1]], y: [pCfg.threshDb, pCfg.threshDb], line: { color: c.warn, width: 1.5, dash: 'dash' }, hoverinfo: 'skip' }
+        ], baseLayout('Output SNR vs. Time (Fade-In → Detection → Fade-Out)', 'Elapsed Time (s)', 'SNR (dB)', { margin: { l: 50, r: 16, t: 34, b: 56 } }), PLT_CFG);
+
+        const trTerms = [
+          { type: 'scatter', mode: 'lines', name: '2-Way Path+Ae (dB)', x: ts, y: path2w, line: { color: c.accent, width: 2 }, hovertemplate: 't=%{x:.0f}s<br>2-Way Path+Ae: %{y:.1f} dB<extra></extra>' },
+          { type: 'scatter', mode: 'lines', name: '2-Way Scan Loss (dB)', x: ts, y: scan2w, line: { color: c.accent2, width: 2 }, hovertemplate: 't=%{x:.0f}s<br>2-Way Scan: %{y:.2f} dB<extra></extra>' },
+          { type: 'scatter', mode: 'lines', name: '2-Way Atmo Loss (dB)', x: ts, y: atmo2w, line: { color: c.warn, width: 1.8 }, hovertemplate: 't=%{x:.0f}s<br>2-Way Atmo: %{y:.2f} dB<extra></extra>' },
+          { type: 'scatter', mode: 'lines', name: 'Target RCS σ(t) (dBsm)', x: ts, y: rcsT, line: { color: c.purple, width: 1.8 }, hovertemplate: 't=%{x:.0f}s<br>RCS σ: %{y:+.1f} dBsm<extra></extra>' }
+        ];
+        if (useEcl) {
+          trTerms.push({ type: 'scatter', mode: 'lines', name: 'Eclipsing Loss (dB)', x: ts, y: eclT, line: { color: c.err, width: 1.3 }, hovertemplate: 't=%{x:.0f}s<br>Eclipsing: %{y:.1f} dB<extra></extra>' });
+        }
+        Plotly.react('plt-traj-terms', trTerms, baseLayout('Dynamic Link-Budget & Aspect-RCS Terms vs. Time', 'Elapsed Time (s)', 'Term Value (dB / dBsm)', { margin: { l: 50, r: 16, t: 34, b: 56 } }), PLT_CFG);
+      }
+
       function renderAll() {
         renderEstimationAndTobit();
+        renderTrajectoryPanel();
         renderCalibrationPanel();
         renderPhysicsPanel();
       }
@@ -1662,6 +2094,28 @@
         simSeed = (simSeed * 1103515245 + 12345) & 0x7fffffff;
         renderEstimationAndTobit();
       });
+
+      document.querySelectorAll('#conops-preset-bar button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeConopsKey = btn.dataset.cpre;
+          document.querySelectorAll('#conops-preset-bar button').forEach(b => b.classList.toggle('rcs-active', b === btn));
+          renderTrajectoryPanel();
+        });
+      });
+      document.getElementById('btn-cam-iso').addEventListener('click', () => {
+        trajCamMode = 'iso';
+        document.getElementById('btn-cam-iso').classList.add('active');
+        document.getElementById('btn-cam-xy').classList.remove('active');
+        renderTrajectoryPanel();
+      });
+      document.getElementById('btn-cam-xy').addEventListener('click', () => {
+        trajCamMode = 'xy';
+        document.getElementById('btn-cam-xy').classList.add('active');
+        document.getElementById('btn-cam-iso').classList.remove('active');
+        renderTrajectoryPanel();
+      });
+      document.getElementById('chk-traj-aspect').addEventListener('change', () => renderTrajectoryPanel());
+      document.getElementById('chk-traj-ecl').addEventListener('change', () => renderTrajectoryPanel());
 
       document.querySelectorAll('#radar-ref-bar button').forEach(btn => {
         btn.addEventListener('click', () => {
