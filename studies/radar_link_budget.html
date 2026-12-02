@@ -440,9 +440,10 @@
       <div class="nav-left">
         <a class="back" href="index.html">&larr; All Studies</a>
         <div class="preset-bar" id="preset-bar">
+          <button data-preset="tile6x8" class="btn preset-btn">6&times;8-Tile Ku</button>
+          <button data-preset="tile2x2" class="btn preset-btn">2&times;2-Tile Ku</button>
           <button data-preset="xband" class="btn preset-btn">X-Band AESA</button>
-          <button data-preset="sband" class="btn preset-btn">S-Band Surveillance</button>
-          <button data-preset="kuband" class="btn preset-btn">Ku-Band C-UAS</button>
+          <button data-preset="sband" class="btn preset-btn">S-Band Surv.</button>
           <button data-preset="wband" class="btn preset-btn">77 GHz Auto</button>
         </div>
       </div>
@@ -483,7 +484,7 @@
       <div class="global-grid">
         <label class="ctrl-row">
           <span class="ctrl-lbl"><span>Target Range R</span><strong id="top-range-val" class="mono">80.0 km</strong></span>
-          <input id="top-range" type="range" min="-1.3" max="2.5" step="0.005" />
+          <input id="top-range" type="range" min="-1.3" max="3.0" step="0.005" />
         </label>
         <label class="ctrl-row">
           <span class="ctrl-lbl"><span>Carrier Frequency f</span><strong id="top-freq-val" class="mono">10.0 GHz (X)</strong></span>
@@ -606,6 +607,16 @@
           <span id="badge-1" class="delta-badge mono">+72.5 dBW</span>
         </div>
         <div class="plot-frame"><div id="plt-1" class="plt"></div></div>
+        <div class="rcs-presets" id="tx-array-presets">
+          <button data-txarr="tile6x8" class="btn txarr-btn" title="48 tiles · 96 subarrays · 76,800 elem · 110 mW/el · η=0.49">6&times;8-Tile (76.8k el · 90.6 dBW)</button>
+          <button data-txarr="tile2x2" class="btn txarr-btn" title="4 tiles · 8 subarrays · 6,400 elem · 110 mW/el · η=0.49">2&times;2-Tile (6.4k el · 69.0 dBW)</button>
+          <button data-txarr="tile1x1" class="btn txarr-btn" title="1 tile · 2 subarrays · 1,600 elem · 110 mW/el · η=0.49">1-Tile (1.6k el · 57.0 dBW)</button>
+          <button data-txarr="sub1" class="btn txarr-btn" title="0.5 tile · 1 subarray · 800 elem · 110 mW/el · η=0.49">1-Subarray (800 el · 50.9 dBW)</button>
+        </div>
+        <div id="tx-array-meta" class="readout-chip mono" style="font-size:11.5px;color:var(--ink-muted)">
+          <span>Array Preset: Custom / X-Band AESA</span>
+          <strong style="color:var(--ink)">&theta;<sub>3dB</sub> &approx; 3.3&deg;</strong>
+        </div>
         <div class="controls-3">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Peak Power P<sub>t</sub></span><strong id="val-pt" class="mono">10.0 kW</strong></span>
@@ -613,7 +624,7 @@
           </label>
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Tx Gain G<sub>t</sub></span><strong id="val-gt" class="mono">34.0 dBi</strong></span>
-            <input id="in-gt" type="range" min="10" max="48" step="0.5" />
+            <input id="in-gt" type="range" min="10" max="58" step="0.1" />
           </label>
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Tx Feed Loss</span><strong id="val-ltx" class="mono">1.5 dB</strong></span>
@@ -621,7 +632,7 @@
           </label>
         </div>
         <p class="card-note">
-          Power an isotropic radiator would need to match the radar's boresight peak flux. Higher antenna gain narrows the main beam (&theta;<sub>3dB</sub> &prop; 1/&radic;G<sub>t</sub>), concentrating transmit energy toward the target.
+          Power an isotropic radiator would need to match the radar's boresight peak flux. In an active tiled AESA (1,600 elem/tile, 2 subarrays/tile), scaling from 2&times;2 to 6&times;8 tiles (12&times; elements) raises both P<sub>t</sub> and G<sub>t</sub> by 10.8 dB &mdash; boosting EIRP by <strong>+21.6 dB (N&sup2;)</strong>.
         </p>
       </article>
 
@@ -669,7 +680,7 @@
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Target Range R</span><strong id="val-range3" class="mono">80.0 km</strong></span>
-            <input id="in-range3" type="range" min="-1.3" max="2.5" step="0.005" />
+            <input id="in-range3" type="range" min="-1.3" max="3.0" step="0.005" />
           </label>
           <div class="readout-chip mono">
             <span style="color:var(--ink-muted)">Incident Flux S<sub>i</sub>:</span>
@@ -801,7 +812,7 @@
           </label>
         </div>
         <p class="card-note">
-          Effective isotropic reflecting area converting incident flux S<sub>i</sub> into backscattered power. Real targets scintillate strongly with aspect angle, flashing sharply at broadside (90&deg;) and engine cavities.
+          <strong>Backscatter</strong> is the fraction of incident radar energy scattered straight back (180&deg;) toward the monostatic receiver via specular reflection, edge diffraction, and cavity bounce. RCS (&sigma;) is the equivalent isotropic area needed to produce that same backscattered power flux (P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma;).
         </p>
       </article>
 
@@ -818,10 +829,20 @@
           <span id="badge-8" class="delta-badge mono">-116.5 dB</span>
         </div>
         <div class="plot-frame"><div id="plt-8" class="plt"></div></div>
+        <div class="rcs-presets" id="rx-array-presets">
+          <button data-rxarr="tile6x8" class="btn rxarr-btn" title="48 tiles · 96 subarrays · 76,800 elem · Gr=51.3 dBi">6&times;8-Tile Rx (96 Sub · 51.3 dBi)</button>
+          <button data-rxarr="tile2x2" class="btn rxarr-btn" title="4 tiles · 8 subarrays · 6,400 elem · Gr=40.5 dBi">2&times;2-Tile Rx (8 Sub · 40.5 dBi)</button>
+          <button data-rxarr="tile1x1" class="btn rxarr-btn" title="1 tile · 2 subarrays · 1,600 elem · Gr=34.5 dBi">1-Tile Rx (2 Sub · 34.5 dBi)</button>
+          <button data-rxarr="sub1" class="btn rxarr-btn" title="Single subarray · 800 elem · Gr=31.5 dBi (unlocks monostatic)">1-Subarray Rx (800 el · 31.5 dBi)</button>
+        </div>
+        <div id="rx-array-meta" class="readout-chip mono" style="font-size:11.5px;color:var(--ink-muted)">
+          <span>Effective Capture Area A<sub>e</sub> @ f:</span>
+          <strong id="val-ae-readout" style="color:var(--ink)">0.180 m&sup2; (-7.5 dBsm)</strong>
+        </div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Rx Gain G<sub>r</sub></span><strong id="val-gr" class="mono">34.0 dBi</strong></span>
-            <input id="in-gr" type="range" min="10" max="48" step="0.5" />
+            <input id="in-gr" type="range" min="10" max="58" step="0.1" />
           </label>
           <label class="check-chip">
             <input id="in-couple-gr" type="checkbox" checked />
@@ -829,7 +850,7 @@
           </label>
         </div>
         <p class="card-note">
-          The echo suffers a second 1/(4&pi;R&sup2;) spreading (creating the classic 1/R<sup>4</sup> radar law), then is captured by effective area A<sub>e</sub> = G<sub>r</sub>&lambda;&sup2;/(4&pi;). At fixed gain, higher frequency shrinks A<sub>e</sub> as &lambda;&sup2;.
+          The backscattered echo suffers a second 1/(4&pi;R&sup2;) spreading (giving the 1/R<sup>4</sup> law) before capture by A<sub>e</sub> = G<sub>r</sub>&lambda;&sup2;/(4&pi;). At 13.6 GHz (&lambda;/2 pitch, &eta;=0.49), a 2&times;2-tile array captures 0.44 m&sup2; (8 subarrays) while a 6&times;8-tile array captures 5.23 m&sup2; (96 subarrays, +10.8 dB).
         </p>
       </article>
 
@@ -997,9 +1018,65 @@
       const K_B = 1.380649e-23;
       const PLT_CFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] };
 
+      // Tiled AESA presets: 1600 elem/tile (40x40), 2 subarrays/tile (800 elem/subarray)
+      // Element directivity D_el = 5.56 dBi, eta_ant * eta_trace = 0.7 * 0.7 = 0.49 (-3.10 dB), P_el = 110.2 mW/elem
+      const ARRAY_PRESETS = {
+        tile6x8: {
+          label: '6×8-Tile (48T · 96 Sub · 76,800 el)',
+          tiles: '6×8 (48T)', subarrays: 96, nx: 240, ny: 320, nElem: 76800,
+          ptW: 8460, gDb: 51.31, ltx: 0.0, alpha: 1.55
+        },
+        tile2x2: {
+          label: '2×2-Tile (4T · 8 Sub · 6,400 el)',
+          tiles: '2×2 (4T)', subarrays: 8, nx: 80, ny: 80, nElem: 6400,
+          ptW: 705, gDb: 40.52, ltx: 0.0, alpha: 1.55
+        },
+        tile1x1: {
+          label: '1-Tile (1T · 2 Sub · 1,600 el)',
+          tiles: '1×1 (1T)', subarrays: 2, nx: 40, ny: 40, nElem: 1600,
+          ptW: 176.3, gDb: 34.50, ltx: 0.0, alpha: 1.55
+        },
+        sub1: {
+          label: '1-Subarray (0.5T · 1 Sub · 800 el)',
+          tiles: '0.5T', subarrays: 1, nx: 40, ny: 20, nElem: 800,
+          ptW: 88.1, gDb: 31.49, ltx: 0.0, alpha: 1.55
+        }
+      };
+
       const PRESETS = {
+        tile6x8: {
+          name: '6×8-Tile Ku AESA',
+          txArrKey: 'tile6x8', rxArrKey: 'tile6x8',
+          ptW: 8460, gt: 51.31, ltx: 0.0,
+          freqGHz: 13.6, rangeKm: 182.5,
+          scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
+          rainMmH: 0, elevDeg: 5,
+          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
+          rcsDbsm: -30.0, rcsShape: 'stealth', aspectDeg: 0,
+          gr: 51.31, coupleGr: true,
+          bwMHz: 60.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        tile2x2: {
+          name: '2×2-Tile Ku AESA',
+          txArrKey: 'tile2x2', rxArrKey: 'tile2x2',
+          ptW: 705, gt: 40.52, ltx: 0.0,
+          freqGHz: 13.6, rangeKm: 102.5,
+          scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
+          rainMmH: 0, elevDeg: 5,
+          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
+          rcsDbsm: 7.0, rcsShape: 'fighter', aspectDeg: 0,
+          gr: 40.52, coupleGr: true,
+          bwMHz: 60.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
         xband: {
           name: 'X-Band AESA',
+          txArrKey: null, rxArrKey: null,
           ptW: 10000, gt: 34.0, ltx: 1.5,
           freqGHz: 10.0, rangeKm: 80.0,
           scanDeg: 35, alphaTx: 1.30, alphaRx: 1.30,
@@ -1014,6 +1091,7 @@
         },
         sband: {
           name: 'S-Band Surveillance',
+          txArrKey: null, rxArrKey: null,
           ptW: 150000, gt: 33.0, ltx: 1.5,
           freqGHz: 3.0, rangeKm: 180.0,
           scanDeg: 15, alphaTx: 1.25, alphaRx: 1.25,
@@ -1026,22 +1104,9 @@
           lfe: 1.2, flna: 1.5, glna: 26, fback: 9.0,
           npPow: 4, ldsp: 2.2, threshDb: 13.0
         },
-        kuband: {
-          name: 'Ku-Band C-UAS',
-          ptW: 200, gt: 28.0, ltx: 1.0,
-          freqGHz: 16.0, rangeKm: 6.0,
-          scanDeg: 25, alphaTx: 1.30, alphaRx: 1.30,
-          rainMmH: 6, elevDeg: 10,
-          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
-          prfKHz: 20.0, tauUs: 4.0, guardUs: 1.0,
-          rcsDbsm: -17.0, rcsShape: 'drone', aspectDeg: 0,
-          gr: 28.0, coupleGr: true,
-          bwMHz: 20.0, tempK: 290,
-          lfe: 1.5, flna: 2.2, glna: 24, fback: 10.0,
-          npPow: 8, ldsp: 2.5, threshDb: 13.0
-        },
         wband: {
           name: '77 GHz Auto',
+          txArrKey: null, rxArrKey: null,
           ptW: 0.02, gt: 18.0, ltx: 1.0,
           freqGHz: 77.0, rangeKm: 0.18,
           scanDeg: 20, alphaTx: 1.35, alphaRx: 1.35,
@@ -1056,8 +1121,8 @@
         }
       };
 
-      let state = { ...PRESETS.xband };
-      let activePreset = 'xband';
+      let state = { ...PRESETS.tile2x2 };
+      let activePreset = 'tile2x2';
       let activeBlockId = 1;
       let lastBudget = null;
 
@@ -1244,9 +1309,9 @@
           const b = computeBudget(s, rKm);
           return b.snrOutDb + b.lEcl;
         };
-        let lo = 0.01, hi = 1200;
+        let lo = 0.01, hi = 5000;
         if (evalSnrNoEcl(lo) < s.threshDb) return 0;
-        for (let i = 0; i < 28; i++) {
+        for (let i = 0; i < 30; i++) {
           const mid = (lo + hi) / 2;
           if (evalSnrNoEcl(mid) >= s.threshDb) lo = mid;
           else hi = mid;
@@ -1515,8 +1580,8 @@
         if (!isCardVisible('plt-3')) return;
         const c = getThemeColors();
         const rKms = [], spreads = [], fluxes = [];
-        for (let i = 0; i <= 60; i++) {
-          const rKm = Math.pow(10, -1.3 + (i / 60) * 3.8);
+        for (let i = 0; i <= 65; i++) {
+          const rKm = Math.pow(10, -1.3 + (i / 65) * 4.3);
           const rM = rKm * 1000;
           const sp = -10 * Math.log10(4 * Math.PI * rM * rM);
           rKms.push(rKm);
@@ -2095,6 +2160,19 @@
         document.getElementById('val-gt').textContent = `${state.gt.toFixed(1)} dBi`;
         document.getElementById('val-ltx').textContent = `${state.ltx.toFixed(1)} dB`;
 
+        const txArr = state.txArrKey ? ARRAY_PRESETS[state.txArrKey] : null;
+        const txMeta = document.getElementById('tx-array-meta');
+        if (txArr) {
+          const dPitch = b.lambda / 2;
+          const axM = (txArr.nx * dPitch).toFixed(2), ayM = (txArr.ny * dPitch).toFixed(2);
+          txMeta.innerHTML = `<span>${txArr.label} &middot; ${axM}&times;${ayM} m @ &lambda;/2</span><strong style="color:var(--ink)">&theta;<sub>3dB</sub> &approx; ${b.bw3dBDeg.toFixed(2)}&deg;</strong>`;
+        } else {
+          txMeta.innerHTML = `<span>Custom Array / ${activePreset ? PRESETS[activePreset].name : 'Manual'}</span><strong style="color:var(--ink)">&theta;<sub>3dB</sub> &approx; ${b.bw3dBDeg.toFixed(2)}&deg;</strong>`;
+        }
+        document.querySelectorAll('.txarr-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.txarr === state.txArrKey);
+        });
+
         document.getElementById('badge-2').textContent = `${fmtNeg(b.lScanTx)} dB`;
         document.getElementById('val-scan').textContent = `${state.scanDeg}°`;
         document.getElementById('val-alpha').textContent = state.alphaTx.toFixed(2);
@@ -2122,6 +2200,13 @@
 
         document.getElementById('badge-8').textContent = `${b.rxPathAndAeDb.toFixed(1)} dB`;
         document.getElementById('val-gr').textContent = `${b.grEff.toFixed(1)} dBi`;
+        const aeTxt = b.aeM2 >= 0.01 ? `${b.aeM2.toFixed(3)} m²` : `${b.aeM2.toExponential(2)} m²`;
+        const rxKeyEff = state.coupleGr ? state.txArrKey : state.rxArrKey;
+        const rxArr = rxKeyEff ? ARRAY_PRESETS[rxKeyEff] : null;
+        document.getElementById('val-ae-readout').textContent = `${aeTxt} (${fmtSign(b.aeDbsm)} dBsm)${rxArr ? ' · ' + rxArr.subarrays + ' sub' : ''}`;
+        document.querySelectorAll('.rxarr-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.rxarr === rxKeyEff);
+        });
 
         document.getElementById('badge-9').textContent = `${fmtNeg(b.lScanRx)} dB`;
         document.getElementById('val-alpha-rx').textContent = state.alphaRx.toFixed(2);
@@ -2209,13 +2294,52 @@
         });
       });
 
+      document.querySelectorAll('.txarr-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.txarr;
+          const a = ARRAY_PRESETS[key];
+          if (!a) return;
+          activePreset = null;
+          state.txArrKey = key;
+          state.ptW = a.ptW;
+          state.gt = a.gDb;
+          state.ltx = a.ltx;
+          state.alphaTx = a.alpha;
+          if (state.coupleGr) {
+            state.gr = a.gDb;
+            state.rxArrKey = key;
+            state.alphaRx = a.alpha;
+          }
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll('.rxarr-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.rxarr;
+          const a = ARRAY_PRESETS[key];
+          if (!a) return;
+          activePreset = null;
+          state.rxArrKey = key;
+          state.gr = a.gDb;
+          state.alphaRx = a.alpha;
+          // If Rx preset differs from Tx preset, unlock monostatic lock so user can compare asymmetric Rx subarrays
+          if (state.txArrKey !== key) {
+            state.coupleGr = false;
+          }
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
       document.getElementById('btn-demo-eclipse').addEventListener('click', () => {
         activePreset = null;
         const e = computeEclipsing(state.rangeKm, state.prfKHz, state.tauUs, state.guardUs);
         const k = Math.max(1, Math.round(state.rangeKm / e.rUnambKm));
         const targetTmod = Math.max(0.2, e.blank - 0.5 * e.effTau);
         const targetTdUs = k * e.Tr + targetTmod;
-        state.rangeKm = Math.max(0.05, Math.min(315, (targetTdUs * 1e-6 * C) / 2000));
+        state.rangeKm = Math.max(0.05, Math.min(1000, (targetTdUs * 1e-6 * C) / 2000));
         syncInputsFromState();
         updateAll();
       });
@@ -2260,9 +2384,9 @@
       bind('top-scan', el => { state.scanDeg = parseInt(el.value, 10); });
       bind('in-scan', el => { state.scanDeg = parseInt(el.value, 10); });
 
-      bind('in-pt', el => { state.ptW = Math.pow(10, parseFloat(el.value)); });
-      bind('in-gt', el => { state.gt = parseFloat(el.value); });
-      bind('in-ltx', el => { state.ltx = parseFloat(el.value); });
+      bind('in-pt', el => { state.txArrKey = null; state.ptW = Math.pow(10, parseFloat(el.value)); });
+      bind('in-gt', el => { state.txArrKey = null; state.gt = parseFloat(el.value); });
+      bind('in-ltx', el => { state.txArrKey = null; state.ltx = parseFloat(el.value); });
       bind('in-alpha', el => { state.alphaTx = parseFloat(el.value); });
       bind('in-rain', el => { state.rainMmH = parseInt(el.value, 10); });
       bind('in-elev', el => { state.elevDeg = parseInt(el.value, 10); });
@@ -2271,8 +2395,8 @@
       bind('in-tau', el => { state.tauUs = parseFloat(el.value); });
       bind('in-rcs', el => { state.rcsDbsm = parseFloat(el.value); });
       bind('in-aspect', el => { state.aspectDeg = parseInt(el.value, 10); });
-      bind('in-gr', el => { state.gr = parseFloat(el.value); });
-      bind('in-couple-gr', el => { state.coupleGr = el.checked; if (el.checked) state.gr = state.gt; });
+      bind('in-gr', el => { state.rxArrKey = null; state.gr = parseFloat(el.value); });
+      bind('in-couple-gr', el => { state.coupleGr = el.checked; if (el.checked) { state.gr = state.gt; state.rxArrKey = state.txArrKey; } });
       bind('in-alpha-rx', el => { state.alphaRx = parseFloat(el.value); });
       bind('in-pt-rx', el => { state.ptRxBw = parseFloat(el.value); });
       bind('in-couple-pt', el => { state.couplePt = el.checked; if (el.checked) state.ptRxBw = state.ptTxBw; });
