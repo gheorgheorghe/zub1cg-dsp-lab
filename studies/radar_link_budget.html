@@ -643,12 +643,8 @@
   .plt-dsp { width: 100%; height: 270px; }
   .plt-rdm { width: 100%; height: 270px; }
   .plt-cut { width: 100%; height: 235px; }
-  .plt-mf1d { width: 100%; height: 215px; }
   .rdm-quad { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
   @media (max-width: 820px) { .rdm-quad { grid-template-columns: 1fr; } }
-  .mf-pipe-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  @media (max-width: 960px) { .mf-pipe-grid { grid-template-columns: repeat(2, 1fr); } }
-  @media (max-width: 620px) { .mf-pipe-grid { grid-template-columns: 1fr; } }
   .subpanel-box {
     background: var(--bg);
     border: 1px solid var(--border);
@@ -719,7 +715,8 @@
     <div class="sticky-inner">
       <div class="nav-left">
         <a class="back" href="index.html">&larr; All Studies</a>
-        <a href="rcs_modeling_estimation.html" style="font-size:12px;font-weight:700;color:var(--purple);text-decoration:none;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border-strong);white-space:nowrap">RCS Modeling &amp; Estimation &rarr;</a>
+        <a href="rcs_modeling_estimation.html" style="font-size:12px;font-weight:700;color:var(--purple);text-decoration:none;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border-strong);white-space:nowrap">RCS &amp; 3D CONOPS &rarr;</a>
+        <a href="radar_range_doppler_resolution.html" style="font-size:12px;font-weight:700;color:var(--ok);text-decoration:none;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border-strong);white-space:nowrap">Range/Doppler Res Lab &rarr;</a>
         <span id="sticky-preset-name" class="mono" style="font-size:12px;font-weight:700;color:var(--ink-secondary);padding:3px 9px;border-radius:999px;background:var(--surface-alt);border:1px solid var(--border)">2&times;2-Tile Ground (Ku)</span>
       </div>
 
@@ -1661,32 +1658,50 @@
 
           <div class="controls-4">
             <label class="ctrl-row">
-              <span class="ctrl-lbl"><span>Pulse Duration &tau;</span><strong id="val-dsp-tau" class="mono">8.0 &mu;s</strong></span>
+              <span class="ctrl-lbl"><span>Target RCS &sigma;</span><strong id="val-dsp-rcs" class="mono">-2.0 dBsm</strong></span>
+              <input id="in-dsp-rcs" type="range" min="-35" max="40" step="0.5" />
+            </label>
+            <label class="ctrl-row">
+              <span class="ctrl-lbl"><span>Dwell: Pulse &tau;</span><strong id="val-dsp-tau" class="mono">8.0 &mu;s</strong></span>
               <input id="in-dsp-tau" type="range" min="0.5" max="12" step="0.5" />
             </label>
             <label class="ctrl-row">
-              <span class="ctrl-lbl"><span>Coherent Pulses N<sub>p</sub></span><strong id="val-np" class="mono">1024 pulses</strong></span>
+              <span class="ctrl-lbl"><span>Dwell: Pulses N<sub>p</sub></span><strong id="val-np" class="mono">1024 pulses</strong></span>
               <input id="in-np" type="range" min="4" max="10" step="1" />
             </label>
             <label class="ctrl-row">
-              <span class="ctrl-lbl"><span>CFAR P<sub>fa</sub> (log scale)</span><strong id="val-dsp-pfa" class="mono">10<sup>-6.0</sup></strong></span>
-              <input id="in-dsp-pfa" type="range" min="-9" max="-2" step="0.25" value="-6" />
-            </label>
-            <label class="ctrl-row">
-              <span class="ctrl-lbl"><span>DSP/CFAR/Win Loss</span><strong id="val-ldsp" class="mono">2.5 dB</strong></span>
-              <input id="in-ldsp" type="range" min="0" max="6" step="0.1" />
+              <span class="ctrl-lbl"><span>Dwell: PRF (T<sub>CPI</sub>)</span><strong id="val-dsp-prf" class="mono">30.0 kHz (34.1 ms)</strong></span>
+              <input id="in-dsp-prf" type="range" min="0.5" max="40" step="0.5" />
             </label>
           </div>
 
-          <!-- CFAR & Pd=0.95 Live KPIs + Detection Threshold -->
+          <div class="controls-3">
+            <label class="ctrl-row">
+              <span class="ctrl-lbl"><span>CFAR P<sub>fa</sub> (sets &alpha; &amp; Link Thresh)</span><strong id="val-dsp-pfa" class="mono">10<sup>-6.0</sup></strong></span>
+              <input id="in-dsp-pfa" type="range" min="-9" max="-2" step="0.25" value="-6" />
+            </label>
+            <label class="ctrl-row">
+              <span class="ctrl-lbl"><span>Win / DSP Loss</span><strong id="val-ldsp" class="mono">2.5 dB</strong></span>
+              <input id="in-ldsp" type="range" min="0" max="6" step="0.1" />
+            </label>
+            <div class="ctrl-row">
+              <span class="ctrl-lbl">
+                <span>Link Thresh <label style="font-weight:600;color:var(--ok);cursor:pointer;margin-left:4px"><input id="in-auto-thresh" type="checkbox" checked style="vertical-align:middle;accent-color:var(--ok)" /> Auto from P<sub>fa</sub></label></span>
+                <strong id="val-thresh" class="mono">14.7 dB</strong>
+              </span>
+              <input id="in-thresh" type="range" min="6" max="24" step="0.1" />
+            </div>
+          </div>
+
+          <!-- CFAR & Pd=0.95 Live KPIs -->
           <div class="kpi-row-4" style="margin-bottom:0">
             <div class="mini-kpi">
               <div class="lbl">P<sub>d</sub>=0.95 Req. SNR (SW0 / SW1)</div>
-              <div id="dsp-kpi-pd95" class="val mono c-tx">+15.1 / +25.3 dB</div>
-              <div id="dsp-kpi-pd95-sub" class="sub mono">Incl. CA-CFAR loss (+0.9 dB)</div>
+              <div id="dsp-kpi-pd95" class="val mono c-tx">+14.7 / +25.3 dB</div>
+              <div id="dsp-kpi-pd95-sub" class="sub mono">Incl. CA-CFAR loss (+1.0 dB)</div>
             </div>
             <div class="mini-kpi">
-              <div class="lbl">2D CA-CFAR Scale &alpha; (N<sub>ref</sub>=32)</div>
+              <div class="lbl">2D CA-CFAR Scale &alpha; (N<sub>ref</sub>=30)</div>
               <div id="dsp-kpi-alpha" class="val mono">17.28 (+12.4 dB)</div>
               <div id="dsp-kpi-detcount" class="sub mono">Detections: 1 (Target Hit)</div>
             </div>
@@ -1696,11 +1711,9 @@
               <div id="dsp-kpi-siminfo" class="sub mono">2D Sim: 512&times;64 @ 67.5 MHz</div>
             </div>
             <div class="mini-kpi">
-              <label class="ctrl-row" style="gap:3px">
-                <span class="ctrl-lbl"><span class="lbl">Link Thresh</span><strong id="val-thresh" class="mono">13.0 dB</strong></span>
-                <input id="in-thresh" type="range" min="6" max="22" step="0.5" />
-              </label>
-              <div class="sub mono" id="dsp-kpi-measpeak">RDM Peak: +20.4 dB rel. noise</div>
+              <div class="lbl">RDM Peak &amp; Thresh Mode</div>
+              <div id="dsp-kpi-measpeak" class="val mono">+17.7 dB</div>
+              <div id="dsp-kpi-thmode" class="sub mono">Auto: SW0 P<sub>d</sub>=0.95 @ P<sub>fa</sub></div>
             </div>
           </div>
         </div>
@@ -1720,141 +1733,12 @@
         </div>
 
         <p class="card-note">
-          <strong>4-Stage Coherent Radar DSP Chain (@ f<sub>s</sub> = 67.5 MHz):</strong> (1) Raw <strong>PH</strong> carries the target chirp smeared across &tau;&middot;f<sub>s</sub> samples beneath complex AWGN. (2) Fast-time <strong>Matched Filtering (MF PH)</strong> collapses the chirp into a sharp range ridge (+10 log<sub>10</sub>(B&tau;) dB). (3) Slow-time <strong>Windowing (MF Windowed PH)</strong> tapers pulse-to-pulse edges to suppress Doppler sidelobes (at the cost of ~1.3&ndash;2.4 dB processing loss). (4) Slow-time <strong>Doppler FFT &rarr; RDM</strong> integrates all N<sub>p</sub> pulses coherently into a single Range-Doppler peak detected by <strong>2D CA-CFAR</strong>. Toggle <strong>Noise OFF</strong> to inspect the pure window sidelobe floor.
+          <strong>4-Stage Coherent Radar DSP Chain (@ f<sub>s</sub> = 67.5 MHz):</strong> (1) Raw <strong>PH</strong> carries the target chirp beneath AWGN. (2) Fast-time <strong>Matched Filtering</strong> collapses the chirp (+10 log<sub>10</sub>(B&tau;) dB). (3) Slow-time <strong>Windowing</strong> suppresses Doppler sidelobes at the cost of window loss. (4) Slow-time <strong>Doppler FFT &rarr; RDM</strong> integrates N<sub>p</sub> pulses coherently for <strong>2D CA-CFAR</strong> detection, where the chosen <strong>P<sub>fa</sub></strong> directly sets both the CFAR multiplier &alpha; and the required <strong>Link Threshold</strong> (SW0 P<sub>d</sub>=0.95 + finite-cell CA-CFAR loss; drag Link Thresh to manually override).
+          <a href="radar_range_doppler_resolution.html" style="color:var(--ok);font-weight:700;text-decoration:none;white-space:nowrap">Deep-dive: 1- vs 2-Target Range/Doppler Resolution &amp; Zero-Padding Lab &rarr;</a>
         </p>
       </article>
 
     </div>
-
-    <!-- SECTION 3B: DEDICATED RANGE & DOPPLER RESOLUTION LAB -->
-    <section class="panel" id="panel-resolution">
-      <div class="panel-head">
-        <div>
-          <div class="kicker" style="color:var(--accent);margin-bottom:2px">Waveform &amp; CPI Physics &middot; 1D FFT Matched Filter &amp; Slow-Time Zero-Padding</div>
-          <h2>Range &amp; Doppler Resolution Lab (Two Closely Spaced Targets)</h2>
-          <p class="sub">Explore how chirp bandwidth B governs fast-time range resolution (&Delta;R = c/2B) via the 5-step FFT matched filter, and how CPI duration N<sub>p</sub>/PRF governs slow-time Doppler resolution vs. FFT zero-padding.</p>
-        </div>
-      </div>
-
-      <!-- PART A: RANGE RESOLUTION + 5-STAGE 1D MATCHED FILTER -->
-      <div class="subpanel-box" style="margin-bottom:14px">
-        <div class="panel-head" style="margin-bottom:2px">
-          <div>
-            <h3 style="font-size:15px">Part A &mdash; Fast-Time Range Resolution &amp; 5-Stage 1D Matched Filter Breakdown</h3>
-            <p class="sub">Higher chirp bandwidth B compresses the autocorrelation mainlobe (&Delta;R = c / 2B), resolving two closely spaced targets in range.</p>
-          </div>
-          <div id="res-r-status" class="status-pill mono">RESOLVED (2.4&times; &Delta;R)</div>
-        </div>
-
-        <div class="controls-3">
-          <label class="ctrl-row">
-            <span class="ctrl-lbl"><span>Two-Target Range Spacing &Delta;r</span><strong id="res-val-dr" class="mono">8.0 m</strong></span>
-            <input id="res-in-dr" type="range" min="0.5" max="35" step="0.5" value="8.0" />
-          </label>
-          <label class="ctrl-row">
-            <span class="ctrl-lbl"><span>Chirp Bandwidth B</span><strong id="res-val-bw" class="mono">40.0 MHz</strong></span>
-            <input id="res-in-bw" type="range" min="4" max="65" step="1" value="40" />
-          </label>
-          <label class="ctrl-row">
-            <span class="ctrl-lbl"><span>Fast-Time Sample Rate f<sub>s</sub></span><strong id="res-val-fs" class="mono">67.5 MHz</strong></span>
-            <input id="res-in-fs" type="range" min="20" max="135" step="2.5" value="67.5" />
-          </label>
-        </div>
-
-        <div class="kpi-row-4" style="margin-bottom:0">
-          <div class="mini-kpi">
-            <div class="lbl">Rayleigh Range Res &Delta;R = c/2B</div>
-            <div id="res-kpi-dr" class="val mono c-tx">3.75 m</div>
-          </div>
-          <div class="mini-kpi">
-            <div class="lbl">Sample Bin Size c/2f<sub>s</sub></div>
-            <div id="res-kpi-bin" class="val mono">2.22 m/samp</div>
-          </div>
-          <div class="mini-kpi">
-            <div class="lbl">Oversampling Ratio f<sub>s</sub>/B</div>
-            <div id="res-kpi-osr" class="val mono">1.69&times;</div>
-          </div>
-          <div class="mini-kpi">
-            <div class="lbl">Target Separation / &Delta;R</div>
-            <div id="res-kpi-ratio" class="val mono c-dsp">2.13&times; &Delta;R</div>
-          </div>
-        </div>
-
-        <!-- 5 explicit 1D MF stages + 2-Target Range RDM -->
-        <div class="mf-pipe-grid">
-          <div class="plot-frame"><div id="plt-res-rx" class="plt-mf1d"></div></div>
-          <div class="plot-frame"><div id="plt-res-ref" class="plt-mf1d"></div></div>
-          <div class="plot-frame"><div id="plt-res-fft" class="plt-mf1d"></div></div>
-          <div class="plot-frame"><div id="plt-res-prod" class="plt-mf1d"></div></div>
-          <div class="plot-frame"><div id="plt-res-ifft" class="plt-mf1d"></div></div>
-          <div class="plot-frame"><div id="plt-res-rdm-r" class="plt-mf1d"></div></div>
-        </div>
-      </div>
-
-      <!-- PART B: SLOW-TIME DOPPLER RESOLUTION & ZERO-PADDING -->
-      <div class="subpanel-box">
-        <div class="panel-head" style="margin-bottom:2px">
-          <div>
-            <h3 style="font-size:15px">Part B &mdash; Slow-Time Doppler Resolution &amp; FFT Zero-Padding</h3>
-            <p class="sub">Zero-padding interpolates the DTFT spectrum cleanly (removing scalloping/straddling loss), but <strong>cannot</strong> separate two targets closer than &Delta;f<sub>res</sub> = PRF / N<sub>p</sub> = 1 / T<sub>CPI</sub>.</p>
-          </div>
-          <div id="res-d-status" class="status-pill mono">RESOLVED (1.6&times; &Delta;f)</div>
-        </div>
-
-        <div class="controls-4">
-          <label class="ctrl-row">
-            <span class="ctrl-lbl"><span>Target Doppler Spacing &Delta;f<sub>d</sub></span><strong id="res-val-dfd" class="mono">750 Hz</strong></span>
-            <input id="res-in-dfd" type="range" min="80" max="2500" step="20" value="750" />
-          </label>
-          <label class="ctrl-row">
-            <span class="ctrl-lbl"><span>Coherent Pulses N<sub>p</sub> (CPI)</span><strong id="res-val-dnp" class="mono">64 pulses</strong></span>
-            <input id="res-in-dnp" type="range" min="4" max="7" step="1" value="6" />
-          </label>
-          <div class="ctrl-row">
-            <span class="ctrl-lbl"><span>Zero-Padding Factor</span><strong id="res-val-zp" class="mono">4&times; ZP</strong></span>
-            <div class="preset-bar">
-              <button data-zp="1" class="btn zp-btn">1&times;</button>
-              <button data-zp="2" class="btn zp-btn">2&times;</button>
-              <button data-zp="4" class="btn zp-btn active">4&times;</button>
-              <button data-zp="8" class="btn zp-btn">8&times;</button>
-            </div>
-          </div>
-          <div class="ctrl-row">
-            <span class="ctrl-lbl"><span>Slow-Time Window</span><strong id="res-val-dwin" class="mono">Hann</strong></span>
-            <div class="preset-bar">
-              <button data-dwin="rect" class="btn dwin-btn">Rect</button>
-              <button data-dwin="hann" class="btn dwin-btn active">Hann</button>
-              <button data-dwin="hamming" class="btn dwin-btn">Hamm</button>
-              <button data-dwin="blackman" class="btn dwin-btn">Blkmn</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="kpi-row-4" style="margin-bottom:0">
-          <div class="mini-kpi">
-            <div class="lbl">Rayleigh Doppler Res PRF/N<sub>p</sub></div>
-            <div id="res-kpi-dfres" class="val mono c-tx">468.8 Hz</div>
-          </div>
-          <div class="mini-kpi">
-            <div class="lbl">Velocity Res &Delta;v = &lambda;&Delta;f/2</div>
-            <div id="res-kpi-dvres" class="val mono">5.17 m/s</div>
-          </div>
-          <div class="mini-kpi">
-            <div class="lbl">Zero-Padded FFT Bin</div>
-            <div id="res-kpi-zpbin" class="val mono">117.2 Hz (256-pt)</div>
-          </div>
-          <div class="mini-kpi">
-            <div class="lbl">Target Spacing / &Delta;f<sub>res</sub></div>
-            <div id="res-kpi-dratio" class="val mono c-dsp">1.60&times; &Delta;f</div>
-          </div>
-        </div>
-
-        <div class="rdm-quad">
-          <div class="plot-frame"><div id="plt-res-dopp-1d" class="plt-rdm"></div></div>
-          <div class="plot-frame"><div id="plt-res-rdm-d" class="plt-rdm"></div></div>
-        </div>
-      </div>
-    </section>
 
   </div>
 
@@ -3277,7 +3161,23 @@
       let dspWinOn = true;
       let dspWinKind = 'hann';
       let dspLog10Pfa = -6.0;
+      let autoThreshFromPfa = true;
       const DSP_FS_HZ = 67.5e6; // Fixed fast-time sample rate = 67.5 MHz
+      const CFAR_NREF_EXACT = 30; // gr=2, gd=1, tr=2, td=1 => 9*5 - 5*3 = 30
+
+      function applyCfarAutoThresh() {
+        if (!autoThreshFromPfa) return;
+        const cs = computeCfarPd95Metrics(dspLog10Pfa, CFAR_NREF_EXACT, 0.95);
+        state.threshDb = Math.round(cs.sw0CfarDb * 10) / 10;
+      }
+
+      function applyWindowLossToLdsp() {
+        const effWin = dspWinOn ? dspWinKind : 'rect';
+        const winLoss = WIN_META[effWin].lossDb;
+        const cfarLoss = computeCfarPd95Metrics(dspLog10Pfa, CFAR_NREF_EXACT, 0.95).cfarLossDb;
+        // Total DSP loss = slow-time window loss + finite-cell CA-CFAR loss (clipped to slider range)
+        state.ldsp = Math.round(Math.min(6.0, winLoss + cfarLoss) * 10) / 10;
+      }
 
       function plotCard13(b) {
         if (!isCardVisible('plt-13-rdm')) return;
@@ -3452,7 +3352,10 @@
         }
 
         document.getElementById('dsp-kpi-detcount').textContent = `CA-CFAR Detections: ${detR.length} (Pfa=10^${dspLog10Pfa.toFixed(1)})`;
-        document.getElementById('dsp-kpi-measpeak').textContent = `RDM Peak: ${fmtSign(peakVal)} dB @ ${rAxisKm[peakR].toFixed(3)} km`;
+        document.getElementById('dsp-kpi-measpeak').textContent = `${fmtSign(peakVal)} dB @ ${rAxisKm[peakR].toFixed(2)} km`;
+        document.getElementById('dsp-kpi-thmode').textContent = autoThreshFromPfa
+          ? `Auto: SW0 Pd=0.95 @ 10^${dspLog10Pfa.toFixed(1)}`
+          : `Manual Thresh Override (${state.threshDb.toFixed(1)} dB)`;
 
         // Build dB matrices for PH, MF PH, MF Windowed PH (cropped around target for clarity)
         // For PH show wider range [rStart .. rStart + nShowR] (or shifted to include full chirp)
@@ -3530,323 +3433,6 @@
         }), PLT_CFG);
       }
 
-      // ================================================================
-      // SECTION 3B: RANGE & DOPPLER RESOLUTION LAB
-      // ================================================================
-      let resDrM = 8.0;
-      let resBwMHz = 40.0;
-      let resFsMHz = 67.5;
-      let resDfdHz = 750;
-      let resDnpPow = 6; // 64 pulses
-      let resZpFactor = 4;
-      let resDwinKind = 'hann';
-
-      function renderResolutionPanel() {
-        if (typeof Plotly === 'undefined') return;
-        const c = getThemeColors();
-
-        // ---------- PART A: 1D MATCHED FILTER & RANGE RESOLUTION ----------
-        const fs = resFsMHz * 1e6;
-        const bw = resBwMHz * 1e6;
-        const drResM = C / (2 * bw);
-        const binM = C / (2 * fs);
-        const osr = fs / bw;
-        const ratioR = resDrM / drResM;
-
-        document.getElementById('res-val-dr').textContent = `${resDrM.toFixed(1)} m`;
-        document.getElementById('res-val-bw').textContent = `${resBwMHz.toFixed(1)} MHz`;
-        document.getElementById('res-val-fs').textContent = `${resFsMHz.toFixed(1)} MHz`;
-        document.getElementById('res-kpi-dr').textContent = `${drResM.toFixed(2)} m`;
-        document.getElementById('res-kpi-bin').textContent = `${binM.toFixed(2)} m/samp`;
-        document.getElementById('res-kpi-osr').textContent = `${osr.toFixed(2)}×${osr < 1 ? ' (ALIASED!)' : ''}`;
-        document.getElementById('res-kpi-ratio').textContent = `${ratioR.toFixed(2)}× ΔR`;
-
-        const rStatEl = document.getElementById('res-r-status');
-        if (osr < 1.0) {
-          rStatEl.textContent = `ALIASED (fs < B)`;
-          rStatEl.className = 'status-pill err mono';
-        } else if (ratioR >= 1.15) {
-          rStatEl.textContent = `RESOLVED (${ratioR.toFixed(2)}× ΔR)`;
-          rStatEl.className = 'status-pill mono';
-        } else if (ratioR >= 0.85) {
-          rStatEl.textContent = `RAYLEIGH LIMIT (${ratioR.toFixed(2)}× ΔR)`;
-          rStatEl.className = 'status-pill warn mono';
-        } else {
-          rStatEl.textContent = `MERGED (${ratioR.toFixed(2)}× ΔR)`;
-          rStatEl.className = 'status-pill err mono';
-        }
-
-        const N = 512;
-        const tauS = 2.4e-6;
-        const nPulse = Math.max(12, Math.min(260, Math.round(tauS * fs)));
-        const kChirp = bw / (nPulse / fs);
-        const norm = 1 / Math.sqrt(nPulse);
-
-        // Reference LFM chirp h[n]
-        const hR = new Float64Array(N), hI = new Float64Array(N);
-        for (let n = 0; n < nPulse; n++) {
-          const t = (n - nPulse / 2) / fs;
-          const ph = Math.PI * kChirp * t * t;
-          hR[n] = Math.cos(ph) * norm;
-          hI[n] = Math.sin(ph) * norm;
-        }
-
-        // Received signal x[n] = two overlapping LFM targets separated by exact fractional delay 2*resDrM/c
-        const xR = new Float64Array(N), xI = new Float64Array(N);
-        const dtTarget = (2 * resDrM) / C;
-        const t0Center = 120 / fs;
-        const t1 = t0Center - dtTarget / 2;
-        const t2 = t0Center + dtTarget / 2;
-        for (let n = 0; n < N; n++) {
-          const tn = n / fs;
-          [t1, t2].forEach(tStart => {
-            const loc = tn - tStart;
-            if (loc >= 0 && loc <= nPulse / fs) {
-              const tc = loc - (nPulse / (2 * fs));
-              const ph = Math.PI * kChirp * tc * tc;
-              xR[n] += Math.cos(ph) * norm;
-              xI[n] += Math.sin(ph) * norm;
-            }
-          });
-        }
-
-        // FFT of both x[n] and h[n]
-        const XR = Float64Array.from(xR), XI = Float64Array.from(xI);
-        const HR = Float64Array.from(hR), HI = Float64Array.from(hI);
-        fftRadix2(XR, XI, false);
-        fftRadix2(HR, HI, false);
-
-        // Spectral product Y(f) = X(f) * conj(H(f))
-        const YR = new Float64Array(N), YI = new Float64Array(N);
-        for (let k = 0; k < N; k++) {
-          YR[k] = XR[k] * HR[k] + XI[k] * HI[k];
-          YI[k] = XI[k] * HR[k] - XR[k] * HI[k];
-        }
-
-        // IFFT -> Matched Filter Output y[n]
-        const yR = Float64Array.from(YR), yI = Float64Array.from(YI);
-        fftRadix2(yR, yI, true);
-
-        const tUs = Array.from({ length: N }, (_, n) => (n / fs) * 1e6);
-        const fMHz = Array.from({ length: N }, (_, k) => ((k - N / 2) / N) * (fs / 1e6));
-        const shiftMag = (re, im) => {
-          const arr = new Array(N);
-          for (let k = 0; k < N; k++) {
-            const sh = (k + N / 2) % N;
-            arr[sh] = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
-          }
-          return arr;
-        };
-        const Xmag = shiftMag(XR, XI), Hmag = shiftMag(HR, HI), Ymag = shiftMag(YR, YI);
-
-        const yMagDb = Array.from({ length: N }, (_, n) => 10 * Math.log10(Math.max(1e-10, yR[n] * yR[n] + yI[n] * yI[n])));
-        const yPeak = Math.max(...yMagDb);
-        const rOffM = Array.from({ length: N }, (_, n) => (n - 120) * binM);
-
-        // Slice centered on target [-35m .. +35m]
-        const rIdxStart = Math.max(0, Math.floor(120 - 38 / binM));
-        const rIdxEnd = Math.min(N - 1, Math.ceil(120 + 38 / binM));
-        const rSliceX = rOffM.slice(rIdxStart, rIdxEnd + 1);
-        const rSliceY = yMagDb.slice(rIdxStart, rIdxEnd + 1).map(v => v - yPeak);
-
-        const smLay = (title, xl, yl, extra = {}) => baseLayout(title, xl, yl, { margin: { l: 42, r: 10, t: 28, b: 32 }, ...extra });
-
-        // 1. Rx Input x[n]
-        const rxEnd = Math.min(N, Math.floor(120 + nPulse + 45));
-        Plotly.react('plt-res-rx', [
-          { type: 'scatter', mode: 'lines', name: 'Re{x[n]}', x: tUs.slice(0, rxEnd), y: Array.from(xR.slice(0, rxEnd)), line: { color: c.accent, width: 1.3 } }
-        ], smLay('1. Rx Input x[n] (2 Overlapping Chirps)', 'Fast Time (μs)', 'Amp'), PLT_CFG);
-
-        // 2. Reference Chirp h[n]
-        Plotly.react('plt-res-ref', [
-          { type: 'scatter', mode: 'lines', name: 'Re{h[n]}', x: tUs.slice(0, nPulse + 20), y: Array.from(hR.slice(0, nPulse + 20)), line: { color: c.ok, width: 1.3 } }
-        ], smLay('2. Reference LFM Waveform h[n]', 'Fast Time (μs)', 'Amp'), PLT_CFG);
-
-        // 3. FFT of Both |X(f)| and |H(f)|
-        Plotly.react('plt-res-fft', [
-          { type: 'scatter', mode: 'lines', name: '|X(f)| Rx', x: fMHz, y: Xmag, line: { color: c.accent, width: 1.5 } },
-          { type: 'scatter', mode: 'lines', name: '|H(f)| Ref', x: fMHz, y: Hmag, line: { color: c.ok, width: 1.4, dash: 'dash' } }
-        ], smLay('3. FFT of Both: |X(f)| & |H(f)|', 'Freq (MHz)', '|FFT|'), PLT_CFG);
-
-        // 4. Spectral Product |X(f)·H*(f)| (interference fringes!)
-        Plotly.react('plt-res-prod', [
-          { type: 'scatter', mode: 'lines', name: '|X·H*|', x: fMHz, y: Ymag, line: { color: c.purple, width: 1.6 }, fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(192,132,252,0.16)' : 'rgba(122,75,148,0.12)' }
-        ], smLay('4. Freq Product |X(f)·H*(f)| (Fringes)', 'Freq (MHz)', 'Mag'), PLT_CFG);
-
-        // 5. IFFT Matched Filter Output
-        Plotly.react('plt-res-ifft', [
-          { type: 'scatter', mode: 'lines', name: 'MF Output', x: rSliceX, y: rSliceY, line: { color: c.accent2, width: 2 }, hovertemplate: 'Range: %{x:+.1f} m<br>Rel Pow: %{y:.1f} dB<extra></extra>' }
-        ], smLay('5. IFFT Output y[n] (Range Resolution)', 'Range Offset (m)', 'dB rel. peak', {
-          yaxis: { range: [-38, 2], gridcolor: c.grid, tickfont: { size: 9.5, color: c.muted }, title: { text: 'dB', font: { size: 10, color: c.muted } } },
-          shapes: [
-            { type: 'line', x0: -resDrM / 2, x1: -resDrM / 2, y0: -38, y1: 2, line: { color: c.muted, width: 1, dash: 'dot' } },
-            { type: 'line', x0:  resDrM / 2, x1:  resDrM / 2, y0: -38, y1: 2, line: { color: c.muted, width: 1, dash: 'dot' } }
-          ]
-        }), PLT_CFG);
-
-        // 6. 2D Two-Target Range-Resolution RDM (32 pulses, same Doppler, separated by resDrM)
-        const nPR = 32, prfR = state.prfKHz * 1e3;
-        const winR = makeWindow('hann', nPR);
-        const doppR = Array.from({ length: nPR }, (_, d) => ((d - nPR / 2) / nPR) * (prfR / 1e3));
-        // Build RDM as [range_idx][doppler_idx] so Y = Range Offset (bottom->top) and X = Doppler (kHz)
-        const rdmR = Array.from({ length: rSliceX.length }, () => new Array(nPR));
-        const rngR = makeRng(777);
-        // Compute Doppler response of a single tone at +0.18 PRF + light noise (-28 dB)
-        const sR0 = new Float64Array(nPR), sI0 = new Float64Array(nPR);
-        for (let p = 0; p < nPR; p++) {
-          const ph = 2 * Math.PI * 0.18 * p;
-          sR0[p] = Math.cos(ph) * winR[p];
-          sI0[p] = Math.sin(ph) * winR[p];
-        }
-        fftRadix2(sR0, sI0, false);
-        const doppEnv = new Float64Array(nPR);
-        let dMax = 0;
-        for (let d = 0; d < nPR; d++) {
-          const sh = (d + nPR / 2) % nPR;
-          doppEnv[sh] = sR0[d] * sR0[d] + sI0[d] * sI0[d];
-          if (doppEnv[sh] > dMax) dMax = doppEnv[sh];
-        }
-        for (let ri = 0; ri < rSliceX.length; ri++) {
-          const rLin = Math.pow(10, rSliceY[ri] / 10);
-          for (let d = 0; d < nPR; d++) {
-            const de = doppEnv[d] / Math.max(1e-12, dMax);
-            const nPow = 0.0005 * (rngR.nextGauss() ** 2 + rngR.nextGauss() ** 2);
-            rdmR[ri][d] = 10 * Math.log10(Math.max(1e-7, rLin * de + nPow));
-          }
-        }
-        const drRange = heatmapDynamicRange(rdmR, true);
-        Plotly.react('plt-res-rdm-r', [{
-          type: 'heatmap', z: rdmR, x: doppR, y: rSliceX,
-          colorscale: PARULA, zmin: drRange.zmin, zmax: drRange.zmax,
-          colorbar: { thickness: 8, tickfont: { size: 9, color: c.muted } },
-          hovertemplate: 'Doppler: %{x:+.1f} kHz<br>Range: %{y:+.1f} m<br>Power: %{z:.1f} dB<extra></extra>'
-        }], smLay('6. 2-Target Range-Res RDM', 'Doppler (kHz)', 'Range Offset (m)', { margin: { l: 46, r: 42, t: 28, b: 32 } }), PLT_CFG);
-
-        // ---------- PART B: SLOW-TIME DOPPLER RESOLUTION & ZERO-PADDING ----------
-        const nPd = Math.pow(2, resDnpPow);
-        const prfD = state.prfKHz * 1e3;
-        const dfRes = prfD / nPd;
-        const lam = C / (state.freqGHz * 1e9);
-        const dvRes = (lam * dfRes) / 2;
-        const nFftZp = nPd * resZpFactor;
-        const zpBinHz = prfD / nFftZp;
-        const ratioD = resDfdHz / dfRes;
-
-        document.getElementById('res-val-dfd').textContent = `${resDfdHz} Hz (${(lam * resDfdHz / 2).toFixed(1)} m/s)`;
-        document.getElementById('res-val-dnp').textContent = `${nPd} pulses (${(nPd / prfD * 1e3).toFixed(2)} ms)`;
-        document.getElementById('res-val-zp').textContent = `${resZpFactor}× ZP (${nFftZp}-pt)`;
-        document.getElementById('res-val-dwin').textContent = WIN_META[resDwinKind].name;
-        document.getElementById('res-kpi-dfres').textContent = `${dfRes.toFixed(1)} Hz`;
-        document.getElementById('res-kpi-dvres').textContent = `${dvRes.toFixed(2)} m/s`;
-        document.getElementById('res-kpi-zpbin').textContent = `${zpBinHz.toFixed(1)} Hz (${nFftZp}-pt)`;
-        document.getElementById('res-kpi-dratio').textContent = `${ratioD.toFixed(2)}× Δf`;
-
-        document.querySelectorAll('.zp-btn').forEach(btn => btn.classList.toggle('active', parseInt(btn.dataset.zp, 10) === resZpFactor));
-        document.querySelectorAll('.dwin-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.dwin === resDwinKind));
-
-        const dStatEl = document.getElementById('res-d-status');
-        const effFactor = resDwinKind === 'rect' ? 1.0 : (resDwinKind === 'blackman' ? 1.7 : 1.45);
-        if (ratioD >= effFactor * 1.1) {
-          dStatEl.textContent = `RESOLVED (${ratioD.toFixed(2)}× Δf)`;
-          dStatEl.className = 'status-pill mono';
-        } else if (ratioD >= effFactor * 0.85) {
-          dStatEl.textContent = `BORDERLINE (${ratioD.toFixed(2)}× Δf)`;
-          dStatEl.className = 'status-pill warn mono';
-        } else {
-          dStatEl.textContent = `MERGED — ZP Cannot Resolve!`;
-          dStatEl.className = 'status-pill err mono';
-        }
-
-        // Synthesize 2 closely spaced slow-time sinusoids centered at +0.15*PRF
-        const fCenter = 0.15 * prfD;
-        const f1 = fCenter - resDfdHz / 2;
-        const f2 = fCenter + resDfdHz / 2;
-        const winD = makeWindow(resDwinKind, nPd);
-
-        const computeSlowSpec = (fftLen) => {
-          const re = new Float64Array(fftLen), im = new Float64Array(fftLen);
-          for (let p = 0; p < nPd; p++) {
-            const tp = p / prfD;
-            const ph1 = 2 * Math.PI * f1 * tp;
-            const ph2 = 2 * Math.PI * f2 * tp + 0.7;
-            re[p] = (Math.cos(ph1) + Math.cos(ph2)) * winD[p];
-            im[p] = (Math.sin(ph1) + Math.sin(ph2)) * winD[p];
-          }
-          fftRadix2(re, im, false);
-          const fAxis = new Array(fftLen), dbArr = new Array(fftLen);
-          let mx = -999;
-          for (let k = 0; k < fftLen; k++) {
-            const sh = (k + fftLen / 2) % fftLen;
-            fAxis[sh] = ((sh - fftLen / 2) / fftLen) * (prfD / 1e3);
-            const v = 10 * Math.log10(Math.max(1e-12, re[k] * re[k] + im[k] * im[k]));
-            dbArr[sh] = v;
-            if (v > mx) mx = v;
-          }
-          return { fAxis, dbArr: dbArr.map(v => v - mx) };
-        };
-
-        const specRaw = computeSlowSpec(nPd);
-        const specZp  = computeSlowSpec(nFftZp);
-
-        // Zoom window around fCenter +/- max(3*resDfdHz, 6*dfRes)
-        const spanKHz = Math.min(prfD / 2e3, Math.max(resDfdHz * 3.2, dfRes * 6.5) / 1e3);
-        const fcKHz = fCenter / 1e3;
-
-        Plotly.react('plt-res-dopp-1d', [
-          {
-            type: 'scatter', mode: 'lines', name: `${resZpFactor}× Zero-Padded (${nFftZp}-pt)`,
-            x: specZp.fAxis, y: specZp.dbArr, line: { color: c.ok, width: 2.2 },
-            hovertemplate: 'Doppler: %{x:+.3f} kHz<br>ZP Power: %{y:.1f} dB<extra></extra>'
-          },
-          {
-            type: 'scatter', mode: 'lines+markers', name: `No Zero-Pad (${nPd}-pt Raw Bins)`,
-            x: specRaw.fAxis, y: specRaw.dbArr, line: { color: c.accent, width: 1.4, dash: 'dot' },
-            marker: { size: 6, color: c.accent },
-            hovertemplate: 'Bin: %{x:+.3f} kHz<br>Raw Power: %{y:.1f} dB<extra></extra>'
-          }
-        ], baseLayout(`1D Slow-Time Doppler Cut: Raw ${nPd}-pt vs. ${resZpFactor}× Zero-Padded`, 'Doppler Frequency (kHz)', 'Rel. Power (dB)', {
-          xaxis: { range: [fcKHz - spanKHz, fcKHz + spanKHz], gridcolor: c.grid, tickfont: { size: 10, color: c.muted }, title: { text: 'Doppler (kHz)', font: { size: 10.5, color: c.muted } } },
-          yaxis: { range: [-48, 2.5], gridcolor: c.grid, tickfont: { size: 10, color: c.muted }, title: { text: 'dB rel. peak', font: { size: 10.5, color: c.muted } } },
-          shapes: [
-            { type: 'line', x0: f1 / 1e3, x1: f1 / 1e3, y0: -48, y1: 2.5, line: { color: c.accent2, width: 1.2, dash: 'dash' } },
-            { type: 'line', x0: f2 / 1e3, x1: f2 / 1e3, y0: -48, y1: 2.5, line: { color: c.accent2, width: 1.2, dash: 'dash' } }
-          ]
-        }), PLT_CFG);
-
-        // 2D Two-Target Doppler-Resolution RDM (same range, separated by resDfdHz in Doppler, zoomed around fCenter)
-        const dIdxLo = specZp.fAxis.findIndex(f => f >= fcKHz - spanKHz);
-        const dIdxHi = specZp.fAxis.findIndex(f => f >= fcKHz + spanKHz);
-        const loD = dIdxLo >= 0 ? dIdxLo : 0;
-        const hiD = dIdxHi >= 0 ? dIdxHi : specZp.fAxis.length - 1;
-        const doppZoom = specZp.fAxis.slice(loD, hiD + 1);
-        const doppPowZoom = specZp.dbArr.slice(loD, hiD + 1).map(v => Math.pow(10, v / 10));
-
-        // Build RDM as [range_idx][doppler_idx] so Y = Range Offset (bottom->top) and X = Doppler (kHz)
-        const rBinsD = Array.from({ length: 41 }, (_, i) => (i - 20) * 2.22);
-        const rdmD = [];
-        const rngD = makeRng(888);
-        for (let ri = 0; ri < rBinsD.length; ri++) {
-          const u = rBinsD[ri] / 4.2;
-          const rSinc = Math.abs(u) < 1e-9 ? 1.0 : Math.sin(Math.PI * u) / (Math.PI * u);
-          const rEnv = rSinc * rSinc;
-          const row = new Array(doppZoom.length);
-          for (let di = 0; di < doppZoom.length; di++) {
-            const nPow = 0.0003 * (rngD.nextGauss() ** 2 + rngD.nextGauss() ** 2);
-            row[di] = 10 * Math.log10(Math.max(1e-7, doppPowZoom[di] * rEnv + nPow));
-          }
-          rdmD.push(row);
-        }
-        const ddRange = heatmapDynamicRange(rdmD, true);
-        Plotly.react('plt-res-rdm-d', [{
-          type: 'heatmap', z: rdmD, x: doppZoom, y: rBinsD,
-          colorscale: PARULA, zmin: ddRange.zmin, zmax: ddRange.zmax,
-          colorbar: { title: { text: 'dB', side: 'right', font: { size: 10, color: c.muted } }, thickness: 10, tickfont: { size: 9.5, color: c.muted } },
-          hovertemplate: 'Doppler: %{x:+.3f} kHz<br>Range: %{y:+.1f} m<br>Power: %{z:.1f} dB<extra></extra>'
-        }], baseLayout(`2-Target Doppler-Res RDM (${resZpFactor}× ZP · ${WIN_META[resDwinKind].name})`, 'Doppler (kHz)', 'Range Offset (m)', {
-          margin: { l: 54, r: 54, t: 32, b: 36 }
-        }), PLT_CFG);
-      }
-
       function syncInputsFromState() {
         const useSpaceSweep = activePreset === 'tile6x8' || state.txArrKey === 'tile6x8';
         const useGroundTileSweep = activePreset === 'tile2x2' || activePreset === 'tile3x2' || state.txArrKey === 'tile2x2' || state.txArrKey === 'tile3x2';
@@ -3874,6 +3460,9 @@
         document.getElementById('in-tau').value = state.tauUs;
         document.getElementById('in-fmcw-noecl').checked = !!state.fmcwNoEclipse;
         document.getElementById('in-dsp-tau').value = Math.max(0.5, Math.min(12, state.tauUs));
+        document.getElementById('in-dsp-rcs').value = Math.max(-35, Math.min(40, state.rcsDbsm));
+        document.getElementById('in-dsp-prf').value = Math.max(0.5, Math.min(40, state.prfKHz));
+        document.getElementById('in-auto-thresh').checked = autoThreshFromPfa;
         document.getElementById('in-rcs').value = state.rcsDbsm;
         document.getElementById('in-aspect').value = state.aspectDeg;
         document.getElementById('in-gr').value = state.coupleGr ? state.gt : state.gr;
@@ -3900,7 +3489,6 @@
         plotCard5(b); plotCard6(b); plotCard7(b); plotCard8(b);
         plotCard9(b); plotCard10(b); plotCard11(b); plotCard12(b);
         plotCard13(b);
-        renderResolutionPanel();
       }
 
       function updateAll() {
@@ -3972,6 +3560,9 @@
         document.getElementById('val-prf').textContent = `${state.prfKHz.toFixed(1)} kHz`;
         document.getElementById('val-tau').textContent = `${b.ecl.effTau.toFixed(1)} μs`;
         document.getElementById('val-dsp-tau').textContent = `${state.tauUs.toFixed(1)} μs`;
+        document.getElementById('val-dsp-rcs').textContent = `${fmtSign(state.rcsDbsm)} dBsm`;
+        const cpiMs = (b.np / (state.prfKHz * 1e3)) * 1e3;
+        document.getElementById('val-dsp-prf').textContent = `${state.prfKHz.toFixed(1)} kHz (${cpiMs.toFixed(1)} ms)`;
 
         document.getElementById('badge-7').textContent = `${fmtSign(b.rcsEffDbsm)} dBsm`;
         document.getElementById('val-rcs').textContent = `${fmtSign(state.rcsDbsm)} dBsm`;
@@ -4107,6 +3698,7 @@
           state = { ...PRESETS[activePreset] };
           // Snap Target RCS preset to the new link preset's paired target
           applyRcsPreset(PRESETS[activePreset].defaultRcsKey);
+          applyCfarAutoThresh();
           syncInputsFromState();
           updateAll();
         });
@@ -4222,6 +3814,13 @@
       bind('in-tau', el => { state.tauUs = parseFloat(el.value); });
       bind('in-fmcw-noecl', el => { state.fmcwNoEclipse = el.checked; });
       bind('in-dsp-tau', el => { state.tauUs = parseFloat(el.value); });
+      bind('in-dsp-prf', el => { state.prfKHz = parseFloat(el.value); });
+      document.getElementById('in-dsp-rcs').addEventListener('input', (ev) => {
+        activeRcsPreset = null;
+        state.rcsDbsm = parseFloat(ev.target.value);
+        syncInputsFromState();
+        updateAll();
+      });
       document.getElementById('in-rcs').addEventListener('input', (ev) => {
         activeRcsPreset = null;
         state.rcsDbsm = parseFloat(ev.target.value);
@@ -4245,7 +3844,18 @@
       bind('in-glna', el => { state.nfOverrideDb = null; state.glna = parseInt(el.value, 10); });
       bind('in-np', el => { state.npExact = null; state.npPow = parseInt(el.value, 10); });
       bind('in-ldsp', el => { state.ldsp = parseFloat(el.value); });
-      bind('in-thresh', el => { state.threshDb = parseFloat(el.value); });
+      document.getElementById('in-thresh').addEventListener('input', ev => {
+        autoThreshFromPfa = false;
+        state.threshDb = parseFloat(ev.target.value);
+        syncInputsFromState();
+        updateAll();
+      });
+      document.getElementById('in-auto-thresh').addEventListener('change', ev => {
+        autoThreshFromPfa = ev.target.checked;
+        applyCfarAutoThresh();
+        syncInputsFromState();
+        updateAll();
+      });
 
       // Overwriteable numeric parameter field bindings
       const bindField = (id, fn, keepPreset = false) => {
@@ -4298,7 +3908,7 @@
         state.npPow = Math.max(0, Math.min(10, Math.round(Math.log2(n))));
       });
       bindField('pf-ldsp', v => { state.ldsp = Math.max(0, v); });
-      bindField('pf-thresh', v => { state.threshDb = v; });
+      bindField('pf-thresh', v => { autoThreshFromPfa = false; state.threshDb = v; });
 
       document.getElementById('btn-clear-overrides').addEventListener('click', () => {
         state.atmoOverrideDb = null;
@@ -4351,7 +3961,9 @@
       });
       document.getElementById('btn-dsp-win-toggle').addEventListener('click', () => {
         dspWinOn = !dspWinOn;
-        if (lastBudget) plotCard13(lastBudget);
+        applyWindowLossToLdsp();
+        syncInputsFromState();
+        updateAll();
       });
       document.querySelectorAll('.dspwin-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -4363,48 +3975,21 @@
             dspWinOn = true;
             dspWinKind = w;
           }
-          if (lastBudget) plotCard13(lastBudget);
+          applyWindowLossToLdsp();
+          syncInputsFromState();
+          updateAll();
         });
       });
       document.getElementById('in-dsp-pfa').addEventListener('input', ev => {
         dspLog10Pfa = parseFloat(ev.target.value);
-        if (lastBudget) plotCard13(lastBudget);
+        autoThreshFromPfa = true;
+        applyCfarAutoThresh();
+        applyWindowLossToLdsp();
+        syncInputsFromState();
+        updateAll();
       });
 
-      // Section 3B Range & Doppler Resolution Lab controls
-      document.getElementById('res-in-dr').addEventListener('input', ev => {
-        resDrM = parseFloat(ev.target.value);
-        renderResolutionPanel();
-      });
-      document.getElementById('res-in-bw').addEventListener('input', ev => {
-        resBwMHz = parseFloat(ev.target.value);
-        renderResolutionPanel();
-      });
-      document.getElementById('res-in-fs').addEventListener('input', ev => {
-        resFsMHz = parseFloat(ev.target.value);
-        renderResolutionPanel();
-      });
-      document.getElementById('res-in-dfd').addEventListener('input', ev => {
-        resDfdHz = parseInt(ev.target.value, 10);
-        renderResolutionPanel();
-      });
-      document.getElementById('res-in-dnp').addEventListener('input', ev => {
-        resDnpPow = parseInt(ev.target.value, 10);
-        renderResolutionPanel();
-      });
-      document.querySelectorAll('.zp-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          resZpFactor = parseInt(btn.dataset.zp, 10);
-          renderResolutionPanel();
-        });
-      });
-      document.querySelectorAll('.dwin-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          resDwinKind = btn.dataset.dwin;
-          renderResolutionPanel();
-        });
-      });
-
+      applyCfarAutoThresh();
       syncInputsFromState();
       updateAll();
     })();

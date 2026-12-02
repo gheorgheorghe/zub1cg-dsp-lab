@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Range &amp; Doppler Resolution Lab (1D Matched Filter &amp; Zero-Padding) · ZUBoard 1CG Studies</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root, [data-theme="light"] {
+    --bg: #FAF9F6;
+    --surface: #FFFFFF;
+    --surface-alt: #F2F0EA;
+    --border: #E2DFD7;
+    --border-strong: #C9C4B8;
+    --ink: #161B22;
+    --ink-secondary: #364152;
+    --ink-muted: #5C6778;
+    --accent: #1E4D8C;
+    --accent-2: #C84B28;
+    --ok: #157F5B;
+    --warn: #B45309;
+    --err: #B91C1C;
+    --purple: #7A4B94;
+    --hero-bg: linear-gradient(135deg, #EEF6F2 0%, #FAF9F6 100%);
+    --hero-border: #BBDCD0;
+    --grid-line: #E8E5DD;
+    --sticky-bg: rgba(250, 249, 246, 0.94);
+    --shadow-sm: 0 1px 3px rgba(22, 27, 34, 0.06);
+  }
+  [data-theme="dark"] {
+    --bg: #0E131B;
+    --surface: #151C27;
+    --surface-alt: #1C2533;
+    --border: #2A3547;
+    --border-strong: #3C4B64;
+    --ink: #E6EDF5;
+    --ink-secondary: #C5D1E0;
+    --ink-muted: #8FA0B8;
+    --accent: #5FA4F8;
+    --accent-2: #F07A54;
+    --ok: #34D399;
+    --warn: #FBBF24;
+    --err: #F87171;
+    --purple: #C084FC;
+    --hero-bg: linear-gradient(135deg, #102620 0%, #151C27 100%);
+    --hero-border: #255748;
+    --grid-line: #263344;
+    --sticky-bg: rgba(14, 19, 27, 0.94);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.5;
+    font-size: 14.5px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+
+  /* Sticky Top Bar */
+  .sticky-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--sticky-bg);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .sticky-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 9px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .nav-left { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  a.back {
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  a.back:hover { text-decoration: underline; }
+  a.cross-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 3px 10px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  a.cross-pill.purple { color: var(--purple); }
+  a.cross-pill:hover { border-color: var(--accent); background: var(--surface-alt); }
+
+  .kpi-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .kpi-item { display: flex; flex-direction: column; line-height: 1.15; }
+  .kpi-item .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); font-weight: 700; }
+  .kpi-item .val { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+  .kpi-item .val.accent { color: var(--accent); }
+  .kpi-item .val.ok { color: var(--ok); }
+  .theme-btn {
+    background: var(--surface);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .theme-btn:hover { border-color: var(--accent); color: var(--ink); }
+
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 18px 16px 56px; display: flex; flex-direction: column; gap: 18px; }
+
+  /* Hero */
+  .hero {
+    background: var(--hero-bg);
+    border: 1px solid var(--hero-border);
+    border-radius: 16px;
+    padding: 20px 22px;
+    box-shadow: var(--shadow-sm);
+  }
+  .kicker {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ok);
+    margin-bottom: 4px;
+  }
+  .hero h1 { margin: 0 0 8px; font-size: 25px; line-height: 1.2; color: var(--ink); }
+  .hero p { margin: 0; color: var(--ink-secondary); font-size: 14px; max-width: 980px; }
+
+  /* Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .panel-head h2 { margin: 0 0 4px; font-size: 18.5px; color: var(--ink); line-height: 1.25; }
+  .panel-head p.sub { margin: 0; color: var(--ink-muted); font-size: 13px; max-width: 820px; }
+
+  /* Controls & Buttons */
+  .preset-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .btn {
+    background: var(--surface);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--ink); }
+  .btn.active { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+  .btn.ok-active { background: var(--ok); color: #FFFFFF; border-color: var(--ok); }
+  [data-theme="dark"] .btn.active,
+  [data-theme="dark"] .btn.ok-active { color: #0E131B; }
+
+  .status-pill {
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(21, 127, 91, 0.13);
+    color: var(--ok);
+    border: 1px solid rgba(21, 127, 91, 0.35);
+    white-space: nowrap;
+  }
+  .status-pill.blue { background: rgba(30, 77, 140, 0.12); color: var(--accent); border-color: rgba(30, 77, 140, 0.32); }
+  .status-pill.warn { background: rgba(180, 83, 9, 0.13); color: var(--warn); border-color: rgba(180, 83, 9, 0.38); }
+  .status-pill.err { background: rgba(185, 28, 28, 0.13); color: var(--err); border-color: rgba(185, 28, 28, 0.38); }
+
+  .controls-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: stretch; }
+  .controls-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: stretch; }
+  @media (max-width: 860px) { .controls-3, .controls-4 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .controls-3, .controls-4 { grid-template-columns: 1fr; } }
+
+  .ctrl-row {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 11px;
+    transition: opacity 0.15s;
+  }
+  .ctrl-row.dimmed { opacity: 0.48; }
+  .ctrl-lbl {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ink-secondary);
+    font-weight: 600;
+  }
+  .ctrl-lbl strong { color: var(--ink); font-size: 12.4px; }
+  .ctrl-row input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 2px 0 0; }
+
+  .kpi-row-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 820px) { .kpi-row-4 { grid-template-columns: repeat(2, 1fr); } }
+  .mini-kpi {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 11px;
+  }
+  .mini-kpi .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); font-weight: 700; }
+  .mini-kpi .val { font-size: 15px; font-weight: 800; margin-top: 2px; color: var(--ink); }
+  .mini-kpi .sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+
+  /* Plots */
+  .plot-frame {
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    overflow: hidden;
+    padding: 2px;
+  }
+  .mf-pipe-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }
+  @media (max-width: 960px) { .mf-pipe-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 620px) { .mf-pipe-grid { grid-template-columns: 1fr; } }
+  .rdm-quad { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  @media (max-width: 820px) { .rdm-quad { grid-template-columns: 1fr; } }
+  .plt-mf1d { width: 100%; height: 245px; }
+  .plt-rdm { width: 100%; height: 320px; }
+
+  .callout {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-left: 3.5px solid var(--accent);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12.8px;
+    color: var(--ink-secondary);
+    line-height: 1.5;
+  }
+  .callout.ok { border-left-color: var(--ok); }
+  .callout strong { color: var(--ink); }
+
+  .c-tx { color: var(--accent); }
+  .c-dsp { color: var(--ok); }
+  .c-loss { color: var(--accent-2); }
+</style>
+</head>
+<body>
+
+  <!-- Sticky Navigation & Live KPI Strip -->
+  <div class="sticky-bar">
+    <div class="sticky-inner">
+      <div class="nav-left">
+        <a class="back" href="index.html">&larr; All Studies</a>
+        <a class="cross-pill" href="radar_link_budget.html">Radar Link Budget &rarr;</a>
+        <a class="cross-pill purple" href="rcs_modeling_estimation.html">RCS &amp; 3D CONOPS &rarr;</a>
+      </div>
+      <div class="kpi-strip">
+        <div class="kpi-item">
+          <span class="lbl">Range Res &Delta;R</span>
+          <span id="sticky-dr" class="val accent mono">3.75 m</span>
+        </div>
+        <div class="kpi-item">
+          <span class="lbl">Doppler Res &Delta;f</span>
+          <span id="sticky-df" class="val ok mono">468.8 Hz</span>
+        </div>
+        <button id="theme-toggle" class="theme-btn" title="Switch Light / Dark theme">Dark</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <!-- Hero -->
+    <header class="hero">
+      <div class="kicker">Stage 2 Radar Waveform &amp; CPI Physics &middot; Matched Filter &amp; Slow-Time Zero-Padding</div>
+      <h1>Range &amp; Doppler Resolution Lab: 1D Matched Filter &amp; FFT Zero-Padding</h1>
+      <p>
+        Inspect single-target point-spread functions (PSFs) or toggle to <strong>2 closely spaced targets</strong> to test Rayleigh resolution limits.
+        <strong>Part A</strong> breaks down the 5-stage FFT matched filter (Rx input, reference chirp, FFT of both, spectral product, IFFT) and 2D Range-Res RDM as chirp bandwidth B and sample rate f<sub>s</sub> vary.
+        <strong>Part B</strong> demonstrates why slow-time FFT zero-padding removes scalloping/straddling loss on a single target, yet <em>cannot</em> resolve two targets closer than &Delta;f<sub>res</sub> = PRF / N<sub>p</sub> = 1 / T<sub>CPI</sub>.
+      </p>
+    </header>
+
+    <!-- PART A: FAST-TIME RANGE RESOLUTION & 5-STAGE 1D MATCHED FILTER -->
+    <section class="panel" id="panel-part-a">
+      <div class="panel-head">
+        <div>
+          <div class="kicker" style="color:var(--accent);margin-bottom:2px">Part A &middot; Fast-Time Pulse Compression &amp; Bandwidth B</div>
+          <h2>Part A &mdash; Fast-Time Matched Filter &amp; Range Resolution</h2>
+          <p class="sub">
+            Higher chirp bandwidth B narrows the compressed mainlobe (&Delta;R = c / 2B). Start with <strong>1 Target</strong> to inspect the clean LFM autocorrelation PSF, then switch to <strong>2 Targets</strong> to watch spectral fringes in |X(f)&middot;H*(f)| resolve or merge the peaks.
+          </p>
+        </div>
+        <div class="preset-bar">
+          <button id="btn-ra-1" class="btn active">1 Target (PSF)</button>
+          <button id="btn-ra-2" class="btn">2 Targets (Spacing &Delta;r)</button>
+          <div id="res-r-status" class="status-pill blue mono">1 TARGET PSF (&Delta;R = 3.75 m)</div>
+        </div>
+      </div>
+
+      <div class="controls-4">
+        <label class="ctrl-row dimmed" id="ctrl-ra-dr">
+          <span class="ctrl-lbl"><span>Two-Target Range Spacing &Delta;r</span><strong id="res-val-dr" class="mono">8.0 m</strong></span>
+          <input id="res-in-dr" type="range" min="0.5" max="35" step="0.5" value="8.0" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Chirp Bandwidth B</span><strong id="res-val-bw" class="mono">40.0 MHz</strong></span>
+          <input id="res-in-bw" type="range" min="4" max="65" step="1" value="40" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Fast-Time Sample Rate f<sub>s</sub></span><strong id="res-val-fs" class="mono">67.5 MHz</strong></span>
+          <input id="res-in-fs" type="range" min="20" max="135" step="2.5" value="67.5" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Chirp Pulse Duration &tau;</span><strong id="res-val-tau" class="mono">2.4 &mu;s</strong></span>
+          <input id="res-in-tau" type="range" min="0.6" max="5.0" step="0.2" value="2.4" />
+        </label>
+      </div>
+
+      <div class="kpi-row-4">
+        <div class="mini-kpi">
+          <div class="lbl">Rayleigh Range Res &Delta;R = c/2B</div>
+          <div id="res-kpi-dr" class="val mono c-tx">3.75 m</div>
+          <div class="sub mono">Mainlobe &minus;4 dB width</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl">Sample Bin Size c/2f<sub>s</sub></div>
+          <div id="res-kpi-bin" class="val mono">2.22 m/samp</div>
+          <div class="sub mono">ADC fast-time spacing</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl">Oversampling Ratio f<sub>s</sub>/B</div>
+          <div id="res-kpi-osr" class="val mono">1.69&times;</div>
+          <div class="sub mono">Complex I/Q Nyquist &ge; 1.0&times;</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl" id="res-kpi-r4-lbl">Time-Bandwidth B&middot;&tau;</div>
+          <div id="res-kpi-ratio" class="val mono c-dsp">96 (+19.8 dB)</div>
+          <div id="res-kpi-r4-sub" class="sub mono">Pulse compression gain</div>
+        </div>
+      </div>
+
+      <!-- 5 explicit 1D MF stages + 2D Range-Res RDM (Y=Range bottom->top, X=Doppler) -->
+      <div class="mf-pipe-grid">
+        <div class="plot-frame"><div id="plt-res-rx" class="plt-mf1d"></div></div>
+        <div class="plot-frame"><div id="plt-res-ref" class="plt-mf1d"></div></div>
+        <div class="plot-frame"><div id="plt-res-fft" class="plt-mf1d"></div></div>
+        <div class="plot-frame"><div id="plt-res-prod" class="plt-mf1d"></div></div>
+        <div class="plot-frame"><div id="plt-res-ifft" class="plt-mf1d"></div></div>
+        <div class="plot-frame"><div id="plt-res-rdm-r" class="plt-mf1d"></div></div>
+      </div>
+
+      <div class="callout">
+        <strong>Why bandwidth B sets range resolution (not sample rate f<sub>s</sub>):</strong> Raising f<sub>s</sub> adds finer range bins (c / 2f<sub>s</sub>) and prevents aliasing when f<sub>s</sub> &ge; B, but the autocorrelation pulse width stays fixed at &Delta;R = c / 2B. In <strong>2 Targets</strong> mode, notice the sinusoidal comb fringes appearing in Stage 4 (<code>|X(f)&middot;H*(f)|</code>) with period &Delta;f<sub>fringe</sub> = c / 2&Delta;r &mdash; you need at least one full fringe cycle across bandwidth B to resolve both targets cleanly.
+      </div>
+    </section>
+
+    <!-- PART B: SLOW-TIME DOPPLER RESOLUTION & FFT ZERO-PADDING -->
+    <section class="panel" id="panel-part-b">
+      <div class="panel-head">
+        <div>
+          <div class="kicker" style="color:var(--ok);margin-bottom:2px">Part B &middot; Coherent Processing Interval (CPI) &amp; Zero-Padding</div>
+          <h2>Part B &mdash; Slow-Time Doppler Resolution &amp; FFT Zero-Padding</h2>
+          <p class="sub">
+            Zero-padding interpolates the underlying DTFT smoothly &mdash; recovering straddling/scalloping loss on <strong>1 Target</strong> (off-bin Doppler) &mdash; but <strong>cannot</strong> separate <strong>2 Targets</strong> closer than the Rayleigh CPI limit &Delta;f<sub>res</sub> = PRF / N<sub>p</sub> = 1 / T<sub>CPI</sub>.
+          </p>
+        </div>
+        <div class="preset-bar">
+          <button id="btn-rb-1" class="btn ok-active">1 Target (PSF &amp; Scalloping)</button>
+          <button id="btn-rb-2" class="btn">2 Targets (Spacing &Delta;f<sub>d</sub>)</button>
+          <div id="res-d-status" class="status-pill blue mono">1 TARGET · 4&times; ZP INTERPOLATED</div>
+        </div>
+      </div>
+
+      <div class="controls-4">
+        <label class="ctrl-row dimmed" id="ctrl-rb-dfd">
+          <span class="ctrl-lbl"><span>Target Doppler Spacing &Delta;f<sub>d</sub></span><strong id="res-val-dfd" class="mono">900 Hz</strong></span>
+          <input id="res-in-dfd" type="range" min="80" max="2500" step="20" value="900" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Coherent Pulses N<sub>p</sub> (CPI)</span><strong id="res-val-dnp" class="mono">64 pulses</strong></span>
+          <input id="res-in-dnp" type="range" min="4" max="7" step="1" value="6" />
+        </label>
+        <div class="ctrl-row">
+          <span class="ctrl-lbl"><span>Zero-Padding Factor</span><strong id="res-val-zp" class="mono">4&times; ZP</strong></span>
+          <div class="preset-bar">
+            <button data-zp="1" class="btn zp-btn">1&times;</button>
+            <button data-zp="2" class="btn zp-btn">2&times;</button>
+            <button data-zp="4" class="btn zp-btn active">4&times;</button>
+            <button data-zp="8" class="btn zp-btn">8&times;</button>
+          </div>
+        </div>
+        <div class="ctrl-row">
+          <span class="ctrl-lbl"><span>Slow-Time Window</span><strong id="res-val-dwin" class="mono">Hann</strong></span>
+          <div class="preset-bar">
+            <button data-dwin="rect" class="btn dwin-btn">Rect</button>
+            <button data-dwin="hann" class="btn dwin-btn active">Hann</button>
+            <button data-dwin="hamming" class="btn dwin-btn">Hamm</button>
+            <button data-dwin="blackman" class="btn dwin-btn">Blkmn</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls-3" style="grid-template-columns: repeat(2, 1fr)">
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Radar PRF (sets unambiguous Doppler &plusmn;PRF/2)</span><strong id="res-val-prf" class="mono">30.0 kHz</strong></span>
+          <input id="res-in-prf" type="range" min="5" max="50" step="1" value="30" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Carrier Frequency f<sub>0</sub> (sets &Delta;v = &lambda;&Delta;f/2)</span><strong id="res-val-f0" class="mono">13.6 GHz (Ku)</strong></span>
+          <input id="res-in-f0" type="range" min="3" max="35" step="0.2" value="13.6" />
+        </label>
+      </div>
+
+      <div class="kpi-row-4">
+        <div class="mini-kpi">
+          <div class="lbl">Rayleigh Doppler Res PRF/N<sub>p</sub></div>
+          <div id="res-kpi-dfres" class="val mono c-tx">468.8 Hz</div>
+          <div id="res-kpi-cpi" class="sub mono">T_CPI = 2.13 ms</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl">Velocity Res &Delta;v = &lambda;&Delta;f/2</div>
+          <div id="res-kpi-dvres" class="val mono">5.17 m/s</div>
+          <div class="sub mono">Radial velocity cell</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl">Zero-Padded FFT Bin</div>
+          <div id="res-kpi-zpbin" class="val mono">117.2 Hz (256-pt)</div>
+          <div class="sub mono">Interpolated grid step</div>
+        </div>
+        <div class="mini-kpi">
+          <div class="lbl" id="res-kpi-d4-lbl">Raw Bin Scalloping Loss</div>
+          <div id="res-kpi-dratio" class="val mono c-dsp">1.42 dB recovered</div>
+          <div id="res-kpi-d4-sub" class="sub mono">Off-bin straddling vs ZP</div>
+        </div>
+      </div>
+
+      <div class="rdm-quad">
+        <div class="plot-frame"><div id="plt-res-dopp-1d" class="plt-rdm"></div></div>
+        <div class="plot-frame"><div id="plt-res-rdm-d" class="plt-rdm"></div></div>
+      </div>
+
+      <div class="callout ok">
+        <strong>Zero-padding vs. longer CPI:</strong> In <strong>1 Target</strong> mode (placed halfway between raw FFT bins to expose worst-case straddling), notice how the dotted raw FFT peak drops by up to 3.9 dB (Rect) or 1.4 dB (Hann) while 4&times;&ndash;8&times; zero-padding recovers the true peak cleanly. Switch to <strong>2 Targets</strong> and dial &Delta;f<sub>d</sub> below &Delta;f<sub>res</sub>: no amount of zero-padding (even 8&times;) splits the merged peak &mdash; only increasing <strong>N<sub>p</sub></strong> (longer CPI) or lowering <strong>PRF</strong> narrows the physical mainlobe.
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const C = 2.99792458e8;
+      const PLT_CFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] };
+      const PARULA = [
+        [0.00, '#352A87'], [0.10, '#2244B8'], [0.20, '#0B63D6'], [0.30, '#087CD6'],
+        [0.40, '#1292C6'], [0.50, '#27A5A8'], [0.60, '#4AB688'], [0.70, '#7AC264'],
+        [0.80, '#B5C541'], [0.90, '#EAC42A'], [1.00, '#F9FB0E']
+      ];
+      const WIN_META = {
+        rect:     { name: 'Rect (Off)', lossDb: 0.00, pslDb: -13.3, mainlobe: 1.00 },
+        hann:     { name: 'Hann',       lossDb: 1.76, pslDb: -31.5, mainlobe: 1.44 },
+        hamming:  { name: 'Hamming',    lossDb: 1.34, pslDb: -42.7, mainlobe: 1.30 },
+        blackman: { name: 'Blackman',   lossDb: 2.38, pslDb: -58.1, mainlobe: 1.68 }
+      };
+
+      // State (BOTH Part A and Part B default to 1 target!)
+      let partATargets = 1; // 1 | 2
+      let partBTargets = 1; // 1 | 2
+      let resDrM = 8.0;
+      let resBwMHz = 40.0;
+      let resFsMHz = 67.5;
+      let resTauUs = 2.4;
+
+      let resDfdHz = 900;
+      let resDnpPow = 6; // 64 pulses
+      let resZpFactor = 4;
+      let resDwinKind = 'hann';
+      let resPrfKHz = 30.0;
+      let resFreqGHz = 13.6;
+
+      function getThemeColors() {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        return {
+          isDark,
+          paper: isDark ? '#151C27' : '#FFFFFF',
+          plot: isDark ? '#151C27' : '#FFFFFF',
+          ink: isDark ? '#E6EDF5' : '#161B22',
+          muted: isDark ? '#8FA0B8' : '#5C6778',
+          grid: isDark ? '#263344' : '#E8E5DD',
+          zero: isDark ? '#3C4B64' : '#C9C4B8',
+          accent: isDark ? '#5FA4F8' : '#1E4D8C',
+          accent2: isDark ? '#F07A54' : '#C84B28',
+          ok: isDark ? '#34D399' : '#157F5B',
+          warn: isDark ? '#FBBF24' : '#B45309',
+          err: isDark ? '#F87171' : '#B91C1C',
+          purple: isDark ? '#C084FC' : '#7A4B94',
+          hoverBg: isDark ? '#1C2533' : '#FFFFFF',
+          hoverBorder: isDark ? '#3C4B64' : '#C9C4B8'
+        };
+      }
+
+      function baseLayout(title, xTitle, yTitle, extra = {}) {
+        const c = getThemeColors();
+        return Object.assign({
+          paper_bgcolor: c.paper,
+          plot_bgcolor: c.plot,
+          font: { family: '-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif', color: c.ink, size: 10.8 },
+          margin: { l: 50, r: 16, t: 32, b: 40 },
+          title: { text: title, font: { size: 12, color: c.ink }, x: 0.02, y: 0.96 },
+          xaxis: { title: { text: xTitle, font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 9.8, color: c.muted } },
+          yaxis: { title: { text: yTitle, font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 9.8, color: c.muted } },
+          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.22, font: { size: 9.8, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
+        }, extra);
+      }
+
+      function makeRng(seed) {
+        let st = seed >>> 0;
+        const nextU = () => {
+          st = (Math.imul(st, 1664525) + 1013904223) >>> 0;
+          return (st + 0.5) / 4294967296;
+        };
+        const nextGauss = () => {
+          const u1 = Math.max(1e-7, nextU()), u2 = nextU();
+          return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+        };
+        return { nextU, nextGauss };
+      }
+
+      function fftRadix2(re, im, inverse = false) {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i < j) {
+            let t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
+          }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const ang = (inverse ? 2 : -2) * Math.PI / len;
+          const wLenR = Math.cos(ang), wLenI = Math.sin(ang);
+          for (let i = 0; i < n; i += len) {
+            let wR = 1, wI = 0;
+            for (let j = 0; j < (len >> 1); j++) {
+              const uR = re[i + j], uI = im[i + j];
+              const vR = re[i + j + (len >> 1)] * wR - im[i + j + (len >> 1)] * wI;
+              const vI = re[i + j + (len >> 1)] * wI + im[i + j + (len >> 1)] * wR;
+              re[i + j] = uR + vR; im[i + j] = uI + vI;
+              re[i + j + (len >> 1)] = uR - vR; im[i + j + (len >> 1)] = uI - vI;
+              const nxtR = wR * wLenR - wI * wLenI;
+              wI = wR * wLenI + wI * wLenR;
+              wR = nxtR;
+            }
+          }
+        }
+        if (inverse) {
+          for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+        }
+      }
+
+      function makeWindow(kind, n) {
+        const w = new Float64Array(n);
+        if (kind === 'rect') { w.fill(1.0); return w; }
+        let sumSq = 0;
+        for (let i = 0; i < n; i++) {
+          const x = (2 * Math.PI * i) / Math.max(1, n - 1);
+          let v = 1;
+          if (kind === 'hann') v = 0.5 - 0.5 * Math.cos(x);
+          else if (kind === 'hamming') v = 0.54 - 0.46 * Math.cos(x);
+          else if (kind === 'blackman') v = 0.42 - 0.5 * Math.cos(x) + 0.08 * Math.cos(2 * x);
+          w[i] = v; sumSq += v * v;
+        }
+        const scale = Math.sqrt(n / Math.max(1e-12, sumSq));
+        for (let i = 0; i < n; i++) w[i] *= scale;
+        return w;
+      }
+
+      function heatmapDynamicRange(zRows) {
+        const flat = [];
+        for (let i = 0; i < zRows.length; i++) {
+          for (let j = 0; j < zRows[i].length; j++) {
+            const v = zRows[i][j];
+            if (Number.isFinite(v)) flat.push(v);
+          }
+        }
+        flat.sort((a, b) => a - b);
+        const zmax = flat[flat.length - 1] ?? 0;
+        const p25 = flat[Math.floor(flat.length * 0.25)] ?? (zmax - 40);
+        return { zmin: Math.min(zmax - 8, p25 - 3.5), zmax };
+      }
+
+      function renderPartA() {
+        if (typeof Plotly === 'undefined') return;
+        const c = getThemeColors();
+        const fs = resFsMHz * 1e6;
+        const bw = resBwMHz * 1e6;
+        const tauS = resTauUs * 1e-6;
+        const drResM = C / (2 * bw);
+        const binM = C / (2 * fs);
+        const osr = fs / bw;
+        const ratioR = resDrM / drResM;
+        const bt = bw * tauS;
+
+        document.getElementById('sticky-dr').textContent = `${drResM.toFixed(2)} m`;
+        document.getElementById('res-val-dr').textContent = partATargets === 1 ? 'n/a (1 target)' : `${resDrM.toFixed(1)} m`;
+        document.getElementById('res-val-bw').textContent = `${resBwMHz.toFixed(1)} MHz`;
+        document.getElementById('res-val-fs').textContent = `${resFsMHz.toFixed(1)} MHz`;
+        document.getElementById('res-val-tau').textContent = `${resTauUs.toFixed(1)} μs`;
+
+        document.getElementById('res-kpi-dr').textContent = `${drResM.toFixed(2)} m`;
+        document.getElementById('res-kpi-bin').textContent = `${binM.toFixed(2)} m/samp`;
+        document.getElementById('res-kpi-osr').textContent = `${osr.toFixed(2)}×${osr < 1 ? ' (ALIASED!)' : ''}`;
+
+        document.getElementById('btn-ra-1').classList.toggle('active', partATargets === 1);
+        document.getElementById('btn-ra-2').classList.toggle('active', partATargets === 2);
+        document.getElementById('ctrl-ra-dr').classList.toggle('dimmed', partATargets === 1);
+        document.getElementById('res-in-dr').disabled = (partATargets === 1);
+
+        const rStatEl = document.getElementById('res-r-status');
+        if (osr < 1.0) {
+          rStatEl.textContent = `ALIASED (fs < B)`;
+          rStatEl.className = 'status-pill err mono';
+        } else if (partATargets === 1) {
+          rStatEl.textContent = `1 TARGET PSF (ΔR = ${drResM.toFixed(2)} m)`;
+          rStatEl.className = 'status-pill blue mono';
+        } else if (ratioR >= 1.15) {
+          rStatEl.textContent = `RESOLVED (${ratioR.toFixed(2)}× ΔR)`;
+          rStatEl.className = 'status-pill mono';
+        } else if (ratioR >= 0.85) {
+          rStatEl.textContent = `RAYLEIGH LIMIT (${ratioR.toFixed(2)}× ΔR)`;
+          rStatEl.className = 'status-pill warn mono';
+        } else {
+          rStatEl.textContent = `MERGED (${ratioR.toFixed(2)}× ΔR)`;
+          rStatEl.className = 'status-pill err mono';
+        }
+
+        if (partATargets === 1) {
+          document.getElementById('res-kpi-r4-lbl').textContent = 'Time-Bandwidth B·τ';
+          document.getElementById('res-kpi-ratio').textContent = `${bt.toFixed(0)} (+${(10 * Math.log10(Math.max(1, bt))).toFixed(1)} dB)`;
+          document.getElementById('res-kpi-r4-sub').textContent = 'Pulse compression gain';
+        } else {
+          document.getElementById('res-kpi-r4-lbl').textContent = 'Target Separation / ΔR';
+          document.getElementById('res-kpi-ratio').textContent = `${ratioR.toFixed(2)}× ΔR`;
+          document.getElementById('res-kpi-r4-sub').textContent = `Fringe Δf = ${(C / (2 * resDrM) / 1e6).toFixed(1)} MHz`;
+        }
+
+        const N = 1024;
+        const nPulse = Math.max(12, Math.min(480, Math.round(tauS * fs)));
+        const kChirp = bw / (nPulse / fs);
+        const norm = 1 / Math.sqrt(nPulse);
+
+        // Reference chirp h[n] starting at n = 0
+        const hR = new Float64Array(N), hI = new Float64Array(N);
+        for (let n = 0; n < nPulse; n++) {
+          const t = (n - nPulse / 2) / fs;
+          const ph = Math.PI * kChirp * t * t;
+          hR[n] = Math.cos(ph) * norm;
+          hI[n] = Math.sin(ph) * norm;
+        }
+
+        // Received signal x[n]: 1 target at center, OR 2 targets at center +/- dtTarget/2
+        const xR = new Float64Array(N), xI = new Float64Array(N);
+        const centerBin = 240;
+        const t0Center = centerBin / fs;
+        const dtTarget = (2 * resDrM) / C;
+        const startTimes = partATargets === 1 ? [t0Center] : [t0Center - dtTarget / 2, t0Center + dtTarget / 2];
+
+        for (let n = 0; n < N; n++) {
+          const tn = n / fs;
+          for (let ti = 0; ti < startTimes.length; ti++) {
+            const loc = tn - startTimes[ti];
+            if (loc >= 0 && loc <= nPulse / fs) {
+              const tc = loc - (nPulse / (2 * fs));
+              const ph = Math.PI * kChirp * tc * tc;
+              xR[n] += Math.cos(ph) * norm;
+              xI[n] += Math.sin(ph) * norm;
+            }
+          }
+        }
+
+        // FFT of both x[n] and h[n]
+        const XR = Float64Array.from(xR), XI = Float64Array.from(xI);
+        const HR = Float64Array.from(hR), HI = Float64Array.from(hI);
+        fftRadix2(XR, XI, false);
+        fftRadix2(HR, HI, false);
+
+        // Spectral product Y(f) = X(f) * conj(H(f))
+        const YR = new Float64Array(N), YI = new Float64Array(N);
+        for (let k = 0; k < N; k++) {
+          YR[k] = XR[k] * HR[k] + XI[k] * HI[k];
+          YI[k] = XI[k] * HR[k] - XR[k] * HI[k];
+        }
+
+        // IFFT -> Matched Filter Output y[n]
+        const yR = Float64Array.from(YR), yI = Float64Array.from(YI);
+        fftRadix2(yR, yI, true);
+
+        const tUs = Array.from({ length: N }, (_, n) => (n / fs) * 1e6);
+        const fMHz = Array.from({ length: N }, (_, k) => ((k - N / 2) / N) * (fs / 1e6));
+        const shiftMag = (re, im) => {
+          const arr = new Array(N);
+          for (let k = 0; k < N; k++) {
+            const sh = (k + N / 2) % N;
+            arr[sh] = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+          }
+          return arr;
+        };
+        const Xmag = shiftMag(XR, XI), Hmag = shiftMag(HR, HI), Ymag = shiftMag(YR, YI);
+
+        const yMagDb = Array.from({ length: N }, (_, n) => 10 * Math.log10(Math.max(1e-10, yR[n] * yR[n] + yI[n] * yI[n])));
+        const yPeak = Math.max(...yMagDb);
+        const rOffM = Array.from({ length: N }, (_, n) => (n - centerBin) * binM);
+
+        const rIdxStart = Math.max(0, Math.floor(centerBin - 38 / binM));
+        const rIdxEnd = Math.min(N - 1, Math.ceil(centerBin + 38 / binM));
+        const rSliceX = rOffM.slice(rIdxStart, rIdxEnd + 1);
+        const rSliceY = yMagDb.slice(rIdxStart, rIdxEnd + 1).map(v => v - yPeak);
+
+        const smLay = (title, xl, yl, extra = {}) => baseLayout(title, xl, yl, { margin: { l: 46, r: 12, t: 30, b: 36 }, ...extra });
+
+        // 1. Rx Input x[n]
+        const rxStart = Math.max(0, centerBin - 35);
+        const rxEnd = Math.min(N, centerBin + nPulse + 45);
+        Plotly.react('plt-res-rx', [
+          { type: 'scatter', mode: 'lines', name: 'Re{x[n]}', x: tUs.slice(rxStart, rxEnd), y: Array.from(xR.slice(rxStart, rxEnd)), line: { color: c.accent, width: 1.3 } }
+        ], smLay(partATargets === 1 ? '1. Rx Input x[n] (1 Chirp Echo)' : '1. Rx Input x[n] (2 Overlapping Chirps)', 'Fast Time (μs)', 'Amp'), PLT_CFG);
+
+        // 2. Reference Chirp h[n]
+        Plotly.react('plt-res-ref', [
+          { type: 'scatter', mode: 'lines', name: 'Re{h[n]}', x: tUs.slice(0, Math.min(N, nPulse + 25)), y: Array.from(hR.slice(0, Math.min(N, nPulse + 25))), line: { color: c.ok, width: 1.3 } }
+        ], smLay('2. Reference LFM Waveform h[n]', 'Fast Time (μs)', 'Amp'), PLT_CFG);
+
+        // 3. FFT of Both
+        Plotly.react('plt-res-fft', [
+          { type: 'scatter', mode: 'lines', name: '|X(f)| Rx', x: fMHz, y: Xmag, line: { color: c.accent, width: 1.5 } },
+          { type: 'scatter', mode: 'lines', name: '|H(f)| Ref', x: fMHz, y: Hmag, line: { color: c.ok, width: 1.4, dash: 'dash' } }
+        ], smLay('3. FFT of Both: |X(f)| & |H(f)|', 'Freq (MHz)', '|FFT|'), PLT_CFG);
+
+        // 4. Spectral Product |X(f)·H*(f)|
+        Plotly.react('plt-res-prod', [
+          { type: 'scatter', mode: 'lines', name: '|X·H*|', x: fMHz, y: Ymag, line: { color: c.purple, width: 1.6 }, fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(192,132,252,0.16)' : 'rgba(122,75,148,0.12)' }
+        ], smLay(partATargets === 1 ? '4. Freq Product |X·H*| (Flat Passband)' : '4. Freq Product |X·H*| (2-Target Fringes)', 'Freq (MHz)', 'Mag'), PLT_CFG);
+
+        // 5. IFFT Output y[n]
+        const tgtLines = partATargets === 1
+          ? [{ type: 'line', x0: 0, x1: 0, y0: -38, y1: 2, line: { color: c.muted, width: 1, dash: 'dot' } }]
+          : [
+              { type: 'line', x0: -resDrM / 2, x1: -resDrM / 2, y0: -38, y1: 2, line: { color: c.muted, width: 1, dash: 'dot' } },
+              { type: 'line', x0:  resDrM / 2, x1:  resDrM / 2, y0: -38, y1: 2, line: { color: c.muted, width: 1, dash: 'dot' } }
+            ];
+        Plotly.react('plt-res-ifft', [
+          { type: 'scatter', mode: 'lines', name: 'MF Output', x: rSliceX, y: rSliceY, line: { color: c.accent2, width: 2.1 }, hovertemplate: 'Range: %{x:+.1f} m<br>Rel Pow: %{y:.1f} dB<extra></extra>' }
+        ], smLay(partATargets === 1 ? '5. IFFT Output y[n] (1-Target PSF)' : '5. IFFT Output y[n] (Range Resolution)', 'Range Offset (m)', 'dB rel. peak', {
+          yaxis: { range: [-38, 2], gridcolor: c.grid, tickfont: { size: 9.5, color: c.muted }, title: { text: 'dB', font: { size: 10, color: c.muted } } },
+          shapes: tgtLines
+        }), PLT_CFG);
+
+        // 6. 2D Range-Res RDM: Y = Range Offset (bottom -> top), X = Doppler (kHz)
+        const nPR = 32, prfR = resPrfKHz * 1e3;
+        const winR = makeWindow('hann', nPR);
+        const doppR = Array.from({ length: nPR }, (_, d) => ((d - nPR / 2) / nPR) * (prfR / 1e3));
+        const rdmR = Array.from({ length: rSliceX.length }, () => new Array(nPR));
+        const rngR = makeRng(777);
+        const sR0 = new Float64Array(nPR), sI0 = new Float64Array(nPR);
+        for (let p = 0; p < nPR; p++) {
+          const ph = 2 * Math.PI * 0.18 * p;
+          sR0[p] = Math.cos(ph) * winR[p];
+          sI0[p] = Math.sin(ph) * winR[p];
+        }
+        fftRadix2(sR0, sI0, false);
+        const doppEnv = new Float64Array(nPR);
+        let dMax = 0;
+        for (let d = 0; d < nPR; d++) {
+          const sh = (d + nPR / 2) % nPR;
+          doppEnv[sh] = sR0[d] * sR0[d] + sI0[d] * sI0[d];
+          if (doppEnv[sh] > dMax) dMax = doppEnv[sh];
+        }
+        for (let ri = 0; ri < rSliceX.length; ri++) {
+          const rLin = Math.pow(10, rSliceY[ri] / 10);
+          for (let d = 0; d < nPR; d++) {
+            const de = doppEnv[d] / Math.max(1e-12, dMax);
+            const nPow = 0.0004 * (rngR.nextGauss() ** 2 + rngR.nextGauss() ** 2);
+            rdmR[ri][d] = 10 * Math.log10(Math.max(1e-7, rLin * de + nPow));
+          }
+        }
+        const drRange = heatmapDynamicRange(rdmR);
+        Plotly.react('plt-res-rdm-r', [{
+          type: 'heatmap', z: rdmR, x: doppR, y: rSliceX,
+          colorscale: PARULA, zmin: drRange.zmin, zmax: drRange.zmax,
+          colorbar: { title: { text: 'dB', side: 'right', font: { size: 9.5, color: c.muted } }, thickness: 9, tickfont: { size: 9, color: c.muted } },
+          hovertemplate: 'Doppler: %{x:+.1f} kHz<br>Range: %{y:+.1f} m<br>Power: %{z:.1f} dB<extra></extra>'
+        }], smLay(partATargets === 1 ? '6. 1-Target Range-Res RDM' : '6. 2-Target Range-Res RDM', 'Doppler (kHz)', 'Range Offset (m)', { margin: { l: 48, r: 44, t: 30, b: 36 } }), PLT_CFG);
+      }
+
+      function renderPartB() {
+        if (typeof Plotly === 'undefined') return;
+        const c = getThemeColors();
+        const nPd = Math.pow(2, resDnpPow);
+        const prfD = resPrfKHz * 1e3;
+        const dfRes = prfD / nPd;
+        const lam = C / (resFreqGHz * 1e9);
+        const dvRes = (lam * dfRes) / 2;
+        const nFftZp = nPd * resZpFactor;
+        const zpBinHz = prfD / nFftZp;
+        const ratioD = resDfdHz / dfRes;
+
+        document.getElementById('sticky-df').textContent = `${dfRes.toFixed(1)} Hz`;
+        document.getElementById('res-val-dfd').textContent = partBTargets === 1 ? 'n/a (1 target)' : `${resDfdHz} Hz (${(lam * resDfdHz / 2).toFixed(1)} m/s)`;
+        document.getElementById('res-val-dnp').textContent = `${nPd} pulses (${(nPd / prfD * 1e3).toFixed(2)} ms)`;
+        document.getElementById('res-val-zp').textContent = `${resZpFactor}× ZP (${nFftZp}-pt)`;
+        document.getElementById('res-val-dwin').textContent = WIN_META[resDwinKind].name;
+        document.getElementById('res-val-prf').textContent = `${resPrfKHz.toFixed(1)} kHz`;
+        const bLbl = resFreqGHz < 4 ? 'S' : (resFreqGHz < 8 ? 'C' : (resFreqGHz < 12 ? 'X' : (resFreqGHz < 18 ? 'Ku' : (resFreqGHz < 27 ? 'K' : 'Ka'))));
+        document.getElementById('res-val-f0').textContent = `${resFreqGHz.toFixed(1)} GHz (${bLbl})`;
+
+        document.getElementById('res-kpi-dfres').textContent = `${dfRes.toFixed(1)} Hz`;
+        document.getElementById('res-kpi-cpi').textContent = `T_CPI = ${(nPd / prfD * 1e3).toFixed(2)} ms`;
+        document.getElementById('res-kpi-dvres').textContent = `${dvRes.toFixed(2)} m/s`;
+        document.getElementById('res-kpi-zpbin').textContent = `${zpBinHz.toFixed(1)} Hz (${nFftZp}-pt)`;
+
+        document.getElementById('btn-rb-1').classList.toggle('ok-active', partBTargets === 1);
+        document.getElementById('btn-rb-2').classList.toggle('ok-active', partBTargets === 2);
+        document.getElementById('ctrl-rb-dfd').classList.toggle('dimmed', partBTargets === 1);
+        document.getElementById('res-in-dfd').disabled = (partBTargets === 1);
+        document.querySelectorAll('.zp-btn').forEach(btn => btn.classList.toggle('active', parseInt(btn.dataset.zp, 10) === resZpFactor));
+        document.querySelectorAll('.dwin-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.dwin === resDwinKind));
+
+        // Center target halfway between two raw FFT bins (k + 0.5) so 1-target scalloping loss is crystal clear!
+        const kMid = Math.round(0.15 * nPd) + 0.5;
+        const fCenter = kMid * dfRes;
+        const fList = partBTargets === 1
+          ? [fCenter]
+          : [fCenter - resDfdHz / 2, fCenter + resDfdHz / 2];
+        const winD = makeWindow(resDwinKind, nPd);
+
+        const computeSlowSpec = (fftLen) => {
+          const re = new Float64Array(fftLen), im = new Float64Array(fftLen);
+          for (let p = 0; p < nPd; p++) {
+            const tp = p / prfD;
+            let sR = 0, sI = 0;
+            for (let ti = 0; ti < fList.length; ti++) {
+              const ph = 2 * Math.PI * fList[ti] * tp + (ti === 1 ? 0.7 : 0.0);
+              sR += Math.cos(ph); sI += Math.sin(ph);
+            }
+            re[p] = sR * winD[p];
+            im[p] = sI * winD[p];
+          }
+          fftRadix2(re, im, false);
+          const fAxis = new Array(fftLen), dbArr = new Array(fftLen);
+          let mx = -999;
+          for (let k = 0; k < fftLen; k++) {
+            const sh = (k + fftLen / 2) % fftLen;
+            fAxis[sh] = ((sh - fftLen / 2) / fftLen) * (prfD / 1e3);
+            const v = 10 * Math.log10(Math.max(1e-12, re[k] * re[k] + im[k] * im[k]));
+            dbArr[sh] = v;
+            if (v > mx) mx = v;
+          }
+          return { fAxis, dbArr, peakDb: mx };
+        };
+
+        const specRaw = computeSlowSpec(nPd);
+        const specZp  = computeSlowSpec(nFftZp);
+        // Normalize both curves to the dense (8x) reference peak so scalloping loss is directly visible!
+        const specRef = computeSlowSpec(nPd * 8);
+        const refPeak = specRef.peakDb;
+        const rawRel = specRaw.dbArr.map(v => v - refPeak);
+        const zpRel  = specZp.dbArr.map(v => v - refPeak);
+        const scallopLossDb = Math.max(0, refPeak - specRaw.peakDb);
+
+        const dStatEl = document.getElementById('res-d-status');
+        if (partBTargets === 1) {
+          dStatEl.textContent = `1 TARGET · ${resZpFactor}× ZP (${scallopLossDb.toFixed(2)} dB raw scallop)`;
+          dStatEl.className = 'status-pill blue mono';
+          document.getElementById('res-kpi-d4-lbl').textContent = 'Raw Bin Scalloping Loss';
+          document.getElementById('res-kpi-dratio').textContent = `${scallopLossDb.toFixed(2)} dB`;
+          document.getElementById('res-kpi-d4-sub').textContent = `ZP peak err: ${Math.max(0, refPeak - specZp.peakDb).toFixed(2)} dB`;
+        } else {
+          const effFactor = WIN_META[resDwinKind].mainlobe;
+          if (ratioD >= effFactor * 1.1) {
+            dStatEl.textContent = `RESOLVED (${ratioD.toFixed(2)}× Δf)`;
+            dStatEl.className = 'status-pill mono';
+          } else if (ratioD >= effFactor * 0.85) {
+            dStatEl.textContent = `BORDERLINE (${ratioD.toFixed(2)}× Δf)`;
+            dStatEl.className = 'status-pill warn mono';
+          } else {
+            dStatEl.textContent = `MERGED — ZP Cannot Resolve!`;
+            dStatEl.className = 'status-pill err mono';
+          }
+          document.getElementById('res-kpi-d4-lbl').textContent = 'Target Spacing / Δf_res';
+          document.getElementById('res-kpi-dratio').textContent = `${ratioD.toFixed(2)}× Δf`;
+          document.getElementById('res-kpi-d4-sub').textContent = `${WIN_META[resDwinKind].name} eff. width ≈ ${effFactor.toFixed(2)}× Δf`;
+        }
+
+        const spanKHz = Math.min(prfD / 2e3, Math.max(partBTargets === 2 ? resDfdHz * 3.2 : 0, dfRes * 6.5) / 1e3);
+        const fcKHz = fCenter / 1e3;
+
+        const doppLines = fList.map(f => ({
+          type: 'line', x0: f / 1e3, x1: f / 1e3, y0: -52, y1: 2.5,
+          line: { color: c.accent2, width: 1.2, dash: 'dash' }
+        }));
+
+        Plotly.react('plt-res-dopp-1d', [
+          {
+            type: 'scatter', mode: 'lines', name: `${resZpFactor}× Zero-Padded (${nFftZp}-pt)`,
+            x: specZp.fAxis, y: zpRel, line: { color: c.ok, width: 2.3 },
+            hovertemplate: 'Doppler: %{x:+.3f} kHz<br>ZP Power: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines+markers', name: `No Zero-Pad (${nPd}-pt Raw Bins)`,
+            x: specRaw.fAxis, y: rawRel, line: { color: c.accent, width: 1.4, dash: 'dot' },
+            marker: { size: 6, color: c.accent },
+            hovertemplate: 'Bin: %{x:+.3f} kHz<br>Raw Power: %{y:.2f} dB<extra></extra>'
+          }
+        ], baseLayout(`1D Slow-Time Doppler Cut (${partBTargets} Target${partBTargets > 1 ? 's' : ''}): Raw ${nPd}-pt vs. ${resZpFactor}× ZP`, 'Doppler Frequency (kHz)', 'dB rel. true peak', {
+          xaxis: { range: [fcKHz - spanKHz, fcKHz + spanKHz], gridcolor: c.grid, tickfont: { size: 10, color: c.muted }, title: { text: 'Doppler (kHz)', font: { size: 10.5, color: c.muted } } },
+          yaxis: { range: [-52, 2.5], gridcolor: c.grid, tickfont: { size: 10, color: c.muted }, title: { text: 'dB rel. true peak', font: { size: 10.5, color: c.muted } } },
+          shapes: doppLines
+        }), PLT_CFG);
+
+        // 2D Doppler-Resolution RDM: Y = Range Offset (m) increasing bottom -> top, X = Doppler (kHz)
+        const dIdxLo = specZp.fAxis.findIndex(f => f >= fcKHz - spanKHz);
+        const dIdxHi = specZp.fAxis.findIndex(f => f >= fcKHz + spanKHz);
+        const loD = dIdxLo >= 0 ? dIdxLo : 0;
+        const hiD = dIdxHi >= 0 ? dIdxHi : specZp.fAxis.length - 1;
+        const doppZoom = specZp.fAxis.slice(loD, hiD + 1);
+        const doppPowZoom = zpRel.slice(loD, hiD + 1).map(v => Math.pow(10, v / 10));
+
+        const rBinsD = Array.from({ length: 41 }, (_, i) => (i - 20) * 2.22);
+        const rdmD = [];
+        const rngD = makeRng(888);
+        for (let ri = 0; ri < rBinsD.length; ri++) {
+          const u = rBinsD[ri] / 4.2;
+          const rSinc = Math.abs(u) < 1e-9 ? 1.0 : Math.sin(Math.PI * u) / (Math.PI * u);
+          const rEnv = rSinc * rSinc;
+          const row = new Array(doppZoom.length);
+          for (let di = 0; di < doppZoom.length; di++) {
+            const nPow = 0.0003 * (rngD.nextGauss() ** 2 + rngD.nextGauss() ** 2);
+            row[di] = 10 * Math.log10(Math.max(1e-7, doppPowZoom[di] * rEnv + nPow));
+          }
+          rdmD.push(row);
+        }
+        const ddRange = heatmapDynamicRange(rdmD);
+        Plotly.react('plt-res-rdm-d', [{
+          type: 'heatmap', z: rdmD, x: doppZoom, y: rBinsD,
+          colorscale: PARULA, zmin: ddRange.zmin, zmax: ddRange.zmax,
+          colorbar: { title: { text: 'dB', side: 'right', font: { size: 10, color: c.muted } }, thickness: 10, tickfont: { size: 9.5, color: c.muted } },
+          hovertemplate: 'Doppler: %{x:+.3f} kHz<br>Range: %{y:+.1f} m<br>Power: %{z:.1f} dB<extra></extra>'
+        }], baseLayout(`${partBTargets}-Target Doppler-Res RDM (${resZpFactor}× ZP · ${WIN_META[resDwinKind].name})`, 'Doppler (kHz)', 'Range Offset (m)', {
+          margin: { l: 54, r: 54, t: 32, b: 40 }
+        }), PLT_CFG);
+      }
+
+      function renderAll() {
+        renderPartA();
+        renderPartB();
+      }
+
+      // Event Listeners
+      document.getElementById('btn-ra-1').addEventListener('click', () => { partATargets = 1; renderPartA(); });
+      document.getElementById('btn-ra-2').addEventListener('click', () => { partATargets = 2; renderPartA(); });
+      document.getElementById('res-in-dr').addEventListener('input', ev => { resDrM = parseFloat(ev.target.value); renderPartA(); });
+      document.getElementById('res-in-bw').addEventListener('input', ev => { resBwMHz = parseFloat(ev.target.value); renderPartA(); });
+      document.getElementById('res-in-fs').addEventListener('input', ev => { resFsMHz = parseFloat(ev.target.value); renderPartA(); });
+      document.getElementById('res-in-tau').addEventListener('input', ev => { resTauUs = parseFloat(ev.target.value); renderPartA(); });
+
+      document.getElementById('btn-rb-1').addEventListener('click', () => { partBTargets = 1; renderPartB(); });
+      document.getElementById('btn-rb-2').addEventListener('click', () => { partBTargets = 2; renderPartB(); });
+      document.getElementById('res-in-dfd').addEventListener('input', ev => { resDfdHz = parseInt(ev.target.value, 10); renderPartB(); });
+      document.getElementById('res-in-dnp').addEventListener('input', ev => { resDnpPow = parseInt(ev.target.value, 10); renderPartB(); });
+      document.getElementById('res-in-prf').addEventListener('input', ev => { resPrfKHz = parseFloat(ev.target.value); renderPartA(); renderPartB(); });
+      document.getElementById('res-in-f0').addEventListener('input', ev => { resFreqGHz = parseFloat(ev.target.value); renderPartB(); });
+      document.querySelectorAll('.zp-btn').forEach(btn => {
+        btn.addEventListener('click', () => { resZpFactor = parseInt(btn.dataset.zp, 10); renderPartB(); });
+      });
+      document.querySelectorAll('.dwin-btn').forEach(btn => {
+        btn.addEventListener('click', () => { resDwinKind = btn.dataset.dwin; renderPartB(); });
+      });
+
+      const themeBtn = document.getElementById('theme-toggle');
+      themeBtn.addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme');
+        const nxt = cur === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', nxt);
+        themeBtn.textContent = nxt === 'dark' ? 'Light' : 'Dark';
+        renderAll();
+      });
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

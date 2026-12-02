@@ -318,9 +318,16 @@ const STUDIES = [
   {
     order: 2.86, href: "radar_link_budget.html", thumb: "thumbs/radar_link_budget.png",
     title: "Interactive Radar Link Budget Block Diagram & 13-Stage Physics Explorer",
-    desc: "Clickable 13-stage radar range equation workbench with 6 radar presets (6×8 Space, 3×2/2×2 Ku, X/S/77 GHz), live waterfall, 4-stage synthetic RDM + 2D CA-CFAR, and Range/Doppler resolution & zero-padding lab.",
+    desc: "Clickable 13-stage radar range equation workbench with 6 radar presets (6×8 Space, 3×2/2×2 Ku, X/S/77 GHz), live waterfall, and 4-stage synthetic RDM + 2D CA-CFAR with RCS, dwell config, window loss, and PFA-coupled detection threshold.",
     category: "Stage 2 Radar", catClass: "", date: "2026-12-02", featured: "featured-blue",
-    keywords: "radar link budget eirp scan loss path loss atmospheric rain pointing eclipsing blind zone rcs aperture effective area thermal noise ktb noise figure friis dsp gain pulse compression doppler fft rdm cfar resolution zero padding snr waterfall"
+    keywords: "radar link budget eirp scan loss path loss atmospheric rain pointing eclipsing blind zone rcs aperture effective area thermal noise ktb noise figure friis dsp gain pulse compression doppler fft rdm cfar pfa threshold snr waterfall"
+  },
+  {
+    order: 2.865, href: "radar_range_doppler_resolution.html", thumb: "thumbs/radar_range_doppler_resolution.png",
+    title: "Range & Doppler Resolution Lab: 1D Matched Filter & Slow-Time Zero-Padding",
+    desc: "Toggle 1-target PSF vs. 2 closely spaced targets across Part A (5-stage FFT matched filter: Rx, Ref, FFT, spectral product fringes, IFFT & Range-Res RDM) and Part B (slow-time Doppler cut, off-bin scalloping loss & 1×–8× zero-padding).",
+    category: "Stage 2 Radar", catClass: "green", date: "2026-12-02", featured: "featured-green",
+    keywords: "range resolution doppler resolution matched filter chirp bandwidth fft ifft zero padding scalloping straddling loss cpi rayleigh limit psf 1 target 2 targets rdm"
   },
   {
     order: 2.87, href: "rcs_modeling_estimation.html", thumb: "thumbs/rcs_modeling_estimation.png",

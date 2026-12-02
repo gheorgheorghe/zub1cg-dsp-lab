@@ -380,6 +380,53 @@ def make_rcs_modeling_estimation_thumb() -> None:
     plt.close(fig)
 
 
+def make_radar_resolution_thumb() -> None:
+    """Observatory Light 1D Matched Filter + Zero-Padded Doppler Resolution mini-figure."""
+    fig = plt.figure(figsize=(TW / 100.0, TH / 100.0), dpi=100, facecolor="#FFFFFF")
+    ax1 = fig.add_axes([0.07, 0.22, 0.41, 0.62], facecolor="#FFFFFF")
+    ax2 = fig.add_axes([0.55, 0.22, 0.41, 0.62], facecolor="#FFFFFF")
+
+    # Left: 2-target matched filter sinc resolution
+    r = np.linspace(-14, 14, 240)
+    y = 20 * np.log10(np.maximum(1e-3, np.abs(np.sinc((r + 3.8) / 3.4) + np.sinc((r - 3.8) / 3.4)) / 1.05))
+    ax1.plot(r, y, color="#C84B28", lw=1.6)
+    ax1.fill_between(r, -32, y, color="#C84B28", alpha=0.11)
+    ax1.axvline(-3.8, color="#5C6778", ls=":", lw=0.7)
+    ax1.axvline(3.8, color="#5C6778", ls=":", lw=0.7)
+    ax1.set_title("Range ΔR=c/2B", fontsize=6.1, fontweight="bold", color="#161B22", pad=3)
+    ax1.set_xlim(-14, 14)
+    ax1.set_ylim(-32, 3)
+    ax1.set_xticks([-8, 0, 8])
+    ax1.set_xticklabels(["-8", "0", "+8"], fontsize=5.0, color="#5C6778")
+    ax1.set_yticks([])
+    ax1.grid(True, color="#E8E5DD", ls="--", lw=0.45)
+
+    # Right: Slow-time Doppler raw bins vs 4x zero-padded curve
+    f_zp = np.linspace(-4, 4, 240)
+    z_zp = 20 * np.log10(np.maximum(1e-3, np.abs(np.sinc(f_zp - 0.5))))
+    f_raw = np.arange(-4, 5, 1.0)
+    z_raw = 20 * np.log10(np.maximum(1e-3, np.abs(np.sinc(f_raw - 0.5))))
+    ax2.plot(f_zp, z_zp, color="#157F5B", lw=1.6)
+    ax2.plot(f_raw, z_raw, "o:", color="#1E4D8C", lw=0.9, ms=2.6)
+    ax2.set_title("Doppler & ZP", fontsize=6.1, fontweight="bold", color="#161B22", pad=3)
+    ax2.set_xlim(-3.5, 3.5)
+    ax2.set_ylim(-32, 3)
+    ax2.set_xticks([-2, 0, 2])
+    ax2.set_xticklabels(["-2", "0", "+2"], fontsize=5.0, color="#5C6778")
+    ax2.set_yticks([])
+    ax2.grid(True, color="#E8E5DD", ls="--", lw=0.45)
+
+    for ax in (ax1, ax2):
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color("#C9C4B8")
+            ax.spines[sp].set_linewidth(0.7)
+
+    fig.savefig(THUMBS_DIR / "radar_range_doppler_resolution.png", dpi=100, facecolor="#FFFFFF")
+    plt.close(fig)
+
+
 def main() -> None:
     # 1. Crop flagship panels from the 9 existing high-res PNGs + dedicated Master Summary thumb
     make_summary_thumb()
@@ -406,6 +453,7 @@ def main() -> None:
     make_hil_imu_benchmark_thumb()
     make_radar_link_budget_thumb()
     make_rcs_modeling_estimation_thumb()
+    make_radar_resolution_thumb()
 
     # 3. Build a 5x3 contact sheet in /tmp to visually inspect all 15 thumbnails in one read!
     names = [
