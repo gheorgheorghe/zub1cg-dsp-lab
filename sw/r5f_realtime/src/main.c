@@ -1,18 +1,36 @@
 /*
- * ZUBoard 1CG Stage 1.5 — Cortex-R5F 1 kHz Deterministic MEMS/CVG Supervisor
+ * ZUBoard 1CG Stage 1 v4 — Cortex-R5F 1 kHz Deterministic MEMS/CVG Supervisor
+ * with Autonomous Gauss-Newton Electrostatic Tuning (BT1/BT2/BX1/BX2),
+ * Fix 1A–4C Real-Silicon SelfCal (Sync LMS f_d+2f_d, Band-Limited dsx/dt,
+ * Exact Integer-Period Dither, Ultra-Slow Wiener tau_SC), and Strictly-Causal
+ * INT8/Q6.10 Gyro TCN Hybrid Thermal-Hysteresis Fusion.
+ *
  * Build in Vitis 2024.2 Unified IDE (standalone on psu_cortexr5_0).
+ * LPDDR4 partition (sw/build_vitis.py): R5F owns 0x3000_0000..0x3FEF_FFFF
+ * (zero overlap with Cortex-A53 0x0000_0000..0x2FFF_FFFF).
  *
  * Implements the deterministic 1 kHz state machine over AXI4-Lite (0x8001_0000):
  *   IDLE -> OPEN_LOOP_SWEEP -> PLL_ACQUIRE -> AGC_LOCK -> QUAD_NULL -> FTR_ACTIVE -> FAULT
  *
+ * Inside FTR_ACTIVE (when R5F owns autonomous bring-up on Stage 1 v4 >= 0x5A55_0104
+ * and CTRL_RAW_HOST is clear), runs drg_selfcal_step() (Fix 1A–4C) at 1 kHz paired
+ * with the 5 Hz INT8 Causal Gyro TCN (drg_tcn_comp_tick_1khz) with zero heap
+ * allocation and zero libm: the TCN cancels fast/medium thermal hysteresis from
+ * PLL self-thermometry with zero rate ARW injection, while Fix 4A–4C cancels the
+ * 20 Hz exact-integer dither (+ 2nd harmonic) via adaptive LMS and trims slow
+ * non-thermal aging/charging with an ultra-slow tau_SC = 90 s loop.
+ *
  * Also degrades gracefully to Stage 0 heartbeat mode if a Stage 0 bitstream is loaded.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include "xil_io.h"
 #include "xil_printf.h"
 #include "xiltimer.h"
+#include "drg_selfcal_gn.h"
+#include "drg_tcn_comp.h"
 
 /* Must match hw/scripts/create_bd.tcl */
 #define DSP_SLOT_BASEADDR   0x80010000U
@@ -21,32 +39,6 @@
 #define S0_REG_STATUS       0x30U
 #define S0_REG_SAMPLE_CNT   0x34U
 #define S0_REG_VERSION      0x38U
-
-/* Stage 1 AXI4-Lite register map (matching rtl/mems_hil/mems_hil_axis_wrap.sv) */
-#define S1_REG_CTRL         0x00U  /* [0]=run, [1]=pll, [2]=agc, [3]=clq, [4]=ftr, [5]=soft_rst */
-#define S1_REG_BASE_FTW     0x0CU
-#define S1_REG_DX_REF       0x10U
-#define S1_REG_DX_RO        0xC0U  /* Q2.22 signed */
-#define S1_REG_DY_RO        0xC4U  /* Q2.22 signed */
-#define S1_REG_SX_RO        0xC8U  /* Q2.22 signed */
-#define S1_REG_SY_RO        0xCCU  /* Q2.22 signed */
-#define S1_REG_PLL_ADJ_RO   0xD0U  /* 24-bit signed, LSB = 16/2^32 * 1e6 Hz */
-#define S1_REG_AGC_ADJ_RO   0xD4U  /* Q10.14 signed */
-#define S1_REG_CLQ_ADJ_RO   0xD8U  /* Q10.14 signed */
-#define S1_REG_FTR_ADJ_RO   0xDCU  /* Q10.14 signed */
-#define S1_REG_STATUS       0xE4U  /* [0]=ready, [1]=step_done, [2]=run, [3]=ovf, [31:16]=stage */
-#define S1_REG_FRAME_CNT    0xE8U
-#define S1_REG_VERSION      0xECU  /* 0x5A55_0101 */
-
-/* CTRL bit masks */
-#define CTRL_RUN            (1U << 0)
-#define CTRL_PLL            (1U << 1)
-#define CTRL_AGC            (1U << 2)
-#define CTRL_CLQ            (1U << 3)
-#define CTRL_FTR            (1U << 4)
-#define CTRL_SOFT_RST       (1U << 5)
-#define CTRL_MODE_SWAP      (1U << 9)
-#define CTRL_RAW_HOST       (1U << 10) /* Host owns ringdown/sweep; R5F monitors passively */
 
 /* Fixed-point thresholds in Q2.22 (1.0 = 4,194,304) */
 #define Q22_ONE             4194304
@@ -132,6 +124,32 @@ static void run_stage0_heartbeat(void) {
     }
 }
 
+/* Static Autonomous SelfCal + Gauss-Newton Context (lives in R5F DDR 0x3000_0000+) */
+static drg_selfcal_ctx_t g_selfcal_ctx;
+static drg_selfcal_out_t g_selfcal_out;
+
+/* Static Strictly-Causal INT8/Q6.10 Gyro TCN Thermal-Hysteresis Compensator (R5F DDR .bss) */
+static drg_tcn_comp_ctx_t g_tcn_ctx;
+static drg_tcn_comp_out_t g_tcn_out;
+
+/* Program Stage 1 v4 SelfCal/Dynamics AXI-Lite registers from R5F supervisor output */
+static void apply_selfcal_hw_outputs(uint32_t ctrl_cur, const drg_selfcal_out_t *out) {
+    /* Update FTR-setpoint sine dither (0x14, 24-bit signed Q2.22) */
+    reg_wr(S1_REG_SX_REF, (uint32_t)out->sx_ref_q22 & 0xFFFFFFU);
+
+    if (out->hw_cfg_dirty) {
+        reg_wr(S1_REG_DRIVE_PHI_BASE,   (uint32_t)out->drive_phi_base_q22 & 0xFFFFFFU);
+        reg_wr(S1_REG_DRIVE_PHI_FREQCO, (uint32_t)out->drive_phi_freqco_reg & 0xFFFFFFU);
+        reg_wr(S1_REG_SLEW_SX_THRESH,   out->slew_sx_thresh_q22 & 0xFFFFFFU);
+        reg_wr(S1_REG_CLQ_DECOUPLE_K,   (uint32_t)out->clq_decouple_k_q14 & 0xFFFFU);
+    }
+
+    uint32_t ctrl_next = (ctrl_cur | out->ctrl_set_mask) & ~out->ctrl_clr_mask;
+    if (ctrl_next != ctrl_cur) {
+        reg_wr(S1_REG_CTRL, ctrl_next);
+    }
+}
+
 int main(void) {
     uint32_t ver_s1 = reg_rd(S1_REG_VERSION);
     if (((ver_s1 >> 16) & 0xFFFFU) != 0x5A55U) {
@@ -141,7 +159,26 @@ int main(void) {
         return 0;
     }
 
-    xil_printf("\r\n[R5F] Stage 1.5 CVG 1 kHz Supervisor started (VER=0x%08X)\r\n", ver_s1);
+    const bool is_v4_rtl = ((ver_s1 & 0xFFFFU) >= 0x0104U);
+    xil_printf("\r\n[R5F] Stage 1 v4 CVG 1 kHz Supervisor + Autonomous SelfCal/GN started (VER=0x%08X)\r\n",
+               ver_s1);
+
+    drg_selfcal_cfg_t sc_cfg;
+    drg_selfcal_default_cfg(&sc_cfg);
+    sc_cfg.loop_hz = (double)LOOP_HZ;
+    /* Real-Silicon Hybrid Fusion: Fix 4A (Sync LMS f_d+2f_d) + Fix 4B (80 Hz BL dsx/dt)
+     * + Fix 4C (exact integer-period 20 Hz dither + ultra-slow 90 s SelfCal trim) paired
+     * with the 5 Hz INT8 Causal Gyro TCN (zero-ARW thermal-hysteresis feedforward). */
+    sc_cfg.fix_mask = SELFCAL_ALL_FIXES_REALSILICON;
+    sc_cfg.dither_freq_hz = drg_nearest_integer_period_dither_hz((double)LOOP_HZ, 20.0);
+    sc_cfg.diff_cutoff_hz = 80.0;
+    sc_cfg.sc_wiener_tau_s = 90.0;
+    drg_selfcal_init(&g_selfcal_ctx, &sc_cfg);
+
+    drg_tcn_comp_cfg_t tcn_cfg;
+    drg_tcn_comp_default_cfg(&tcn_cfg);
+    tcn_cfg.loop_hz = LOOP_HZ;
+    drg_tcn_comp_init(&g_tcn_ctx, &tcn_cfg);
 
     const XTime tick_counts = (XTime)(COUNTS_PER_SECOND / LOOP_HZ);
     XTime next_deadline;
@@ -153,6 +190,7 @@ int main(void) {
     uint32_t state_ticks = 0U;
     uint32_t qual_cnt = 0U;
     uint32_t fault_mask = 0U;
+    bool r5f_owns_selfcal = false;
 
     /* Open-loop frequency sweep state */
     uint32_t sweep_nom_ftw = 0U;
@@ -184,8 +222,18 @@ int main(void) {
         if (dx_ref <= 0) dx_ref = Q22_ONE;
 
         if (state != prev_state) {
-            xil_printf("[R5F] t=%ums STATE -> %s (CTRL=0x%02X STATUS=0x%08X)\r\n",
-                       tick_ms, state_name(state), ctrl & 0xFFU, status);
+            xil_printf("[R5F] t=%ums STATE -> %s (CTRL=0x%03X STATUS=0x%08X)\r\n",
+                       tick_ms, state_name(state), ctrl & 0xFFFU, status);
+            if (state == ST_FTR_ACTIVE) {
+                drg_tcn_comp_reset(&g_tcn_ctx);
+                if (r5f_owns_selfcal && is_v4_rtl) {
+                    drg_selfcal_init(&g_selfcal_ctx, &sc_cfg);
+                    drg_selfcal_trigger_gn(&g_selfcal_ctx);
+                    xil_printf("[R5F] Hybrid Fix 1A-4C SelfCal (20Hz LMS, tau=90s) + GN + INT8 TCN armed\r\n");
+                } else {
+                    xil_printf("[R5F] INT8 Causal TCN thermal-hysteresis compensator armed (5 Hz)\r\n");
+                }
+            }
             prev_state = state;
             state_ticks = 0U;
             qual_cnt = 0U;
@@ -193,6 +241,7 @@ int main(void) {
 
         switch (state) {
             case ST_IDLE:
+                r5f_owns_selfcal = false;
                 /* Wait for host/preset to assert RUN, then either join active loop or sweep */
                 if ((ctrl & CTRL_RUN) && !(ctrl & CTRL_SOFT_RST)) {
                     if (ctrl & CTRL_RAW_HOST) {
@@ -200,9 +249,11 @@ int main(void) {
                         break;
                     }
                     if ((ctrl & (CTRL_PLL | CTRL_AGC)) == (CTRL_PLL | CTRL_AGC)) {
-                        /* Host already armed PLL+AGC (e.g., step/quad/adev test): monitor without overriding */
+                        /* Host already armed PLL+AGC (e.g., step/quad/adev/v4 demo): monitor passively */
+                        r5f_owns_selfcal = false;
                         state = (ctrl & CTRL_FTR) ? ST_FTR_ACTIVE : ST_PLL_ACQUIRE;
                     } else {
+                        r5f_owns_selfcal = true;
                         sweep_nom_ftw  = reg_rd(S1_REG_BASE_FTW);
                         sweep_best_ftw = sweep_nom_ftw;
                         sweep_best_amp = 0U;
@@ -286,9 +337,13 @@ int main(void) {
                 }
                 break;
 
-            case ST_FTR_ACTIVE:
+            case ST_FTR_ACTIVE: {
                 /* Continuous real-time fault supervision */
                 if (!(ctrl & CTRL_RUN) || (ctrl & CTRL_SOFT_RST) || (ctrl & CTRL_RAW_HOST)) {
+                    if (r5f_owns_selfcal) {
+                        reg_wr(S1_REG_SX_REF, 0U);
+                        r5f_owns_selfcal = false;
+                    }
                     state = ST_IDLE;
                     break;
                 }
@@ -300,14 +355,61 @@ int main(void) {
                 }
                 if (fault_mask != 0U) {
                     state = ST_FAULT;
+                    break;
                 }
+
+                /* Autonomous 1 kHz SelfCal (Fix 1A-3C) + Gauss-Newton supervisor */
+                int32_t pll_adj_ftr = reg_rd_s32(S1_REG_PLL_ADJ_RO);
+                int32_t ftr_adj_ftr = reg_rd_s32(S1_REG_FTR_ADJ_RO);
+                double omega_for_tcn_dps;
+
+                if (r5f_owns_selfcal && is_v4_rtl) {
+                    drg_selfcal_in_t sc_in;
+                    sc_in.dx_q22             = dx;
+                    sc_in.dy_q22             = dy;
+                    sc_in.sx_q22             = sx;
+                    sc_in.sy_q22             = sy;
+                    sc_in.pll_adj_40b        = pll_adj_ftr;
+                    sc_in.agc_adj_q22        = reg_rd_s32(S1_REG_AGC_ADJ_RO);
+                    sc_in.clq_adj_q22        = reg_rd_s32(S1_REG_CLQ_ADJ_RO);
+                    sc_in.ftr_adj_q22        = ftr_adj_ftr;
+                    sc_in.status_reg         = status;
+                    sc_in.ctrl_reg           = ctrl;
+                    sc_in.use_direct_phys    = false;
+                    sc_in.df_center_hz       = 0.0;
+                    sc_in.df_diag_hz         = 0.0;
+                    sc_in.clq_dps            = 0.0;
+                    sc_in.omega_meas_dps     = 0.0;
+                    sc_in.dq_demod_i_err     = 0.0;
+                    sc_in.dq_demod_q_err     = 0.0;
+                    sc_in.drive_phi_meas_deg = 0.0;
+
+                    drg_selfcal_step(&g_selfcal_ctx, &sc_in, &g_selfcal_out);
+                    apply_selfcal_hw_outputs(ctrl, &g_selfcal_out);
+                    omega_for_tcn_dps = g_selfcal_out.omega_cal_dps;
+                } else {
+                    double amp = drg_hypot2((double)dx / DRG_Q22_ONE_F, (double)dy / DRG_Q22_ONE_F);
+                    if (amp < 1e-3) amp = 1.0;
+                    double scale_dps = DRG_RAD2DEG / (2.0 * sc_cfg.angular_gain * amp);
+                    omega_for_tcn_dps = ((double)ftr_adj_ftr / DRG_Q22_ONE_F) * scale_dps;
+                }
+
+                /* Strictly-causal INT8/Q6.10 TCN thermal-hysteresis bias compensation (1 kHz -> 5 Hz) */
+                double pll_adj_hz = (double)pll_adj_ftr * DRG_PLL_40B_LSB_HZ;
+                double temp_est_c = drg_tcn_temp_from_pll_hz(&g_tcn_ctx, pll_adj_hz);
+                drg_tcn_comp_tick_1khz(&g_tcn_ctx, temp_est_c, omega_for_tcn_dps, &g_tcn_out);
                 break;
+            }
 
             case ST_FAULT:
                 if (state_ticks == 1U) {
                     xil_printf("[R5F] FAULT mask=0x%02X (DX=%d DY=%d SX=%d SY=%d)\r\n",
                                fault_mask, dx, dy, sx, sy);
-                    /* Drop FTR/CLQ safely while keeping drive alive for recovery */
+                    /* Drop FTR/CLQ & dither safely while keeping drive alive for recovery */
+                    if (r5f_owns_selfcal) {
+                        reg_wr(S1_REG_SX_REF, 0U);
+                        r5f_owns_selfcal = false;
+                    }
                     reg_wr(S1_REG_CTRL, ctrl & ~(CTRL_CLQ | CTRL_FTR));
                 }
                 if (state_ticks >= FAULT_COOLDOWN_MS) {
@@ -328,9 +430,29 @@ int main(void) {
             int32_t pll_adj = reg_rd_s32(S1_REG_PLL_ADJ_RO);
             int32_t ftr_adj = reg_rd_s32(S1_REG_FTR_ADJ_RO);
             uint32_t fcnt   = reg_rd(S1_REG_FRAME_CNT);
-            xil_printf("[R5F] t=%us %s | DX=%d DY=%d SX=%d SY=%d | PLL=%d FTR=%d | frames=%u | max_us=%u\r\n",
-                       tick_ms / 1000U, state_name(state),
-                       dx, dy, sx, sy, pll_adj, ftr_adj, fcnt, max_exec_us);
+            if (r5f_owns_selfcal && state == ST_FTR_ACTIVE) {
+                xil_printf("[R5F] t=%us %s/%s(%s) | V_mV=[%d,%d,%d,%d] | bias_mdph=%d | tcn_mdph=%d | slew=%u | frames=%u | max_us=%u\r\n",
+                           tick_ms / 1000U, state_name(state),
+                           drg_selfcal_mode_name(g_selfcal_ctx.mode),
+                           drg_gn_state_name(g_selfcal_ctx.gn_state),
+                           (int)(g_selfcal_out.v_cmd[0] * 1000.0),
+                           (int)(g_selfcal_out.v_cmd[1] * 1000.0),
+                           (int)(g_selfcal_out.v_cmd[2] * 1000.0),
+                           (int)(g_selfcal_out.v_cmd[3] * 1000.0),
+                           (int)(g_selfcal_out.bias_est_dph * 1000.0),
+                           (int)g_tcn_out.bias_comp_mdph,
+                           g_selfcal_out.slew_blank_active ? 1U : 0U,
+                           fcnt, max_exec_us);
+            } else if (state == ST_FTR_ACTIVE) {
+                xil_printf("[R5F] t=%us %s | DX=%d DY=%d SX=%d SY=%d | PLL=%d FTR=%d | tcn_mdph=%d | frames=%u | max_us=%u\r\n",
+                           tick_ms / 1000U, state_name(state),
+                           dx, dy, sx, sy, pll_adj, ftr_adj,
+                           (int)g_tcn_out.bias_comp_mdph, fcnt, max_exec_us);
+            } else {
+                xil_printf("[R5F] t=%us %s | DX=%d DY=%d SX=%d SY=%d | PLL=%d FTR=%d | frames=%u | max_us=%u\r\n",
+                           tick_ms / 1000U, state_name(state),
+                           dx, dy, sx, sy, pll_adj, ftr_adj, fcnt, max_exec_us);
+            }
             max_exec_us = 0U;
         }
     }

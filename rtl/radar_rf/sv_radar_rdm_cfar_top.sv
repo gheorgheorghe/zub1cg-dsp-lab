@@ -1,0 +1,309 @@
+// ============================================================================
+// Module: sv_radar_rdm_cfar_top
+// Description:
+//   ZUBoard 1CG Stage 2 Pulse-Doppler Radar RDM + 2D CA-CFAR RTL Top-Level.
+//
+//   End-to-end streaming pipeline:
+//     AXI4-Stream Baseband I/Q (Q1.15)
+//       -> Range FFT (sv_fft_radix2, N_FFT = N_RANGE)
+//       -> BRAM Corner-Turn Transpose (sv_bram_corner_turn, M_PULSES x N_RANGE)
+//       -> Doppler FFT (sv_fft_radix2, N_FFT = M_PULSES)
+//       -> Registered Mag^2 Power Stage (I^2 + Q^2, unsigned 32-bit, 2x DSP48E2)
+//       -> Streaming 2D CA-CFAR + 3x3 NMS (sv_ca_cfar_2d)
+//       -> Detection Stream (ready for ZU1CG INT8 Hybrid-KalmanNet tracker)
+//
+//   Exposes RDM tap outputs for DMA / cocotb verification and status counters
+//   (cpi_count, det_count, cpi_done, busy).
+// ============================================================================
+`timescale 1ns / 1ps
+
+module sv_radar_rdm_cfar_top #(
+    parameter int N_RANGE  = 64,
+    parameter int M_PULSES = 32,
+    parameter int DATA_W   = 16,
+    parameter int GUARD_W  = 2,
+    parameter int G_R      = 1,
+    parameter int G_D      = 1,
+    parameter int T_R      = 3,
+    parameter int T_D      = 2
+) (
+    input  logic                        clk,
+    input  logic                        rst_n,
+
+    // Runtime configuration
+    input  logic                        win_range_en,
+    input  logic                        win_doppler_en,
+    input  logic [15:0]                 cfar_alpha_q8,  // Unsigned Q8.8 threshold factor
+    input  logic                        cfar_nms_en,    // 1 = 3x3 local maximum filter
+
+    // AXI4-Stream baseband I/Q input: s_axis_tdata = {Q[15:0], I[15:0]}
+    input  logic [2*DATA_W-1:0]         s_axis_tdata,
+    input  logic                        s_axis_tvalid,
+    output logic                        s_axis_tready,
+    input  logic                        s_axis_tlast,
+
+    // RDM complex + power tap stream (column-major: range bin r, doppler bin d)
+    output logic                        rdm_valid,
+    output logic [$clog2(N_RANGE)-1:0]  rdm_range_bin,
+    output logic [$clog2(M_PULSES)-1:0] rdm_doppler_bin,
+    output logic signed [DATA_W-1:0]    rdm_i,
+    output logic signed [DATA_W-1:0]    rdm_q,
+    output logic [31:0]                 rdm_power,
+
+    // 2D CA-CFAR detection output stream (ready for INT8 neural tracker)
+    output logic                        det_valid,
+    output logic [$clog2(N_RANGE)-1:0]  det_range_bin,
+    output logic [$clog2(M_PULSES)-1:0] det_doppler_bin,
+    output logic [31:0]                 det_cut_power,
+    output logic [31:0]                 det_noise_est,
+
+    // Pipeline status & telemetry counters
+    output logic                        cpi_done,
+    output logic [31:0]                 cpi_count,
+    output logic [15:0]                 det_count,
+    output logic                        busy
+);
+
+    localparam int R_W = $clog2(N_RANGE);
+    localparam int D_W = $clog2(M_PULSES);
+
+    // Unpack AXI4-Stream I/Q
+    logic signed [DATA_W-1:0] s_in_i;
+    logic signed [DATA_W-1:0] s_in_q;
+    assign s_in_i = signed'(s_axis_tdata[DATA_W-1:0]);
+    assign s_in_q = signed'(s_axis_tdata[2*DATA_W-1:DATA_W]);
+
+    // ------------------------------------------------------------------------
+    // Stage 1: Range FFT (fast-time axis, N_RANGE points)
+    // ------------------------------------------------------------------------
+    logic                     rfft_out_valid;
+    logic                     rfft_out_ready;
+    logic                     rfft_out_last;
+    logic [R_W-1:0]           rfft_out_idx;
+    logic signed [DATA_W-1:0] rfft_out_i;
+    logic signed [DATA_W-1:0] rfft_out_q;
+    logic                     rfft_busy;
+
+    sv_fft_radix2 #(
+        .N_FFT       (N_RANGE),
+        .DATA_W      (DATA_W),
+        .GUARD_W     (GUARD_W),
+        .ENABLE_HANN (1'b1)
+    ) u_range_fft (
+        .clk       (clk),
+        .rst_n     (rst_n),
+        .win_en    (win_range_en),
+        .in_valid  (s_axis_tvalid),
+        .in_ready  (s_axis_tready),
+        .in_i      (s_in_i),
+        .in_q      (s_in_q),
+        .out_valid (rfft_out_valid),
+        .out_ready (rfft_out_ready),
+        .out_last  (rfft_out_last),
+        .out_idx   (rfft_out_idx),
+        .out_i     (rfft_out_i),
+        .out_q     (rfft_out_q),
+        .busy      (rfft_busy)
+    );
+
+    // ------------------------------------------------------------------------
+    // Stage 2: BRAM Corner-Turn (M_PULSES x N_RANGE row-major -> col-major)
+    // ------------------------------------------------------------------------
+    logic                     ct_out_valid;
+    logic                     ct_out_ready;
+    logic                     ct_out_last;
+    logic [R_W-1:0]           ct_out_range_idx;
+    logic [D_W-1:0]           ct_out_pulse_idx;
+    logic signed [DATA_W-1:0] ct_out_i;
+    logic signed [DATA_W-1:0] ct_out_q;
+    logic                     ct_frame_done;
+    logic                     ct_busy;
+
+    sv_bram_corner_turn #(
+        .M_PULSES (M_PULSES),
+        .N_RANGE  (N_RANGE),
+        .DATA_W   (DATA_W)
+    ) u_corner_turn (
+        .clk           (clk),
+        .rst_n         (rst_n),
+        .in_valid      (rfft_out_valid),
+        .in_ready      (rfft_out_ready),
+        .in_last       (rfft_out_last),
+        .in_i          (rfft_out_i),
+        .in_q          (rfft_out_q),
+        .out_valid     (ct_out_valid),
+        .out_ready     (ct_out_ready),
+        .out_last      (ct_out_last),
+        .out_range_idx (ct_out_range_idx),
+        .out_pulse_idx (ct_out_pulse_idx),
+        .out_i         (ct_out_i),
+        .out_q         (ct_out_q),
+        .frame_done    (ct_frame_done),
+        .busy          (ct_busy)
+    );
+
+    // ------------------------------------------------------------------------
+    // Stage 3: Doppler FFT (slow-time axis, M_PULSES points per range bin)
+    // ------------------------------------------------------------------------
+    logic                     dfft_out_valid;
+    logic                     dfft_out_ready;
+    logic                     dfft_out_last;
+    logic [D_W-1:0]           dfft_out_idx;
+    logic signed [DATA_W-1:0] dfft_out_i;
+    logic signed [DATA_W-1:0] dfft_out_q;
+    logic                     dfft_busy;
+
+    sv_fft_radix2 #(
+        .N_FFT       (M_PULSES),
+        .DATA_W      (DATA_W),
+        .GUARD_W     (GUARD_W),
+        .ENABLE_HANN (1'b1)
+    ) u_doppler_fft (
+        .clk       (clk),
+        .rst_n     (rst_n),
+        .win_en    (win_doppler_en),
+        .in_valid  (ct_out_valid),
+        .in_ready  (ct_out_ready),
+        .in_i      (ct_out_i),
+        .in_q      (ct_out_q),
+        .out_valid (dfft_out_valid),
+        .out_ready (dfft_out_ready),
+        .out_last  (dfft_out_last),
+        .out_idx   (dfft_out_idx),
+        .out_i     (dfft_out_i),
+        .out_q     (dfft_out_q),
+        .busy      (dfft_busy)
+    );
+
+    // ------------------------------------------------------------------------
+    // Stage 4: Registered Mag^2 Power Stage (I^2 + Q^2, 32-bit unsigned)
+    // ------------------------------------------------------------------------
+    logic                     cfar_in_ready;
+    logic                     mag_valid;
+    logic [R_W-1:0]           dopp_range_cnt;
+    logic [R_W-1:0]           mag_range_reg;
+    logic [D_W-1:0]           mag_doppler_reg;
+    logic signed [DATA_W-1:0] mag_i_reg;
+    logic signed [DATA_W-1:0] mag_q_reg;
+    logic [31:0]              mag_pow_reg;
+
+    logic signed [31:0]       dfft_i_s32;
+    logic signed [31:0]       dfft_q_s32;
+    logic signed [31:0]       sq_i_comb;
+    logic signed [31:0]       sq_q_comb;
+    logic [31:0]              pow_comb;
+
+    assign dfft_i_s32     = $signed({{(32-DATA_W){dfft_out_i[DATA_W-1]}}, dfft_out_i});
+    assign dfft_q_s32     = $signed({{(32-DATA_W){dfft_out_q[DATA_W-1]}}, dfft_out_q});
+    assign sq_i_comb      = dfft_i_s32 * dfft_i_s32;
+    assign sq_q_comb      = dfft_q_s32 * dfft_q_s32;
+    assign pow_comb       = unsigned'(sq_i_comb) + unsigned'(sq_q_comb);
+    assign dfft_out_ready = !mag_valid || cfar_in_ready;
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            dopp_range_cnt  <= '0;
+            mag_valid       <= 1'b0;
+            mag_range_reg   <= '0;
+            mag_doppler_reg <= '0;
+            mag_i_reg       <= '0;
+            mag_q_reg       <= '0;
+            mag_pow_reg     <= '0;
+        end else if (dfft_out_ready) begin
+            mag_valid <= dfft_out_valid;
+            if (dfft_out_valid) begin
+                mag_range_reg   <= dopp_range_cnt;
+                mag_doppler_reg <= dfft_out_idx;
+                mag_i_reg       <= dfft_out_i;
+                mag_q_reg       <= dfft_out_q;
+                mag_pow_reg     <= pow_comb;
+                if (dfft_out_last) begin
+                    if (dopp_range_cnt == R_W'(N_RANGE - 1)) begin
+                        dopp_range_cnt <= '0;
+                    end else begin
+                        dopp_range_cnt <= dopp_range_cnt + R_W'(1);
+                    end
+                end
+            end
+        end
+    end
+
+    // RDM tap fires cleanly on every accepted (range, doppler) cell
+    assign rdm_valid       = mag_valid && cfar_in_ready;
+    assign rdm_range_bin   = mag_range_reg;
+    assign rdm_doppler_bin = mag_doppler_reg;
+    assign rdm_i           = mag_i_reg;
+    assign rdm_q           = mag_q_reg;
+    assign rdm_power       = mag_pow_reg;
+
+    // ------------------------------------------------------------------------
+    // Stage 5: Streaming 2D CA-CFAR Detector
+    // ------------------------------------------------------------------------
+    logic cfar_frame_done;
+    logic cfar_busy;
+
+    sv_ca_cfar_2d #(
+        .N_RANGE  (N_RANGE),
+        .M_PULSES (M_PULSES),
+        .G_R      (G_R),
+        .G_D      (G_D),
+        .T_R      (T_R),
+        .T_D      (T_D),
+        .POW_W    (32)
+    ) u_ca_cfar_2d (
+        .clk             (clk),
+        .rst_n           (rst_n),
+        .alpha_q8        (cfar_alpha_q8),
+        .nms_en          (cfar_nms_en),
+        .in_valid        (mag_valid),
+        .in_ready        (cfar_in_ready),
+        .in_range_idx    (mag_range_reg),
+        .in_doppler_idx  (mag_doppler_reg),
+        .in_power        (mag_pow_reg),
+        .det_valid       (det_valid),
+        .det_range_bin   (det_range_bin),
+        .det_doppler_bin (det_doppler_bin),
+        .det_cut_power   (det_cut_power),
+        .det_noise_est   (det_noise_est),
+        .frame_done      (cfar_frame_done),
+        .busy            (cfar_busy)
+    );
+
+    // ------------------------------------------------------------------------
+    // Status Counters (CPI counter & per-CPI detection counter)
+    // ------------------------------------------------------------------------
+    logic [15:0] det_running_cnt;
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            cpi_done        <= 1'b0;
+            cpi_count       <= '0;
+            det_count       <= '0;
+            det_running_cnt <= '0;
+        end else begin
+            cpi_done <= cfar_frame_done;
+            if (cfar_frame_done) begin
+                cpi_count       <= cpi_count + 32'd1;
+                det_count       <= det_running_cnt + (det_valid ? 16'd1 : 16'd0);
+                det_running_cnt <= '0;
+            end else if (det_valid) begin
+                det_running_cnt <= det_running_cnt + 16'd1;
+            end
+        end
+    end
+
+    assign busy = rfft_busy || ct_busy || dfft_busy || mag_valid || cfar_busy;
+
+    // Tie off unused diagnostic taps cleanly for -Wall lint
+    logic unused_ok;
+    assign unused_ok = &{
+        1'b0,
+        s_axis_tlast,
+        rfft_out_idx,
+        ct_out_last,
+        ct_out_range_idx,
+        ct_out_pulse_idx,
+        ct_frame_done
+    };
+
+endmodule

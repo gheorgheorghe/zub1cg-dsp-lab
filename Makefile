@@ -10,10 +10,12 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis test-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host clean
+.PHONY: help venv board-files lint sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar test-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
+	@echo "  make status        Check ZUBoard 1CG hardware, Vivado/Vitis builds & RTL sims"
+	@echo "  make watch-status  Live-refresh FPGA status every 2s"
 	@echo "  make venv          Create Python venv and install cocotb/numpy/scipy/pytest"
 	@echo "  make board-files   Download Avnet ZUBoard 1CG board files for Vivado 2024.2"
 	@echo "  make test-model    Run Stage 1 DRG/HRG golden model & bit-width pytest suite"
@@ -55,8 +57,13 @@ lint:
 		rtl/mems_hil/mems_ctrl_top.sv \
 		rtl/mems_hil/mems_hil_top.sv \
 		rtl/mems_hil/mems_hil_axis_wrap.sv
+	verilator --lint-only -Wall --sv --top-module sv_radar_rdm_cfar_top \
+		rtl/radar_rf/sv_fft_radix2.sv \
+		rtl/radar_rf/sv_bram_corner_turn.sv \
+		rtl/radar_rf/sv_ca_cfar_2d.sv \
+		rtl/radar_rf/sv_radar_rdm_cfar_top.sv
 
-sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis
+sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar
 
 sim-nco:
 	@echo "=== Running cocotb: sv_nco_cordic ==="
@@ -81,6 +88,10 @@ sim-closed-loop:
 sim-stage1-axis:
 	@echo "=== Running cocotb: mems_hil_axis_wrap (AXI-Lite + 8-word AXI-Stream) ==="
 	$(PY) -m pytest -s sim/test_stage1_axis.py
+
+sim-radar:
+	@echo "=== Running cocotb: Stage 2 Radar 2D FFT + BRAM Corner-Turn + 2D CA-CFAR ==="
+	$(PY) -m pytest -s sim/test_radar_rdm_cfar.py
 
 test-model:
 	@echo "=== Running Stage 1 DRG/HRG golden model & bit-width study ==="
@@ -114,6 +125,12 @@ boot:
 
 mock-host:
 	$(PY) host/zuboard_client.py --mock --freq-hz 16000 --samples 2048 --no-plot
+
+status:
+	@python3 host/fpga_status.py
+
+watch-status:
+	@python3 host/fpga_status.py --watch 2
 
 clean:
 	rm -rf sim/sim_build sim/results.xml sim/*.vcd sim/*.fst hw/build .Xil *.log *.jou

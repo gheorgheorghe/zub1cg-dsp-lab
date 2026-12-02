@@ -214,7 +214,16 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
         )
         app_r5f.import_files(
             from_loc=str(repo_root / "sw" / "r5f_realtime" / "src"),
-            files=["main.c"],
+            files=[
+                "main.c",
+                "drg_selfcal_gn.h",
+                "drg_selfcal_gn.c",
+                "zu1cg_gyro_tcn.h",
+                "zu1cg_gyro_tcn_weights.h",
+                "zu1cg_gyro_tcn.c",
+                "drg_tcn_comp.h",
+                "drg_tcn_comp.c",
+            ],
             dest_dir_in_cmp="src",
         )
         # Partition 1 GB LPDDR4: R5F owns 0x3000_0000..0x3FEF_FFFF (255 MB, zero overlap with A53!)
