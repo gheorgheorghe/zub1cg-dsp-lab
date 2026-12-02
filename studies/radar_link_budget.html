@@ -440,8 +440,8 @@
       <div class="nav-left">
         <a class="back" href="index.html">&larr; All Studies</a>
         <div class="preset-bar" id="preset-bar">
-          <button data-preset="tile6x8" class="btn preset-btn">6&times;8-Tile Ku</button>
-          <button data-preset="tile2x2" class="btn preset-btn">2&times;2-Tile Ku</button>
+          <button data-preset="tile6x8" class="btn preset-btn">6&times;8-Tile Space (LEO)</button>
+          <button data-preset="tile2x2" class="btn preset-btn">2&times;2-Tile Ground</button>
           <button data-preset="xband" class="btn preset-btn">X-Band AESA</button>
           <button data-preset="sband" class="btn preset-btn">S-Band Surv.</button>
           <button data-preset="wband" class="btn preset-btn">77 GHz Auto</button>
@@ -1045,30 +1045,30 @@
 
       const PRESETS = {
         tile6x8: {
-          name: '6×8-Tile Ku AESA',
+          name: '6×8-Tile Space (LEO Ku)',
           txArrKey: 'tile6x8', rxArrKey: 'tile6x8',
           ptW: 8460, gt: 51.31, ltx: 0.0,
-          freqGHz: 13.6, rangeKm: 182.5,
+          freqGHz: 13.6, rangeKm: 452.5,
           scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
-          rainMmH: 0, elevDeg: 5,
+          rainMmH: 0, elevDeg: 45,
           ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
-          rcsDbsm: -30.0, rcsShape: 'stealth', aspectDeg: 0,
+          rcsDbsm: 0.0, rcsShape: 'fighter', aspectDeg: 0,
           gr: 51.31, coupleGr: true,
           bwMHz: 60.0, tempK: 290,
           lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
           npPow: 10, ldsp: 2.5, threshDb: 13.0
         },
         tile2x2: {
-          name: '2×2-Tile Ku AESA',
+          name: '2×2-Tile Ground (Ku)',
           txArrKey: 'tile2x2', rxArrKey: 'tile2x2',
           ptW: 705, gt: 40.52, ltx: 0.0,
-          freqGHz: 13.6, rangeKm: 102.5,
+          freqGHz: 13.6, rangeKm: 72.5,
           scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
-          rainMmH: 0, elevDeg: 5,
+          rainMmH: 0, elevDeg: 3,
           ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
-          rcsDbsm: 7.0, rcsShape: 'fighter', aspectDeg: 0,
+          rcsDbsm: 0.0, rcsShape: 'fighter', aspectDeg: 0,
           gr: 40.52, coupleGr: true,
           bwMHz: 60.0, tempK: 290,
           lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
