@@ -441,6 +441,7 @@
         <a class="back" href="index.html">&larr; All Studies</a>
         <div class="preset-bar" id="preset-bar">
           <button data-preset="tile6x8" class="btn preset-btn">6&times;8-Tile Space (LEO)</button>
+          <button data-preset="tile3x2" class="btn preset-btn">3&times;2-Tile Ground</button>
           <button data-preset="tile2x2" class="btn preset-btn">2&times;2-Tile Ground</button>
           <button data-preset="xband" class="btn preset-btn">X-Band AESA</button>
           <button data-preset="sband" class="btn preset-btn">S-Band Surv.</button>
@@ -609,6 +610,7 @@
         <div class="plot-frame"><div id="plt-1" class="plt"></div></div>
         <div class="rcs-presets" id="tx-array-presets">
           <button data-txarr="tile6x8" class="btn txarr-btn" title="48 tiles · 96 subarrays · 76,800 elem · 110 mW/el · η=0.49">6&times;8-Tile (76.8k el · 90.6 dBW)</button>
+          <button data-txarr="tile3x2" class="btn txarr-btn" title="6 tiles · 12 subarrays · 9,600 elem · 110 mW/el · η=0.49">3&times;2-Tile (9.6k el · 72.5 dBW)</button>
           <button data-txarr="tile2x2" class="btn txarr-btn" title="4 tiles · 8 subarrays · 6,400 elem · 110 mW/el · η=0.49">2&times;2-Tile (6.4k el · 69.0 dBW)</button>
           <button data-txarr="tile1x1" class="btn txarr-btn" title="1 tile · 2 subarrays · 1,600 elem · 110 mW/el · η=0.49">1-Tile (1.6k el · 57.0 dBW)</button>
           <button data-txarr="sub1" class="btn txarr-btn" title="0.5 tile · 1 subarray · 800 elem · 110 mW/el · η=0.49">1-Subarray (800 el · 50.9 dBW)</button>
@@ -832,6 +834,7 @@
         <div class="plot-frame"><div id="plt-8" class="plt"></div></div>
         <div class="rcs-presets" id="rx-array-presets">
           <button data-rxarr="tile6x8" class="btn rxarr-btn" title="48 tiles · 96 subarrays · 76,800 elem · Gr=51.3 dBi">6&times;8-Tile Rx (96 Sub · 51.3 dBi)</button>
+          <button data-rxarr="tile3x2" class="btn rxarr-btn" title="6 tiles · 12 subarrays · 9,600 elem · Gr=42.3 dBi">3&times;2-Tile Rx (12 Sub · 42.3 dBi)</button>
           <button data-rxarr="tile2x2" class="btn rxarr-btn" title="4 tiles · 8 subarrays · 6,400 elem · Gr=40.5 dBi">2&times;2-Tile Rx (8 Sub · 40.5 dBi)</button>
           <button data-rxarr="tile1x1" class="btn rxarr-btn" title="1 tile · 2 subarrays · 1,600 elem · Gr=34.5 dBi">1-Tile Rx (2 Sub · 34.5 dBi)</button>
           <button data-rxarr="sub1" class="btn rxarr-btn" title="Single subarray · 800 elem · Gr=31.5 dBi (unlocks monostatic)">1-Subarray Rx (800 el · 31.5 dBi)</button>
@@ -1027,6 +1030,11 @@
           tiles: '6×8 (48T)', subarrays: 96, nx: 240, ny: 320, nElem: 76800,
           ptW: 8460, gDb: 51.31, ltx: 0.0, alpha: 1.55
         },
+        tile3x2: {
+          label: '3×2-Tile (6T · 12 Sub · 9,600 el)',
+          tiles: '3×2 (6T)', subarrays: 12, nx: 120, ny: 80, nElem: 9600,
+          ptW: 1057.5, gDb: 42.28, ltx: 0.0, alpha: 1.55
+        },
         tile2x2: {
           label: '2×2-Tile (4T · 8 Sub · 6,400 el)',
           tiles: '2×2 (4T)', subarrays: 8, nx: 80, ny: 80, nElem: 6400,
@@ -1056,6 +1064,21 @@
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
           rcsDbsm: 10.0, rcsShape: 'airliner', aspectDeg: 0,
           gr: 51.31, coupleGr: true,
+          bwMHz: 60.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        tile3x2: {
+          name: '3×2-Tile Ground (Ku)',
+          txArrKey: 'tile3x2', rxArrKey: 'tile3x2',
+          ptW: 1057.5, gt: 42.28, ltx: 0.0,
+          freqGHz: 13.6, rangeKm: 67.5,
+          scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
+          rainMmH: 0, elevDeg: 3,
+          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
+          rcsDbsm: -10.0, rcsShape: 'drone', aspectDeg: 0,
+          gr: 42.28, coupleGr: true,
           bwMHz: 60.0, tempK: 290,
           lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
           npPow: 10, ldsp: 2.5, threshDb: 13.0
