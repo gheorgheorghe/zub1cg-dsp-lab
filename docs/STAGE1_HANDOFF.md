@@ -51,7 +51,7 @@
 
 ## 4. Critical Hardware Gotchas Discovered (Do Not Regress!)
 
-1. **36-bit Split-Register Zero-Crossing Tear (`0x94`/`0x98`, `0x54..0x70`):** Writing `lo` and `hi` of a 36-bit signed register over AXI-Lite across a sign change tears the value to `±2^32` for `~0.34 ms`. Always use `set_rate_dps_atomic` (pause `CTRL[0] = 0` when `hi` changes, write `lo` + `hi`, re-enable `CTRL[0] = 1`).
+1. **36-bit Split-Register Zero-Crossing Tear (`0x94`/`0x98`, `0x54..0x70` — see `studies/bugs/bug03_36bit_split_reg_tear.html`):** Writing `lo` and `hi` of a 36-bit signed register over AXI-Lite across a sign change tears the value to `±2^32` (`±139,882 dps`) for `~0.34 ms` (~586 Turbo ticks). Always use `set_rate_dps_atomic` (pause `CTRL[0] = 0` when `hi` changes, write `lo` + `hi`, re-enable `CTRL[0] = 1` — dropping live `st_vib` RMS from `49,037 dps` to `0.229 dps`).
 2. **Startup Settle Before `CTRL[11]`:** Let `CLQ` lock onto initial quadrature (`~80 ms`) before asserting `CTRL_CLQ_SLEW_FREEZE`, otherwise startup `SX` latches freeze prematurely.
 3. **Public Portfolio Hygiene:** Keep all public GitHub Pages reports strictly anonymized (zero personal names, company names, or workplace/HR context).
 4. **Boot Command:** `source /tools/Xilinx/Vitis/2024.2/settings64.sh && make -C /gemini/zub1cg-dsp-lab boot` (wait ~2 s after boot for KSZ9131 GigE autonegotiation before UDP).

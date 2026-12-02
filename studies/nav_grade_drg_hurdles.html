@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,14 +29,14 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #2b121c 0%, #141c32 55%, #0e2823 100%);
-    border: 1px solid #3c3059; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #FEF2F2 0%, #EFF6FF 55%, #ECFDF5 100%);
+    border: 1px solid #D2BEE8; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.8vw, 32px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -45,25 +45,25 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
   .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
-  .plot { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 12px 0; }
+  .plot { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 12px 0; }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
   .cap { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--amber);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--amber);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #fde68a; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #92400E; overflow-x: auto;
   }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .hurdle {
     background: var(--card2); border: 1px solid var(--border); border-radius: 14px;
     padding: 14px; margin-bottom: 12px;
   }
-  .hurdle h3 { margin: 0 0 6px; font-size: 16.5px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hurdle h3 { margin: 0 0 6px; font-size: 16.5px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .hurdle p { margin: 6px 0; font-size: 14.5px; color: #d1dcf0; }
   .fix {
     margin-top: 8px; padding: 9px 11px; border-radius: 10px;
     background: rgba(52,211,153,0.09); border: 1px solid rgba(52,211,153,0.28);
-    font-size: 14px; color: #d1fae5;
+    font-size: 14px; color: #0F5132;
   }
   /* Interactive Simulator */
   .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 12px; }
@@ -74,8 +74,8 @@
     padding: 10px 12px; cursor: pointer; user-select: none;
   }
   label.tog.on { border-color: var(--green); background: rgba(52,211,153,0.09); }
-  label.tog input { margin-top: 3px; width: 18px; height: 18px; accent-color: #34d399; flex-shrink: 0; }
-  .tog-title { font-size: 14px; font-weight: 700; color: #fff; }
+  label.tog input { margin-top: 3px; width: 18px; height: 18px; accent-color: #157F5B; flex-shrink: 0; }
+  .tog-title { font-size: 14px; font-weight: 700; color: #161B22; }
   .tog-sub { font-size: 12px; color: var(--muted); }
   .readouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
   @media (max-width: 640px) { .readouts { grid-template-columns: 1fr 1fr; } }
@@ -85,7 +85,7 @@
   .status-pill {
     display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800;
   }
-  .canvas-box { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+  .canvas-box { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
   canvas { width: 100%; display: block; border-radius: 8px; }
   .quick-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   button.qbtn {
@@ -125,7 +125,7 @@
       <button class="qbtn" onclick="applyPreset([1,0,0,0,0])">+ Quartz Only</button>
       <button class="qbtn" onclick="applyPreset([1,1,0,0,0])">+ Quad Null</button>
       <button class="qbtn" onclick="applyPreset([1,1,1,0,0])">+ Mode Reversal</button>
-      <button class="qbtn" onclick="applyPreset([1,1,1,1,1])" style="border-color:#34d399; color:#a7f3d0;">All 5 (Nav-Grade!)</button>
+      <button class="qbtn" onclick="applyPreset([1,1,1,1,1])" style="border-color:#157F5B; color:#0F5132;">All 5 (Nav-Grade!)</button>
     </div>
 
     <div class="toggles" id="toggleGrid">
@@ -140,7 +140,7 @@
       <div class="rd"><div class="l">ARW (-1/2)</div><div class="v" id="rdArw" style="color:var(--blue)">0.015 °/&radic;hr</div></div>
       <div class="rd"><div class="l">Bias Instability</div><div class="v" id="rdBi" style="color:var(--amber)">0.250 °/hr</div></div>
       <div class="rd"><div class="l">RRW (+1/2)</div><div class="v" id="rdRrw" style="color:var(--purple)">1.60 °/hr/&radic;hr</div></div>
-      <div class="rd"><div class="l">Grade Status</div><div class="v" id="rdGrade"><span class="status-pill" style="background:rgba(248,113,113,0.2);color:#fca5a5;">TACTICAL</span></div></div>
+      <div class="rd"><div class="l">Grade Status</div><div class="v" id="rdGrade"><span class="status-pill" style="background:rgba(248,113,113,0.2);color:#B91C1C;">TACTICAL</span></div></div>
     </div>
 
     <div class="canvas-box">
@@ -241,11 +241,11 @@ function redraw() {
 
   const g = document.getElementById('rdGrade');
   if (bi <= 0.01) {
-    g.innerHTML = '<span class="status-pill" style="background:rgba(52,211,153,0.22);color:#6ee7b7;">NAV-GRADE ✓</span>';
+    g.innerHTML = '<span class="status-pill" style="background:rgba(52,211,153,0.22);color:#157F5B;">NAV-GRADE ✓</span>';
   } else if (bi <= 0.05) {
-    g.innerHTML = '<span class="status-pill" style="background:rgba(56,189,248,0.22);color:#7dd3fc;">NEAR-NAV</span>';
+    g.innerHTML = '<span class="status-pill" style="background:rgba(56,189,248,0.22);color:#1E4D8C;">NEAR-NAV</span>';
   } else {
-    g.innerHTML = '<span class="status-pill" style="background:rgba(251,191,36,0.2);color:#fde68a;">TACTICAL</span>';
+    g.innerHTML = '<span class="status-pill" style="background:rgba(251,191,36,0.2);color:#92400E;">TACTICAL</span>';
   }
 
   const c = document.getElementById('adevCanvas');
@@ -266,26 +266,26 @@ function redraw() {
       baseY.push(adevVal(tau, bArw, bBi, bRrw));
       actY.push(v);
     }
-    const col = bi <= 0.01 ? '#34d399' : (bi <= 0.05 ? '#38bdf8' : '#fbbf24');
+    const col = bi <= 0.01 ? '#157F5B' : (bi <= 0.05 ? '#1E4D8C' : '#B45309');
     Plotly.react(plotEl, [
       { x: taus, y: baseY, name: 'Baseline Si DRG (BI ≈ 0.21 °/hr)', line: { color: 'rgba(248,113,113,0.65)', width: 2.0, dash: 'dash' } },
       { x: taus, y: actY, name: 'Active Upgrade Stack (BI = ' + bi.toFixed(4) + ' °/hr)', line: { color: col, width: 3.0 } },
-      { x: [minTau], y: [minY], name: 'Active Minimum (' + minY.toFixed(4) + ' °/hr @ ' + minTau.toFixed(1) + ' s)', mode: 'markers', marker: { size: 9, color: col, line: { color: '#090d14', width: 1.5 } } },
+      { x: [minTau], y: [minY], name: 'Active Minimum (' + minY.toFixed(4) + ' °/hr @ ' + minTau.toFixed(1) + ' s)', mode: 'markers', marker: { size: 9, color: col, line: { color: '#FFFFFF', width: 1.5 } } },
     ], {
-      title: { text: 'Interactive ADEV Stack Explorer (Toggle Upgrades Above)', font: { size: 12.5, color: '#f1f5f9' } },
-      paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-      font: { color: '#cbd5e1', size: 10.5 },
+      title: { text: 'Interactive ADEV Stack Explorer (Toggle Upgrades Above)', font: { size: 12.5, color: '#161B22' } },
+      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+      font: { color: '#364152', size: 10.5 },
       margin: { l: 56, r: 16, t: 36, b: 42 },
-      xaxis: { title: 'Cluster Averaging Time τ (s)', type: 'log', range: [Math.log10(0.05), 3], gridcolor: '#1e293b' },
-      yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [-3, 1], gridcolor: '#1e293b' },
+      xaxis: { title: 'Cluster Averaging Time τ (s)', type: 'log', range: [Math.log10(0.05), 3], gridcolor: '#E8E5DD' },
+      yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [-3, 1], gridcolor: '#E8E5DD' },
       shapes: [
         { type: 'rect', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 1e-3, y1: 0.01, fillcolor: 'rgba(16,185,129,0.12)', line: { width: 0 } },
-        { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.01, y1: 0.01, line: { color: '#34d399', width: 1.6, dash: 'dash' } },
+        { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.01, y1: 0.01, line: { color: '#157F5B', width: 1.6, dash: 'dash' } },
       ],
       annotations: [
-        { xref: 'paper', yref: 'y', x: 0.02, y: Math.log10(0.012), text: 'NAV-GRADE THRESHOLD (0.01 °/hr)', showarrow: false, font: { color: '#34d399', size: 10.5 } }
+        { xref: 'paper', yref: 'y', x: 0.02, y: Math.log10(0.012), text: 'NAV-GRADE THRESHOLD (0.01 °/hr)', showarrow: false, font: { color: '#157F5B', size: 10.5 } }
       ],
-      legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(9,13,20,0.84)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.8 } },
+      legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.8 } },
       hovermode: 'x unified',
     }, { responsive: true, displaylogo: false });
     return;
@@ -308,7 +308,7 @@ function redraw() {
   const pw = W - pad.l - pad.r;
   const ph = H - pad.t - pad.b;
 
-  ctx.fillStyle = '#090d14';
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
 
   const xMin = Math.log10(0.05), xMax = Math.log10(1000);
@@ -321,28 +321,28 @@ function redraw() {
   ctx.fillRect(pad.l, ty(0.01), pw, ty(1e-3) - ty(0.01));
 
   // Grid lines
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#E8E5DD';
   ctx.lineWidth = 1;
   for (const xv of [0.1, 1, 10, 100, 1000]) {
     const x = tx(xv);
     ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
-    ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#5C6778'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
     ctx.fillText(xv + 's', x, H - 18);
   }
   for (const yv of [1e-3, 1e-2, 1e-1, 1, 10]) {
     const y = ty(yv);
     ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y); ctx.stroke();
-    ctx.fillStyle = '#94a3b8'; ctx.font = '11px monospace'; ctx.textAlign = 'right';
+    ctx.fillStyle = '#5C6778'; ctx.font = '11px monospace'; ctx.textAlign = 'right';
     ctx.fillText(yv >= 1 ? yv.toString() : yv.toString(), pad.l - 6, y + 4);
   }
 
   // Nav-Grade line
-  ctx.strokeStyle = '#34d399';
+  ctx.strokeStyle = '#157F5B';
   ctx.setLineDash([6, 4]);
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(pad.l, ty(0.01)); ctx.lineTo(pad.l + pw, ty(0.01)); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = '#34d399'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#157F5B'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left';
   ctx.fillText('NAV-GRADE (0.01 °/hr)', pad.l + 6, ty(0.01) - 5);
 
   // Baseline Silicon DRG dashed curve
@@ -364,7 +364,7 @@ function redraw() {
 
   // Active curve
   let minY = 1e9, minTau = 1;
-  ctx.strokeStyle = bi <= 0.01 ? '#34d399' : (bi <= 0.05 ? '#38bdf8' : '#fbbf24');
+  ctx.strokeStyle = bi <= 0.01 ? '#157F5B' : (bi <= 0.05 ? '#1E4D8C' : '#B45309');
   ctx.lineWidth = 3;
   ctx.beginPath();
   for (let i = 0; i <= 160; i++) {
@@ -381,10 +381,10 @@ function redraw() {
   ctx.arc(tx(minTau), ty(Math.max(1e-3, minY)), 5.5, 0, Math.PI * 2);
   ctx.fillStyle = ctx.strokeStyle;
   ctx.fill();
-  ctx.strokeStyle = '#090d14'; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.8; ctx.stroke();
 
   // Axis titles
-  ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 11.5px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#364152'; ctx.font = 'bold 11.5px sans-serif'; ctx.textAlign = 'center';
   ctx.fillText('Cluster Averaging Time τ (s)', pad.l + pw / 2, H - 3);
   ctx.save();
   ctx.translate(14, pad.t + ph / 2);
@@ -403,11 +403,11 @@ applyPreset([0, 0, 0, 0, 0]);
     return;
   }
   const stages = [
-    { short: '0. Baseline Si DRG (Q=100k)', label: '0. Baseline Silicon DRG (BI ≈ 0.240 °/hr)', arw: 0.015, bi: 0.240, rrw: 1.60, color: '#f87171' },
-    { short: '1. + Quartz Q=800k & Vacuum', label: '1. + Quartz Low-TED & <1 µTorr (BI ≈ 0.080 °/hr)', arw: 0.0045, bi: 0.080, rrw: 0.55, color: '#fbbf24' },
-    { short: '2. + Closed-Loop Quad Null', label: '2. + Closed-Loop Quad Nulling (BI ≈ 0.030 °/hr)', arw: 0.0040, bi: 0.030, rrw: 0.22, color: '#c084fc' },
-    { short: '3. + Mode Reversal Carousel', label: '3. + Mode Reversal / Carousel (BI ≈ 0.0080 °/hr)', arw: 0.0032, bi: 0.0080, rrw: 0.050, color: '#38bdf8' },
-    { short: '4. + Self-Temp Oven & 24b DSP', label: '4. + Self-Temp Oven & HF 24b DSP (BI ≈ 0.0035 °/hr)', arw: 0.0020, bi: 0.0035, rrw: 0.022, color: '#34d399' },
+    { short: '0. Baseline Si DRG (Q=100k)', label: '0. Baseline Silicon DRG (BI ≈ 0.240 °/hr)', arw: 0.015, bi: 0.240, rrw: 1.60, color: '#C84B28' },
+    { short: '1. + Quartz Q=800k & Vacuum', label: '1. + Quartz Low-TED & <1 µTorr (BI ≈ 0.080 °/hr)', arw: 0.0045, bi: 0.080, rrw: 0.55, color: '#B45309' },
+    { short: '2. + Closed-Loop Quad Null', label: '2. + Closed-Loop Quad Nulling (BI ≈ 0.030 °/hr)', arw: 0.0040, bi: 0.030, rrw: 0.22, color: '#7A4B94' },
+    { short: '3. + Mode Reversal Carousel', label: '3. + Mode Reversal / Carousel (BI ≈ 0.0080 °/hr)', arw: 0.0032, bi: 0.0080, rrw: 0.050, color: '#1E4D8C' },
+    { short: '4. + Self-Temp Oven & 24b DSP', label: '4. + Self-Temp Oven & HF 24b DSP (BI ≈ 0.0035 °/hr)', arw: 0.0020, bi: 0.0035, rrw: 0.022, color: '#157F5B' },
   ];
   const taus = [];
   for (let i = 0; i <= 140; i++) taus.push(Math.pow(10, Math.log10(0.05) + (i / 140) * (Math.log10(1000) - Math.log10(0.05))));
@@ -419,22 +419,22 @@ applyPreset([0, 0, 0, 0, 0]);
     line: { color: st.color, width: 2.6 },
   }));
   Plotly.newPlot('pltHurdlesA', tracesA, {
-    title: { text: 'A. Cumulative ADEV Waterfall: Tactical Silicon DRG → Nav-Grade DRG', font: { size: 12.8, color: '#f1f5f9' } },
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-    font: { color: '#cbd5e1', size: 10.5 },
+    title: { text: 'A. Cumulative ADEV Waterfall: Tactical Silicon DRG → Nav-Grade DRG', font: { size: 12.8, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10.5 },
     margin: { l: 56, r: 16, t: 38, b: 42 },
-    xaxis: { title: 'Cluster Averaging Time τ (s)', type: 'log', range: [Math.log10(0.05), 3], gridcolor: '#1e293b' },
-    yaxis: { title: 'Overlapping ADEV σ(τ) [°/hr]', type: 'log', range: [Math.log10(1.2e-3), Math.log10(12)], gridcolor: '#1e293b' },
+    xaxis: { title: 'Cluster Averaging Time τ (s)', type: 'log', range: [Math.log10(0.05), 3], gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Overlapping ADEV σ(τ) [°/hr]', type: 'log', range: [Math.log10(1.2e-3), Math.log10(12)], gridcolor: '#E8E5DD' },
     shapes: [
       { type: 'rect', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 1.2e-3, y1: 0.01, fillcolor: 'rgba(16,185,129,0.12)', line: { width: 0 } },
-      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.01, y1: 0.01, line: { color: '#34d399', width: 1.7, dash: 'dash' } },
-      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.1, y1: 0.1, line: { color: '#94a3b8', width: 1.1, dash: 'dot' } },
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.01, y1: 0.01, line: { color: '#157F5B', width: 1.7, dash: 'dash' } },
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.1, y1: 0.1, line: { color: '#5C6778', width: 1.1, dash: 'dot' } },
     ],
     annotations: [
-      { xref: 'paper', yref: 'y', x: 0.02, y: Math.log10(0.0125), text: 'NAV-GRADE ≤ 0.01 °/hr', showarrow: false, font: { color: '#34d399', size: 10.5 } },
-      { xref: 'paper', yref: 'y', x: 0.02, y: Math.log10(0.125), text: 'Tactical (~0.1 °/hr)', showarrow: false, font: { color: '#94a3b8', size: 9.8 } },
+      { xref: 'paper', yref: 'y', x: 0.02, y: Math.log10(0.0125), text: 'NAV-GRADE ≤ 0.01 °/hr', showarrow: false, font: { color: '#157F5B', size: 10.5 } },
+      { xref: 'paper', yref: 'y', x: 0.02, y: Math.log10(0.125), text: 'Tactical (~0.1 °/hr)', showarrow: false, font: { color: '#5C6778', size: 9.8 } },
     ],
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(9,13,20,0.84)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.5 } },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.5 } },
     hovermode: 'x unified',
   }, { responsive: true, displaylogo: false });
 
@@ -445,19 +445,19 @@ applyPreset([0, 0, 0, 0, 0]);
     x: rev.map(s => s.bi),
     text: rev.map(s => s.bi.toFixed(4) + ' °/hr (' + Math.round(0.24 / s.bi) + '×)'),
     textposition: 'outside',
-    textfont: { color: '#f1f5f9', size: 10.5 },
+    textfont: { color: '#161B22', size: 10.5 },
     marker: { color: rev.map(s => s.color) },
     hovertemplate: '%{y}<br>BI = %{x:.4f} °/hr<extra></extra>',
   }], {
-    title: { text: 'B. Cumulative Bias Instability Reduction (~69× Total Gain)', font: { size: 12.5, color: '#f1f5f9' } },
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-    font: { color: '#cbd5e1', size: 10.5 },
+    title: { text: 'B. Cumulative Bias Instability Reduction (~69× Total Gain)', font: { size: 12.5, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10.5 },
     margin: { l: 195, r: 90, t: 36, b: 40 },
-    xaxis: { title: 'Bias Instability BI [°/hr] (Log Scale, Lower = Better)', type: 'log', range: [-3, 0.45], gridcolor: '#1e293b' },
-    yaxis: { gridcolor: '#1e293b' },
+    xaxis: { title: 'Bias Instability BI [°/hr] (Log Scale, Lower = Better)', type: 'log', range: [-3, 0.45], gridcolor: '#E8E5DD' },
+    yaxis: { gridcolor: '#E8E5DD' },
     shapes: [
       { type: 'rect', xref: 'x', yref: 'paper', x0: 1e-3, x1: 0.01, y0: 0, y1: 1, fillcolor: 'rgba(16,185,129,0.12)', line: { width: 0 } },
-      { type: 'line', xref: 'x', yref: 'paper', x0: 0.01, x1: 0.01, y0: 0, y1: 1, line: { color: '#34d399', width: 1.7, dash: 'dash' } },
+      { type: 'line', xref: 'x', yref: 'paper', x0: 0.01, x1: 0.01, y0: 0, y1: 1, line: { color: '#157F5B', width: 1.7, dash: 'dash' } },
     ],
   }, { responsive: true, displaylogo: false });
 })();

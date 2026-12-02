@@ -1,22 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>DRG Quadrature Leakage, Anisodamping &amp; Vacuum Packaging</title>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --accent: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --accent: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
     --gold: #f59e0b;
   }
   * { box-sizing: border-box; }
@@ -36,7 +36,7 @@
   }
   header {
     padding: 18px 16px;
-    background: linear-gradient(135deg, #1b172c 0%, #122136 100%);
+    background: linear-gradient(135deg, #F5F3FF 0%, #EFF6FF 100%);
     border: 1px solid var(--border);
     border-radius: 16px;
     margin-bottom: 18px;
@@ -69,7 +69,7 @@
   h2 {
     margin: 0 0 10px;
     font-size: 19.5px;
-    color: #fff;
+    color: #161B22;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -86,7 +86,7 @@
     flex-shrink: 0;
   }
   .eq {
-    background: #0d1320;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-left: 3px solid var(--amber);
     border-radius: 10px;
@@ -95,11 +95,11 @@
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     font-size: 13.5px;
     overflow-x: auto;
-    color: #fef3c7;
+    color: #92400E;
   }
-  .eq.blue { border-left-color: var(--accent); color: #dbeafe; }
-  .eq.green { border-left-color: var(--green); color: #d1fae5; }
-  .eq.red { border-left-color: var(--red); color: #fee2e2; }
+  .eq.blue { border-left-color: var(--accent); color: #1E4D8C; }
+  .eq.green { border-left-color: var(--green); color: #0F5132; }
+  .eq.red { border-left-color: var(--red); color: #991B1B; }
 
   .callout {
     background: var(--card2);
@@ -109,7 +109,7 @@
     margin: 12px 0;
     font-size: 14.5px;
   }
-  .callout strong { color: #fff; }
+  .callout strong { color: #161B22; }
 
   .controls {
     display: grid;
@@ -118,7 +118,7 @@
     margin: 10px 0 12px;
   }
   .ctrl {
-    background: #0e1420;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 9px 11px;
@@ -131,7 +131,7 @@
     margin-bottom: 4px;
   }
   .ctrl label span.val {
-    color: #fff;
+    color: #161B22;
     font-weight: 700;
     font-family: monospace;
   }
@@ -161,7 +161,7 @@
   button.chip.active {
     background: rgba(245,158,11,0.2);
     border-color: var(--gold);
-    color: #fff;
+    color: #161B22;
   }
   button.chip.green.active {
     background: rgba(52,211,153,0.18);
@@ -171,7 +171,7 @@
   canvas {
     width: 100%;
     display: block;
-    background: #090d14;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 12px;
     margin-top: 8px;
@@ -201,7 +201,7 @@
     margin-top: 10px;
   }
   .metric {
-    background: #0d1320;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 10px;
@@ -221,7 +221,7 @@
     margin-top: 10px;
   }
   .mini {
-    background: #0e1420;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 12px;
@@ -230,7 +230,7 @@
   .mini h3 {
     margin: 0 0 6px;
     font-size: 15px;
-    color: #fff;
+    color: #161B22;
   }
 
   table {
@@ -287,10 +287,10 @@
 
     <canvas id="drgCanvas" height="290"></canvas>
     <div class="legend">
-      <span><i class="dot" style="background:#38bdf8"></i>Nested Si DRG Rings (n=2 Wineglass)</span>
-      <span><i class="dot" style="background:#fbbf24"></i>Drive Electrodes (0°/90°)</span>
-      <span><i class="dot" style="background:#f87171"></i>Sense Electrodes (45°/135°)</span>
-      <span><i class="dot" style="background:#34d399"></i>DC Quad-Trim Electrodes (22.5°/67.5°)</span>
+      <span><i class="dot" style="background:#1E4D8C"></i>Nested Si DRG Rings (n=2 Wineglass)</span>
+      <span><i class="dot" style="background:#B45309"></i>Drive Electrodes (0°/90°)</span>
+      <span><i class="dot" style="background:#C84B28"></i>Sense Electrodes (45°/135°)</span>
+      <span><i class="dot" style="background:#157F5B"></i>DC Quad-Trim Electrodes (22.5°/67.5°)</span>
     </div>
 
     <div class="callout">
@@ -325,10 +325,10 @@
 
     <canvas id="phasorCanvas" height="270"></canvas>
     <div class="legend">
-      <span><i class="dot" style="background:#f87171"></i>Quadrature Vector (90°, huge)</span>
-      <span><i class="dot" style="background:#38bdf8"></i>Rotated Demod Rate Axis (SX′)</span>
-      <span><i class="dot" style="background:#fbbf24"></i>Leaked Quad Bias on Rate Axis</span>
-      <span><i class="dot" style="background:#a78bfa"></i>Anisodamping Bias (0°, in-phase!)</span>
+      <span><i class="dot" style="background:#C84B28"></i>Quadrature Vector (90°, huge)</span>
+      <span><i class="dot" style="background:#1E4D8C"></i>Rotated Demod Rate Axis (SX′)</span>
+      <span><i class="dot" style="background:#B45309"></i>Leaked Quad Bias on Rate Axis</span>
+      <span><i class="dot" style="background:#7A4B94"></i>Anisodamping Bias (0°, in-phase!)</span>
     </div>
 
     <div class="metrics">
@@ -400,9 +400,9 @@
 
     <canvas id="vacCanvas" height="235"></canvas>
     <div class="legend">
-      <span><i class="dot" style="background:#38bdf8"></i>Total Resonator Q(P)</span>
-      <span><i class="dot" style="background:#f87171"></i>Gas Squeeze-Film Limit Q_gas ∝ 1/P</span>
-      <span><i class="dot" style="background:#34d399"></i>TED + Anchor Ceiling</span>
+      <span><i class="dot" style="background:#1E4D8C"></i>Total Resonator Q(P)</span>
+      <span><i class="dot" style="background:#C84B28"></i>Gas Squeeze-Film Limit Q_gas ∝ 1/P</span>
+      <span><i class="dot" style="background:#157F5B"></i>TED + Anchor Ceiling</span>
       <span><i class="dot" style="background:#f59e0b"></i>Typical LCC + NEG Getter Band (0.01–5 mTorr)</span>
     </div>
 
@@ -542,9 +542,9 @@ function drawDrg() {
     const isQuad = i % 2 === 1;        // 22.5, 67.5, ...
 
     let col = "rgba(52,211,153,0.35)";
-    if (isDrive) col = "#fbbf24";
-    else if (isSense) col = "#f87171";
-    else if (isQuad && dcTrimOn) col = "#34d399";
+    if (isDrive) col = "#B45309";
+    else if (isSense) col = "#C84B28";
+    else if (isQuad && dcTrimOn) col = "#157F5B";
 
     ctx.strokeStyle = col;
     ctx.lineWidth = isDrive || isSense ? 5 : (dcTrimOn ? 4 : 2);
@@ -563,8 +563,8 @@ function drawDrg() {
   ctx.setLineDash([]);
 
   // Anchor center post
-  ctx.fillStyle = "#1e293b";
-  ctx.strokeStyle = "#475569";
+  ctx.fillStyle = "#E8E5DD";
+  ctx.strokeStyle = "#94A3B8";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.arc(cx, cy, R * 0.18, 0, Math.PI * 2);
@@ -575,7 +575,7 @@ function drawDrg() {
   const rings = [0.42, 0.61, 0.80, 1.0];
   rings.forEach((frac, idx) => {
     const r0 = R * frac;
-    ctx.strokeStyle = idx === 3 ? "#38bdf8" : "rgba(56,189,248," + (0.35 + idx * 0.18) + ")";
+    ctx.strokeStyle = idx === 3 ? "#1E4D8C" : "rgba(56,189,248," + (0.35 + idx * 0.18) + ")";
     ctx.lineWidth = idx === 3 ? 2.8 : 1.7;
     ctx.beginPath();
     const steps = 120;
@@ -609,17 +609,17 @@ function drawDrg() {
 
   // Sense-axis amplitude bar readout (top-left)
   const sensePeak = Math.hypot(qNorm, cNorm) / ampDrive;
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = "#161B22";
   ctx.font = "bold 12px monospace";
   ctx.fillText("Eff Quad: " + effQuad.toFixed(1) + " °/s", 12, 20);
-  ctx.fillStyle = sensePeak > 0.12 ? "#f87171" : "#34d399";
+  ctx.fillStyle = sensePeak > 0.12 ? "#C84B28" : "#157F5B";
   ctx.fillText("Sense Flex: " + (sensePeak * 100).toFixed(1) + "%", 12, 37);
 
   // Label Drive & Sense axes
-  ctx.fillStyle = "#fbbf24";
+  ctx.fillStyle = "#B45309";
   ctx.font = "bold 11.5px sans-serif";
   ctx.fillText("Drive 0°", cx + R * 1.32, cy + 4);
-  ctx.fillStyle = "#f87171";
+  ctx.fillStyle = "#C84B28";
   ctx.fillText("Sense 45°", cx + R * 0.96, cy - R * 0.96);
 }
 
@@ -661,7 +661,7 @@ function drawPhasor() {
   const visPhi = Math.max(-0.55, Math.min(0.55, phiDeg * 0.45));
 
   // Ideal mechanical axes (gray dashed)
-  ctx.strokeStyle = "#334155";
+  ctx.strokeStyle = "#C9C4B8";
   ctx.setLineDash([5, 4]);
   ctx.lineWidth = 1.2;
   ctx.beginPath();
@@ -671,7 +671,7 @@ function drawPhasor() {
   ctx.setLineDash([]);
 
   // Rotated demodulator Rate axis SX' (blue)
-  ctx.strokeStyle = "#38bdf8";
+  ctx.strokeStyle = "#1E4D8C";
   ctx.lineWidth = 2.0;
   const rx = Math.cos(visPhi), ry = -Math.sin(visPhi);
   ctx.beginPath();
@@ -697,7 +697,7 @@ function drawPhasor() {
 
   // Giant Quadrature vector along +Y (vertical, 90 deg)
   const qLen = Math.max(14, L * Math.min(1.0, Math.log10(1 + qEff) / Math.log10(801)));
-  arrow(cx, cy, cx, cy - qLen, "#f87171", 3.2);
+  arrow(cx, cy, cx, cy - qLen, "#C84B28", 3.2);
 
   // Projection of Quadrature onto rotated SX' axis!
   const projScalar = qLen * Math.sin(visPhi);
@@ -716,26 +716,26 @@ function drawPhasor() {
 
   // Leaked rate vector along SX' (amber)
   if (Math.abs(projScalar) > 3) {
-    arrow(cx, cy, px, py, "#fbbf24", 3.4);
+    arrow(cx, cy, px, py, "#B45309", 3.4);
   }
 
   // Anisodamping vector directly along mechanical Rate axis (+X, 0 deg)
   const anLen = Math.min(L * 0.65, 16 + (anisoDps / 0.5) * L * 0.42);
   if (anisoDps > 0.001) {
-    arrow(cx, cy + 16, cx + anLen, cy + 16, "#a78bfa", 2.8);
+    arrow(cx, cy + 16, cx + anLen, cy + 16, "#7A4B94", 2.8);
   }
 
   // Labels
   ctx.font = "bold 12px sans-serif";
-  ctx.fillStyle = "#f87171";
+  ctx.fillStyle = "#C84B28";
   ctx.fillText("Quadrature SY (" + qEff.toFixed(1) + " °/s)", cx + 8, cy - qLen + 6);
-  ctx.fillStyle = "#38bdf8";
+  ctx.fillStyle = "#1E4D8C";
   ctx.fillText("Demod Rate Axis SX′ (Δφ=" + phiDeg.toFixed(2) + "°)", cx + 10, cy - L * 0.08 - 10 * Math.sign(phiDeg || 1) - 10);
-  ctx.fillStyle = "#fbbf24";
+  ctx.fillStyle = "#B45309";
   ctx.fillText("Leaked Bias = Q·sin(Δφ)", 12, 22);
-  ctx.fillStyle = "#a78bfa";
+  ctx.fillStyle = "#7A4B94";
   ctx.fillText("Anisodamping g_xy (0° in-phase — inseparable!)", cx - 10, cy + 36);
-  ctx.fillStyle = "#64748b";
+  ctx.fillStyle = "#5C6778";
   ctx.font = "11px sans-serif";
   ctx.fillText("(Angle exaggerated visually so sub-degree tilt is clear)", 12, h - 10);
 }
@@ -801,7 +801,7 @@ function drawVacuum() {
   const xMin = -6, xMax = 0; // log10(Torr)
   const yMin = 2, yMax = 7;  // log10(Q)
 
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillStyle = "#161B22";
   ctx.font = "bold 12.5px sans-serif";
   ctx.fillText("Resonator Q vs. Internal Package Pressure (Torr)", pad.l, 15);
 
@@ -812,9 +812,9 @@ function drawVacuum() {
   ctx.fillRect(xG1, pad.t, xG2 - xG1, ph);
 
   // Grid
-  ctx.strokeStyle = "#1e293b";
+  ctx.strokeStyle = "#E8E5DD";
   ctx.lineWidth = 1;
-  ctx.fillStyle = "#93a4be";
+  ctx.fillStyle = "#5C6778";
   ctx.font = "11px monospace";
   for (let lq = yMin; lq <= yMax; lq++) {
     const y = pad.t + ((yMax - lq) / (yMax - yMin)) * ph;
@@ -835,13 +835,13 @@ function drawVacuum() {
 
   // Intrinsic TED+anchor line (green dashed)
   const yInt = pad.t + ((yMax - Math.log10(qInt)) / (yMax - yMin)) * ph;
-  ctx.strokeStyle = "#34d399";
+  ctx.strokeStyle = "#157F5B";
   ctx.setLineDash([6, 4]);
   ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(pad.l, yInt); ctx.lineTo(w - pad.r, yInt); ctx.stroke();
 
   // Gas squeeze-film asymptote (red dashed)
-  ctx.strokeStyle = "#f87171";
+  ctx.strokeStyle = "#C84B28";
   ctx.beginPath();
   for (let i = 0; i <= 100; i++) {
     const lp = xMin + (i / 100) * (xMax - xMin);
@@ -854,7 +854,7 @@ function drawVacuum() {
   ctx.setLineDash([]);
 
   // Total Q curve (blue solid)
-  ctx.strokeStyle = "#38bdf8";
+  ctx.strokeStyle = "#1E4D8C";
   ctx.lineWidth = 2.8;
   ctx.beginPath();
   for (let i = 0; i <= 150; i++) {
@@ -869,8 +869,8 @@ function drawVacuum() {
   // Active operating point marker
   const mx = pad.l + ((logP - xMin) / (xMax - xMin)) * pw;
   const my = pad.t + ((yMax - Math.log10(qNow)) / (yMax - yMin)) * ph;
-  ctx.fillStyle = "#fbbf24";
-  ctx.strokeStyle = "#0b0f17";
+  ctx.fillStyle = "#B45309";
+  ctx.strokeStyle = "#FAF9F6";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(mx, my, 6.5, 0, Math.PI * 2);

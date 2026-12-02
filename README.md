@@ -29,6 +29,7 @@ All engineering explainers, interactive browser simulators, hardware bring-up po
 | **ADEV Comparison Chart** | [Silicon vs. Quartz DRG vs. Micro-HRG vs. Space HRG](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/adev_presets_comparison.png) | [studies/adev_presets_comparison.png](studies/adev_presets_comparison.png) |
 | **Bring-Up Postmortem · Bug #01** | [A53 / R5F LPDDR4 Memory Collision & Fix](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/bugs/bug01_a53_r5f_ddr_collision.html) | [studies/bugs/bug01_a53_r5f_ddr_collision.html](studies/bugs/bug01_a53_r5f_ddr_collision.html) |
 | **Bring-Up Postmortem · Bug #02** | [KSZ9131RNX PHY & RGMII TXC 2 ns DLL Bypass](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/bugs/bug02_ksz9131_rgmii_txc_dll.html) | [studies/bugs/bug02_ksz9131_rgmii_txc_dll.html](studies/bugs/bug02_ksz9131_rgmii_txc_dll.html) |
+| **Bring-Up Postmortem · Bug #03** | [36-Bit Split-Register Zero-Crossing Tear (0x94 / 0x98)](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/bugs/bug03_36bit_split_reg_tear.html) | [studies/bugs/bug03_36bit_split_reg_tear.html](studies/bugs/bug03_36bit_split_reg_tear.html) |
 
 ---
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,15 +29,15 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #0d2137 0%, #151c33 55%, #0f2922 100%);
-    border: 1px solid #2b4566; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #EFF6FF 55%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.6vw, 32px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 0 0 6px; font-size: 16px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -46,23 +46,23 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .verdict {
     background: linear-gradient(135deg, rgba(52,211,153,0.12), rgba(56,189,248,0.08));
     border: 1px solid rgba(52,211,153,0.42); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px;
   }
   .verdict p { margin: 6px 0; font-size: 15px; color: #e6f7f0; }
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--blue);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--blue);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #bae6fd; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #1E4D8C; overflow-x: auto;
   }
-  .eq.amber { border-left-color: var(--amber); color: #fde68a; }
-  .eq.red { border-left-color: var(--red); color: #fecaca; }
+  .eq.amber { border-left-color: var(--amber); color: #92400E; }
+  .eq.red { border-left-color: var(--red); color: #991B1B; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
   .box { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px; }
-  .box p { margin: 6px 0 0; font-size: 14px; color: #cbd8ec; }
+  .box p { margin: 6px 0 0; font-size: 14px; color: #364152; }
   .gotcha {
     background: var(--card2); border: 1px solid var(--border); border-left: 3px solid var(--red);
     border-radius: 12px; padding: 13px; margin-bottom: 10px;
@@ -72,7 +72,7 @@
   .fix {
     margin-top: 8px; padding: 8px 11px; border-radius: 9px;
     background: rgba(52,211,153,0.09); border: 1px solid rgba(52,211,153,0.28);
-    font-size: 13.8px; color: #d1fae5;
+    font-size: 13.8px; color: #0F5132;
   }
 
   /* Interactive Controls */
@@ -81,10 +81,10 @@
   .ctrl {
     background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
   }
-  .ctrl label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #cbd8ec; margin-bottom: 6px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #364152; margin-bottom: 6px; }
   .ctrl select, .ctrl input[type="range"] { width: 100%; }
   .ctrl select {
-    background: #0b0f17; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+    background: #FAF9F6; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
     padding: 6px 8px; font-size: 13.5px;
   }
   .ctrl input[type="range"] { accent-color: var(--blue); }
@@ -94,7 +94,7 @@
     padding: 6px 11px; border-radius: 8px; font-size: 12.8px; font-weight: 600; cursor: pointer;
   }
   button.pbtn:hover { border-color: var(--blue); }
-  button.pbtn.best { border-color: var(--green); color: #a7f3d0; background: rgba(52,211,153,0.1); }
+  button.pbtn.best { border-color: var(--green); color: #0F5132; background: rgba(52,211,153,0.1); }
 
   .readouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
   @media (max-width: 640px) { .readouts { grid-template-columns: 1fr 1fr; } }
@@ -104,19 +104,19 @@
 
   .canvas-pair { display: grid; grid-template-columns: 1fr 1.15fr; gap: 10px; }
   @media (max-width: 760px) { .canvas-pair { grid-template-columns: 1fr; } }
-  .cbox { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+  .cbox { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
   .cbox canvas { width: 100%; display: block; border-radius: 8px; }
   .cap { font-size: 12.3px; color: var(--muted); margin-top: 7px; text-align: center; }
 
-  .plot { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
+  .plot { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 8px; }
   th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: #93a4be; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; background: #0e1420; }
+  th { color: #5C6778; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; background: #FFFFFF; }
   td code { font-size: 12.5px; }
-  .legend-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 6px; font-size: 12px; color: #cbd8ec; }
+  .legend-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 6px; font-size: 12px; color: #364152; }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
 </style>
 </head>
@@ -197,9 +197,9 @@
       <div class="cbox">
         <canvas id="ringCanvas"></canvas>
         <div class="legend-row">
-          <span><i class="dot" style="background:#38bdf8"></i>Pickoff / Sense</span>
-          <span><i class="dot" style="background:#fbbf24"></i>Drive / Forcer</span>
-          <span><i class="dot" style="background:#34d399"></i>Guard Shield</span>
+          <span><i class="dot" style="background:#1E4D8C"></i>Pickoff / Sense</span>
+          <span><i class="dot" style="background:#B45309"></i>Drive / Forcer</span>
+          <span><i class="dot" style="background:#157F5B"></i>Guard Shield</span>
         </div>
       </div>
       <div class="cbox">
@@ -478,7 +478,7 @@ function drawRing() {
     const isS = roles[k] === 'S';
     ctx.beginPath();
     ctx.arc(cx, cy, R + 17, a0, a1);
-    ctx.strokeStyle = isS ? '#38bdf8' : '#fbbf24';
+    ctx.strokeStyle = isS ? '#1E4D8C' : '#B45309';
     ctx.lineWidth = 10;
     ctx.lineCap = 'butt';
     ctx.stroke();
@@ -490,7 +490,7 @@ function drawRing() {
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(bAng) * (R + 9), cy + Math.sin(bAng) * (R + 9));
       ctx.lineTo(cx + Math.cos(bAng) * (R + 26), cy + Math.sin(bAng) * (R + 26));
-      ctx.strokeStyle = '#34d399';
+      ctx.strokeStyle = '#157F5B';
       ctx.lineWidth = 2.4;
       ctx.stroke();
     }
@@ -508,7 +508,7 @@ function drawRing() {
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.closePath();
-  ctx.strokeStyle = '#e2e8f0';
+  ctx.strokeStyle = '#161B22';
   ctx.lineWidth = 3.2;
   ctx.stroke();
   ctx.fillStyle = 'rgba(56,189,248,0.08)';
@@ -533,20 +533,20 @@ function drawRing() {
   // Central anchor
   ctx.beginPath();
   ctx.arc(cx, cy, R * 0.18, 0, 2 * Math.PI);
-  ctx.fillStyle = '#1e293b';
+  ctx.fillStyle = '#E8E5DD';
   ctx.fill();
-  ctx.strokeStyle = '#64748b';
+  ctx.strokeStyle = '#5C6778';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#364152';
   ctx.font = 'bold 11px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('n=2 DRG', cx, cy + 4);
 
   // Axis labels
   ctx.font = 'bold 10.5px sans-serif';
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#5C6778';
   ctx.fillText('0° (Axis 1)', cx + R + 54, cy + 4);
   ctx.fillText('45° (Axis 2)', cx + (R + 40) * 0.72, cy - (R + 34) * 0.72);
 }
@@ -583,13 +583,13 @@ function drawCurve() {
   ctx.setLineDash([]);
 
   // Grid lines
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#E8E5DD';
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const yv = (yMax * i) / 4;
     const yp = yOf(yv);
     ctx.beginPath(); ctx.moveTo(pad.l, yp); ctx.lineTo(pad.l + pw, yp); ctx.stroke();
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#5C6778';
     ctx.font = '10px monospace';
     ctx.textAlign = 'right';
     ctx.fillText(yv.toFixed(3), pad.l - 6, yp + 3);
@@ -597,12 +597,12 @@ function drawCurve() {
 
   // Brownian floor
   const yBr = yOf(pts[0].m.arwBr);
-  ctx.strokeStyle = '#94a3b8';
+  ctx.strokeStyle = '#5C6778';
   ctx.setLineDash([5, 4]);
   ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.moveTo(pad.l, yBr); ctx.lineTo(pad.l + pw, yBr); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#364152';
   ctx.font = '10px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('Brownian ' + pts[0].m.arwBr.toFixed(3), pad.l + 5, yBr - 5);
@@ -617,36 +617,36 @@ function drawCurve() {
     ctx.lineWidth = lw;
     ctx.stroke();
   };
-  plotLine('arwElec', '#38bdf8', 2.0);
-  plotLine('arwDac', '#fbbf24', 1.8);
-  plotLine('arwTot', '#34d399', 2.8);
+  plotLine('arwElec', '#1E4D8C', 2.0);
+  plotLine('arwDac', '#B45309', 1.8);
+  plotLine('arwTot', '#157F5B', 2.8);
 
   // Current slider marker
   const cur = pts.find(pt => pt.ns === state.nS) || pts[pts.length - 1];
   const mx = xOf(cur.ns), my = yOf(cur.m.arwTot);
   ctx.beginPath();
   ctx.arc(mx, my, 6, 0, 2 * Math.PI);
-  ctx.fillStyle = '#34d399';
+  ctx.fillStyle = '#157F5B';
   ctx.fill();
   ctx.strokeStyle = '#fff';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   // Axes & labels
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = '#C9C4B8';
   ctx.lineWidth = 1.2;
   ctx.strokeRect(pad.l, pad.t, pw, ph);
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#5C6778';
   ctx.font = '11px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('Sense Electrodes N_S (out of ' + nTot + ')', pad.l + pw / 2, h - 7);
-  ctx.fillStyle = '#fca5a5';
+  ctx.fillStyle = '#B91C1C';
   ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText('N_D<2 Wall', pad.l + pw - 3, pad.t + 13);
 
   // X ticks
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#5C6778';
   ctx.font = '10px monospace';
   ctx.textAlign = 'center';
   const tickStep = nTot > 20 ? 4 : 2;
@@ -729,10 +729,10 @@ function buildElectrodePlotly() {
     return;
   }
   const darkBase = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#111827',
-    font: { color: '#e2e8f0', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#161B22', size: 11 },
     margin: { l: 48, r: 14, t: 36, b: 40 },
-    legend: { bgcolor: 'rgba(11,15,23,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.0 } }
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } }
   };
   const cfg = { responsive: true, displaylogo: false };
   const pSi = { f0: 11000, Q: 100000, df: 0.50 };
@@ -742,31 +742,31 @@ function buildElectrodePlotly() {
   const resA = nsA.map(ns => calcMetrics(16, ns, 'tia', 'asym', pSi));
   const arwBr = resA[0].arwBr;
   Plotly.newPlot('pltElA', [
-    { x: nsA, y: nsA.map(() => +arwBr.toFixed(4)), name: 'Brownian Floor', line: { color: '#94a3b8', dash: 'dash', width: 1.5 } },
-    { x: nsA, y: resA.map(m => +m.arwElec.toFixed(4)), name: 'Pickoff Elec (∝ 1/N_S)', line: { color: '#38bdf8', width: 2 } },
-    { x: nsA, y: resA.map(m => +m.arwDac.toFixed(4)), name: 'DAC Forcer (∝ N_D)', line: { color: '#fbbf24', width: 2 } },
-    { x: nsA, y: resA.map(m => +m.arwTot.toFixed(4)), name: 'Total RSS ARW', line: { color: '#34d399', width: 2.7 } }
+    { x: nsA, y: nsA.map(() => +arwBr.toFixed(4)), name: 'Brownian Floor', line: { color: '#5C6778', dash: 'dash', width: 1.5 } },
+    { x: nsA, y: resA.map(m => +m.arwElec.toFixed(4)), name: 'Pickoff Elec (∝ 1/N_S)', line: { color: '#1E4D8C', width: 2 } },
+    { x: nsA, y: resA.map(m => +m.arwDac.toFixed(4)), name: 'DAC Forcer (∝ N_D)', line: { color: '#B45309', width: 2 } },
+    { x: nsA, y: resA.map(m => +m.arwTot.toFixed(4)), name: 'Total RSS ARW', line: { color: '#157F5B', width: 2.7 } }
   ], {
     ...darkBase, title: { text: 'A. 16-Electrode Budget: Sense vs. Drive', font: { size: 12.2 } },
-    xaxis: { title: 'Sense Electrodes N_S (N_D = 16−N_S)', gridcolor: '#1e293b' },
-    yaxis: { title: 'ARW (°/√hr)', range: [0, 0.068], gridcolor: '#1e293b' },
+    xaxis: { title: 'Sense Electrodes N_S (N_D = 16−N_S)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'ARW (°/√hr)', range: [0, 0.068], gridcolor: '#E8E5DD' },
     shapes: [{ type: 'rect', x0: 14, x1: 15.2, y0: 0, y1: 0.068, fillcolor: 'rgba(248,113,113,0.16)', line: { width: 0 } }],
-    legend: { x: 0.35, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    legend: { x: 0.35, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel B: Scaling contact points (C_pad wall vs On-die vs Parallel)
   const nsB = Array.from({length: 32}, (_, i) => i + 1);
   const c2vCurve = (mode) => nsB.map(ns => +calcMetrics(36, ns, mode, 'asym', pSi).arwElec.toFixed(5));
   Plotly.newPlot('pltElB', [
-    { x: nsB, y: nsB.map(() => +arwBr.toFixed(5)), name: 'Brownian Floor', line: { color: '#94a3b8', dash: 'dash', width: 1.4 } },
-    { x: nsB, y: c2vCurve('c2v_pin'), name: 'Per-Pin → 1 C2V (C_pad wall!)', line: { color: '#f87171', width: 2.2 } },
-    { x: nsB, y: c2vCurve('c2v_die'), name: 'On-Die Combined → 1 Pad', line: { color: '#38bdf8', width: 2.4 } },
-    { x: nsB, y: c2vCurve('c2v_par'), name: 'Parallel Amps + DSP (∝ 1/√N_S)', line: { color: '#c084fc', width: 2.2 } }
+    { x: nsB, y: nsB.map(() => +arwBr.toFixed(5)), name: 'Brownian Floor', line: { color: '#5C6778', dash: 'dash', width: 1.4 } },
+    { x: nsB, y: c2vCurve('c2v_pin'), name: 'Per-Pin → 1 C2V (C_pad wall!)', line: { color: '#C84B28', width: 2.2 } },
+    { x: nsB, y: c2vCurve('c2v_die'), name: 'On-Die Combined → 1 Pad', line: { color: '#1E4D8C', width: 2.4 } },
+    { x: nsB, y: c2vCurve('c2v_par'), name: 'Parallel Amps + DSP (∝ 1/√N_S)', line: { color: '#7A4B94', width: 2.2 } }
   ], {
     ...darkBase, title: { text: 'B. Scaling Contact Points & C_pad Wall', font: { size: 12.2 } },
-    xaxis: { title: 'Active Sense Sectors N_S', gridcolor: '#1e293b' },
-    yaxis: { title: 'Elec ARW (°/√hr, log)', type: 'log', range: [-2.8, -0.9], gridcolor: '#1e293b' },
-    legend: { x: 0.30, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    xaxis: { title: 'Active Sense Sectors N_S', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Elec ARW (°/√hr, log)', type: 'log', range: [-2.8, -0.9], gridcolor: '#E8E5DD' },
+    legend: { x: 0.30, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel C: Drive/Forcer voltage vs N_D
@@ -778,31 +778,31 @@ function buildElectrodePlotly() {
   const vSs100 = ndC.map(n => +((M_EFF * w0 * w0 * X_MAX / 100e3) / (n * ETA0)).toFixed(5));
   const vSs800 = ndC.map(n => +((M_EFF * w0 * w0 * X_MAX / 800e3) / (n * ETA0)).toFixed(5));
   Plotly.newPlot('pltElC', [
-    { x: ndC, y: vStart, name: '20 ms Spin-Up', line: { color: '#fbbf24', width: 2.3 } },
-    { x: ndC, y: vFtr,   name: 'FTR (500°/s + 120°/s)', line: { color: '#c084fc', width: 2.2 } },
-    { x: ndC, y: vSs100, name: 'Steady Si (Q=100k)', line: { color: '#38bdf8', width: 2.1 } },
-    { x: ndC, y: vSs800, name: 'Steady Quartz (Q=800k)', line: { color: '#34d399', dash: 'dashdot', width: 2.0 } }
+    { x: ndC, y: vStart, name: '20 ms Spin-Up', line: { color: '#B45309', width: 2.3 } },
+    { x: ndC, y: vFtr,   name: 'FTR (500°/s + 120°/s)', line: { color: '#7A4B94', width: 2.2 } },
+    { x: ndC, y: vSs100, name: 'Steady Si (Q=100k)', line: { color: '#1E4D8C', width: 2.1 } },
+    { x: ndC, y: vSs800, name: 'Steady Quartz (Q=800k)', line: { color: '#157F5B', dash: 'dashdot', width: 2.0 } }
   ], {
     ...darkBase, title: { text: 'C. Required Drive Voltage vs. N_D', font: { size: 12.2 } },
-    xaxis: { title: 'Drive/Forcer Electrodes N_D', gridcolor: '#1e293b' },
-    yaxis: { title: 'Peak AC Voltage (Vpk, log)', type: 'log', range: [-4, 0.9], gridcolor: '#1e293b' },
-    shapes: [{ type: 'line', x0: 1, x1: 12, y0: 3.0, y1: 3.0, line: { color: '#f87171', dash: 'dash', width: 1.6 } }],
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    xaxis: { title: 'Drive/Forcer Electrodes N_D', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Peak AC Voltage (Vpk, log)', type: 'log', range: [-4, 0.9], gridcolor: '#E8E5DD' },
+    shapes: [{ type: 'line', x0: 1, x1: 12, y0: 3.0, y1: 3.0, line: { color: '#C84B28', dash: 'dash', width: 1.6 } }],
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel D: System ADEV comparing architectures
   const tau = Array.from({length: 100}, (_, i) => +(Math.pow(10, -1 + i * 5 / 99)).toFixed(3));
   const adev = (n, b, k) => tau.map(t => { const th = t/3600; return +Math.sqrt(n*n/th + (0.664*b)**2 + k*k*th/3).toFixed(4); });
   Plotly.newPlot('pltElD', [
-    { x: tau, y: adev(0.016, 0.31, 1.9), name: 'Naive Asym (14S/2D)', line: { color: '#f87171', dash: 'dash', width: 2.1 } },
-    { x: tau, y: adev(0.024, 0.22, 1.2), name: 'Equal 50/50 (8S/8D)', line: { color: '#fbbf24', width: 2.0 } },
-    { x: tau, y: adev(0.017, 0.14, 0.75), name: 'Sym 75/25 (No MR)', line: { color: '#38bdf8', width: 2.2 } },
-    { x: tau, y: adev(0.017, 0.042, 0.22), name: 'Sym 75/25 + Mode Rev!', line: { color: '#34d399', width: 2.7 } }
+    { x: tau, y: adev(0.016, 0.31, 1.9), name: 'Naive Asym (14S/2D)', line: { color: '#C84B28', dash: 'dash', width: 2.1 } },
+    { x: tau, y: adev(0.024, 0.22, 1.2), name: 'Equal 50/50 (8S/8D)', line: { color: '#B45309', width: 2.0 } },
+    { x: tau, y: adev(0.017, 0.14, 0.75), name: 'Sym 75/25 (No MR)', line: { color: '#1E4D8C', width: 2.2 } },
+    { x: tau, y: adev(0.017, 0.042, 0.22), name: 'Sym 75/25 + Mode Rev!', line: { color: '#157F5B', width: 2.7 } }
   ], {
     ...darkBase, title: { text: 'D. System ADEV: Sym 75/25 Wins', font: { size: 12.2 } },
-    xaxis: { title: 'τ (s, log)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'σ(τ) (°/hr, log)', type: 'log', range: [-2.2, 1.3], gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    xaxis: { title: 'τ (s, log)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'σ(τ) (°/hr, log)', type: 'log', range: [-2.2, 1.3], gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 }
 buildElectrodePlotly();

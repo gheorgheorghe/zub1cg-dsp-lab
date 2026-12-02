@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -36,35 +36,35 @@
   a.companion {
     display: inline-flex; align-items: center; gap: 6px;
     background: rgba(167,139,250,0.14); border: 1px solid rgba(167,139,250,0.42);
-    color: #ddd6fe; padding: 5px 11px; border-radius: 999px;
+    color: #5B3470; padding: 5px 11px; border-radius: 999px;
     font-size: 12.8px; font-weight: 700; text-decoration: none;
   }
   a.companion:hover { background: rgba(167,139,250,0.24); }
 
   header {
     padding: 22px 20px;
-    background: linear-gradient(135deg, #0b2922 0%, #10203a 55%, #1d1636 100%);
-    border: 1px solid #255a4c; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #ECFDF5 0%, #EFF6FF 55%, #F5F3FF 100%);
+    border: 1px solid #A7D7C5; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
-  h1 { margin: 0 0 8px; font-size: clamp(23px, 5.2vw, 33px); line-height: 1.15; color: #fff; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  h1 { margin: 0 0 8px; font-size: clamp(23px, 5.2vw, 33px); line-height: 1.15; color: #161B22; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
 
   .toc {
     display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px;
   }
   .toc a {
-    text-decoration: none; font-size: 12.4px; font-weight: 700; color: #cbd5e1;
-    background: rgba(11,15,23,0.65); border: 1px solid #2b3c58;
+    text-decoration: none; font-size: 12.4px; font-weight: 700; color: #364152;
+    background: rgba(255, 255, 255, 0.92); border: 1px solid #C9C4B8;
     padding: 5px 10px; border-radius: 9px;
   }
-  .toc a:hover { border-color: var(--blue); color: #fff; }
+  .toc a:hover { border-color: var(--blue); color: #161B22; }
 
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19.5px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 16px 0 7px; font-size: 15.8px; color: #e2e8f0; }
-  p { margin: 8px 0; color: #d5e0f0; }
-  ul, ol { margin: 8px 0 10px; padding-left: 20px; color: #d5e0f0; }
+  h2 { margin: 0 0 10px; font-size: 19.5px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 16px 0 7px; font-size: 15.8px; color: #161B22; }
+  p { margin: 8px 0; color: #161B22; }
+  ul, ol { margin: 8px 0 10px; padding-left: 20px; color: #161B22; }
   li { margin: 5px 0; }
 
   .badge {
@@ -89,63 +89,63 @@
   .tier-card {
     background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
   }
-  .tier-card .t { font-weight: 800; color: #fff; font-size: 15px; margin-bottom: 4px; display: flex; align-items: center; gap: 7px; }
+  .tier-card .t { font-weight: 800; color: #161B22; font-size: 15px; margin-bottom: 4px; display: flex; align-items: center; gap: 7px; }
   .tier-card .meta { font-size: 12px; color: var(--muted); font-family: "SFMono-Regular", Menlo, Consolas, monospace; margin-bottom: 7px; }
-  .tier-card p { font-size: 13.5px; margin: 4px 0 0; color: #cbd5e1; }
+  .tier-card p { font-size: 13.5px; margin: 4px 0 0; color: #364152; }
 
   .code-box {
-    position: relative; background: #090d14; border: 1px solid #26354d;
+    position: relative; background: #FFFFFF; border: 1px solid #B8CCE4;
     border-radius: 11px; margin: 10px 0; overflow: hidden;
   }
   .code-hdr {
     display: flex; align-items: center; justify-content: space-between;
-    background: #111827; border-bottom: 1px solid #223047; padding: 6px 11px;
+    background: #FFFFFF; border-bottom: 1px solid #E2DFD7; padding: 6px 11px;
     font-size: 11.8px; color: var(--muted); font-family: "SFMono-Regular", Menlo, Consolas, monospace;
   }
   .copy-btn {
-    background: #1b273b; color: #cbd5e1; border: 1px solid #334766; border-radius: 6px;
+    background: #EFF6FF; color: #364152; border: 1px solid #C9C4B8; border-radius: 6px;
     padding: 3px 9px; font-size: 11.5px; font-weight: 700; cursor: pointer;
     font-family: inherit;
   }
-  .copy-btn:hover { border-color: var(--blue); color: #fff; }
+  .copy-btn:hover { border-color: var(--blue); color: #161B22; }
   .copy-btn.copied { background: rgba(52,211,153,0.18); border-color: var(--green); color: var(--green); }
   pre {
     margin: 0; padding: 11px 13px; overflow-x: auto;
     font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px;
-    line-height: 1.5; color: #dbeafe;
+    line-height: 1.5; color: #1E4D8C;
   }
-  .c-dim { color: #64748b; }
-  .c-ok  { color: #34d399; }
-  .c-hi  { color: #fbbf24; }
+  .c-dim { color: #5C6778; }
+  .c-ok  { color: #157F5B; }
+  .c-hi  { color: #B45309; }
 
   code {
-    background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px;
+    background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px;
     border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em;
   }
 
   .callout {
     border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 14px;
-    background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.34); color: #dbeafe;
+    background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.34); color: #1E4D8C;
   }
   .callout.warn {
-    background: rgba(251,191,36,0.09); border-color: rgba(251,191,36,0.42); color: #fef3c7;
+    background: rgba(251,191,36,0.09); border-color: rgba(251,191,36,0.42); color: #92400E;
   }
   .callout.danger {
-    background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.45); color: #fee2e2;
+    background: rgba(248,113,113,0.10); border-color: rgba(248,113,113,0.45); color: #991B1B;
   }
   .callout.good {
-    background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.38); color: #d1fae5;
+    background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.38); color: #0F5132;
   }
-  .callout strong { color: #fff; }
+  .callout strong { color: #161B22; }
 
-  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
   .fig img, .fig svg { width: 100%; height: auto; display: block; border-radius: 8px; }
   .cap { font-size: 12.6px; color: var(--muted); margin-top: 8px; text-align: center; }
 
   .tbl-wrap { overflow-x: auto; margin: 10px 0; }
   table { width: 100%; border-collapse: collapse; font-size: 13.3px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #101724; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #EFF6FF; }
   tr:hover td { background: rgba(56,189,248,0.04); }
 
   /* Interactive Pre-Flight Checklist */
@@ -155,9 +155,9 @@
     background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px;
     cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease;
   }
-  .checklist li.checked { border-color: rgba(52,211,153,0.55); background: rgba(16,42,35,0.55); }
+  .checklist li.checked { border-color: rgba(52,211,153,0.55); background: rgba(255, 255, 255, 0.92); }
   .checklist input[type="checkbox"] {
-    width: 18px; height: 18px; accent-color: #34d399; margin-top: 2px; flex-shrink: 0; cursor: pointer;
+    width: 18px; height: 18px; accent-color: #157F5B; margin-top: 2px; flex-shrink: 0; cursor: pointer;
   }
   .chk-progress {
     font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--green);
@@ -204,56 +204,56 @@
       <svg viewBox="0 0 860 220" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M0 1L10 5L0 9z" fill="#38bdf8"/>
+            <path d="M0 1L10 5L0 9z" fill="#1E4D8C"/>
           </marker>
           <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M0 1L10 5L0 9z" fill="#34d399"/>
+            <path d="M0 1L10 5L0 9z" fill="#157F5B"/>
           </marker>
         </defs>
-        <rect x="0" y="0" width="860" height="220" rx="10" fill="#090d14"/>
+        <rect x="0" y="0" width="860" height="220" rx="10" fill="#FFFFFF"/>
 
         <!-- Tier 1 -->
-        <rect x="18" y="34" width="184" height="150" rx="11" fill="#131c2e" stroke="#34d399" stroke-width="1.8"/>
-        <text x="110" y="58" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 1 · ~3 SEC</text>
+        <rect x="18" y="34" width="184" height="150" rx="11" fill="#FFFFFF" stroke="#157F5B" stroke-width="1.8"/>
+        <text x="110" y="58" text-anchor="middle" fill="#157F5B" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 1 · ~3 SEC</text>
         <text x="110" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">Python Golden Model</text>
-        <text x="110" y="102" text-anchor="middle" fill="#93a4be" font-size="11.5">Float64 ODE &amp; fixed-point</text>
-        <text x="110" y="118" text-anchor="middle" fill="#93a4be" font-size="11.5">bit-width study (Q4.44)</text>
-        <rect x="34" y="136" width="152" height="34" rx="7" fill="#0b1320" stroke="#263954"/>
-        <text x="110" y="157" text-anchor="middle" fill="#bae6fd" font-size="11.5" font-family="monospace">make test-model</text>
+        <text x="110" y="102" text-anchor="middle" fill="#5C6778" font-size="11.5">Float64 ODE &amp; fixed-point</text>
+        <text x="110" y="118" text-anchor="middle" fill="#5C6778" font-size="11.5">bit-width study (Q4.44)</text>
+        <rect x="34" y="136" width="152" height="34" rx="7" fill="#FFFFFF" stroke="#B8CCE4"/>
+        <text x="110" y="157" text-anchor="middle" fill="#1E4D8C" font-size="11.5" font-family="monospace">make test-model</text>
 
-        <line x1="202" y1="109" x2="228" y2="109" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrB)"/>
+        <line x1="202" y1="109" x2="228" y2="109" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arrB)"/>
 
         <!-- Tier 2 -->
-        <rect x="234" y="34" width="184" height="150" rx="11" fill="#131c2e" stroke="#38bdf8" stroke-width="1.8"/>
-        <text x="326" y="58" text-anchor="middle" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 2 · ~18 SEC</text>
+        <rect x="234" y="34" width="184" height="150" rx="11" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="1.8"/>
+        <text x="326" y="58" text-anchor="middle" fill="#1E4D8C" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 2 · ~18 SEC</text>
         <text x="326" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">RTL Sim (Verilator)</text>
-        <text x="326" y="102" text-anchor="middle" fill="#93a4be" font-size="11.5">Cycle-accurate SV RTL +</text>
-        <text x="326" y="118" text-anchor="middle" fill="#93a4be" font-size="11.5">cocotb AXI4-Lite / Stream</text>
-        <rect x="250" y="136" width="152" height="34" rx="7" fill="#0b1320" stroke="#263954"/>
-        <text x="326" y="157" text-anchor="middle" fill="#bae6fd" font-size="11.5" font-family="monospace">make lint &amp;&amp; make sim</text>
+        <text x="326" y="102" text-anchor="middle" fill="#5C6778" font-size="11.5">Cycle-accurate SV RTL +</text>
+        <text x="326" y="118" text-anchor="middle" fill="#5C6778" font-size="11.5">cocotb AXI4-Lite / Stream</text>
+        <rect x="250" y="136" width="152" height="34" rx="7" fill="#FFFFFF" stroke="#B8CCE4"/>
+        <text x="326" y="157" text-anchor="middle" fill="#1E4D8C" font-size="11.5" font-family="monospace">make lint &amp;&amp; make sim</text>
 
-        <line x1="418" y1="109" x2="444" y2="109" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrB)"/>
+        <line x1="418" y1="109" x2="444" y2="109" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arrB)"/>
 
         <!-- Tier 3 -->
-        <rect x="450" y="34" width="184" height="150" rx="11" fill="#131c2e" stroke="#a78bfa" stroke-width="1.8"/>
-        <text x="542" y="58" text-anchor="middle" fill="#a78bfa" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 3 · ~5 SEC</text>
+        <rect x="450" y="34" width="184" height="150" rx="11" fill="#FFFFFF" stroke="#7A4B94" stroke-width="1.8"/>
+        <text x="542" y="58" text-anchor="middle" fill="#7A4B94" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 3 · ~5 SEC</text>
         <text x="542" y="80" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">Host --mock Mode</text>
-        <text x="542" y="102" text-anchor="middle" fill="#93a4be" font-size="11.5">Offline UDP client, plots,</text>
-        <text x="542" y="118" text-anchor="middle" fill="#93a4be" font-size="11.5">dashboard &amp; demo suites</text>
-        <rect x="466" y="136" width="152" height="34" rx="7" fill="#0b1320" stroke="#263954"/>
-        <text x="542" y="157" text-anchor="middle" fill="#ddd6fe" font-size="11.5" font-family="monospace">make mock-host</text>
+        <text x="542" y="102" text-anchor="middle" fill="#5C6778" font-size="11.5">Offline UDP client, plots,</text>
+        <text x="542" y="118" text-anchor="middle" fill="#5C6778" font-size="11.5">dashboard &amp; demo suites</text>
+        <rect x="466" y="136" width="152" height="34" rx="7" fill="#FFFFFF" stroke="#B8CCE4"/>
+        <text x="542" y="157" text-anchor="middle" fill="#5B3470" font-size="11.5" font-family="monospace">make mock-host</text>
 
-        <line x1="634" y1="109" x2="660" y2="109" stroke="#34d399" stroke-width="2" marker-end="url(#arrG)"/>
+        <line x1="634" y1="109" x2="660" y2="109" stroke="#157F5B" stroke-width="2" marker-end="url(#arrG)"/>
 
         <!-- Tier 4 -->
-        <rect x="666" y="24" width="176" height="170" rx="11" fill="#0e2620" stroke="#34d399" stroke-width="2.2"/>
-        <text x="754" y="48" text-anchor="middle" fill="#fbbf24" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 4 · REAL SILICON</text>
+        <rect x="666" y="24" width="176" height="170" rx="11" fill="#ECFDF5" stroke="#157F5B" stroke-width="2.2"/>
+        <text x="754" y="48" text-anchor="middle" fill="#B45309" font-size="11.5" font-weight="800" font-family="monospace">LEVEL 4 · REAL SILICON</text>
         <text x="754" y="70" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">ZUBoard 1CG HIL</text>
-        <text x="754" y="92" text-anchor="middle" fill="#a7f3d0" font-size="11.3">Flash .bit + A53/R5F ELF</text>
-        <text x="754" y="108" text-anchor="middle" fill="#a7f3d0" font-size="11.3">100 MHz PL · GbE UDP</text>
-        <text x="754" y="124" text-anchor="middle" fill="#a7f3d0" font-size="11.3">192.168.1.10:5000</text>
-        <rect x="680" y="142" width="148" height="36" rx="7" fill="#071813" stroke="#34d399"/>
-        <text x="754" y="164" text-anchor="middle" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">make boot &amp;&amp; run</text>
+        <text x="754" y="92" text-anchor="middle" fill="#0F5132" font-size="11.3">Flash .bit + A53/R5F ELF</text>
+        <text x="754" y="108" text-anchor="middle" fill="#0F5132" font-size="11.3">100 MHz PL · GbE UDP</text>
+        <text x="754" y="124" text-anchor="middle" fill="#0F5132" font-size="11.3">192.168.1.10:5000</text>
+        <rect x="680" y="142" width="148" height="36" rx="7" fill="#ECFDF5" stroke="#157F5B"/>
+        <text x="754" y="164" text-anchor="middle" fill="#157F5B" font-size="11.5" font-weight="800" font-family="monospace">make boot &amp;&amp; run</text>
       </svg>
       <div class="cap">The 4 execution levels in <code>zub1cg-dsp-lab</code>. Levels 1–3 run purely on Linux with zero hardware attached; Level 4 boots the physical XCZU1CG over JTAG and streams telemetry over Gigabit Ethernet.</div>
     </div>
@@ -417,63 +417,63 @@ make boot PROJECT=stage0</pre>
       <svg viewBox="0 0 860 295" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <marker id="arrS" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M0 1L10 5L0 9z" fill="#38bdf8"/>
+            <path d="M0 1L10 5L0 9z" fill="#1E4D8C"/>
           </marker>
           <marker id="arrSG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M0 1L10 5L0 9z" fill="#34d399"/>
+            <path d="M0 1L10 5L0 9z" fill="#157F5B"/>
           </marker>
         </defs>
-        <rect x="0" y="0" width="860" height="295" rx="10" fill="#090d14"/>
+        <rect x="0" y="0" width="860" height="295" rx="10" fill="#FFFFFF"/>
 
         <!-- Top row: Steps 1 -> 2 -> 3 -->
-        <rect x="20" y="24" width="250" height="96" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
-        <text x="34" y="46" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">STEP 1 · PS RESET &amp; INIT</text>
+        <rect x="20" y="24" width="250" height="96" rx="10" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="1.6"/>
+        <text x="34" y="46" fill="#1E4D8C" font-size="11.5" font-weight="800" font-family="monospace">STEP 1 · PS RESET &amp; INIT</text>
         <text x="34" y="67" fill="#fff" font-size="13" font-weight="700">targets *PSU* &rarr; rst -system</text>
-        <text x="34" y="86" fill="#cbd5e1" font-size="11.5" font-family="monospace">psu_init &amp;&amp; psu_post_config</text>
-        <text x="34" y="104" fill="#93a4be" font-size="11">Brings up LPDDR4, PLLs, GEM2, UART1</text>
+        <text x="34" y="86" fill="#364152" font-size="11.5" font-family="monospace">psu_init &amp;&amp; psu_post_config</text>
+        <text x="34" y="104" fill="#5C6778" font-size="11">Brings up LPDDR4, PLLs, GEM2, UART1</text>
 
-        <line x1="270" y1="72" x2="298" y2="72" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrS)"/>
+        <line x1="270" y1="72" x2="298" y2="72" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arrS)"/>
 
-        <rect x="304" y="18" width="260" height="108" rx="10" fill="#1e170d" stroke="#fbbf24" stroke-width="2.2"/>
-        <text x="318" y="40" fill="#fbbf24" font-size="11.5" font-weight="800" font-family="monospace">STEP 2 · FLASH PL BITSTREAM</text>
+        <rect x="304" y="18" width="260" height="108" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="2.2"/>
+        <text x="318" y="40" fill="#B45309" font-size="11.5" font-weight="800" font-family="monospace">STEP 2 · FLASH PL BITSTREAM</text>
         <text x="318" y="61" fill="#fff" font-size="12.5" font-weight="800" font-family="monospace">fpga -file zub1cg_bd_wrapper.bit</text>
-        <text x="318" y="82" fill="#fde68a" font-size="11.5" font-weight="700">CRITICAL ORDERING INVARIANT:</text>
-        <text x="318" y="99" fill="#fef3c7" font-size="11">Must program FPGA fabric BEFORE</text>
-        <text x="318" y="114" fill="#fef3c7" font-size="11">removing PS&ndash;PL AXI isolation!</text>
+        <text x="318" y="82" fill="#92400E" font-size="11.5" font-weight="700">CRITICAL ORDERING INVARIANT:</text>
+        <text x="318" y="99" fill="#92400E" font-size="11">Must program FPGA fabric BEFORE</text>
+        <text x="318" y="114" fill="#92400E" font-size="11">removing PS&ndash;PL AXI isolation!</text>
 
-        <line x1="564" y1="72" x2="592" y2="72" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrS)"/>
+        <line x1="564" y1="72" x2="592" y2="72" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arrS)"/>
 
-        <rect x="598" y="24" width="242" height="96" rx="10" fill="#131c2e" stroke="#38bdf8" stroke-width="1.6"/>
-        <text x="612" y="46" fill="#38bdf8" font-size="11.5" font-weight="800" font-family="monospace">STEP 3 · UNLOCK PS&harr;PL</text>
+        <rect x="598" y="24" width="242" height="96" rx="10" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="1.6"/>
+        <text x="612" y="46" fill="#1E4D8C" font-size="11.5" font-weight="800" font-family="monospace">STEP 3 · UNLOCK PS&harr;PL</text>
         <text x="612" y="67" fill="#fff" font-size="12" font-weight="700" font-family="monospace">psu_ps_pl_isolation_removal</text>
-        <text x="612" y="86" fill="#cbd5e1" font-size="12" font-family="monospace">psu_ps_pl_reset_config</text>
-        <text x="612" y="104" fill="#93a4be" font-size="11">Starts 100 MHz pl_clk0 &amp; AXI buses</text>
+        <text x="612" y="86" fill="#364152" font-size="12" font-family="monospace">psu_ps_pl_reset_config</text>
+        <text x="612" y="104" fill="#5C6778" font-size="11">Starts 100 MHz pl_clk0 &amp; AXI buses</text>
 
         <!-- Down arrow from Step 3 to Step 4 -->
-        <path d="M 719 120 L 719 144 L 145 144 L 145 164" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrSG)"/>
+        <path d="M 719 120 L 719 144 L 145 144 L 145 164" fill="none" stroke="#157F5B" stroke-width="2" marker-end="url(#arrSG)"/>
 
         <!-- Bottom row: Steps 4 -> 5 -> 6 -->
-        <rect x="20" y="170" width="250" height="102" rx="10" fill="#17132c" stroke="#a78bfa" stroke-width="1.8"/>
-        <text x="34" y="192" fill="#a78bfa" font-size="11.5" font-weight="800" font-family="monospace">STEP 4 · BOOT CORTEX-R5F #0</text>
+        <rect x="20" y="170" width="250" height="102" rx="10" fill="#EFF6FF" stroke="#7A4B94" stroke-width="1.8"/>
+        <text x="34" y="192" fill="#7A4B94" font-size="11.5" font-weight="800" font-family="monospace">STEP 4 · BOOT CORTEX-R5F #0</text>
         <text x="34" y="213" fill="#fff" font-size="12.5" font-weight="700" font-family="monospace">dow r5f_realtime.elf &rarr; con</text>
-        <text x="34" y="233" fill="#ddd6fe" font-size="11.2">DDR: 0x3000_0000 (255 MB)</text>
-        <text x="34" y="251" fill="#93a4be" font-size="11">1 kHz deterministic CVG supervisor</text>
+        <text x="34" y="233" fill="#5B3470" font-size="11.2">DDR: 0x3000_0000 (255 MB)</text>
+        <text x="34" y="251" fill="#5C6778" font-size="11">1 kHz deterministic CVG supervisor</text>
 
-        <line x1="270" y1="221" x2="298" y2="221" stroke="#34d399" stroke-width="2" marker-end="url(#arrSG)"/>
+        <line x1="270" y1="221" x2="298" y2="221" stroke="#157F5B" stroke-width="2" marker-end="url(#arrSG)"/>
 
-        <rect x="304" y="170" width="260" height="102" rx="10" fill="#102520" stroke="#34d399" stroke-width="1.8"/>
-        <text x="318" y="192" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">STEP 5 · BOOT CORTEX-A53 #0</text>
+        <rect x="304" y="170" width="260" height="102" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.8"/>
+        <text x="318" y="192" fill="#157F5B" font-size="11.5" font-weight="800" font-family="monospace">STEP 5 · BOOT CORTEX-A53 #0</text>
         <text x="318" y="213" fill="#fff" font-size="12.5" font-weight="700" font-family="monospace">dow a53_net_bridge.elf &rarr; con</text>
-        <text x="318" y="233" fill="#a7f3d0" font-size="11.2">DDR: 0x0000_0000 (768 MB)</text>
-        <text x="318" y="251" fill="#93a4be" font-size="11">KSZ9131 GbE + lwIP UDP &harr; AXI-DMA</text>
+        <text x="318" y="233" fill="#0F5132" font-size="11.2">DDR: 0x0000_0000 (768 MB)</text>
+        <text x="318" y="251" fill="#5C6778" font-size="11">KSZ9131 GbE + lwIP UDP &harr; AXI-DMA</text>
 
-        <line x1="564" y1="221" x2="592" y2="221" stroke="#34d399" stroke-width="2" marker-end="url(#arrSG)"/>
+        <line x1="564" y1="221" x2="592" y2="221" stroke="#157F5B" stroke-width="2" marker-end="url(#arrSG)"/>
 
-        <rect x="598" y="170" width="242" height="102" rx="10" fill="#0d291f" stroke="#34d399" stroke-width="2.2"/>
-        <text x="612" y="192" fill="#34d399" font-size="11.5" font-weight="800" font-family="monospace">STEP 6 · READY FOR HOST!</text>
+        <rect x="598" y="170" width="242" height="102" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="2.2"/>
+        <text x="612" y="192" fill="#157F5B" font-size="11.5" font-weight="800" font-family="monospace">STEP 6 · READY FOR HOST!</text>
         <text x="612" y="214" fill="#fff" font-size="13" font-weight="800">192.168.1.10 : UDP 5000</text>
-        <text x="612" y="234" fill="#a7f3d0" font-size="11.5" font-family="monospace">Reg 0xEC == 0x5A550104</text>
-        <text x="612" y="252" fill="#93a4be" font-size="11">Run Python live HIL scripts</text>
+        <text x="612" y="234" fill="#0F5132" font-size="11.5" font-family="monospace">Reg 0xEC == 0x5A550104</text>
+        <text x="612" y="252" fill="#5C6778" font-size="11">Run Python live HIL scripts</text>
       </svg>
       <div class="cap">Inside <code>sw/boot_jtag.tcl</code>. Notice Step 2 &rarr; Step 3: programming the PL bitstream <em>before</em> removing PS&ndash;PL isolation prevents spurious AXI lockups during bring-up.</div>
     </div>
@@ -671,21 +671,21 @@ function updateChk() {
   const biasComp   = [0.04722,0.04876,0.05291,0.04725,0.05061,0.05229,0.05208,0.04865,0.04991,0.04928,0.05203,0.05204,0.05105,0.04874,0.05086,0.04867];
 
   const baseLayout = {
-    paper_bgcolor: '#090d14',
-    plot_bgcolor: '#111827',
-    font: { color: '#cbd5e1', size: 11.5 },
+    paper_bgcolor: '#FFFFFF',
+    plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 11.5 },
     margin: { l: 56, r: 16, t: 38, b: 48 },
-    legend: { bgcolor: 'rgba(19,26,38,0.85)', bordercolor: '#26334a', borderwidth: 1, font: { size: 10.5 } }
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#E2DFD7', borderwidth: 1, font: { size: 10.5 } }
   };
 
   Plotly.newPlot('plotV4Temp', [
-    { x: temps, y: biasUncomp, mode: 'lines+markers', name: 'Uncompensated (0.413 °/s drift)', line: { color: '#f87171', width: 2.3 }, marker: { size: 5 } },
-    { x: temps, y: biasComp,   mode: 'lines+markers', name: 'HW DRIVE_PHI_TEMPCO (flat!)',     line: { color: '#34d399', width: 2.5 }, marker: { size: 5 } }
+    { x: temps, y: biasUncomp, mode: 'lines+markers', name: 'Uncompensated (0.413 °/s drift)', line: { color: '#C84B28', width: 2.3 }, marker: { size: 5 } },
+    { x: temps, y: biasComp,   mode: 'lines+markers', name: 'HW DRIVE_PHI_TEMPCO (flat!)',     line: { color: '#157F5B', width: 2.5 }, marker: { size: 5 } }
   ], {
     ...baseLayout,
-    title: { text: 'Live v4 Demo 1: Thermal Bias Drift (25 → 55 °C)', font: { color: '#fff', size: 13 } },
-    xaxis: { title: 'Resonator Temp (°C)', gridcolor: '#1e293b', zerolinecolor: '#334155' },
-    yaxis: { title: 'Zero-Rate Bias (°/s)', gridcolor: '#1e293b', zerolinecolor: '#334155' },
+    title: { text: 'Live v4 Demo 1: Thermal Bias Drift (25 → 55 °C)', font: { color: '#161B22', size: 13 } },
+    xaxis: { title: 'Resonator Temp (°C)', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    yaxis: { title: 'Zero-Rate Bias (°/s)', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
     legend: { ...baseLayout.legend, x: 0.03, y: 0.06 }
   }, { responsive: true, displayModeBar: false });
 
@@ -693,13 +693,13 @@ function updateChk() {
   const adev = [824.3,576.2,459.7,394.3,318.8,294.4,258.6,223.0,200.5,179.1,160.2,144.8,131.7,121.6,111.2,99.9,90.6,83.4,79.9,80.1,82.6,87.0,93.3,100.5,109.8,122.7,138.8,156.8,176.2,199.1,223.5,247.8];
 
   Plotly.newPlot('plotV4Adev', [
-    { x: taus, y: adev, mode: 'lines+markers', name: 'Live XCZU1CG 120s ADEV', line: { color: '#38bdf8', width: 2.5 }, marker: { size: 5 } },
-    { x: [1.53], y: [79.9], mode: 'markers+text', name: 'BI Floor (79.9 °/hr)', text: ['BI Floor: 79.9 °/hr @ 1.53 s'], textposition: 'top center', textfont: { color: '#fbbf24', size: 10.5 }, marker: { color: '#fbbf24', size: 10, symbol: 'diamond' } }
+    { x: taus, y: adev, mode: 'lines+markers', name: 'Live XCZU1CG 120s ADEV', line: { color: '#1E4D8C', width: 2.5 }, marker: { size: 5 } },
+    { x: [1.53], y: [79.9], mode: 'markers+text', name: 'BI Floor (79.9 °/hr)', text: ['BI Floor: 79.9 °/hr @ 1.53 s'], textposition: 'top center', textfont: { color: '#B45309', size: 10.5 }, marker: { color: '#B45309', size: 10, symbol: 'diamond' } }
   ], {
     ...baseLayout,
-    title: { text: 'Live v4 Demo 4: 120 s 3-Slope ADEV Bathtub', font: { color: '#fff', size: 13 } },
-    xaxis: { title: 'Cluster Time τ (s)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'Allan Deviation σ(τ) (°/hr)', type: 'log', gridcolor: '#1e293b' },
+    title: { text: 'Live v4 Demo 4: 120 s 3-Slope ADEV Bathtub', font: { color: '#161B22', size: 13 } },
+    xaxis: { title: 'Cluster Time τ (s)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Allan Deviation σ(τ) (°/hr)', type: 'log', gridcolor: '#E8E5DD' },
     legend: { ...baseLayout.legend, x: 0.03, y: 0.06 }
   }, { responsive: true, displayModeBar: false });
 })();

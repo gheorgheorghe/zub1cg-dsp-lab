@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,15 +29,15 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #27152e 0%, #122139 55%, #0e2a23 100%);
-    border: 1px solid #3c3a69; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #F5F3FF 0%, #EFF6FF 55%, #ECFDF5 100%);
+    border: 1px solid #C9C4B8; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.5vw, 32px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 0 0 6px; font-size: 15.8px; color: #fff; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 0 0 6px; font-size: 15.8px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -46,11 +46,11 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--amber);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--amber);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #fde68a; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #92400E; overflow-x: auto;
   }
 
   /* Interactive Bench Controls */
@@ -60,14 +60,14 @@
     padding: 6px 11px; border-radius: 8px; font-size: 12.8px; font-weight: 600; cursor: pointer;
   }
   button.pbtn:hover { border-color: var(--blue); }
-  button.pbtn.best { border-color: var(--green); color: #a7f3d0; background: rgba(52,211,153,0.12); }
-  button.pbtn.warn { border-color: var(--red); color: #fecaca; background: rgba(248,113,113,0.10); }
+  button.pbtn.best { border-color: var(--green); color: #0F5132; background: rgba(52,211,153,0.12); }
+  button.pbtn.warn { border-color: var(--red); color: #991B1B; background: rgba(248,113,113,0.10); }
 
   .ctrl-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9px; margin-bottom: 12px; }
   @media (max-width: 740px) { .ctrl-grid { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 500px) { .ctrl-grid { grid-template-columns: 1fr; } }
   .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 9px 11px; }
-  .ctrl label { display: flex; justify-content: space-between; font-size: 12.4px; font-weight: 700; color: #cbd8ec; margin-bottom: 5px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 12.4px; font-weight: 700; color: #364152; margin-bottom: 5px; }
   .ctrl input[type="range"] { width: 100%; accent-color: var(--blue); }
 
   .readouts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 12px; }
@@ -79,11 +79,11 @@
 
   .canvas-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   @media (max-width: 740px) { .canvas-pair { grid-template-columns: 1fr; } }
-  .cbox { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+  .cbox { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
   .cbox canvas { width: 100%; display: block; border-radius: 8px; }
   .cap { font-size: 12.2px; color: var(--muted); margin-top: 7px; text-align: center; }
 
-  .plot { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
+  .plot { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
 
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
@@ -92,12 +92,12 @@
   .driver.red { border-left-color: var(--red); }
   .driver.amber { border-left-color: var(--amber); }
   .driver.blue { border-left-color: var(--blue); }
-  .driver p { margin: 5px 0 0; font-size: 13.9px; color: #cbd8ec; }
+  .driver p { margin: 5px 0 0; font-size: 13.9px; color: #364152; }
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13.3px; margin-top: 8px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: #93a4be; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; background: #0e1420; }
+  th { color: #5C6778; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; background: #FFFFFF; }
 </style>
 </head>
 <body>
@@ -455,11 +455,11 @@ function drawLinear(tArr, envX, envY, tTot) {
   const xOf = (t) => pad.l + (t / tTot) * pw;
   const yOf = (v) => pad.t + ph * (1 - Math.max(0, Math.min(1.08, v)) / 1.08);
 
-  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  ctx.strokeStyle = '#E8E5DD'; ctx.lineWidth = 1;
   for (const v of [0, 0.25, 0.5, 0.75, 1.0]) {
     const yp = yOf(v);
     ctx.beginPath(); ctx.moveTo(pad.l, yp); ctx.lineTo(pad.l + pw, yp); ctx.stroke();
-    ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+    ctx.fillStyle = '#5C6778'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
     ctx.fillText(v.toFixed(2), pad.l - 5, yp + 3);
   }
   const plotArr = (arr, col, lw) => {
@@ -470,12 +470,12 @@ function drawLinear(tArr, envX, envY, tTot) {
     }
     ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke();
   };
-  plotArr(envY, '#fbbf24', 1.5);
-  plotArr(envX, '#38bdf8', 2.2);
+  plotArr(envY, '#B45309', 1.5);
+  plotArr(envX, '#1E4D8C', 2.2);
 
-  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#C9C4B8'; ctx.lineWidth = 1.2;
   ctx.strokeRect(pad.l, pad.t, pw, ph);
-  ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#5C6778'; ctx.font = '10.5px sans-serif'; ctx.textAlign = 'center';
   ctx.fillText('Ringdown Time t (0 – ' + tTot.toFixed(0) + ' s)', pad.l + pw / 2, h - 6);
 }
 
@@ -494,11 +494,11 @@ function drawLog(tArr, envX, tTot, tStart, tEnd, intercept, slope, noiseRms) {
   ctx.fillStyle = 'rgba(52,211,153,0.14)';
   ctx.fillRect(x0, pad.t, Math.max(2, x1 - x0), ph);
 
-  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+  ctx.strokeStyle = '#E8E5DD'; ctx.lineWidth = 1;
   for (const db of [-60, -45, -30, -15, 0]) {
     const yp = yOf(db);
     ctx.beginPath(); ctx.moveTo(pad.l, yp); ctx.lineTo(pad.l + pw, yp); ctx.stroke();
-    ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
+    ctx.fillStyle = '#5C6778'; ctx.font = '10px monospace'; ctx.textAlign = 'right';
     ctx.fillText(String(db), pad.l - 5, yp + 3);
   }
 
@@ -517,19 +517,19 @@ function drawLog(tArr, envX, tTot, tStart, tEnd, intercept, slope, noiseRms) {
     const x = xOf(tArr[i]), y = yOf(db);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.7; ctx.stroke();
+  ctx.strokeStyle = '#1E4D8C'; ctx.lineWidth = 1.7; ctx.stroke();
 
   // OLS fit line
   const dbAt = (t) => (20 / Math.LN10) * (intercept + slope * t);
   ctx.beginPath();
   ctx.moveTo(xOf(0), yOf(dbAt(0)));
   ctx.lineTo(xOf(tTot), yOf(dbAt(tTot)));
-  ctx.strokeStyle = '#34d399'; ctx.setLineDash([6, 4]); ctx.lineWidth = 2.3; ctx.stroke();
+  ctx.strokeStyle = '#157F5B'; ctx.setLineDash([6, 4]); ctx.lineWidth = 2.3; ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#C9C4B8'; ctx.lineWidth = 1.2;
   ctx.strokeRect(pad.l, pad.t, pw, ph);
-  ctx.fillStyle = '#94a3b8'; ctx.font = '10.5px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#5C6778'; ctx.font = '10.5px sans-serif'; ctx.textAlign = 'center';
   ctx.fillText('Fit Window [' + tStart.toFixed(1) + ' – ' + Math.min(tEnd, tTot).toFixed(1) + ' s]  (dB)', pad.l + pw / 2, h - 6);
 }
 
@@ -542,10 +542,10 @@ function buildRingdownPlotly() {
     return;
   }
   const darkBase = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#111827',
-    font: { color: '#e2e8f0', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#161B22', size: 11 },
     margin: { l: 48, r: 14, t: 36, b: 40 },
-    legend: { bgcolor: 'rgba(11,15,23,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.5 } }
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.5 } }
   };
   const cfg = { responsive: true, displaylogo: false };
 
@@ -554,14 +554,14 @@ function buildRingdownPlotly() {
   const fxNom = Math.sqrt(F_MECH_X*F_MECH_X - 2*F_MECH_X*ALPHA_T*10000);
   const fyVt = vt.map(v => +(Math.sqrt(F_MECH_Y*F_MECH_Y - 2*F_MECH_Y*ALPHA_T*(100 - v)*(100 - v)) - 11000).toFixed(3));
   Plotly.newPlot('pltRdA', [
-    { x: vt, y: vt.map(() => +(fxNom - 11000).toFixed(3)), name: 'Drive f_x (fixed)', line: { color: '#38bdf8', dash: 'dash', width: 2 } },
-    { x: vt, y: fyVt, name: 'Sense f_y (100V ±20V)', line: { color: '#34d399', width: 2.5 } },
-    { x: [-11.07], y: [+(fxNom - 11000).toFixed(3)], mode: 'markers', name: 'Mode-Match (−11.07 V)', marker: { color: '#fbbf24', size: 9, line: { color: '#fff', width: 1.5 } } }
+    { x: vt, y: vt.map(() => +(fxNom - 11000).toFixed(3)), name: 'Drive f_x (fixed)', line: { color: '#1E4D8C', dash: 'dash', width: 2 } },
+    { x: vt, y: fyVt, name: 'Sense f_y (100V ±20V)', line: { color: '#157F5B', width: 2.5 } },
+    { x: [-11.07], y: [+(fxNom - 11000).toFixed(3)], mode: 'markers', name: 'Mode-Match (−11.07 V)', marker: { color: '#B45309', size: 9, line: { color: '#161B22', width: 1.5 } } }
   ], {
     ...darkBase, title: { text: 'A. 100 V ± 20 V Bipolar Mode-Matching', font: { size: 12.2 } },
-    xaxis: { title: 'V_tune (V)', gridcolor: '#1e293b' },
-    yaxis: { title: 'f − 11,000 (Hz)', gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 9.2 } }
+    xaxis: { title: 'V_tune (V)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'f − 11,000 (Hz)', gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 9.2 } }
   }, cfg);
 
   // Panel B: Untrimmed beating vs tuned decay
@@ -572,14 +572,14 @@ function buildRingdownPlotly() {
   const beatY = tB.map(t => +(Math.exp(-t/tau0) * Math.sqrt(0.55) * Math.abs(Math.sin(wBeat*t))).toFixed(4));
   const clean = tB.map(t => +Math.exp(-t/tau0).toFixed(4));
   Plotly.newPlot('pltRdB', [
-    { x: tB, y: beatX, name: 'Untrimmed X (Beating!)', line: { color: '#f87171', width: 1.8 } },
-    { x: tB, y: beatY, name: 'Untrimmed Y (Sloshing)', line: { color: '#fbbf24', dash: 'dash', width: 1.4 } },
-    { x: tB, y: clean, name: 'Tuned (Δf=0, Pure exp)', line: { color: '#34d399', width: 2.3 } }
+    { x: tB, y: beatX, name: 'Untrimmed X (Beating!)', line: { color: '#C84B28', width: 1.8 } },
+    { x: tB, y: beatY, name: 'Untrimmed Y (Sloshing)', line: { color: '#B45309', dash: 'dash', width: 1.4 } },
+    { x: tB, y: clean, name: 'Tuned (Δf=0, Pure exp)', line: { color: '#157F5B', width: 2.3 } }
   ], {
     ...darkBase, title: { text: 'B. Free Ringdown: Beating vs. Tuned', font: { size: 12.2 } },
-    xaxis: { title: 'Time t (s)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Normalized |a(t)|', gridcolor: '#1e293b' },
-    legend: { x: 0.42, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 9.2 } }
+    xaxis: { title: 'Time t (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Normalized |a(t)|', gridcolor: '#E8E5DD' },
+    legend: { x: 0.42, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 9.2 } }
   }, cfg);
 
   // Panel C: Semi-Log Q-fit & Rician floor trap
@@ -593,15 +593,15 @@ function buildRingdownPlotly() {
   const dbGood = tC.map(t => +((-20 / Math.LN10) * t / tau0).toFixed(2));
   const dbTrap = tC.map(t => +(-2.6 - (20 / Math.LN10) * t / (tau0 * 1.181)).toFixed(2));
   Plotly.newPlot('pltRdC', [
-    { x: tC, y: dbMeas, name: 'Measured Ringdown (dB)', line: { color: '#38bdf8', width: 1.5 } },
-    { x: tC, y: dbGood, name: 'Windowed Q-Fit (−0.02%)', line: { color: '#34d399', dash: 'dash', width: 2.2 } },
-    { x: tC, y: dbTrap, name: 'Full-Window Trap (+18.1%!)', line: { color: '#f87171', dash: 'dashdot', width: 2.0 } }
+    { x: tC, y: dbMeas, name: 'Measured Ringdown (dB)', line: { color: '#1E4D8C', width: 1.5 } },
+    { x: tC, y: dbGood, name: 'Windowed Q-Fit (−0.02%)', line: { color: '#157F5B', dash: 'dash', width: 2.2 } },
+    { x: tC, y: dbTrap, name: 'Full-Window Trap (+18.1%!)', line: { color: '#C84B28', dash: 'dashdot', width: 2.0 } }
   ], {
     ...darkBase, title: { text: 'C. Semi-Log Q-Fit & Noise-Floor Trap', font: { size: 12.2 } },
-    xaxis: { title: 'Time t (s)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Level (dB)', range: [-60, 4], gridcolor: '#1e293b' },
+    xaxis: { title: 'Time t (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Level (dB)', range: [-60, 4], gridcolor: '#E8E5DD' },
     shapes: [{ type: 'rect', x0: 0.8, x1: 8.2, y0: -60, y1: 4, fillcolor: 'rgba(52,211,153,0.10)', line: { width: 0 } }],
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 9.2 } }
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 9.2 } }
   }, cfg);
 
   // Panel D: 100V Ohmic Tuning-Resistor Q-Loading
@@ -612,15 +612,15 @@ function buildRingdownPlotly() {
     return +(1 / (1 / qm + (rk * 1e3 * eta * eta) / (M_EFF * w0)) / 1e3).toFixed(1);
   });
   Plotly.newPlot('pltRdD', [
-    { x: rK, y: qNet(800e3, 120), name: 'Q=800k, V_eff=120V', line: { color: '#f87171', width: 2.3 } },
-    { x: rK, y: qNet(800e3, 100), name: 'Q=800k, V_eff=100V', line: { color: '#fbbf24', width: 2.2 } },
-    { x: rK, y: qNet(800e3, 80),  name: 'Q=800k, V_eff=80V',  line: { color: '#38bdf8', width: 2.1 } },
-    { x: rK, y: qNet(100e3, 120), name: 'Q=100k, V_eff=120V', line: { color: '#34d399', dash: 'dash', width: 2.0 } }
+    { x: rK, y: qNet(800e3, 120), name: 'Q=800k, V_eff=120V', line: { color: '#C84B28', width: 2.3 } },
+    { x: rK, y: qNet(800e3, 100), name: 'Q=800k, V_eff=100V', line: { color: '#B45309', width: 2.2 } },
+    { x: rK, y: qNet(800e3, 80),  name: 'Q=800k, V_eff=80V',  line: { color: '#1E4D8C', width: 2.1 } },
+    { x: rK, y: qNet(100e3, 120), name: 'Q=100k, V_eff=120V', line: { color: '#157F5B', dash: 'dash', width: 2.0 } }
   ], {
     ...darkBase, title: { text: 'D. 100 V Ohmic Resistor Q-Loading', font: { size: 12.2 } },
-    xaxis: { title: 'R_series (kΩ, log)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'Loaded Q (×1k, log)', type: 'log', range: [1.3, 3.05], gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 9.0 } }
+    xaxis: { title: 'R_series (kΩ, log)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Loaded Q (×1k, log)', type: 'log', range: [1.3, 3.05], gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 9.0 } }
   }, cfg);
 }
 buildRingdownPlotly();

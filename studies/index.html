@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,14 +8,14 @@
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    background: #0b0f17;
-    color: #e6edf7;
+    background: #FAF9F6;
+    color: #161B22;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     padding: 20px 16px 56px;
   }
   .wrap { max-width: 960px; margin: 0 auto; }
   h1 { font-size: 25px; margin: 0 0 6px; }
-  p.sub { color: #93a4be; margin: 0 0 18px; font-size: 14.5px; }
+  p.sub { color: #5C6778; margin: 0 0 18px; font-size: 14.5px; }
 
   /* Search & Sort Toolbar */
   .toolbar {
@@ -23,8 +23,8 @@
     flex-wrap: wrap;
     gap: 10px;
     align-items: center;
-    background: #131a26;
-    border: 1px solid #26334a;
+    background: #FFFFFF;
+    border: 1px solid #E2DFD7;
     border-radius: 14px;
     padding: 12px 14px;
     margin-bottom: 14px;
@@ -35,15 +35,15 @@
   }
   .search-wrap input {
     width: 100%;
-    background: #0b0f17;
-    color: #e6edf7;
-    border: 1px solid #2e3f5c;
+    background: #FAF9F6;
+    color: #161B22;
+    border: 1px solid #C9C4B8;
     border-radius: 10px;
     padding: 9px 12px 9px 34px;
     font-size: 14px;
     outline: none;
   }
-  .search-wrap input:focus { border-color: #38bdf8; }
+  .search-wrap input:focus { border-color: #1E4D8C; }
   .search-wrap svg {
     position: absolute;
     left: 11px;
@@ -51,7 +51,7 @@
     transform: translateY(-50%);
     width: 16px;
     height: 16px;
-    color: #64748b;
+    color: #5C6778;
     pointer-events: none;
   }
   .sort-group {
@@ -61,24 +61,24 @@
     align-items: center;
   }
   button.sbtn {
-    background: #192233;
-    border: 1px solid #2a3a55;
-    color: #cbd5e1;
+    background: #F2F0EA;
+    border: 1px solid #C9C4B8;
+    color: #364152;
     padding: 7px 11px;
     border-radius: 9px;
     font-size: 12.6px;
     font-weight: 700;
     cursor: pointer;
   }
-  button.sbtn:hover { border-color: #38bdf8; color: #fff; }
+  button.sbtn:hover { border-color: #1E4D8C; color: #161B22; }
   button.sbtn.active {
     background: rgba(56,189,248,0.16);
-    border-color: #38bdf8;
-    color: #bae6fd;
+    border-color: #1E4D8C;
+    color: #1E4D8C;
   }
   .count {
     font-size: 12px;
-    color: #93a4be;
+    color: #5C6778;
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     margin-left: auto;
   }
@@ -93,11 +93,11 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #64748b;
+    color: #5C6778;
     align-items: center;
   }
   .list-hdr span.sortable { cursor: pointer; user-select: none; }
-  .list-hdr span.sortable:hover { color: #38bdf8; }
+  .list-hdr span.sortable:hover { color: #1E4D8C; }
 
   .study-list {
     display: flex;
@@ -111,29 +111,29 @@
     align-items: center;
     text-decoration: none;
     color: inherit;
-    background: #131a26;
-    border: 1px solid #26334a;
+    background: #FFFFFF;
+    border: 1px solid #E2DFD7;
     border-radius: 13px;
     padding: 11px 14px;
     transition: border-color 0.15s ease, transform 0.12s ease;
   }
-  a.card:hover { border-color: #38bdf8; transform: translateY(-1px); }
-  a.card.featured-green { border-color: #34d399; background: linear-gradient(135deg,#0f241f 0%,#131a26 100%); }
-  a.card.featured-blue  { border-color: #38bdf8; background: linear-gradient(135deg,#0d1e33 0%,#131a26 100%); }
-  a.card.featured-purple{ border-color: #c084fc; background: linear-gradient(135deg,#1d1433 0%,#131a26 100%); }
+  a.card:hover { border-color: #1E4D8C; transform: translateY(-1px); }
+  a.card.featured-green { border-color: #157F5B; background: linear-gradient(135deg,#ECFDF5 0%,#FFFFFF 100%); }
+  a.card.featured-blue  { border-color: #1E4D8C; background: linear-gradient(135deg,#EFF6FF 0%,#FFFFFF 100%); }
+  a.card.featured-purple{ border-color: #7A4B94; background: linear-gradient(135deg,#F5F3FF 0%,#FFFFFF 100%); }
 
   .thumb {
     width: 126px;
     height: 80px;
     border-radius: 9px;
     overflow: hidden;
-    background: #090d14;
-    border: 1px solid #2a3952;
+    background: #FFFFFF;
+    border: 1px solid #C9C4B8;
   }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .body { min-width: 0; }
-  h2 { margin: 0 0 4px; font-size: 16px; color: #fff; line-height: 1.25; }
-  .desc { margin: 0; color: #93a4be; font-size: 13.1px; line-height: 1.4; }
+  h2 { margin: 0 0 4px; font-size: 16px; color: #161B22; line-height: 1.25; }
+  .desc { margin: 0; color: #5C6778; font-size: 13.1px; line-height: 1.4; }
 
   .col-cat { display: flex; justify-content: flex-start; }
   .cat-pill {
@@ -144,18 +144,18 @@
     border-radius: 999px;
     white-space: nowrap;
     background: rgba(56,189,248,0.14);
-    color: #38bdf8;
+    color: #1E4D8C;
     border: 1px solid rgba(56,189,248,0.34);
   }
-  .cat-pill.green  { background: rgba(52,211,153,0.14); color: #34d399; border-color: rgba(52,211,153,0.36); }
-  .cat-pill.gold   { background: rgba(251,191,36,0.14); color: #fbbf24; border-color: rgba(251,191,36,0.36); }
-  .cat-pill.purple { background: rgba(192,132,252,0.14); color: #c084fc; border-color: rgba(192,132,252,0.36); }
-  .cat-pill.red    { background: rgba(248,113,113,0.14); color: #f87171; border-color: rgba(248,113,113,0.36); }
+  .cat-pill.green  { background: rgba(52,211,153,0.14); color: #157F5B; border-color: rgba(52,211,153,0.36); }
+  .cat-pill.gold   { background: rgba(251,191,36,0.14); color: #B45309; border-color: rgba(251,191,36,0.36); }
+  .cat-pill.purple { background: rgba(192,132,252,0.14); color: #7A4B94; border-color: rgba(192,132,252,0.36); }
+  .cat-pill.red    { background: rgba(248,113,113,0.14); color: #C84B28; border-color: rgba(248,113,113,0.36); }
 
   .col-date {
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     font-size: 12.6px;
-    color: #93a4be;
+    color: #5C6778;
     text-align: right;
     white-space: nowrap;
   }
@@ -163,9 +163,9 @@
   .empty {
     text-align: center;
     padding: 36px 16px;
-    color: #93a4be;
-    background: #131a26;
-    border: 1px dashed #26334a;
+    color: #5C6778;
+    background: #FFFFFF;
+    border: 1px dashed #E2DFD7;
     border-radius: 14px;
     display: none;
   }
@@ -201,7 +201,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">27 / 27</div>
+    <div class="count" id="countBadge">29 / 29</div>
   </div>
 
   <div class="list-hdr">
@@ -303,10 +303,17 @@ const STUDIES = [
   },
   {
     order: 2.8, href: "r5f_autonomous_selfcal_gn.html", thumb: "thumbs/r5f_selfcal_gn.png",
-    title: "Autonomous Cortex-R5F DRG Self-Calibration & Gauss-Newton HIL Firmware",
-    desc: "Deterministic heap-free C99 Cortex-R5F engine (drg_selfcal_gn.c) combining Hadamard-nullspace 4-electrode GN (16.8 Hz → 0.98 mHz in 3 iters) with Fix 1A–3C SelfCal on Stage 1 v4 RTL, verified against Python golden model & 120 s ADEV.",
-    category: "Live Silicon", catClass: "green", date: "2026-11-30", featured: "featured-green",
-    keywords: "r5f cortex autonomous selfcal gauss newton hadamard nullspace bt1 bt2 bx1 bx2 fix 1a 1b 1c 2a 2b 2c 3a 3b 3c adev hil c99 firmware stage1 v4"
+    title: "Autonomous Cortex-R5F DRG Self-Calibration, Gauss-Newton & Real-Silicon Fix 4A–4C",
+    desc: "Deterministic heap-free C99 Cortex-R5F engine (drg_selfcal_gn.c + INT8 TCN hybrid fusion) combining Hadamard-nullspace GN with Fix 1A–4C (Sync LMS f_d+2f_d, 80 Hz BL diff, Wiener τ_SC) + live 4-panel Real-Silicon Noise Lab.",
+    category: "Live Silicon", catClass: "green", date: "2026-12-02", featured: "featured-green",
+    keywords: "r5f cortex autonomous selfcal gauss newton hadamard nullspace bt1 bt2 bx1 bx2 fix 1a 1b 1c 2a 2b 2c 3a 3b 3c 4a 4b 4c lms wiener tcn adev hil c99 firmware stage1 v4"
+  },
+  {
+    order: 2.85, href: "stage2_radar_rdm_cfar_rtl.html", thumb: "thumbs/stage2_radar_rdm_cfar.png",
+    title: "Stage 2 Radar RTL: Range-Doppler 2D FFT + BRAM Corner-Turn + 2D CA-CFAR",
+    desc: "Synthesizable SystemVerilog-2012 radar DSP pipeline (sv_fft_radix2, sv_bram_corner_turn, sv_ca_cfar_2d) verified via Verilator + cocotb: 71.0 dB power SQNR, 2/2 exact target detections (0 FA), 241 µs/CPI @ 200 MHz, XCZU1CG resource budget.",
+    category: "Live Silicon", catClass: "green", date: "2026-12-02", featured: "featured-green",
+    keywords: "stage2 radar rtl systemverilog fft radix2 bram corner turn cfar 2d range doppler map rdm cocotb verilator ku band xczu1cg neural tracker"
   },
   {
     order: 2.8, href: "hil_imu_ins_startracker.html", thumb: "thumbs/hil_imu_benchmark.png",
@@ -457,7 +464,7 @@ function renderList() {
 
   listEl.innerHTML = items.map(s => `
     <a class="card ${s.featured}" href="${s.href}">
-      <div class="thumb"><img src="${s.thumb}" alt="${s.title}" loading="lazy" /></div>
+      <div class="thumb"><img src="${s.thumb}" alt="${s.title}" /></div>
       <div class="body">
         <h2>${s.title}</h2>
         <p class="desc">${s.desc}</p>

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,21 +29,21 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 22px 20px;
-    background: linear-gradient(135deg, #0e2238 0%, #1b1536 52%, #0e2824 100%);
-    border: 1px solid #304c70; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #F5F3FF 52%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 11.8px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.16; }
-  header p { margin: 0; color: #c7d5e8; font-size: 14.7px; }
+  header p { margin: 0; color: #364152; font-size: 14.7px; }
   .meta-bar {
     display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; padding-top: 10px;
     border-top: 1px solid rgba(148,163,184,0.22); font-size: 12.6px; color: #9fb3cc;
   }
-  .meta-bar strong { color: #e2e8f0; }
+  .meta-bar strong { color: #161B22; }
 
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 14px 0 6px; font-size: 15.6px; color: #f8fafc; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 14px 0 6px; font-size: 15.6px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -52,7 +52,7 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.87em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.87em; }
 
   .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0 8px; }
   @media (max-width: 740px) { .kpis { grid-template-columns: 1fr 1fr; } }
@@ -62,23 +62,23 @@
   .kpi .sub { font-size: 11.9px; color: var(--muted); margin-top: 3px; }
 
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--blue);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--blue);
     border-radius: 10px; padding: 11px 14px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #e0f2fe; overflow-x: auto; line-height: 1.68;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #1E4D8C; overflow-x: auto; line-height: 1.68;
   }
-  .eq.amber { border-left-color: var(--amber); color: #fef3c7; }
-  .eq.green { border-left-color: var(--green); color: #d1fae5; }
+  .eq.amber { border-left-color: var(--amber); color: #92400E; }
+  .eq.green { border-left-color: var(--green); color: #0F5132; }
 
   .callout {
     background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.32);
     border-left: 4px solid var(--green); border-radius: 12px; padding: 12px 14px; margin: 11px 0;
-    font-size: 14.1px; color: #d1fae5;
+    font-size: 14.1px; color: #0F5132;
   }
-  .callout.amber { background: rgba(251,191,36,0.08); border-color: rgba(251,191,36,0.32); border-left-color: var(--amber); color: #fef3c7; }
-  .callout.blue { background: rgba(56,189,248,0.08); border-color: rgba(56,189,248,0.32); border-left-color: var(--blue); color: #e0f2fe; }
-  .callout.red { background: rgba(248,113,113,0.08); border-color: rgba(248,113,113,0.32); border-left-color: var(--red); color: #fee2e2; }
+  .callout.amber { background: rgba(251,191,36,0.08); border-color: rgba(251,191,36,0.32); border-left-color: var(--amber); color: #92400E; }
+  .callout.blue { background: rgba(56,189,248,0.08); border-color: rgba(56,189,248,0.32); border-left-color: var(--blue); color: #1E4D8C; }
+  .callout.red { background: rgba(248,113,113,0.08); border-color: rgba(248,113,113,0.32); border-left-color: var(--red); color: #991B1B; }
 
-  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
   @media (max-width: 740px) { .grid2 { grid-template-columns: 1fr; } }
   .cap { font-size: 12.3px; color: var(--muted); margin-top: 8px; text-align: center; }
@@ -90,13 +90,13 @@
     transition: border-color 0.14s ease, background 0.14s ease;
   }
   .mbtn:hover { border-color: var(--blue); }
-  .mbtn.active { background: rgba(52,211,153,0.16); border-color: var(--green); color: #a7f3d0; }
-  .mbtn.active-amber { background: rgba(251,191,36,0.16); border-color: var(--amber); color: #fde68a; }
+  .mbtn.active { background: rgba(52,211,153,0.16); border-color: var(--green); color: #0F5132; }
+  .mbtn.active-amber { background: rgba(251,191,36,0.16); border-color: var(--amber); color: #92400E; }
 
   .ctrl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
   @media (max-width: 680px) { .ctrl-grid { grid-template-columns: 1fr; } }
   .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 9px 12px; }
-  .ctrl label { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; color: #dbe7f8; margin-bottom: 5px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; color: #161B22; margin-bottom: 5px; }
   .ctrl input[type="range"] { width: 100%; accent-color: var(--blue); }
 
   .tbl-wrap { overflow-x: auto; }
@@ -112,7 +112,7 @@
     border-top: 3px solid var(--blue);
   }
   .hyp-card h3 { margin: 0 0 6px; font-size: 15px; }
-  .hyp-card p, .hyp-card li { font-size: 13.5px; color: #cbd8ec; }
+  .hyp-card p, .hyp-card li { font-size: 13.5px; color: #364152; }
   .hyp-card ul { margin: 6px 0 0; padding-left: 18px; }
   .hyp-card li { margin-bottom: 5px; }
 </style>
@@ -135,7 +135,7 @@
   <!-- 1. EXECUTIVE SUMMARY & CORE DICHOTOMY -->
   <section>
     <h2><span class="badge amber">Executive Thesis</span> Two Theorems That Frame the Entire Sign-Flip Debate</h2>
-    <p style="margin-top:0; color:#cbd8ec;">Before arguing for or against any single explanation of the sign flip, two model-independent constraints follow directly from the four bench experiments (<code>Row 1: T-Sweep uncomp = +B</code>, <code>Row 2: T-Sweep + OL DRIVE_PHI = 0</code>, <code>Row 3: Standard BT = 0</code>, <code>Row 4: Upgraded BT = &minus;B</code>, where <code>+B = +10.24 dph/Hz = &minus;2.56 dph/K</code> at Silicon's <code>&minus;0.25 Hz/K</code> TCF):</p>
+    <p style="margin-top:0; color:#364152;">Before arguing for or against any single explanation of the sign flip, two model-independent constraints follow directly from the four bench experiments (<code>Row 1: T-Sweep uncomp = +B</code>, <code>Row 2: T-Sweep + OL DRIVE_PHI = 0</code>, <code>Row 3: Standard BT = 0</code>, <code>Row 4: Upgraded BT = &minus;B</code>, where <code>+B = +10.24 dph/Hz = &minus;2.56 dph/K</code> at Silicon's <code>&minus;0.25 Hz/K</code> TCF):</p>
 
     <div class="kpis">
       <div class="kpi">
@@ -183,7 +183,7 @@
   <!-- 2. FIRST-PRINCIPLES SYMBOLIC SIGN AUDIT -->
   <section>
     <h2><span class="badge green">&sect;1 Sign Audit</span> Exact 2-DOF Slow-Envelope &amp; <code>RotateDrive2</code> Sign Derivation</h2>
-    <p style="margin-top:0; color:#cbd8ec;">To eliminate convention ambiguity before comparing hypotheses, we trace every minus sign directly from <code>model/mems_gyro_model.py</code> (L10&ndash;13, L357&ndash;405) and <code>rtl/mems_hil/mems_ctrl_top.sv</code> (L311&ndash;346). With the Drive PLL locked to drive pickoff <code>DY = 0</code> so physical drive displacement is <code>x(t) = A sin(&omega;t + &omega;&tau;<sub>adc</sub>)</code>:</p>
+    <p style="margin-top:0; color:#364152;">To eliminate convention ambiguity before comparing hypotheses, we trace every minus sign directly from <code>model/mems_gyro_model.py</code> (L10&ndash;13, L357&ndash;405) and <code>rtl/mems_hil/mems_ctrl_top.sv</code> (L311&ndash;346). With the Drive PLL locked to drive pickoff <code>DY = 0</code> so physical drive displacement is <code>x(t) = A sin(&omega;t + &omega;&tau;<sub>adc</sub>)</code>:</p>
 
     <div class="eq green">
       1. Why &tau;<sub>adc</sub> + &tau;<sub>dac</sub> DOES NOT CANCEL even for 100% matched Drive &amp; Sense front-ends:<br/>
@@ -207,72 +207,72 @@
     <div class="fig fig-diagram" data-title="End-to-End Sign Chain &amp; Where H1, H2, H3, H4 Diverge">
       <svg viewBox="0 0 980 355" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <marker id="sfB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
-          <marker id="sfG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
-          <marker id="sfA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
-          <marker id="sfR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#f87171"/></marker>
-          <marker id="sfP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c084fc"/></marker>
+          <marker id="sfB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#1E4D8C"/></marker>
+          <marker id="sfG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#157F5B"/></marker>
+          <marker id="sfA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#B45309"/></marker>
+          <marker id="sfR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#C84B28"/></marker>
+          <marker id="sfP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7A4B94"/></marker>
         </defs>
-        <rect width="980" height="355" fill="#090d14" rx="12"/>
-        <text x="20" y="27" fill="#fbbf24" font-size="13.5" font-weight="700">SIGNAL &amp; SIGN FLOW: WHERE THE FOUR COMPETING SIGN-FLIP HYPOTHESES (H1&ndash;H4) ENTER THE LOOP</text>
+        <rect width="980" height="355" fill="#FFFFFF" rx="12"/>
+        <text x="20" y="27" fill="#B45309" font-size="13.5" font-weight="700">SIGNAL &amp; SIGN FLOW: WHERE THE FOUR COMPETING SIGN-FLIP HYPOTHESES (H1&ndash;H4) ENTER THE LOOP</text>
 
         <!-- Stimulus boxes -->
-        <rect x="18" y="48" width="185" height="82" rx="10" fill="#10253a" stroke="#38bdf8" stroke-width="1.8"/>
+        <rect x="18" y="48" width="185" height="82" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="1.8"/>
         <text x="110" y="72" fill="#fff" font-size="12.5" font-weight="700" text-anchor="middle">Thermal Sweep (&Delta;T)</text>
-        <text x="110" y="92" fill="#bae6fd" font-size="11" text-anchor="middle">Si TCF = &minus;0.25 Hz/K</text>
-        <text x="110" y="111" fill="#c084fc" font-size="10.8" text-anchor="middle">H4 direct path: E_T(T)</text>
+        <text x="110" y="92" fill="#1E4D8C" font-size="11" text-anchor="middle">Si TCF = &minus;0.25 Hz/K</text>
+        <text x="110" y="111" fill="#7A4B94" font-size="10.8" text-anchor="middle">H4 direct path: E_T(T)</text>
 
-        <rect x="18" y="218" width="185" height="90" rx="10" fill="#291f10" stroke="#fbbf24" stroke-width="1.8"/>
-        <text x="110" y="242" fill="#fde68a" font-size="12.5" font-weight="700" text-anchor="middle">BT-Sweep @ 300 K</text>
-        <text x="110" y="262" fill="#cbd5e1" font-size="11" text-anchor="middle">&Delta;f_BT &prop; &minus;V_BT&sup2;</text>
-        <text x="110" y="281" fill="#fca5a5" font-size="10.8" text-anchor="middle">H1 path: E_BT(V_BT&sup2;)</text>
-        <text x="110" y="297" fill="#93a4be" font-size="10.2" text-anchor="middle">(R_tune Q-load / gap tilt)</text>
+        <rect x="18" y="218" width="185" height="90" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.8"/>
+        <text x="110" y="242" fill="#92400E" font-size="12.5" font-weight="700" text-anchor="middle">BT-Sweep @ 300 K</text>
+        <text x="110" y="262" fill="#364152" font-size="11" text-anchor="middle">&Delta;f_BT &prop; &minus;V_BT&sup2;</text>
+        <text x="110" y="281" fill="#B91C1C" font-size="10.8" text-anchor="middle">H1 path: E_BT(V_BT&sup2;)</text>
+        <text x="110" y="297" fill="#5C6778" font-size="10.2" text-anchor="middle">(R_tune Q-load / gap tilt)</text>
 
         <!-- Shared f0 + LTI Delay -->
-        <rect x="248" y="118" width="215" height="106" rx="10" fill="#1d182d" stroke="#c084fc" stroke-width="1.8"/>
-        <text x="355" y="142" fill="#e9d5ff" font-size="12.5" font-weight="700" text-anchor="middle">Shared Carrier f_0</text>
-        <text x="355" y="162" fill="#cbd5e1" font-size="11" text-anchor="middle">LTI Delay &tau;_d = &tau;_adc + &tau;_dac</text>
-        <text x="355" y="182" fill="#fde68a" font-size="11.2" font-weight="700" text-anchor="middle">&phi;_e(f) = &minus;0.0200 &deg;/Hz</text>
-        <text x="355" y="202" fill="#93a4be" font-size="10.4" text-anchor="middle">LTI cannot tell &Delta;T from &Delta;V_BT!</text>
+        <rect x="248" y="118" width="215" height="106" rx="10" fill="#F5F3FF" stroke="#7A4B94" stroke-width="1.8"/>
+        <text x="355" y="142" fill="#5B3470" font-size="12.5" font-weight="700" text-anchor="middle">Shared Carrier f_0</text>
+        <text x="355" y="162" fill="#364152" font-size="11" text-anchor="middle">LTI Delay &tau;_d = &tau;_adc + &tau;_dac</text>
+        <text x="355" y="182" fill="#92400E" font-size="11.2" font-weight="700" text-anchor="middle">&phi;_e(f) = &minus;0.0200 &deg;/Hz</text>
+        <text x="355" y="202" fill="#5C6778" font-size="10.4" text-anchor="middle">LTI cannot tell &Delta;T from &Delta;V_BT!</text>
 
         <!-- RotateDrive2 -->
-        <rect x="505" y="48" width="220" height="104" rx="10" fill="#0f2822" stroke="#34d399" stroke-width="1.9"/>
-        <text x="615" y="72" fill="#6ee7b7" font-size="12.5" font-weight="700" text-anchor="middle">RotateDrive2 (H2 Check)</text>
+        <rect x="505" y="48" width="220" height="104" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.9"/>
+        <text x="615" y="72" fill="#157F5B" font-size="12.5" font-weight="700" text-anchor="middle">RotateDrive2 (H2 Check)</text>
         <text x="615" y="92" fill="#fff" font-size="11.2" font-weight="700" text-anchor="middle">&phi;_cmd = +k_F &middot; PLLFreqAdj</text>
-        <text x="615" y="112" fill="#a7f3d0" font-size="10.8" text-anchor="middle">P = &minus;&Omega;_quad &middot; k_F = &minus;B</text>
-        <text x="615" y="132" fill="#fca5a5" font-size="10.5" text-anchor="middle">H2a (&minus;k_F) doubles T-drift!</text>
+        <text x="615" y="112" fill="#0F5132" font-size="10.8" text-anchor="middle">P = &minus;&Omega;_quad &middot; k_F = &minus;B</text>
+        <text x="615" y="132" fill="#B91C1C" font-size="10.5" text-anchor="middle">H2a (&minus;k_F) doubles T-drift!</text>
 
         <!-- SelfCal H3 block -->
-        <rect x="505" y="198" width="220" height="110" rx="10" fill="#2b141a" stroke="#f87171" stroke-width="1.7"/>
-        <text x="615" y="222" fill="#fecaca" font-size="12.5" font-weight="700" text-anchor="middle">SelfCal Loop (H3 Path)</text>
-        <text x="615" y="242" fill="#dbe7f8" font-size="10.8" text-anchor="middle">SX_ref dither &rarr; CLQAdv=0/1</text>
-        <text x="615" y="261" fill="#fde68a" font-size="10.8" text-anchor="middle">Notch collapses Std BT 500&times;</text>
-        <text x="615" y="280" fill="#dbe7f8" font-size="10.8" text-anchor="middle">DITHER_DEMOD_PHASE flips</text>
-        <text x="615" y="296" fill="#fca5a5" font-size="10.8" font-weight="700" text-anchor="middle">dBias/dT: &minus;2.56 &harr; +1.80 dph/K</text>
+        <rect x="505" y="198" width="220" height="110" rx="10" fill="#FEF2F2" stroke="#C84B28" stroke-width="1.7"/>
+        <text x="615" y="222" fill="#991B1B" font-size="12.5" font-weight="700" text-anchor="middle">SelfCal Loop (H3 Path)</text>
+        <text x="615" y="242" fill="#161B22" font-size="10.8" text-anchor="middle">SX_ref dither &rarr; CLQAdv=0/1</text>
+        <text x="615" y="261" fill="#92400E" font-size="10.8" text-anchor="middle">Notch collapses Std BT 500&times;</text>
+        <text x="615" y="280" fill="#161B22" font-size="10.8" text-anchor="middle">DITHER_DEMOD_PHASE flips</text>
+        <text x="615" y="296" fill="#B91C1C" font-size="10.8" font-weight="700" text-anchor="middle">dBias/dT: &minus;2.56 &harr; +1.80 dph/K</text>
 
         <!-- Output summation -->
-        <rect x="768" y="96" width="192" height="162" rx="10" fill="#162033" stroke="#38bdf8" stroke-width="1.9"/>
-        <text x="864" y="122" fill="#7dd3fc" font-size="12.5" font-weight="700" text-anchor="middle">Observed dBias/dF</text>
-        <text x="864" y="148" fill="#e2e8f0" font-size="11.2" text-anchor="middle">R1 (T, 0):    E_f + E_T</text>
-        <text x="864" y="170" fill="#34d399" font-size="11.2" text-anchor="middle">R2 (T, +k):   E_f + E_T + P</text>
-        <text x="864" y="192" fill="#38bdf8" font-size="11.2" text-anchor="middle">R3 (BT, 0):   E_f + E_BT</text>
-        <text x="864" y="214" fill="#fbbf24" font-size="11.2" text-anchor="middle">R4 (BT, +k):  E_f + E_BT + P</text>
-        <text x="864" y="240" fill="#f87171" font-size="10.6" font-weight="700" text-anchor="middle">Flip q &rarr; &minus;q to separate!</text>
+        <rect x="768" y="96" width="192" height="162" rx="10" fill="#F2F0EA" stroke="#1E4D8C" stroke-width="1.9"/>
+        <text x="864" y="122" fill="#1E4D8C" font-size="12.5" font-weight="700" text-anchor="middle">Observed dBias/dF</text>
+        <text x="864" y="148" fill="#161B22" font-size="11.2" text-anchor="middle">R1 (T, 0):    E_f + E_T</text>
+        <text x="864" y="170" fill="#157F5B" font-size="11.2" text-anchor="middle">R2 (T, +k):   E_f + E_T + P</text>
+        <text x="864" y="192" fill="#1E4D8C" font-size="11.2" text-anchor="middle">R3 (BT, 0):   E_f + E_BT</text>
+        <text x="864" y="214" fill="#B45309" font-size="11.2" text-anchor="middle">R4 (BT, +k):  E_f + E_BT + P</text>
+        <text x="864" y="240" fill="#C84B28" font-size="10.6" font-weight="700" text-anchor="middle">Flip q &rarr; &minus;q to separate!</text>
 
         <!-- Arrows -->
-        <path d="M 203 90 L 226 90 L 226 155 L 245 155" fill="none" stroke="#38bdf8" stroke-width="1.9" marker-end="url(#sfB)"/>
-        <path d="M 203 255 L 226 255 L 226 188 L 245 188" fill="none" stroke="#fbbf24" stroke-width="1.9" marker-end="url(#sfA)"/>
+        <path d="M 203 90 L 226 90 L 226 155 L 245 155" fill="none" stroke="#1E4D8C" stroke-width="1.9" marker-end="url(#sfB)"/>
+        <path d="M 203 255 L 226 255 L 226 188 L 245 188" fill="none" stroke="#B45309" stroke-width="1.9" marker-end="url(#sfA)"/>
         <!-- Direct H4 thermal bypass -->
-        <path d="M 203 66 L 482 66 L 482 36 L 864 36 L 864 93" fill="none" stroke="#c084fc" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#sfP)"/>
+        <path d="M 203 66 L 482 66 L 482 36 L 864 36 L 864 93" fill="none" stroke="#7A4B94" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#sfP)"/>
         <text x="615" y="31" fill="#d8b4fe" font-size="10.4" text-anchor="middle">H4 direct thermal path E_T (bypasses f_0)</text>
         <!-- Direct H1 V_BT bypass -->
-        <path d="M 203 288 L 480 288 L 480 330 L 864 330 L 864 261" fill="none" stroke="#f87171" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#sfR)"/>
-        <text x="615" y="344" fill="#fca5a5" font-size="10.4" text-anchor="middle">H1 electrostatic path E_BT(V_BT&sup2;) (bypasses LTI delay)</text>
+        <path d="M 203 288 L 480 288 L 480 330 L 864 330 L 864 261" fill="none" stroke="#C84B28" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#sfR)"/>
+        <text x="615" y="344" fill="#B91C1C" font-size="10.4" text-anchor="middle">H1 electrostatic path E_BT(V_BT&sup2;) (bypasses LTI delay)</text>
         <!-- Central connections -->
-        <path d="M 463 150 L 486 150 L 486 100 L 502 100" fill="none" stroke="#34d399" stroke-width="1.9" marker-end="url(#sfG)"/>
-        <path d="M 463 190 L 486 190 L 486 245 L 502 245" fill="none" stroke="#f87171" stroke-width="1.8" marker-end="url(#sfR)"/>
-        <path d="M 725 100 L 748 100 L 748 148 L 765 148" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#sfG)"/>
-        <path d="M 725 245 L 748 245 L 748 202 L 765 202" fill="none" stroke="#f87171" stroke-width="1.9" marker-end="url(#sfR)"/>
+        <path d="M 463 150 L 486 150 L 486 100 L 502 100" fill="none" stroke="#157F5B" stroke-width="1.9" marker-end="url(#sfG)"/>
+        <path d="M 463 190 L 486 190 L 486 245 L 502 245" fill="none" stroke="#C84B28" stroke-width="1.8" marker-end="url(#sfR)"/>
+        <path d="M 725 100 L 748 100 L 748 148 L 765 148" fill="none" stroke="#157F5B" stroke-width="2" marker-end="url(#sfG)"/>
+        <path d="M 725 245 L 748 245 L 748 202 L 765 202" fill="none" stroke="#C84B28" stroke-width="1.9" marker-end="url(#sfR)"/>
       </svg>
       <div class="cap">Complete sign architecture showing why <code>E<sub>f</sub></code> is locked identically across both sweeps, and how <strong>H1</strong>, <strong>H2</strong>, <strong>H3</strong>, and <strong>H4</strong> enter at distinct topological nodes. Click diagram to zoom.</div>
     </div>
@@ -281,7 +281,7 @@
   <!-- 3. COMPETING HYPOTHESES (STEELMANNING EVERY ARGUMENT) -->
   <section>
     <h2><span class="badge purple">&sect;2 Competing Hypotheses</span> Steelmanning Every Argument Around the Sign Flip</h2>
-    <p style="margin-top:0; color:#cbd8ec;">Rather than defending one narrative, below is a peer-level audit of all four physical and control-loop explanations &mdash; explicitly highlighting both the strongest case <em>for</em> each hypothesis and its sharpest vulnerability:</p>
+    <p style="margin-top:0; color:#364152;">Rather than defending one narrative, below is a peer-level audit of all four physical and control-loop explanations &mdash; explicitly highlighting both the strongest case <em>for</em> each hypothesis and its sharpest vulnerability:</p>
 
     <div class="grid2">
       <div class="hyp-card" style="border-top-color:var(--green);">
@@ -401,7 +401,7 @@
   <!-- 4. INTERACTIVE NON-CIRCULAR 2-DOF ODE EXPLORER -->
   <section>
     <h2><span class="badge blue">&sect;3 Non-Circular 2-DOF ODE Verification</span> Degeneracy at <code>+q</code> vs. Shattered Degeneracy at <code>&minus;q</code></h2>
-    <p style="margin-top:0; color:#cbd8ec;">Every curve below is computed directly by integrating the RK4 2-DOF slow-envelope + <code>RotateDrive2</code> + SelfCal ODE in <code>model/sim_sign_flip_audit.py</code> (saved to <code>studies/sign_flip_audit_data.json</code>) &mdash; zero hard-coded <code>&plusmn;B</code> curve fits. Toggle between <strong>Nominal <code>+q</code></strong> and <strong>Opposite Quadrature <code>&minus;q</code></strong> below to see the exact falsification signature:</p>
+    <p style="margin-top:0; color:#364152;">Every curve below is computed directly by integrating the RK4 2-DOF slow-envelope + <code>RotateDrive2</code> + SelfCal ODE in <code>model/sim_sign_flip_audit.py</code> (saved to <code>studies/sign_flip_audit_data.json</code>) &mdash; zero hard-coded <code>&plusmn;B</code> curve fits. Toggle between <strong>Nominal <code>+q</code></strong> and <strong>Opposite Quadrature <code>&minus;q</code></strong> below to see the exact falsification signature:</p>
 
     <div class="btn-row" id="quadBtns">
       <button class="mbtn active" data-q="pos" onclick="setQuadView('pos')">Nominal Quadrature (+q = +8.14 dps): H1 &equiv; H4 Degenerate!</button>
@@ -419,7 +419,7 @@
     </div>
 
     <h3>Interactive First-Principles Check: Can Bias-Resistor Ohmic Q-Loading Explain <code>E<sub>BT</sub> &approx; &minus;10.24 dph/Hz</code>?</h3>
-    <p style="font-size:13.8px; color:#cbd8ec; margin-top:0;">Plug Matt's actual board parameters into the exact dimensionless electrostatic Ohmic Q-loading relation <code>&Delta;(1/Q<sub>elec</sub>) = 2(&omega;<sub>0</sub>C<sub>0</sub>R<sub>tune</sub>)|&Delta;f<sub>BT</sub>/f<sub>0</sub>|</code> (derived by taking the ratio of <code>P<sub>diss</sub>/(&omega;<sub>0</sub>E)</code> to electrostatic softening <code>&Delta;f<sub>BT</sub>/f<sub>0</sub></code>, canceling <code>V<sub>BT</sub></code>, <code>k<sub>eff</sub></code>, and <code>g<sub>0</sub></code> identically!):</p>
+    <p style="font-size:13.8px; color:#364152; margin-top:0;">Plug Matt's actual board parameters into the exact dimensionless electrostatic Ohmic Q-loading relation <code>&Delta;(1/Q<sub>elec</sub>) = 2(&omega;<sub>0</sub>C<sub>0</sub>R<sub>tune</sub>)|&Delta;f<sub>BT</sub>/f<sub>0</sub>|</code> (derived by taking the ratio of <code>P<sub>diss</sub>/(&omega;<sub>0</sub>E)</code> to electrostatic softening <code>&Delta;f<sub>BT</sub>/f<sub>0</sub></code>, canceling <code>V<sub>BT</sub></code>, <code>k<sub>eff</sub></code>, and <code>g<sub>0</sub></code> identically!):</p>
 
     <div class="ctrl-grid">
       <div class="ctrl">
@@ -439,7 +439,7 @@
   <!-- 5. MATT'S 4-TEST BENCH FALSIFICATION PROTOCOL -->
   <section>
     <h2><span class="badge red">&sect;4 Closure Protocol for Matt</span> 4 Decisive Bench Tests (Opposite-Sign Pass/Fail Matrix)</h2>
-    <p style="margin-top:0; color:#cbd8ec;">Because nominal <code>+q</code> data is mathematically degenerate between H1 and H4, these four quick bench tests settle the sign-flip mechanism with zero ambiguity:</p>
+    <p style="margin-top:0; color:#364152;">Because nominal <code>+q</code> data is mathematically degenerate between H1 and H4, these four quick bench tests settle the sign-flip mechanism with zero ambiguity:</p>
 
     <div class="tbl-wrap">
       <table>
@@ -526,13 +526,13 @@ let AUDIT = {
 
 let quadView = 'pos';
 const lay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, font: { size: 12.1, color: '#f1f5f9' } },
-  paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-  font: { color: '#cbd5e1', size: 10.4 },
+  title: { text: title, font: { size: 12.1, color: '#161B22' } },
+  paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+  font: { color: '#364152', size: 10.4 },
   margin: { l: 54, r: 16, t: 38, b: 44 },
-  xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-  yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#64748b' },
-  legend: { bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+  xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+  yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#5C6778' },
+  legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
   hovermode: 'x unified',
 }, extra || {});
 const cfg = { responsive: true, displaylogo: false };
@@ -557,37 +557,37 @@ function renderMatrixPlots() {
       type: 'bar', name: 'H1: LTI Delay + V_BT (ODE)',
       x: cats,
       y: [h1.row1_t_uncomp.slope_dph_per_hz, h1.row2_t_comp.slope_dph_per_hz, h1.row3_bt_std.slope_dph_per_hz, h1.row4_bt_upg.slope_dph_per_hz, h1.t_inverted_kf.slope_dph_per_hz],
-      marker: { color: '#34d399' }
+      marker: { color: '#157F5B' }
     },
     {
       type: 'bar', name: 'H4: Direct E_T, Zero V_BT (ODE)',
       x: cats,
       y: [h4.row1_t_uncomp.slope_dph_per_hz, h4.row2_t_comp.slope_dph_per_hz, h4.row3_bt_std.slope_dph_per_hz, h4.row4_bt_upg.slope_dph_per_hz, h4.t_inverted_kf.slope_dph_per_hz],
-      marker: { color: '#fbbf24' }
+      marker: { color: '#B45309' }
     }
   ], lay('A. Nominal +q ODE Proof: H1 ≡ H4 (Degenerate) & H2a Doubles!', '', 'dBias / dF (dph/Hz)', {
-    barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-15, 25], gridcolor: '#1e293b', zerolinecolor: '#64748b' }
+    barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-15, 25], gridcolor: '#E8E5DD', zerolinecolor: '#5C6778' }
   }), cfg);
 
   const cats4 = ['R1: T (0)', 'R2: T (+k_F)', 'R3: Std BT', 'R4: Upg BT'];
   if (quadView === 'pos') {
     Plotly.react('pltNegQDiscrim', [
-      { type: 'bar', name: 'H1 @ +q', x: cats4, y: [h1.row1_t_uncomp.slope_dph_per_hz, h1.row2_t_comp.slope_dph_per_hz, h1.row3_bt_std.slope_dph_per_hz, h1.row4_bt_upg.slope_dph_per_hz], marker: { color: '#34d399' } },
-      { type: 'bar', name: 'H1b @ +q', x: cats4, y: [10.24, 0.0, 0.0, -10.24], marker: { color: '#38bdf8' } },
-      { type: 'bar', name: 'H4 @ +q', x: cats4, y: [h4.row1_t_uncomp.slope_dph_per_hz, h4.row2_t_comp.slope_dph_per_hz, h4.row3_bt_std.slope_dph_per_hz, h4.row4_bt_upg.slope_dph_per_hz], marker: { color: '#fbbf24' } },
+      { type: 'bar', name: 'H1 @ +q', x: cats4, y: [h1.row1_t_uncomp.slope_dph_per_hz, h1.row2_t_comp.slope_dph_per_hz, h1.row3_bt_std.slope_dph_per_hz, h1.row4_bt_upg.slope_dph_per_hz], marker: { color: '#157F5B' } },
+      { type: 'bar', name: 'H1b @ +q', x: cats4, y: [10.24, 0.0, 0.0, -10.24], marker: { color: '#1E4D8C' } },
+      { type: 'bar', name: 'H4 @ +q', x: cats4, y: [h4.row1_t_uncomp.slope_dph_per_hz, h4.row2_t_comp.slope_dph_per_hz, h4.row3_bt_std.slope_dph_per_hz, h4.row4_bt_upg.slope_dph_per_hz], marker: { color: '#B45309' } },
     ], lay('B. Click "Opposite Quadrature (−q)" Above to Break Degeneracy!', '', 'dBias / dF (dph/Hz)', {
-      barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-24, 24], gridcolor: '#1e293b', zerolinecolor: '#64748b' }
+      barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-24, 24], gridcolor: '#E8E5DD', zerolinecolor: '#5C6778' }
     }), cfg);
   } else {
     const n1 = AUDIT.discriminant_neg_q.H1_q_indep_vbt;
     const n1b = AUDIT.discriminant_neg_q.H1b_q_prop_vbt;
     const n4 = AUDIT.discriminant_neg_q.H4_direct_temp;
     Plotly.react('pltNegQDiscrim', [
-      { type: 'bar', name: 'H1 @ −q (R3 JUMPS to −2B!)', x: cats4, y: [n1.row1_t_uncomp.slope_dph_per_hz, n1.row2_t_comp.slope_dph_per_hz, n1.row3_bt_std.slope_dph_per_hz, n1.row4_bt_upg.slope_dph_per_hz], marker: { color: '#34d399' } },
-      { type: 'bar', name: 'H1b @ −q (R4 FLIPS to +B!)', x: cats4, y: [n1b.row1_t_uncomp.slope_dph_per_hz, n1b.row2_t_comp.slope_dph_per_hz, n1b.row3_bt_std.slope_dph_per_hz, n1b.row4_bt_upg.slope_dph_per_hz], marker: { color: '#38bdf8' } },
-      { type: 'bar', name: 'H4 @ −q (R2 DOUBLES to +2B!)', x: cats4, y: [n4.row1_t_uncomp.slope_dph_per_hz, n4.row2_t_comp.slope_dph_per_hz, n4.row3_bt_std.slope_dph_per_hz, n4.row4_bt_upg.slope_dph_per_hz], marker: { color: '#f87171' } },
+      { type: 'bar', name: 'H1 @ −q (R3 JUMPS to −2B!)', x: cats4, y: [n1.row1_t_uncomp.slope_dph_per_hz, n1.row2_t_comp.slope_dph_per_hz, n1.row3_bt_std.slope_dph_per_hz, n1.row4_bt_upg.slope_dph_per_hz], marker: { color: '#157F5B' } },
+      { type: 'bar', name: 'H1b @ −q (R4 FLIPS to +B!)', x: cats4, y: [n1b.row1_t_uncomp.slope_dph_per_hz, n1b.row2_t_comp.slope_dph_per_hz, n1b.row3_bt_std.slope_dph_per_hz, n1b.row4_bt_upg.slope_dph_per_hz], marker: { color: '#1E4D8C' } },
+      { type: 'bar', name: 'H4 @ −q (R2 DOUBLES to +2B!)', x: cats4, y: [n4.row1_t_uncomp.slope_dph_per_hz, n4.row2_t_comp.slope_dph_per_hz, n4.row3_bt_std.slope_dph_per_hz, n4.row4_bt_upg.slope_dph_per_hz], marker: { color: '#C84B28' } },
     ], lay('B. Opposite Quadrature (−q): 3 Completely Orthogonal Signatures!', '', 'dBias / dF (dph/Hz)', {
-      barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-24, 24], gridcolor: '#1e293b', zerolinecolor: '#64748b' }
+      barmode: 'group', yaxis: { title: 'dBias / dF (dph/Hz)', range: [-24, 24], gridcolor: '#E8E5DD', zerolinecolor: '#5C6778' }
     }), cfg);
   }
 }
@@ -596,20 +596,20 @@ function renderStaticAuditPlots() {
   if (typeof Plotly === 'undefined') return;
   const sc = AUDIT.selfcal_H3;
   Plotly.react('pltSelfcalH3', [
-    { x: sc.demod_phases_deg, y: sc.demod_dbdt_uncomp_dph_per_k, name: 'Uncomp dBias/dT (flips −6.2 → +2.3 dph/K!)', mode: 'lines+markers', line: { color: '#f87171', width: 2.4 }, marker: { size: 6 } },
-    { x: sc.demod_phases_deg, y: sc.demod_dbdt_comp_dph_per_k, name: 'With +k_F DRIVE_PHI (crosses 0 @ 131.1°)', mode: 'lines+markers', line: { color: '#34d399', width: 2.4 }, marker: { size: 6, symbol: 'diamond' } },
-    { x: [131.1, 131.1], y: [-7, 5.5], name: 'Optimal Vertex (131.1°)', mode: 'lines', line: { color: '#fbbf24', width: 1.5, dash: 'dash' } },
+    { x: sc.demod_phases_deg, y: sc.demod_dbdt_uncomp_dph_per_k, name: 'Uncomp dBias/dT (flips −6.2 → +2.3 dph/K!)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.4 }, marker: { size: 6 } },
+    { x: sc.demod_phases_deg, y: sc.demod_dbdt_comp_dph_per_k, name: 'With +k_F DRIVE_PHI (crosses 0 @ 131.1°)', mode: 'lines+markers', line: { color: '#157F5B', width: 2.4 }, marker: { size: 6, symbol: 'diamond' } },
+    { x: [131.1, 131.1], y: [-7, 5.5], name: 'Optimal Vertex (131.1°)', mode: 'lines', line: { color: '#B45309', width: 1.5, dash: 'dash' } },
   ], lay('C. SelfCal H3 ODE: DITHER_DEMOD_PHASE Flips dBias/dT Sign', 'DITHER_DEMOD_PHASE (deg)', 'dBias / dT (dph/K)', {
     annotations: [{
       x: 133.9, y: 0.2, text: 'Zero-crossing flips sign!<br>(CLQAdv 0→1: −10.3 → −0.02 dph/Hz)',
-      showarrow: true, arrowhead: 2, ax: -45, ay: -38, font: { size: 9.5, color: '#fde68a' }, arrowcolor: '#fbbf24'
+      showarrow: true, arrowhead: 2, ax: -45, ay: -38, font: { size: 9.5, color: '#92400E' }, arrowcolor: '#B45309'
     }]
   }), cfg);
 
   const hw = AUDIT.live_silicon_demo1;
   Plotly.react('pltHwAndVna', [
-    { x: hw.temps_c, y: hw.bias_uncomp_dps, name: 'Live XCZU1CG Uncomp (0.4134 dps span)', mode: 'lines+markers', line: { color: '#f87171', width: 2.3 }, marker: { size: 5 } },
-    { x: hw.temps_c, y: hw.bias_comp_dps, name: 'Live HW DRIVE_PHI_TEMPCO (0.0057 dps · 72.5×!)', mode: 'lines+markers', line: { color: '#34d399', width: 2.5 }, marker: { size: 5, symbol: 'diamond' } },
+    { x: hw.temps_c, y: hw.bias_uncomp_dps, name: 'Live XCZU1CG Uncomp (0.4134 dps span)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.3 }, marker: { size: 5 } },
+    { x: hw.temps_c, y: hw.bias_comp_dps, name: 'Live HW DRIVE_PHI_TEMPCO (0.0057 dps · 72.5×!)', mode: 'lines+markers', line: { color: '#157F5B', width: 2.5 }, marker: { size: 5, symbol: 'diamond' } },
   ], lay('D. External Hardware Cross-Check: Live XCZU1CG Silicon (mock=false)', 'Temperature (°C)', 'Rate Bias (°/s)'), cfg);
 }
 

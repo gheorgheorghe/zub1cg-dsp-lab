@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,18 +7,18 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --teal: #2dd4bf;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --teal: #0F766E;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -30,14 +30,14 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 20px;
-    background: linear-gradient(135deg, #0d2438 0%, #1d1438 52%, #0e2a23 100%);
-    border: 1px solid #2e4c70; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #F5F3FF 52%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 14.6px; }
+  header p { margin: 0; color: #364152; font-size: 14.6px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 18.8px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 10px; font-size: 18.8px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -45,7 +45,7 @@
   .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
 
   .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0 4px; }
   @media (max-width: 800px) { .kpis { grid-template-columns: 1fr 1fr; } }
@@ -60,10 +60,10 @@
     padding: 7px 12px; border-radius: 9px; font-size: 12.6px; font-weight: 700; cursor: pointer;
   }
   .mbtn:hover { border-color: var(--blue); }
-  .mbtn.active { background: rgba(52,211,153,0.18); border-color: var(--green); color: #a7f3d0; }
-  .mbtn.amber.active { background: rgba(251,191,36,0.18); border-color: var(--amber); color: #fde68a; }
+  .mbtn.active { background: rgba(52,211,153,0.18); border-color: var(--green); color: #0F5132; }
+  .mbtn.amber.active { background: rgba(251,191,36,0.18); border-color: var(--amber); color: #92400E; }
 
-  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
   @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
   .ctrl-bar {
@@ -75,9 +75,9 @@
   .callout {
     background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.32);
     border-left: 4px solid var(--blue); border-radius: 12px; padding: 11px 14px; margin: 10px 0;
-    font-size: 13.8px; color: #dbeafe;
+    font-size: 13.8px; color: #1E4D8C;
   }
-  .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #d1fae5; }
+  .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #0F5132; }
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -85,7 +85,7 @@
   .ok { color: var(--green); font-weight: 700; }
   .warn { color: var(--amber); font-weight: 700; }
   .bad { color: var(--red); font-weight: 700; }
-  a.dl { color: #7dd3fc; font-weight: 700; text-decoration: none; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.2px; }
+  a.dl { color: #1E4D8C; font-weight: 700; text-decoration: none; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.2px; }
   a.dl:hover { text-decoration: underline; }
 </style>
 </head>
@@ -129,7 +129,7 @@
   <!-- MISSION A: 3D STRAPDOWN INS + ZUPT ES-EKF -->
   <section>
     <h2><span class="badge blue">Mission A</span> 3D Pedestrian Dead Reckoning: Open-Loop Strapdown vs. 15-State ZUPT ES-EKF</h2>
-    <p style="font-size:13.9px; color:#cbd8ec; margin-top:0;">A 30 s closed-loop foot-mounted walk (<code>24 m &times; 16 m</code> loop with <code>1 Hz</code> gait pitch/roll swings, stance ZUPT phases, and heel-strike <code>g</code>-loads) run live through all 3 axes of our <strong>ZUBoard 1CG</strong> silicon for all 3 sensor grades. Orbit the 3D view below and toggle between <strong>15-State ZUPT ES-EKF</strong> and <strong>Pure Open-Loop Strapdown</strong>:</p>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">A 30 s closed-loop foot-mounted walk (<code>24 m &times; 16 m</code> loop with <code>1 Hz</code> gait pitch/roll swings, stance ZUPT phases, and heel-strike <code>g</code>-loads) run live through all 3 axes of our <strong>ZUBoard 1CG</strong> silicon for all 3 sensor grades. Orbit the 3D view below and toggle between <strong>15-State ZUPT ES-EKF</strong> and <strong>Pure Open-Loop Strapdown</strong>:</p>
 
     <div class="btn-row" id="insBtns">
       <button class="mbtn active" data-m="zupt" onclick="setInsMode('zupt')">15-State ZUPT ES-EKF (Aided)</button>
@@ -160,7 +160,7 @@
   <!-- MISSION B: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
   <section>
     <h2><span class="badge purple">Mission B</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
-    <p style="font-size:13.9px; color:#cbd8ec; margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (`52 arcsec/px` plate scale) deblurred using <code>1 kHz</code> real ZUBoard 1CG silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight dead-pixel drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (`52 arcsec/px` plate scale) deblurred using <code>1 kHz</code> real ZUBoard 1CG silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight dead-pixel drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
 
     <div class="btn-row" id="stScenBtns">
       <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Strong Tripod Vibration (&plusmn;3.5 dps)</button>
@@ -216,13 +216,13 @@ let stScen = 'vib';
 let stMode = 'stage1_v4_selfcal';
 
 const lay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, font: { size: 12.4, color: '#f1f5f9' } },
-  paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-  font: { color: '#cbd5e1', size: 10.6 },
+  title: { text: title, font: { size: 12.4, color: '#161B22' } },
+  paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+  font: { color: '#364152', size: 10.6 },
   margin: { l: 54, r: 16, t: 38, b: 42 },
-  xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-  yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-  legend: { bgcolor: 'rgba(9,13,20,0.84)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.4 } },
+  xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+  yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+  legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.4 } },
 }, extra || {});
 const cfg = { responsive: true, displaylogo: false };
 
@@ -251,18 +251,18 @@ function renderWalk3D() {
     {
       type: 'scatter3d', mode: 'lines', name: 'Ground Truth (Closed Loop)',
       x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2]),
-      line: { color: '#e2e8f0', width: 5, dash: 'dash' },
+      line: { color: '#161B22', width: 5, dash: 'dash' },
     },
     {
       type: 'scatter3d', mode: 'markers', name: 'ZUPT Stance Points',
       x: w.zupt_pts.map(p => p[0]), y: w.zupt_pts.map(p => p[1]), z: w.zupt_pts.map(p => p[2]),
-      marker: { size: 3.5, color: '#38bdf8', opacity: 0.65 },
+      marker: { size: 3.5, color: '#1E4D8C', opacity: 0.65 },
     },
   ];
   const cfgTiers = [
-    ['consumer_mems', 'Consumer MEMS (Live SIL)', '#f87171', 3.5],
-    ['tactical_uncal_130', 'Uncal 130 dph DRG (Live SIL)', '#fbbf24', 4.0],
-    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Live SIL)', '#34d399', 5.0],
+    ['consumer_mems', 'Consumer MEMS (Live SIL)', '#C84B28', 3.5],
+    ['tactical_uncal_130', 'Uncal 130 dph DRG (Live SIL)', '#B45309', 4.0],
+    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Live SIL)', '#157F5B', 5.0],
   ];
   for (const [tk, lbl, col, wid] of cfgTiers) {
     const pts = w.tiers[tk][key];
@@ -273,17 +273,17 @@ function renderWalk3D() {
     });
   }
   Plotly.react('pltWalk3D', traces, {
-    title: { text: insMode === 'zupt' ? '3D Pedestrian Loop: 15-State ZUPT ES-EKF (Live ZUBoard 1CG HIL)' : '3D Pedestrian Loop: Pure Open-Loop Strapdown INS (Uncorrected Drift!)', font: { size: 13, color: '#f1f5f9' } },
-    paper_bgcolor: '#090d14', font: { color: '#cbd5e1', size: 10.5 },
+    title: { text: insMode === 'zupt' ? '3D Pedestrian Loop: 15-State ZUPT ES-EKF (Live ZUBoard 1CG HIL)' : '3D Pedestrian Loop: Pure Open-Loop Strapdown INS (Uncorrected Drift!)', font: { size: 13, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
     margin: { l: 0, r: 0, t: 40, b: 0 },
     scene: {
-      bgcolor: '#0c1322',
-      xaxis: { title: 'East (m)', gridcolor: '#1e293b', backgroundcolor: '#0c1322' },
-      yaxis: { title: 'North (m)', gridcolor: '#1e293b', backgroundcolor: '#0c1322' },
-      zaxis: { title: 'Up (m)', gridcolor: '#1e293b', backgroundcolor: '#0c1322' },
+      bgcolor: '#FFFFFF',
+      xaxis: { title: 'East (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      yaxis: { title: 'North (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      zaxis: { title: 'Up (m)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
       camera: { eye: { x: 1.55, y: -1.55, z: 0.95 } },
     },
-    legend: { bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1 },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
   }, cfg);
 }
 
@@ -302,20 +302,20 @@ function renderStarTracker() {
     zmin: 60, zmax: 900,
     colorbar: { title: 'e⁻', thickness: 12 },
   }], lay(`64-Frame Star-Field ROI (${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X (52"/px)', 'Pixel Y (52"/px)', {
-    yaxis: { title: 'Pixel Y', scaleanchor: 'x', gridcolor: '#1e293b' },
+    yaxis: { title: 'Pixel Y', scaleanchor: 'x', gridcolor: '#E8E5DD' },
     annotations: [{
       x: 42, y: 36, text: 'Dead px', showarrow: true, ax: -22, ay: -22,
-      font: { color: '#7dd3fc', size: 10 }, arrowcolor: '#7dd3fc',
+      font: { color: '#1E4D8C', size: 10 }, arrowcolor: '#1E4D8C',
     }],
   }), cfg);
 
   const pxRel = [];
   for (let i = -16; i <= 16; i++) pxRel.push(i);
   Plotly.react('pltStarPsf', [
-    { x: pxRel, y: sc.single.slice_1d, name: `Single Frame (SNR=${snr1f.toFixed(1)})`, line: { color: '#64748b', width: 1.5, dash: 'dot' } },
-    { x: pxRel, y: sc.raw_stack.slice_1d, name: `Raw 64-Stack (FWHM=${sc.raw_stack.metrics.fwhm_major_px} px)`, line: { color: '#f87171', width: 2.0, dash: 'dash' } },
-    { x: pxRel, y: sc.tiers.tactical_uncal_130.slice_1d, name: `MCI Uncal 130 dph (FWHM=${sc.tiers.tactical_uncal_130.metrics.fwhm_major_px} px)`, line: { color: '#fbbf24', width: 2.3 } },
-    { x: pxRel, y: sc.tiers.stage1_v4_selfcal.slice_1d, name: `MCI Stage 1 v4 SelfCal (FWHM=${sc.tiers.stage1_v4_selfcal.metrics.fwhm_major_px} px · SNR=${sc.tiers.stage1_v4_selfcal.metrics.peak_snr})`, line: { color: '#34d399', width: 2.8 } },
+    { x: pxRel, y: sc.single.slice_1d, name: `Single Frame (SNR=${snr1f.toFixed(1)})`, line: { color: '#5C6778', width: 1.5, dash: 'dot' } },
+    { x: pxRel, y: sc.raw_stack.slice_1d, name: `Raw 64-Stack (FWHM=${sc.raw_stack.metrics.fwhm_major_px} px)`, line: { color: '#C84B28', width: 2.0, dash: 'dash' } },
+    { x: pxRel, y: sc.tiers.tactical_uncal_130.slice_1d, name: `MCI Uncal 130 dph (FWHM=${sc.tiers.tactical_uncal_130.metrics.fwhm_major_px} px)`, line: { color: '#B45309', width: 2.3 } },
+    { x: pxRel, y: sc.tiers.stage1_v4_selfcal.slice_1d, name: `MCI Stage 1 v4 SelfCal (FWHM=${sc.tiers.stage1_v4_selfcal.metrics.fwhm_major_px} px · SNR=${sc.tiers.stage1_v4_selfcal.metrics.peak_snr})`, line: { color: '#157F5B', width: 2.8 } },
   ], lay('Primary Guide-Star 1D PSF Cross-Section (y = 48)', 'Offset from Star Center (pixels)', 'Background-Subtracted Flux (e⁻)'), cfg);
 
   document.getElementById('stMetricBar').innerHTML =
@@ -349,7 +349,7 @@ function renderPlate3D() {
   const R_true = eulerToMat(...cal.true_eul_deg);
   const R_est = eulerToMat(...step.eul_deg);
   const makeTriad = (R, prefix, dash, wid) => {
-    const cols = ['#f87171', '#34d399', '#38bdf8'];
+    const cols = ['#C84B28', '#157F5B', '#1E4D8C'];
     const ax = ['X', 'Y', 'Z'];
     return [0, 1, 2].map(j => ({
       type: 'scatter3d', mode: 'lines+markers', name: `${prefix} ${ax[j]}`,
@@ -364,17 +364,17 @@ function renderPlate3D() {
     ...makeTriad(R_est, 'LM Est Cam', 'solid', 7),
   ];
   Plotly.react('pltPlate3D', traces, {
-    title: { text: `3D Camera-to-IMU Mounting-Plate Alignment (Final Error = ${cal.err_arcsec} arcsec!)`, font: { size: 12.8, color: '#f1f5f9' } },
-    paper_bgcolor: '#090d14', font: { color: '#cbd5e1', size: 10.5 },
+    title: { text: `3D Camera-to-IMU Mounting-Plate Alignment (Final Error = ${cal.err_arcsec} arcsec!)`, font: { size: 12.8, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
     margin: { l: 0, r: 0, t: 38, b: 0 },
     scene: {
-      bgcolor: '#0c1322',
-      xaxis: { range: [-1.1, 1.1], gridcolor: '#1e293b' },
-      yaxis: { range: [-1.1, 1.1], gridcolor: '#1e293b' },
-      zaxis: { range: [-1.1, 1.1], gridcolor: '#1e293b' },
+      bgcolor: '#FFFFFF',
+      xaxis: { range: [-1.1, 1.1], gridcolor: '#E8E5DD' },
+      yaxis: { range: [-1.1, 1.1], gridcolor: '#E8E5DD' },
+      zaxis: { range: [-1.1, 1.1], gridcolor: '#E8E5DD' },
       camera: { eye: { x: 1.45, y: 1.45, z: 1.1 } },
     },
-    legend: { bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
   }, cfg);
 }
 
@@ -395,19 +395,19 @@ fetch('hil_imu_missions_data.json')
     // Oracle 2 Schuler curve
     const s2 = o.oracle2_schuler;
     Plotly.newPlot('pltSchuler', [
-      { x: s2.t_min, y: s2.p_exact_m, name: 'Closed-Form Schuler R_E·b_g·(t − sin(ω_s t)/ω_s)', line: { color: '#38bdf8', width: 3 } },
-      { x: s2.t_min, y: s2.p_num_m, name: `RK4 Mechanization (${s2.rel_rms_err_pct.toFixed(4)}% RMS!)`, line: { color: '#fbbf24', width: 2, dash: 'dot' } },
+      { x: s2.t_min, y: s2.p_exact_m, name: 'Closed-Form Schuler R_E·b_g·(t − sin(ω_s t)/ω_s)', line: { color: '#1E4D8C', width: 3 } },
+      { x: s2.t_min, y: s2.p_num_m, name: `RK4 Mechanization (${s2.rel_rms_err_pct.toFixed(4)}% RMS!)`, line: { color: '#B45309', width: 2, dash: 'dot' } },
     ], lay('Oracle 2: 84.4-min WGS-84 Schuler Invariant (1.0 dph Bias)', 'Time (min)', 'Horizontal Error (m)'), cfg);
 
     // IEEE 952 ADEV on 1 kHz Quiet Hold CSVs
     const wt = d.walk.tiers;
     Plotly.newPlot('pltAdev', [
-      { x: wt.consumer_mems.adev_taus, y: wt.consumer_mems.adev_dph, name: 'Consumer MEMS (Live SIL)', mode: 'lines+markers', line: { color: '#f87171', width: 2.2 } },
-      { x: wt.tactical_uncal_130.adev_taus, y: wt.tactical_uncal_130.adev_dph, name: 'Uncal 130 dph DRG (Live SIL)', mode: 'lines+markers', line: { color: '#fbbf24', width: 2.2 } },
-      { x: wt.stage1_v4_selfcal.adev_taus, y: wt.stage1_v4_selfcal.adev_dph, name: 'Stage 1 v4 SelfCal DRG (Live SIL)', mode: 'lines+markers', line: { color: '#34d399', width: 2.6 } },
+      { x: wt.consumer_mems.adev_taus, y: wt.consumer_mems.adev_dph, name: 'Consumer MEMS (Live SIL)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.2 } },
+      { x: wt.tactical_uncal_130.adev_taus, y: wt.tactical_uncal_130.adev_dph, name: 'Uncal 130 dph DRG (Live SIL)', mode: 'lines+markers', line: { color: '#B45309', width: 2.2 } },
+      { x: wt.stage1_v4_selfcal.adev_taus, y: wt.stage1_v4_selfcal.adev_dph, name: 'Stage 1 v4 SelfCal DRG (Live SIL)', mode: 'lines+markers', line: { color: '#157F5B', width: 2.6 } },
     ], lay('IEEE Std 952 ADEV on Real ZUBoard 1 kHz Quiet CSVs', 'Averaging Time τ (s, Log)', 'ADEV (°/hr, Log)', {
-      xaxis: { title: 'τ (s)', type: 'log', gridcolor: '#1e293b' },
-      yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: '#1e293b' },
+      xaxis: { title: 'τ (s)', type: 'log', gridcolor: '#E8E5DD' },
+      yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: '#E8E5DD' },
     }), cfg);
 
     // INS Scorecard Table

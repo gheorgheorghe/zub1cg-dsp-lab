@@ -135,14 +135,14 @@ def adev_curve(tau: np.ndarray, arw: float, bi: float, rrw: float) -> np.ndarray
 
 def main() -> None:
     plt.rcParams.update({
-        "figure.facecolor": "#0b0f17",
-        "axes.facecolor": "#111827",
-        "axes.edgecolor": "#334155",
-        "axes.labelcolor": "#e2e8f0",
-        "xtick.color": "#94a3b8",
-        "ytick.color": "#94a3b8",
-        "text.color": "#f1f5f9",
-        "grid.color": "#1e293b",
+        "figure.facecolor": "#FFFFFF",
+        "axes.facecolor": "#FAF9F6",
+        "axes.edgecolor": "#C9C4B8",
+        "axes.labelcolor": "#161B22",
+        "xtick.color": "#5C6778",
+        "ytick.color": "#5C6778",
+        "text.color": "#161B22",
+        "grid.color": "#E8E5DD",
         "grid.linestyle": "--",
         "grid.linewidth": 0.7,
         "font.size": 9.5,
@@ -151,7 +151,7 @@ def main() -> None:
     fig, axes = plt.subplots(2, 2, figsize=(13.5, 9.4), dpi=160)
     fig.suptitle(
         "MEMS DRG Electrode Count & Sense-vs-Drive Pin Allocation Trades (f₀ = 11 kHz, Q = 100k)",
-        fontsize=13.5, fontweight="bold", color="#f8fafc", y=0.975,
+        fontsize=13.5, fontweight="bold", color="#161B22", y=0.975,
     )
 
     arw_br = brownian_arw()
@@ -174,23 +174,23 @@ def main() -> None:
     ns_opt = n_s[idx_opt]
     arw_opt = arw_tot[idx_opt]
 
-    ax.axvspan(14.0, 15.2, color="#ef4444", alpha=0.18, label="Drive-Starved Wall (N_D < 2: no diff. / clips)")
-    ax.axvline(14.0, color="#f87171", linestyle=":", linewidth=1.4)
-    ax.axvspan(10.5, 13.5, color="#34d399", alpha=0.12)
+    ax.axvspan(14.0, 15.2, color="#B91C1C", alpha=0.18, label="Drive-Starved Wall (N_D < 2: no diff. / clips)")
+    ax.axvline(14.0, color="#C84B28", linestyle=":", linewidth=1.4)
+    ax.axvspan(10.5, 13.5, color="#157F5B", alpha=0.12)
 
-    ax.plot(n_s, np.full_like(n_s, arw_br), "--", color="#94a3b8", lw=1.4,
+    ax.plot(n_s, np.full_like(n_s, arw_br), "--", color="#5C6778", lw=1.4,
             label=f"Brownian Thermal Floor ({arw_br:.3f} °/√hr)")
-    ax.plot(n_s, arw_tia, color="#38bdf8", lw=2.0, label="Pickoff Electronic ARW (∝ 1/N_S)")
-    ax.plot(n_s, arw_dac, color="#fbbf24", lw=2.0, label="Fixed-Rail DAC Forcer Noise (∝ N_D)")
-    ax.plot(n_s, arw_tot, color="#34d399", lw=2.8, label="Total RSS ARW")
+    ax.plot(n_s, arw_tia, color="#1E4D8C", lw=2.0, label="Pickoff Electronic ARW (∝ 1/N_S)")
+    ax.plot(n_s, arw_dac, color="#B45309", lw=2.0, label="Fixed-Rail DAC Forcer Noise (∝ N_D)")
+    ax.plot(n_s, arw_tot, color="#157F5B", lw=2.8, label="Total RSS ARW")
 
-    ax.scatter([ns_opt], [arw_opt], color="#34d399", edgecolor="#ffffff", s=70, zorder=6)
+    ax.scatter([ns_opt], [arw_opt], color="#157F5B", edgecolor="#161B22", s=70, zorder=6)
     ax.annotate(
         f"Optimal Sweet Spot (~75–85% Sense)\nN_S = {ns_opt:.0f}, N_D = {n_tot-ns_opt:.0f}  →  ARW = {arw_opt:.3f} °/√hr",
         xy=(ns_opt, arw_opt), xytext=(3.8, 0.0295),
-        arrowprops=dict(arrowstyle="->", color="#34d399", lw=1.5),
-        fontsize=8.3, fontweight="bold", color="#a7f3d0",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#0f241f", ec="#34d399", lw=1.0),
+        arrowprops=dict(arrowstyle="->", color="#157F5B", lw=1.5),
+        fontsize=8.3, fontweight="bold", color="#0F5132",
+        bbox=dict(boxstyle="round,pad=0.35", fc="#ECFDF5", ec="#157F5B", lw=1.0),
     )
 
     ax.set_title("A. Fixed 16-Electrode Budget: Why More Sense Pins Win", fontweight="bold", pad=8)
@@ -199,7 +199,7 @@ def main() -> None:
     ax.set_xlim(1, 15.2)
     ax.set_ylim(0.0, 0.068)
     ax.grid(True)
-    ax.legend(loc="upper right", fontsize=7.4, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="upper right", fontsize=7.4, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel B: Scaling Total Contact Points & The C_pad Capacitive Wall
@@ -210,28 +210,28 @@ def main() -> None:
     arw_ondie = elec_arw_c2v(ns_arr, "ondie_combined")
     arw_par = elec_arw_c2v(ns_arr, "parallel_amps")
 
-    ax.semilogy(ns_arr, np.full_like(ns_arr, arw_br), "--", color="#94a3b8", lw=1.4,
+    ax.semilogy(ns_arr, np.full_like(ns_arr, arw_br), "--", color="#5C6778", lw=1.4,
                 label=f"Brownian Floor ({arw_br:.3f} °/√hr)")
-    ax.semilogy(ns_arr, arw_perpin, color="#f87171", lw=2.3,
+    ax.semilogy(ns_arr, arw_perpin, color="#C84B28", lw=2.3,
                 label="Per-Pin Bondpads → 1 C2V (hits C_pad wall!)")
-    ax.semilogy(ns_arr, arw_ondie, color="#38bdf8", lw=2.3,
+    ax.semilogy(ns_arr, arw_ondie, color="#1E4D8C", lw=2.3,
                 label="On-Die Combined Sectors → 1 Pad (beats C_pad)")
-    ax.semilogy(ns_arr, arw_par, color="#c084fc", lw=2.3,
+    ax.semilogy(ns_arr, arw_par, color="#7A4B94", lw=2.3,
                 label="Parallel Front-Ends + DSP Sum (∝ 1/√N_S)")
 
     # Mark standard electrode counts (assuming 75% sense allocation)
     for n_ring, lbl in [(8, "8-elec"), (16, "16-elec"), (24, "24-elec"), (32, "32-elec")]:
         ns_mark = 0.75 * n_ring
-        ax.axvline(ns_mark, color="#334155", ls=":", lw=0.9)
-        ax.text(ns_mark + 0.35, 0.00175, lbl, fontsize=7.5, color="#94a3b8", rotation=90, va="bottom")
+        ax.axvline(ns_mark, color="#C9C4B8", ls=":", lw=0.9)
+        ax.text(ns_mark + 0.35, 0.00175, lbl, fontsize=7.5, color="#5C6778", rotation=90, va="bottom")
 
     ax.annotate(
         "C_pad saturation wall\n(each pin adds ~1.2 pF)",
         xy=(20, float(elec_arw_c2v(np.array([20.0]), "per_pin_shared_amp")[0])),
         xytext=(10.5, 0.022),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.4),
-        fontsize=8.2, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.4),
+        fontsize=8.2, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("B. Scaling Contact Points: Beating Capacitive Saturation", fontweight="bold", pad=8)
@@ -240,7 +240,7 @@ def main() -> None:
     ax.set_xlim(1, 32)
     ax.set_ylim(0.0015, 0.12)
     ax.grid(True, which="both")
-    ax.legend(loc="upper right", fontsize=7.4, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="upper right", fontsize=7.4, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel C: Drive / Forcer Reality Check (Required AC Voltage vs N_D)
@@ -265,20 +265,20 @@ def main() -> None:
     f_start = 2.0 * M_EFF * W0 * X_MAX / 0.020
     v_start = f_start / (nd_arr * ETA0)
 
-    ax.axhline(V_DAC_MAX, color="#f87171", ls="--", lw=1.6, label=f"3.0 Vpk DAC Rail Ceiling")
-    ax.axhspan(V_DAC_MAX, 10.0, color="#ef4444", alpha=0.14)
+    ax.axhline(V_DAC_MAX, color="#C84B28", ls="--", lw=1.6, label=f"3.0 Vpk DAC Rail Ceiling")
+    ax.axhspan(V_DAC_MAX, 10.0, color="#B91C1C", alpha=0.14)
 
-    ax.semilogy(nd_arr, v_start, color="#fbbf24", lw=2.3, label="Fast 20 ms Spin-Up (sets N_D min!)")
-    ax.semilogy(nd_arr, v_ftr, color="#c084fc", lw=2.2, label="FTR Rebalance (500 °/s + 120 °/s quad)")
-    ax.semilogy(nd_arr, v_ss_100k, color="#38bdf8", lw=2.2, label="Steady Sustain (Si DRG, Q=100k)")
-    ax.semilogy(nd_arr, v_ss_800k, color="#34d399", lw=2.0, ls="-.", label="Steady Sustain (Quartz DRG, Q=800k)")
+    ax.semilogy(nd_arr, v_start, color="#B45309", lw=2.3, label="Fast 20 ms Spin-Up (sets N_D min!)")
+    ax.semilogy(nd_arr, v_ftr, color="#7A4B94", lw=2.2, label="FTR Rebalance (500 °/s + 120 °/s quad)")
+    ax.semilogy(nd_arr, v_ss_100k, color="#1E4D8C", lw=2.2, label="Steady Sustain (Si DRG, Q=100k)")
+    ax.semilogy(nd_arr, v_ss_800k, color="#157F5B", lw=2.0, ls="-.", label="Steady Sustain (Quartz DRG, Q=800k)")
 
     ax.annotate(
         "Steady drive needs ONLY\n3–13 mV! Extra drive pins\njust sit nearly idle.",
         xy=(4.0, float(f_ss_100k / (4.0 * ETA0))), xytext=(4.8, 0.015),
-        arrowprops=dict(arrowstyle="->", color="#38bdf8", lw=1.3),
-        fontsize=8.2, color="#bae6fd",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#0c1c2e", ec="#38bdf8", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#1E4D8C", lw=1.3),
+        fontsize=8.2, color="#1E4D8C",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#EFF6FF", ec="#1E4D8C", lw=0.9),
     )
 
     ax.set_title("C. Drive/Forcer Voltage vs. N_D (High-Q Needs Tiny Drive)", fontweight="bold", pad=8)
@@ -287,7 +287,7 @@ def main() -> None:
     ax.set_xlim(1, 12)
     ax.set_ylim(1e-4, 8.0)
     ax.grid(True, which="both")
-    ax.legend(loc="lower left", fontsize=7.5, framealpha=0.88, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower left", fontsize=7.5, framealpha=0.88, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel D: Resulting ADEV Bathtub — The Hidden Symmetry / Mode-Reversal Trade
@@ -307,25 +307,25 @@ def main() -> None:
     adev_sym75 = adev_curve(tau, arw=0.017, bi=0.14, rrw=0.75)   # symmetric 75/25 without MR
     adev_sym75_mr = adev_curve(tau, arw=0.017, bi=0.042, rrw=0.22)  # symmetric 75/25 + Mode Reversal enabled!
 
-    ax.loglog(tau, adev_naive, color="#f87171", lw=2.1, ls="--",
+    ax.loglog(tau, adev_naive, color="#C84B28", lw=2.1, ls="--",
               label="Naive Axis-Asymmetric (14S/2D): Best ARW, worse Vp drift & no MR")
-    ax.loglog(tau, adev_50_50, color="#fbbf24", lw=2.0,
+    ax.loglog(tau, adev_50_50, color="#B45309", lw=2.0,
               label="Equal 50/50 Split (8S/8D): Symmetric, higher ARW & DAC noise")
-    ax.loglog(tau, adev_sym75, color="#38bdf8", lw=2.2,
+    ax.loglog(tau, adev_sym75, color="#1E4D8C", lw=2.2,
               label="Symmetric Per-Axis 75/25 (6P+2F each axis): Balanced & low ARW")
-    ax.loglog(tau, adev_sym75_mr, color="#34d399", lw=2.8,
+    ax.loglog(tau, adev_sym75_mr, color="#157F5B", lw=2.8,
               label="Symmetric Per-Axis 75/25 + Mode Reversal: Clear Winner!")
 
-    ax.axhline(0.01, color="#a78bfa", ls=":", lw=1.2, alpha=0.8)
-    ax.text(0.14, 0.0115, "Nav-grade bar (0.01 °/hr)", fontsize=7.6, color="#c4b5fd")
+    ax.axhline(0.01, color="#7A4B94", ls=":", lw=1.2, alpha=0.8)
+    ax.text(0.14, 0.0115, "Nav-grade bar (0.01 °/hr)", fontsize=7.6, color="#5B3470")
 
     ax.annotate(
         "Asymmetric X/Y softening\nΔf ∝ −(N_S−N_D)Vp²\nraises mid/long-τ drift!",
         xy=(350, float(adev_curve(np.array([350.0]), 0.016, 0.31, 1.90)[0])),
         xytext=(12.0, 1.8),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.3),
-        fontsize=8.0, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.3),
+        fontsize=8.0, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("D. System ADEV: Symmetric 75/25 Beats Naive Skew", fontweight="bold", pad=8)
@@ -334,7 +334,7 @@ def main() -> None:
     ax.set_xlim(0.1, 1e4)
     ax.set_ylim(0.006, 20.0)
     ax.grid(True, which="both")
-    ax.legend(loc="lower left", fontsize=7.3, framealpha=0.88, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower left", fontsize=7.3, framealpha=0.88, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     plt.tight_layout(rect=(0.0, 0.0, 1.0, 0.945))
     out_path = Path(__file__).resolve().parent.parent / "studies" / "electrode_allocation_trades.png"

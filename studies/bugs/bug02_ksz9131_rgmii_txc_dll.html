@@ -1,22 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Bring-Up Bug #02: KSZ9131RNX PHY &amp; RGMII TXC 2 ns DLL Bypass</title>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -39,8 +39,8 @@
   }
   header {
     padding: 18px 16px;
-    background: linear-gradient(135deg, #271a0e 0%, #141c2f 100%);
-    border: 1px solid #593b1a;
+    background: linear-gradient(135deg, #FEF3C7 0%, #FFFFFF 100%);
+    border: 1px solid #E6C78A;
     border-radius: 16px;
     margin-bottom: 16px;
   }
@@ -64,7 +64,7 @@
   h2 {
     margin: 0 0 10px;
     font-size: 19px;
-    color: #fff;
+    color: #161B22;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -85,7 +85,7 @@
   .badge.blue { background: rgba(56,189,248,0.16); color: var(--blue); border-color: rgba(56,189,248,0.38); }
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .fig {
-    background: #090d14;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 12px;
@@ -95,7 +95,7 @@
   .fig svg { width: 100%; height: auto; display: block; }
   .cap { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
   pre {
-    background: #090d14;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-left: 3px solid var(--blue);
     border-radius: 10px;
@@ -104,12 +104,12 @@
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     font-size: 12.6px;
     line-height: 1.45;
-    color: #dbeafe;
+    color: #1E4D8C;
     margin: 10px 0;
   }
   code {
     background: rgba(56,189,248,0.12);
-    color: #bae6fd;
+    color: #1E4D8C;
     padding: 1px 5px;
     border-radius: 5px;
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
@@ -137,8 +137,8 @@
     font-weight: 600;
     cursor: pointer;
   }
-  button.btn.active-red { background: rgba(248,113,113,0.18); border-color: var(--red); color: #fecaca; }
-  button.btn.active-green { background: rgba(52,211,153,0.18); border-color: var(--green); color: #a7f3d0; }
+  button.btn.active-red { background: rgba(248,113,113,0.18); border-color: var(--red); color: #991B1B; }
+  button.btn.active-green { background: rgba(52,211,153,0.18); border-color: var(--green); color: #0F5132; }
   table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13.5px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
   th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -205,22 +205,22 @@
 
     <div class="fig">
       <svg id="rgmiiSvg" viewBox="0 0 760 230" xmlns="http://www.w3.org/2000/svg">
-        <rect width="760" height="230" fill="#090d14" rx="8"/>
+        <rect width="760" height="230" fill="#FFFFFF" rx="8"/>
         <!-- Labels -->
-        <text x="16" y="48" fill="#93a4be" font-size="13" font-weight="700" font-family="monospace">TXD[3:0]</text>
-        <text x="16" y="64" fill="#64748b" font-size="11" font-family="monospace">DDR 4 ns/bit</text>
-        <text x="16" y="138" fill="#38bdf8" font-size="13" font-weight="700" font-family="monospace">TXC (125 MHz)</text>
-        <text id="clkSub" x="16" y="154" fill="#f87171" font-size="11" font-family="monospace">0 ns skew (BAD)</text>
+        <text x="16" y="48" fill="#5C6778" font-size="13" font-weight="700" font-family="monospace">TXD[3:0]</text>
+        <text x="16" y="64" fill="#5C6778" font-size="11" font-family="monospace">DDR 4 ns/bit</text>
+        <text x="16" y="138" fill="#1E4D8C" font-size="13" font-weight="700" font-family="monospace">TXC (125 MHz)</text>
+        <text id="clkSub" x="16" y="154" fill="#C84B28" font-size="11" font-family="monospace">0 ns skew (BAD)</text>
 
         <!-- Data Eye (4 ns = 120 px per DDR half-cycle) -->
-        <g stroke="#e2e8f0" stroke-width="2.2" fill="rgba(56,189,248,0.09)">
+        <g stroke="#161B22" stroke-width="2.2" fill="rgba(56,189,248,0.09)">
           <polygon points="150,55 162,32 258,32 270,55 258,78 162,78"/>
           <polygon points="270,55 282,32 378,32 390,55 378,78 282,78"/>
           <polygon points="390,55 402,32 498,32 510,55 498,78 402,78"/>
           <polygon points="510,55 522,32 618,32 630,55 618,78 522,78"/>
           <polygon points="630,55 642,32 725,32 737,55 725,78 642,78"/>
         </g>
-        <g fill="#cbd5e1" font-size="12" font-family="monospace" text-anchor="middle">
+        <g fill="#364152" font-size="12" font-family="monospace" text-anchor="middle">
           <text x="210" y="59">NIB 0 (Rise)</text>
           <text x="330" y="59">NIB 1 (Fall)</text>
           <text x="450" y="59">NIB 2 (Rise)</text>
@@ -230,10 +230,10 @@
 
         <!-- Dynamic Clock + Sample Arrows -->
         <g id="clkGroup">
-          <polyline id="clkWave" fill="none" stroke="#f87171" stroke-width="2.8"
+          <polyline id="clkWave" fill="none" stroke="#C84B28" stroke-width="2.8"
             points="120,162 150,162 150,112 270,112 270,162 390,162 390,112 510,112 510,162 630,162 630,112 740,112"/>
           <!-- Sampling verticals -->
-          <g id="sampleLines" stroke="#f87171" stroke-width="1.6" stroke-dasharray="5,4">
+          <g id="sampleLines" stroke="#C84B28" stroke-width="1.6" stroke-dasharray="5,4">
             <line x1="150" y1="24" x2="150" y2="175"/>
             <line x1="270" y1="24" x2="270" y2="175"/>
             <line x1="390" y1="24" x2="390" y2="175"/>
@@ -243,8 +243,8 @@
         </g>
 
         <!-- Status banner inside SVG -->
-        <rect id="statusBox" x="150" y="186" width="585" height="32" rx="8" fill="rgba(248,113,113,0.16)" stroke="#f87171"/>
-        <text id="statusTxt" x="442" y="207" fill="#fecaca" font-size="13" font-weight="700" font-family="sans-serif" text-anchor="middle">
+        <rect id="statusBox" x="150" y="186" width="585" height="32" rx="8" fill="rgba(248,113,113,0.16)" stroke="#C84B28"/>
+        <text id="statusTxt" x="442" y="207" fill="#991B1B" font-size="13" font-weight="700" font-family="sans-serif" text-anchor="middle">
           SETUP / HOLD VIOLATION: TXC samples right on TXD transitions &rarr; 100% TX frames lost!
         </text>
       </svg>
@@ -280,7 +280,7 @@ ksz9131_mmd_write(xemacpsp, phy_addr, 2, 0x4D, (u16_t)(txc_dll &amp; ~0x1000U));
 function setMode(mode) {
   const broken = (mode === 'broken');
   const shift = broken ? 0 : 60; // 60px = 2.0 ns (half of 120px DDR nibble)
-  const col = broken ? '#f87171' : '#34d399';
+  const col = broken ? '#C84B28' : '#157F5B';
   document.getElementById('btnBroken').className = 'btn' + (broken ? ' active-red' : '');
   document.getElementById('btnFixed').className = 'btn' + (!broken ? ' active-green' : '');
 
@@ -314,7 +314,7 @@ function setMode(mode) {
   box.setAttribute('stroke', col);
 
   const txt = document.getElementById('statusTxt');
-  txt.setAttribute('fill', broken ? '#fecaca' : '#a7f3d0');
+  txt.setAttribute('fill', broken ? '#991B1B' : '#0F5132');
   txt.textContent = broken
     ? 'SETUP / HOLD VIOLATION: TXC samples right on TXD transitions → 100% TX frames lost!'
     : 'VALID RGMII-ID TIMING: +2.0 ns DLL centers TXC in the 4 ns eye → 0.356 ms ping, 0% loss!';

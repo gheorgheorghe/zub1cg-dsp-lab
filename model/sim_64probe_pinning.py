@@ -154,14 +154,14 @@ def simulate_pinning_ringup(
 
 def main() -> None:
     plt.rcParams.update({
-        "figure.facecolor": "#0b0f17",
-        "axes.facecolor": "#111827",
-        "axes.edgecolor": "#334155",
-        "axes.labelcolor": "#e2e8f0",
-        "xtick.color": "#94a3b8",
-        "ytick.color": "#94a3b8",
-        "text.color": "#f1f5f9",
-        "grid.color": "#1e293b",
+        "figure.facecolor": "#FFFFFF",
+        "axes.facecolor": "#FAF9F6",
+        "axes.edgecolor": "#C9C4B8",
+        "axes.labelcolor": "#161B22",
+        "xtick.color": "#5C6778",
+        "ytick.color": "#5C6778",
+        "text.color": "#161B22",
+        "grid.color": "#E8E5DD",
         "grid.linestyle": "--",
         "grid.linewidth": 0.7,
         "font.size": 9.2,
@@ -181,21 +181,21 @@ def main() -> None:
     fig = plt.figure(figsize=(13.8, 9.6), dpi=160)
     fig.suptitle(
         "64-Probe Die ADC Simulation: 2D n=2 Cloverleaf Ring-Up & Fabrication Mode Pinning",
-        fontsize=13.5, fontweight="bold", color="#f8fafc", y=0.975,
+        fontsize=13.5, fontweight="bold", color="#161B22", y=0.975,
     )
 
     # -----------------------------------------------------------------------
     # Panel A (Polar): 64-Probe Cloverleaf Ring-Up -> Settling to Pinning Angle
     # -----------------------------------------------------------------------
     ax = fig.add_subplot(2, 2, 1, projection="polar")
-    ax.set_facecolor("#111827")
+    ax.set_facecolor("#FAF9F6")
 
     # Closed polar loop for smooth cloverleaf curve + 64 discrete probe dots
     phi_closed = np.append(PHI_PROBES, PHI_PROBES[0])
     snaps = [
-        (0.35, "#94a3b8", ":",  1.6, "t = 0.35 s (Ring-Up @ 4°)"),
-        (1.60, "#fbbf24", "--", 2.0, "t = 1.60 s (Rotating → 16°)"),
-        (9.50, "#38bdf8", "-",  2.5, "t = 9.50 s (Pinned @ 28°!)"),
+        (0.35, "#5C6778", ":",  1.6, "t = 0.35 s (Ring-Up @ 4°)"),
+        (1.60, "#B45309", "--", 2.0, "t = 1.60 s (Rotating → 16°)"),
+        (9.50, "#1E4D8C", "-",  2.5, "t = 9.50 s (Pinned @ 28°!)"),
     ]
     for ts, col, ls, lw, lbl in snaps:
         idx = int(ts * 100)
@@ -203,22 +203,22 @@ def main() -> None:
         r_closed = np.append(r, r[0])
         ax.plot(phi_closed, r_closed, color=col, ls=ls, lw=lw, label=lbl)
         if ts > 9.0:
-            ax.scatter(PHI_PROBES, r, s=14, color="#7dd3fc", edgecolor="#0b0f17", linewidth=0.4, zorder=6,
+            ax.scatter(PHI_PROBES, r, s=14, color="#2563EB", edgecolor="#FFFFFF", linewidth=0.4, zorder=6,
                        label="64 Die ADC Probes (5.625°)")
 
     # Draw Fab Pinning Axis (28 deg, 118 deg, 208 deg, 298 deg)
     for k in range(4):
         ang = math.radians(theta_pin + k * 90.0)
-        ax.plot([ang, ang], [0, 1.12], color="#34d399", ls="-.", lw=1.3, alpha=0.85)
+        ax.plot([ang, ang], [0, 1.12], color="#157F5B", ls="-.", lw=1.3, alpha=0.85)
     ax.text(math.radians(theta_pin + 6), 1.07, f"Pinning Axis\nθ_pin = {theta_pin:.0f}°",
-            fontsize=8.0, fontweight="bold", color="#a7f3d0")
+            fontsize=8.0, fontweight="bold", color="#0F5132")
 
     ax.set_ylim(0, 1.18)
     ax.set_rticks([0.3, 0.6, 1.0])
-    ax.tick_params(colors="#94a3b8", labelsize=8)
+    ax.tick_params(colors="#5C6778", labelsize=8)
     ax.set_title("A. 64-Probe Polar Cloverleaf: Ring-Up & Pinning", fontweight="bold", pad=14)
     ax.legend(loc="lower left", bbox_to_anchor=(-0.22, -0.14), fontsize=7.3,
-              framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+              framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel B: 64-Channel ADC Waterfall Heatmap (Probes #0..63 vs. Time)
@@ -236,10 +236,10 @@ def main() -> None:
     # Overlay the 4 pinning probe indices (theta_pin + 90k)/360 * 64
     for k in range(4):
         p_idx = ((theta_pin + k * 90.0) / 360.0) * N_PROBES
-        ax.axhline(p_idx, color="#34d399", ls="--", lw=1.1, alpha=0.8)
+        ax.axhline(p_idx, color="#157F5B", ls="--", lw=1.1, alpha=0.8)
     ax.text(6.6, ((theta_pin + 90.0) / 360.0) * N_PROBES + 1.5, "4 Cloverleaf Lobes Lock!",
-            fontsize=8.0, fontweight="bold", color="#a7f3d0",
-            bbox=dict(boxstyle="round,pad=0.22", fc="#0f241f", ec="#34d399", lw=0.8))
+            fontsize=8.0, fontweight="bold", color="#0F5132",
+            bbox=dict(boxstyle="round,pad=0.22", fc="#ECFDF5", ec="#157F5B", lw=0.8))
 
     cbar = fig.colorbar(im, ax=ax, pad=0.02)
     cbar.set_label("Probe Envelope |ADC_k| (norm)", fontsize=8.3)
@@ -252,19 +252,19 @@ def main() -> None:
     # Panel C: Standing-Wave Pattern Angle theta(t) — Pinned vs. Trimmed
     # -----------------------------------------------------------------------
     ax = fig.add_subplot(2, 2, 3)
-    ax.axhline(theta_pin, color="#34d399", ls="--", lw=1.5, label=f"Fab Pinning Angle θ_pin = {theta_pin:.0f}°")
-    ax.axhline(theta_init, color="#94a3b8", ls=":", lw=1.3, label=f"Launch Angle θ_0 = {theta_init:.0f}°")
-    ax.plot(sim_pin["t"], sim_pin["theta_deg"], color="#f87171", lw=2.5,
+    ax.axhline(theta_pin, color="#157F5B", ls="--", lw=1.5, label=f"Fab Pinning Angle θ_pin = {theta_pin:.0f}°")
+    ax.axhline(theta_init, color="#5C6778", ls=":", lw=1.3, label=f"Launch Angle θ_0 = {theta_init:.0f}°")
+    ax.plot(sim_pin["t"], sim_pin["theta_deg"], color="#C84B28", lw=2.5,
             label="Untrimmed Fab Asymmetry: Rotates & Pins to 28°!")
-    ax.plot(sim_trim["t"], sim_trim["theta_deg"], color="#38bdf8", lw=2.3,
+    ax.plot(sim_trim["t"], sim_trim["theta_deg"], color="#1E4D8C", lw=2.3,
             label="Trimmed (100V ±20V + Damping Comp): Holds 4°!")
 
     ax.annotate(
         "Lower-Q eigenmode decays faster\n→ standing wave rings up & pulls\ninto high-Q pinning axis θ_pin!",
         xy=(2.2, float(sim_pin["theta_deg"][220])), xytext=(4.4, 12.0),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.3),
-        fontsize=8.0, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.3),
+        fontsize=8.0, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("C. Cloverleaf Pattern Angle θ(t): Fab Pinning vs. Trimmed", fontweight="bold", pad=8)
@@ -273,7 +273,7 @@ def main() -> None:
     ax.set_xlim(0, 10.0)
     ax.set_ylim(-2, 42)
     ax.grid(True)
-    ax.legend(loc="lower right", fontsize=7.5, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower right", fontsize=7.5, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel D: Rate Dead-Band / Adler Lock-In Curve (Precession vs. Omega_z)
@@ -286,20 +286,20 @@ def main() -> None:
     # Example untrimmed anisodamping lock threshold Omega_lock = Delta(1/tau)/(2*Ag)
     # For Q=60k, f0=11kHz, dq_frac=0.30 -> Delta(1/tau) = 0.173 rad/s -> Omega_lock = 12.4 deg/s (or 6.0 deg/s for dq=15%)
     for om_lock, col, lbl in [
-        (0.0, "#34d399", "Ideal / Trimmed (Ω_lock = 0 °/s): Pure Linear Bryan Gain"),
-        (3.5, "#38bdf8", "Modest Anisodamping (Ω_lock = 3.5 °/s dead-band)"),
-        (8.0, "#f87171", "Strong Fab Pinning (Ω_lock = 8.0 °/s dead-band!)"),
+        (0.0, "#157F5B", "Ideal / Trimmed (Ω_lock = 0 °/s): Pure Linear Bryan Gain"),
+        (3.5, "#1E4D8C", "Modest Anisodamping (Ω_lock = 3.5 °/s dead-band)"),
+        (8.0, "#C84B28", "Strong Fab Pinning (Ω_lock = 8.0 °/s dead-band!)"),
     ]:
         avg_prec = np.where(omega_dps <= om_lock, 0.0, ag * np.sqrt(np.maximum(omega_dps**2 - om_lock**2, 0.0)))
         ax.plot(omega_dps, avg_prec, color=col, lw=2.4, label=lbl)
 
-    ax.axvspan(0.0, 8.0, color="#ef4444", alpha=0.14)
+    ax.axvspan(0.0, 8.0, color="#B91C1C", alpha=0.14)
     ax.annotate(
         "PINNED DEAD-BAND!\nBelow Ω_lock = Δ(1/τ)/(2A_g),\ncloverleaf stays stuck at θ_pin!",
         xy=(4.0, 0.05), xytext=(5.5, 4.9),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.3),
-        fontsize=8.0, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.3),
+        fontsize=8.0, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("D. Whole-Angle Lock-In Dead-Band from Damping Pinning", fontweight="bold", pad=8)
@@ -308,7 +308,7 @@ def main() -> None:
     ax.set_xlim(0, 20.0)
     ax.set_ylim(-0.2, 8.6)
     ax.grid(True)
-    ax.legend(loc="upper left", fontsize=7.4, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="upper left", fontsize=7.4, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     plt.tight_layout(rect=(0.0, 0.0, 1.0, 0.945))
     out_path = Path(__file__).resolve().parent.parent / "studies" / "cloverleaf_64probe_pinning.png"

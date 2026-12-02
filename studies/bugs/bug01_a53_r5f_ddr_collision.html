@@ -1,22 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Bring-Up Bug #01: A53 / R5F LPDDR4 Memory Collision &amp; Fix</title>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -39,8 +39,8 @@
   }
   header {
     padding: 18px 16px;
-    background: linear-gradient(135deg, #271319 0%, #141c2f 100%);
-    border: 1px solid #4c232d;
+    background: linear-gradient(135deg, #FEF2F2 0%, #FFFFFF 100%);
+    border: 1px solid #E5B4B4;
     border-radius: 16px;
     margin-bottom: 16px;
   }
@@ -64,7 +64,7 @@
   h2 {
     margin: 0 0 10px;
     font-size: 19px;
-    color: #fff;
+    color: #161B22;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -91,7 +91,7 @@
     border-color: rgba(56,189,248,0.38);
   }
   .fig {
-    background: #090d14;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 10px;
@@ -106,7 +106,7 @@
     text-align: center;
   }
   pre {
-    background: #090d14;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-left: 3px solid var(--blue);
     border-radius: 10px;
@@ -115,11 +115,11 @@
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     font-size: 12.8px;
     line-height: 1.45;
-    color: #dbeafe;
+    color: #1E4D8C;
     margin: 10px 0;
   }
-  pre.red { border-left-color: var(--red); color: #fecaca; }
-  pre.green { border-left-color: var(--green); color: #d1fae5; }
+  pre.red { border-left-color: var(--red); color: #991B1B; }
+  pre.green { border-left-color: var(--green); color: #0F5132; }
   .callout {
     background: var(--card2);
     border: 1px solid var(--border);
@@ -140,8 +140,8 @@
     font-weight: 700;
     cursor: pointer;
   }
-  button.chip.bad.active { background: rgba(248,113,113,0.2); border-color: var(--red); color: #fff; }
-  button.chip.good.active { background: rgba(52,211,153,0.2); border-color: var(--green); color: #fff; }
+  button.chip.bad.active { background: rgba(248,113,113,0.2); border-color: var(--red); color: #161B22; }
+  button.chip.good.active { background: rgba(52,211,153,0.2); border-color: var(--green); color: #161B22; }
   .steps {
     display: grid;
     grid-template-columns: 1fr;
@@ -149,15 +149,15 @@
     margin-top: 10px;
   }
   .step {
-    background: #0d1320;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 10px 12px;
     font-size: 14px;
   }
-  .step strong { color: #fff; }
-  .step.boom { border-color: var(--red); background: #1e1014; }
-  .step.ok { border-color: var(--green); background: #0d211b; }
+  .step strong { color: #161B22; }
+  .step.boom { border-color: var(--red); background: #FEF2F2; }
+  .step.ok { border-color: var(--green); background: #ECFDF5; }
   .footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 18px; }
 </style>
 </head>
@@ -195,70 +195,70 @@ From 192.168.1.229 icmp_seq=1 Destination Host Unreachable</pre>
 
     <div class="fig">
       <svg viewBox="0 0 760 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Before and After LPDDR4 Memory Map">
-        <rect width="760" height="470" fill="#090d14" rx="10"/>
+        <rect width="760" height="470" fill="#FFFFFF" rx="10"/>
 
         <!-- Headers -->
-        <text x="185" y="30" text-anchor="middle" fill="#f87171" font-family="sans-serif" font-size="16" font-weight="700">BEFORE (Broken Default)</text>
-        <text x="575" y="30" text-anchor="middle" fill="#34d399" font-family="sans-serif" font-size="16" font-weight="700">AFTER (Clean Partition)</text>
+        <text x="185" y="30" text-anchor="middle" fill="#C84B28" font-family="sans-serif" font-size="16" font-weight="700">BEFORE (Broken Default)</text>
+        <text x="575" y="30" text-anchor="middle" fill="#157F5B" font-family="sans-serif" font-size="16" font-weight="700">AFTER (Clean Partition)</text>
 
         <!-- LEFT RAM CONTAINER -->
-        <rect x="25" y="46" width="320" height="330" rx="12" fill="#111827" stroke="#334155" stroke-width="2"/>
-        <text x="185" y="68" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="12">1 GB LPDDR4 (0x0000_0000..0x3FFF_FFFF)</text>
+        <rect x="25" y="46" width="320" height="330" rx="12" fill="#FFFFFF" stroke="#C9C4B8" stroke-width="2"/>
+        <text x="185" y="68" text-anchor="middle" fill="#5C6778" font-family="monospace" font-size="12">1 GB LPDDR4 (0x0000_0000..0x3FFF_FFFF)</text>
 
         <!-- Unused top left -->
-        <rect x="43" y="82" width="284" height="84" rx="8" fill="#172033" stroke="#334155" stroke-width="1.5"/>
-        <text x="185" y="118" text-anchor="middle" fill="#64748b" font-family="sans-serif" font-size="14" font-weight="700">Unused LPDDR4</text>
-        <text x="185" y="139" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="11.5">0x0063_0000 .. 0x3FEF_FFFF</text>
+        <rect x="43" y="82" width="284" height="84" rx="8" fill="#EFF6FF" stroke="#C9C4B8" stroke-width="1.5"/>
+        <text x="185" y="118" text-anchor="middle" fill="#5C6778" font-family="sans-serif" font-size="14" font-weight="700">Unused LPDDR4</text>
+        <text x="185" y="139" text-anchor="middle" fill="#5C6778" font-family="monospace" font-size="11.5">0x0063_0000 .. 0x3FEF_FFFF</text>
 
         <!-- A53 overlapping block -->
-        <rect x="43" y="178" width="284" height="184" rx="8" fill="#16324f" stroke="#38bdf8" stroke-width="2.2"/>
-        <text x="185" y="202" text-anchor="middle" fill="#38bdf8" font-family="sans-serif" font-size="13.5" font-weight="700">Cortex-A53: a53_net_bridge.elf</text>
-        <text x="185" y="220" text-anchor="middle" fill="#bae6fd" font-family="monospace" font-size="11.5">6.4 MB (.text + lwip220 .bss + DMA)</text>
-        <text x="185" y="348" text-anchor="middle" fill="#7dd3fc" font-family="monospace" font-size="11.5">ORIGIN = 0x0000_0000</text>
+        <rect x="43" y="178" width="284" height="184" rx="8" fill="#E8F0FA" stroke="#1E4D8C" stroke-width="2.2"/>
+        <text x="185" y="202" text-anchor="middle" fill="#1E4D8C" font-family="sans-serif" font-size="13.5" font-weight="700">Cortex-A53: a53_net_bridge.elf</text>
+        <text x="185" y="220" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="11.5">6.4 MB (.text + lwip220 .bss + DMA)</text>
+        <text x="185" y="348" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="11.5">ORIGIN = 0x0000_0000</text>
 
         <!-- COLLISION R5F BOX INSIDE A53 -->
-        <rect x="61" y="236" width="248" height="90" rx="8" fill="#7f1d1d" stroke="#ef4444" stroke-width="2.8"/>
-        <text x="185" y="264" text-anchor="middle" fill="#fecaca" font-family="sans-serif" font-size="14.5" font-weight="800">COLLISION! R5F @ 0x0010_0000</text>
-        <text x="185" y="286" text-anchor="middle" fill="#fee2e2" font-family="monospace" font-size="11.5">A53 startup zeroes .bss right</text>
-        <text x="185" y="304" text-anchor="middle" fill="#fee2e2" font-family="monospace" font-size="11.5">over running R5F instructions!</text>
+        <rect x="61" y="236" width="248" height="90" rx="8" fill="#E5B4B4" stroke="#ef4444" stroke-width="2.8"/>
+        <text x="185" y="264" text-anchor="middle" fill="#991B1B" font-family="sans-serif" font-size="14.5" font-weight="800">COLLISION! R5F @ 0x0010_0000</text>
+        <text x="185" y="286" text-anchor="middle" fill="#991B1B" font-family="monospace" font-size="11.5">A53 startup zeroes .bss right</text>
+        <text x="185" y="304" text-anchor="middle" fill="#991B1B" font-family="monospace" font-size="11.5">over running R5F instructions!</text>
 
         <!-- Left footer -->
-        <rect x="25" y="390" width="320" height="64" rx="10" fill="#1f1215" stroke="#ef4444" stroke-width="1.5"/>
-        <text x="185" y="414" text-anchor="middle" fill="#fca5a5" font-family="sans-serif" font-size="12.5" font-weight="700">Result: R5F jumps into zeros &amp; corrupts</text>
-        <text x="185" y="435" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12.5">A53 lwIP buffers → Ethernet dead (no ping)</text>
+        <rect x="25" y="390" width="320" height="64" rx="10" fill="#FEF2F2" stroke="#ef4444" stroke-width="1.5"/>
+        <text x="185" y="414" text-anchor="middle" fill="#B91C1C" font-family="sans-serif" font-size="12.5" font-weight="700">Result: R5F jumps into zeros &amp; corrupts</text>
+        <text x="185" y="435" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12.5">A53 lwIP buffers → Ethernet dead (no ping)</text>
 
         <!-- Center FIX Arrow -->
-        <line x1="354" y1="210" x2="404" y2="210" stroke="#34d399" stroke-width="4" stroke-linecap="round"/>
-        <polygon points="406,210 392,201 392,219" fill="#34d399"/>
-        <text x="380" y="194" text-anchor="middle" fill="#34d399" font-family="sans-serif" font-size="12.5" font-weight="800">FIX</text>
+        <line x1="354" y1="210" x2="404" y2="210" stroke="#157F5B" stroke-width="4" stroke-linecap="round"/>
+        <polygon points="406,210 392,201 392,219" fill="#157F5B"/>
+        <text x="380" y="194" text-anchor="middle" fill="#157F5B" font-family="sans-serif" font-size="12.5" font-weight="800">FIX</text>
 
         <!-- RIGHT RAM CONTAINER -->
-        <rect x="415" y="46" width="320" height="330" rx="12" fill="#111827" stroke="#334155" stroke-width="2"/>
-        <text x="575" y="68" text-anchor="middle" fill="#94a3b8" font-family="monospace" font-size="12">1 GB LPDDR4 (Disjoint Regions)</text>
+        <rect x="415" y="46" width="320" height="330" rx="12" fill="#FFFFFF" stroke="#C9C4B8" stroke-width="2"/>
+        <text x="575" y="68" text-anchor="middle" fill="#5C6778" font-family="monospace" font-size="12">1 GB LPDDR4 (Disjoint Regions)</text>
 
         <!-- R5F Dedicated Partition -->
-        <rect x="433" y="84" width="284" height="118" rx="8" fill="#2e1065" stroke="#a78bfa" stroke-width="2.2"/>
-        <text x="575" y="114" text-anchor="middle" fill="#ddd6fe" font-family="sans-serif" font-size="14" font-weight="700">Cortex-R5F: r5f_realtime.elf</text>
-        <text x="575" y="138" text-anchor="middle" fill="#c4b5fd" font-family="monospace" font-size="12">ORIGIN = 0x3000_0000</text>
-        <text x="575" y="158" text-anchor="middle" fill="#c4b5fd" font-family="monospace" font-size="12">LENGTH = 255 MB</text>
-        <text x="575" y="182" text-anchor="middle" fill="#e9d5ff" font-family="sans-serif" font-size="12">1 kHz Deterministic CVG Supervisor</text>
+        <rect x="433" y="84" width="284" height="118" rx="8" fill="#F5F3FF" stroke="#7A4B94" stroke-width="2.2"/>
+        <text x="575" y="114" text-anchor="middle" fill="#5B3470" font-family="sans-serif" font-size="14" font-weight="700">Cortex-R5F: r5f_realtime.elf</text>
+        <text x="575" y="138" text-anchor="middle" fill="#6D3B8E" font-family="monospace" font-size="12">ORIGIN = 0x3000_0000</text>
+        <text x="575" y="158" text-anchor="middle" fill="#6D3B8E" font-family="monospace" font-size="12">LENGTH = 255 MB</text>
+        <text x="575" y="182" text-anchor="middle" fill="#5B3470" font-family="sans-serif" font-size="12">1 kHz Deterministic CVG Supervisor</text>
 
         <!-- Boundary Line -->
-        <line x1="433" y1="218" x2="717" y2="218" stroke="#34d399" stroke-width="2" stroke-dasharray="7,5"/>
-        <rect x="492" y="207" width="166" height="22" rx="6" fill="#090d14"/>
-        <text x="575" y="222" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="11.5" font-weight="700">Boundary 0x3000_0000</text>
+        <line x1="433" y1="218" x2="717" y2="218" stroke="#157F5B" stroke-width="2" stroke-dasharray="7,5"/>
+        <rect x="492" y="207" width="166" height="22" rx="6" fill="#FFFFFF"/>
+        <text x="575" y="222" text-anchor="middle" fill="#157F5B" font-family="monospace" font-size="11.5" font-weight="700">Boundary 0x3000_0000</text>
 
         <!-- A53 Dedicated Partition -->
-        <rect x="433" y="236" width="284" height="126" rx="8" fill="#0f2e3d" stroke="#38bdf8" stroke-width="2.2"/>
-        <text x="575" y="266" text-anchor="middle" fill="#bae6fd" font-family="sans-serif" font-size="14" font-weight="700">Cortex-A53: a53_net_bridge.elf</text>
-        <text x="575" y="290" text-anchor="middle" fill="#7dd3fc" font-family="monospace" font-size="12">ORIGIN = 0x0000_0000</text>
-        <text x="575" y="310" text-anchor="middle" fill="#7dd3fc" font-family="monospace" font-size="12">LENGTH = 768 MB</text>
-        <text x="575" y="334" text-anchor="middle" fill="#e0f2fe" font-family="sans-serif" font-size="12">lwIP220 + AXI-DMA + IRQ Enabled</text>
+        <rect x="433" y="236" width="284" height="126" rx="8" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="2.2"/>
+        <text x="575" y="266" text-anchor="middle" fill="#1E4D8C" font-family="sans-serif" font-size="14" font-weight="700">Cortex-A53: a53_net_bridge.elf</text>
+        <text x="575" y="290" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="12">ORIGIN = 0x0000_0000</text>
+        <text x="575" y="310" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="12">LENGTH = 768 MB</text>
+        <text x="575" y="334" text-anchor="middle" fill="#1E4D8C" font-family="sans-serif" font-size="12">lwIP220 + AXI-DMA + IRQ Enabled</text>
 
         <!-- Right footer -->
-        <rect x="415" y="390" width="320" height="64" rx="10" fill="#0d231d" stroke="#34d399" stroke-width="1.5"/>
-        <text x="575" y="414" text-anchor="middle" fill="#6ee7b7" font-family="sans-serif" font-size="12.5" font-weight="700">Result: Zero overlap, both cores isolated</text>
-        <text x="575" y="435" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12.5">A53 GEM3 IRQ active → UDP :5000 live!</text>
+        <rect x="415" y="390" width="320" height="64" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.5"/>
+        <text x="575" y="414" text-anchor="middle" fill="#157F5B" font-family="sans-serif" font-size="12.5" font-weight="700">Result: Zero overlap, both cores isolated</text>
+        <text x="575" y="435" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12.5">A53 GEM3 IRQ active → UDP :5000 live!</text>
       </svg>
       <div class="cap">Figure 1: ZUBoard 1CG 1 GB LPDDR4 layout before vs. after partitioning in <code>sw/build_vitis.py</code>.</div>
     </div>
@@ -312,39 +312,39 @@ while (1) {
     <!-- Architecture Diagram of Fixed Runtime -->
     <div class="fig">
       <svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Fixed AMP Architecture on ZUBoard 1CG">
-        <rect width="760" height="220" fill="#090d14" rx="10"/>
-        <text x="380" y="24" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="14" font-weight="700">Clean ZU1CG AMP Runtime After Fix</text>
+        <rect width="760" height="220" fill="#FFFFFF" rx="10"/>
+        <text x="380" y="24" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="14" font-weight="700">Clean ZU1CG AMP Runtime After Fix</text>
 
         <!-- A53 box -->
-        <rect x="24" y="44" width="210" height="100" rx="10" fill="#0f2e3d" stroke="#38bdf8" stroke-width="2"/>
-        <text x="129" y="70" text-anchor="middle" fill="#38bdf8" font-family="sans-serif" font-size="14" font-weight="700">Cortex-A53 #0</text>
-        <text x="129" y="91" text-anchor="middle" fill="#bae6fd" font-family="monospace" font-size="11.5">DDR: 0x0000_0000</text>
-        <text x="129" y="110" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12">GEM3 GbE (IRQ) + lwIP</text>
-        <text x="129" y="128" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12">UDP :5000 &lt;-&gt; AXI-DMA</text>
+        <rect x="24" y="44" width="210" height="100" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="2"/>
+        <text x="129" y="70" text-anchor="middle" fill="#1E4D8C" font-family="sans-serif" font-size="14" font-weight="700">Cortex-A53 #0</text>
+        <text x="129" y="91" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="11.5">DDR: 0x0000_0000</text>
+        <text x="129" y="110" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12">GEM3 GbE (IRQ) + lwIP</text>
+        <text x="129" y="128" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12">UDP :5000 &lt;-&gt; AXI-DMA</text>
 
         <!-- PL box -->
-        <rect x="275" y="44" width="210" height="100" rx="10" fill="#13251e" stroke="#34d399" stroke-width="2"/>
-        <text x="380" y="70" text-anchor="middle" fill="#34d399" font-family="sans-serif" font-size="14" font-weight="700">PL Fabric (100 MHz)</text>
-        <text x="380" y="91" text-anchor="middle" fill="#a7f3d0" font-family="monospace" font-size="11.5">AXI-Lite: 0x8001_0000</text>
-        <text x="380" y="110" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12">48-bit Strang-Split Plant</text>
-        <text x="380" y="128" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12">PLL / AGC / CLQ / FTR</text>
+        <rect x="275" y="44" width="210" height="100" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="2"/>
+        <text x="380" y="70" text-anchor="middle" fill="#157F5B" font-family="sans-serif" font-size="14" font-weight="700">PL Fabric (100 MHz)</text>
+        <text x="380" y="91" text-anchor="middle" fill="#0F5132" font-family="monospace" font-size="11.5">AXI-Lite: 0x8001_0000</text>
+        <text x="380" y="110" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12">48-bit Strang-Split Plant</text>
+        <text x="380" y="128" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12">PLL / AGC / CLQ / FTR</text>
 
         <!-- R5F box -->
-        <rect x="526" y="44" width="210" height="100" rx="10" fill="#2e1065" stroke="#a78bfa" stroke-width="2"/>
-        <text x="631" y="70" text-anchor="middle" fill="#ddd6fe" font-family="sans-serif" font-size="14" font-weight="700">Cortex-R5F #0</text>
-        <text x="631" y="91" text-anchor="middle" fill="#c4b5fd" font-family="monospace" font-size="11.5">DDR: 0x3000_0000</text>
-        <text x="631" y="110" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12">1 kHz Supervisor FSM</text>
-        <text x="631" y="128" text-anchor="middle" fill="#e2e8f0" font-family="sans-serif" font-size="12">SWEEP → LOCK → FTR</text>
+        <rect x="526" y="44" width="210" height="100" rx="10" fill="#F5F3FF" stroke="#7A4B94" stroke-width="2"/>
+        <text x="631" y="70" text-anchor="middle" fill="#5B3470" font-family="sans-serif" font-size="14" font-weight="700">Cortex-R5F #0</text>
+        <text x="631" y="91" text-anchor="middle" fill="#6D3B8E" font-family="monospace" font-size="11.5">DDR: 0x3000_0000</text>
+        <text x="631" y="110" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12">1 kHz Supervisor FSM</text>
+        <text x="631" y="128" text-anchor="middle" fill="#161B22" font-family="sans-serif" font-size="12">SWEEP → LOCK → FTR</text>
 
         <!-- Arrows -->
-        <line x1="234" y1="94" x2="273" y2="94" stroke="#38bdf8" stroke-width="2.5"/>
-        <polygon points="275,94 265,88 265,100" fill="#38bdf8"/>
-        <line x1="526" y1="94" x2="487" y2="94" stroke="#a78bfa" stroke-width="2.5"/>
-        <polygon points="485,94 495,88 495,100" fill="#a78bfa"/>
+        <line x1="234" y1="94" x2="273" y2="94" stroke="#1E4D8C" stroke-width="2.5"/>
+        <polygon points="275,94 265,88 265,100" fill="#1E4D8C"/>
+        <line x1="526" y1="94" x2="487" y2="94" stroke="#7A4B94" stroke-width="2.5"/>
+        <polygon points="485,94 495,88 495,100" fill="#7A4B94"/>
 
         <!-- Bottom note -->
-        <rect x="24" y="162" width="712" height="40" rx="8" fill="#111827" stroke="#26334a"/>
-        <text x="380" y="187" text-anchor="middle" fill="#93a4be" font-family="monospace" font-size="12">Rule of thumb for ZynqMP AMP: ALWAYS partition lscript.ld before booting A53 + R5F together!</text>
+        <rect x="24" y="162" width="712" height="40" rx="8" fill="#FFFFFF" stroke="#E2DFD7"/>
+        <text x="380" y="187" text-anchor="middle" fill="#5C6778" font-family="monospace" font-size="12">Rule of thumb for ZynqMP AMP: ALWAYS partition lscript.ld before booting A53 + R5F together!</text>
       </svg>
       <div class="cap">Figure 2: Isolated dual-core AMP runtime—both cores share the PL AXI-Lite slot without colliding in LPDDR4.</div>
     </div>

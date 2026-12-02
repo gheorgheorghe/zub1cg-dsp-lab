@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,18 +7,18 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
-    --teal: #2dd4bf;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
+    --teal: #0F766E;
   }
   * { box-sizing: border-box; }
   body {
@@ -32,18 +32,18 @@
 
   header {
     padding: 22px 20px;
-    background: linear-gradient(135deg, #0d2438 0%, #171738 52%, #0e2a23 100%);
-    border: 1px solid #2b4a6c; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #EFF6FF 52%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
-  h1 { margin: 0 0 9px; font-size: clamp(22px, 5.2vw, 33px); line-height: 1.15; color: #fff; }
-  header p { margin: 0; color: #c7d5e8; font-size: 14.8px; }
+  h1 { margin: 0 0 9px; font-size: clamp(22px, 5.2vw, 33px); line-height: 1.15; color: #161B22; }
+  header p { margin: 0; color: #364152; font-size: 14.8px; }
 
   .toc {
     display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px;
   }
   .toc a {
-    text-decoration: none; color: #dbeafe; background: rgba(56,189,248,0.12);
+    text-decoration: none; color: #1E4D8C; background: rgba(56,189,248,0.12);
     border: 1px solid rgba(56,189,248,0.32); padding: 5px 10px; border-radius: 999px;
     font-size: 12.2px; font-weight: 700;
   }
@@ -54,11 +54,11 @@
     border-radius: 16px; padding: 18px 16px; margin-bottom: 16px;
   }
   h2 {
-    margin: 0 0 11px; font-size: 19.5px; color: #fff;
+    margin: 0 0 11px; font-size: 19.5px; color: #161B22;
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   }
-  h3 { margin: 14px 0 6px; font-size: 16px; color: #f1f5f9; }
-  p { margin: 7px 0; color: #d5e0f0; }
+  h3 { margin: 14px 0 6px; font-size: 16px; color: #161B22; }
+  p { margin: 7px 0; color: #161B22; }
 
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
@@ -71,7 +71,7 @@
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
 
   code {
-    background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px;
+    background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px;
     border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.87em;
   }
 
@@ -91,19 +91,19 @@
   .callout {
     background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.30);
     border-left: 4px solid var(--blue); border-radius: 11px; padding: 11px 14px; margin: 10px 0;
-    font-size: 14px; color: #dbeafe;
+    font-size: 14px; color: #1E4D8C;
   }
-  .callout.red { background: rgba(248,113,113,0.08); border-color: rgba(248,113,113,0.32); border-left-color: var(--red); color: #fee2e2; }
-  .callout.amber { background: rgba(251,191,36,0.08); border-color: rgba(251,191,36,0.32); border-left-color: var(--amber); color: #fef3c7; }
-  .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #d1fae5; }
+  .callout.red { background: rgba(248,113,113,0.08); border-color: rgba(248,113,113,0.32); border-left-color: var(--red); color: #991B1B; }
+  .callout.amber { background: rgba(251,191,36,0.08); border-color: rgba(251,191,36,0.32); border-left-color: var(--amber); color: #92400E; }
+  .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #0F5132; }
 
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--amber);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--amber);
     border-radius: 10px; padding: 10px 13px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #fde68a; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #92400E; overflow-x: auto;
   }
-  .eq.blue { border-left-color: var(--blue); color: #bae6fd; }
-  .eq.green { border-left-color: var(--green); color: #a7f3d0; }
+  .eq.blue { border-left-color: var(--blue); color: #1E4D8C; }
+  .eq.green { border-left-color: var(--green); color: #0F5132; }
 
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin: 10px 0; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; margin: 10px 0; }
@@ -112,8 +112,8 @@
   .card-sub {
     background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
   }
-  .card-sub h3 { margin-top: 0; font-size: 15.2px; color: #fff; }
-  .card-sub p, .card-sub li { font-size: 13.7px; color: #cbd8ec; }
+  .card-sub h3 { margin-top: 0; font-size: 15.2px; color: #161B22; }
+  .card-sub p, .card-sub li { font-size: 13.7px; color: #364152; }
   .card-sub ul { margin: 6px 0 0; padding-left: 18px; }
   .card-sub li { margin-bottom: 4px; }
 
@@ -128,17 +128,17 @@
   .fix {
     margin-top: 7px; padding: 7px 10px; border-radius: 8px;
     background: rgba(52,211,153,0.09); border: 1px solid rgba(52,211,153,0.28);
-    font-size: 13.4px; color: #d1fae5;
+    font-size: 13.4px; color: #0F5132;
   }
 
-  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
   .fig svg { width: 100%; height: auto; display: block; border-radius: 8px; }
   .cap { font-size: 12.3px; color: var(--muted); margin-top: 8px; text-align: center; }
 
   .tbl-wrap { overflow-x: auto; margin: 8px 0; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-  th { color: #93a4be; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #0e1420; }
+  th { color: #5C6778; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: #FFFFFF; }
   tr:last-child td { border-bottom: none; }
   .num { font-family: "SFMono-Regular", Menlo, Consolas, monospace; white-space: nowrap; }
   .ok { color: var(--green); font-weight: 700; }
@@ -150,10 +150,10 @@
   @media (max-width: 780px) { .ctrl-grid { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 480px) { .ctrl-grid { grid-template-columns: 1fr; } }
   .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 11px; padding: 9px 11px; }
-  .ctrl label { display: flex; justify-content: space-between; font-size: 12.2px; font-weight: 700; color: #cbd8ec; margin-bottom: 5px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 12.2px; font-weight: 700; color: #364152; margin-bottom: 5px; }
   .ctrl input[type="range"] { width: 100%; accent-color: var(--blue); }
   .ctrl select {
-    width: 100%; background: #0b0f17; color: var(--text); border: 1px solid var(--border);
+    width: 100%; background: #FAF9F6; color: var(--text); border: 1px solid var(--border);
     border-radius: 8px; padding: 5px 7px; font-size: 12.8px;
   }
   .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; }
@@ -162,7 +162,7 @@
     padding: 6px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer;
   }
   button.pbtn:hover { border-color: var(--blue); }
-  button.pbtn.active { background: rgba(52,211,153,0.16); border-color: var(--green); color: #a7f3d0; }
+  button.pbtn.active { background: rgba(52,211,153,0.16); border-color: var(--green); color: #0F5132; }
 
   .readouts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 10px; }
   @media (max-width: 760px) { .readouts { grid-template-columns: repeat(3, 1fr); } }
@@ -178,7 +178,7 @@
   .milestone.m2 { border-left-color: var(--amber); }
   .milestone.m3 { border-left-color: var(--green); }
   .ms-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
-  .ms-title { font-size: 16px; font-weight: 800; color: #fff; }
+  .ms-title { font-size: 16px; font-weight: 800; color: #161B22; }
   .ms-meta { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--green); font-weight: 700; }
 
   .footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 22px; }
@@ -243,105 +243,105 @@
     <div class="fig fig-diagram" data-title="End-to-End Physical MEMS Gyro / IMU Control Node Architecture (Anchored to ZU1CG Stage 1 v4)">
       <svg viewBox="0 0 1000 445" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <marker id="mB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
-          <marker id="mG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
-          <marker id="mA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
-          <marker id="mR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#f87171"/></marker>
-          <marker id="mP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c084fc"/></marker>
+          <marker id="mB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#1E4D8C"/></marker>
+          <marker id="mG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#157F5B"/></marker>
+          <marker id="mA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#B45309"/></marker>
+          <marker id="mR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#C84B28"/></marker>
+          <marker id="mP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7A4B94"/></marker>
         </defs>
-        <rect width="1000" height="445" fill="#090d14" rx="12"/>
-        <text x="18" y="26" fill="#38bdf8" font-size="13.5" font-weight="700">PHYSICAL MEMS GYRO / IMU CONTROL NODE — REPLACING mems_plant_2dof.sv WITH REAL TRANSDUCER, VACUUM &amp; ANALOG STACK</text>
+        <rect width="1000" height="445" fill="#FFFFFF" rx="12"/>
+        <text x="18" y="26" fill="#1E4D8C" font-size="13.5" font-weight="700">PHYSICAL MEMS GYRO / IMU CONTROL NODE — REPLACING mems_plant_2dof.sv WITH REAL TRANSDUCER, VACUUM &amp; ANALOG STACK</text>
 
         <!-- Vacuum Cavity + Resonator -->
-        <rect x="16" y="44" width="210" height="248" rx="11" fill="#181529" stroke="#c084fc" stroke-width="2" stroke-dasharray="6,3"/>
-        <text x="121" y="65" fill="#e9d5ff" font-size="12.5" font-weight="700" text-anchor="middle">HERMETIC VACUUM PKG</text>
-        <text x="121" y="81" fill="#93a4be" font-size="10.8" text-anchor="middle">WLVP or 24-32p LCC + SAES NEG</text>
-        <text x="121" y="96" fill="#a7f3d0" font-size="10.5" text-anchor="middle">P &lt; 0.1–1 mTorr (&lt;10 µTorr Nav)</text>
+        <rect x="16" y="44" width="210" height="248" rx="11" fill="#EFF6FF" stroke="#7A4B94" stroke-width="2" stroke-dasharray="6,3"/>
+        <text x="121" y="65" fill="#5B3470" font-size="12.5" font-weight="700" text-anchor="middle">HERMETIC VACUUM PKG</text>
+        <text x="121" y="81" fill="#5C6778" font-size="10.8" text-anchor="middle">WLVP or 24-32p LCC + SAES NEG</text>
+        <text x="121" y="96" fill="#0F5132" font-size="10.5" text-anchor="middle">P &lt; 0.1–1 mTorr (&lt;10 µTorr Nav)</text>
 
-        <circle cx="121" cy="160" r="46" fill="#0e1f33" stroke="#38bdf8" stroke-width="2.4"/>
-        <circle cx="121" cy="160" r="32" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="4,2"/>
-        <circle cx="121" cy="160" r="10" fill="#1e293b" stroke="#94a3b8"/>
+        <circle cx="121" cy="160" r="46" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="2.4"/>
+        <circle cx="121" cy="160" r="32" fill="none" stroke="#1E4D8C" stroke-width="1.2" stroke-dasharray="4,2"/>
+        <circle cx="121" cy="160" r="10" fill="#E8E5DD" stroke="#5C6778"/>
         <text x="121" y="156" fill="#fff" font-size="11" font-weight="700" text-anchor="middle">n=2 DRG</text>
-        <text x="121" y="170" fill="#7dd3fc" font-size="9.5" text-anchor="middle">11 kHz · Q≥100k</text>
-        <text x="121" y="226" fill="#fde68a" font-size="10.5" font-weight="700" text-anchor="middle">Sym 75% Sense / 25% Forcer</text>
-        <text x="121" y="242" fill="#cbd5e1" font-size="10" text-anchor="middle">On-Die Combined + GND Guards</text>
-        <text x="121" y="258" fill="#fca5a5" font-size="10" text-anchor="middle">BT1/BT2/BX1/BX2 + V_bias Mass</text>
-        <text x="121" y="275" fill="#93a4be" font-size="9.8" text-anchor="middle">Compliant Die-Attach + Pt1000</text>
+        <text x="121" y="170" fill="#1E4D8C" font-size="9.5" text-anchor="middle">11 kHz · Q≥100k</text>
+        <text x="121" y="226" fill="#92400E" font-size="10.5" font-weight="700" text-anchor="middle">Sym 75% Sense / 25% Forcer</text>
+        <text x="121" y="242" fill="#364152" font-size="10" text-anchor="middle">On-Die Combined + GND Guards</text>
+        <text x="121" y="258" fill="#B91C1C" font-size="10" text-anchor="middle">BT1/BT2/BX1/BX2 + V_bias Mass</text>
+        <text x="121" y="275" fill="#5C6778" font-size="9.8" text-anchor="middle">Compliant Die-Attach + Pt1000</text>
 
         <!-- Pickoff AFE + ADC -->
-        <rect x="260" y="44" width="205" height="114" rx="10" fill="#10253a" stroke="#38bdf8" stroke-width="1.8"/>
-        <text x="362" y="65" fill="#7dd3fc" font-size="12" font-weight="700" text-anchor="middle">PICKOFF AFE (X &amp; Y DIFF)</text>
+        <rect x="260" y="44" width="205" height="114" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="1.8"/>
+        <text x="362" y="65" fill="#1E4D8C" font-size="12" font-weight="700" text-anchor="middle">PICKOFF AFE (X &amp; Y DIFF)</text>
         <text x="362" y="84" fill="#fff" font-size="11" text-anchor="middle">LTC6268 C2V / TIA + HF-Carrier</text>
-        <text x="362" y="101" fill="#cbd5e1" font-size="10.5" text-anchor="middle">4.3 nV/√Hz · 5.5 fA/√Hz · C_f=1 pF</text>
-        <text x="362" y="118" fill="#a7f3d0" font-size="10.5" text-anchor="middle">AA Filter fc≥500 kHz (C0G/25ppm)</text>
-        <text x="362" y="135" fill="#fde68a" font-size="10.5" text-anchor="middle">2× 24-bit AD4030-24 / ADS127L11</text>
-        <text x="362" y="150" fill="#93a4be" font-size="9.8" text-anchor="middle">-169 dBFS/Hz · 0.2–1.0 MSPS</text>
+        <text x="362" y="101" fill="#364152" font-size="10.5" text-anchor="middle">4.3 nV/√Hz · 5.5 fA/√Hz · C_f=1 pF</text>
+        <text x="362" y="118" fill="#0F5132" font-size="10.5" text-anchor="middle">AA Filter fc≥500 kHz (C0G/25ppm)</text>
+        <text x="362" y="135" fill="#92400E" font-size="10.5" text-anchor="middle">2× 24-bit AD4030-24 / ADS127L11</text>
+        <text x="362" y="150" fill="#5C6778" font-size="9.8" text-anchor="middle">-169 dBFS/Hz · 0.2–1.0 MSPS</text>
 
         <!-- Drive/FTR + HV Tuning DACs -->
-        <rect x="260" y="176" width="205" height="116" rx="10" fill="#291d12" stroke="#fbbf24" stroke-width="1.8"/>
-        <text x="362" y="197" fill="#fde68a" font-size="12" font-weight="700" text-anchor="middle">ACTUATION &amp; HV TUNING</text>
+        <rect x="260" y="176" width="205" height="116" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.8"/>
+        <text x="362" y="197" fill="#92400E" font-size="12" font-weight="700" text-anchor="middle">ACTUATION &amp; HV TUNING</text>
         <text x="362" y="216" fill="#fff" font-size="11" text-anchor="middle">AC Drive/FTR: AD5791 + 20dB Atten</text>
-        <text x="362" y="233" fill="#cbd5e1" font-size="10.5" text-anchor="middle">6.4 mVss · 0.92 Vpk Spin-Up</text>
-        <text x="362" y="250" fill="#fca5a5" font-size="10.5" text-anchor="middle">DC Trim: LTC2688 (±15/20V) + C_shunt</text>
-        <text x="362" y="267" fill="#fde68a" font-size="10.5" text-anchor="middle">HV Bias: 15–40V (2µm) / 100V (5µm)</text>
-        <text x="362" y="283" fill="#93a4be" font-size="9.8" text-anchor="middle">±V_bias Reversal + Local NP0 Bypass</text>
+        <text x="362" y="233" fill="#364152" font-size="10.5" text-anchor="middle">6.4 mVss · 0.92 Vpk Spin-Up</text>
+        <text x="362" y="250" fill="#B91C1C" font-size="10.5" text-anchor="middle">DC Trim: LTC2688 (±15/20V) + C_shunt</text>
+        <text x="362" y="267" fill="#92400E" font-size="10.5" text-anchor="middle">HV Bias: 15–40V (2µm) / 100V (5µm)</text>
+        <text x="362" y="283" fill="#5C6778" font-size="9.8" text-anchor="middle">±V_bias Reversal + Local NP0 Bypass</text>
 
         <!-- XCZU1CG Digital Control Core -->
-        <rect x="502" y="44" width="268" height="248" rx="11" fill="#0f2520" stroke="#34d399" stroke-width="2"/>
-        <text x="636" y="66" fill="#34d399" font-size="13" font-weight="700" text-anchor="middle">AMD XCZU1CG (100 MHz PL)</text>
-        <text x="636" y="82" fill="#93a4be" font-size="10.5" text-anchor="middle">Custom 1.8V-HP Carrier (or ZUBoard+Shift)</text>
+        <rect x="502" y="44" width="268" height="248" rx="11" fill="#ECFDF5" stroke="#157F5B" stroke-width="2"/>
+        <text x="636" y="66" fill="#157F5B" font-size="13" font-weight="700" text-anchor="middle">AMD XCZU1CG (100 MHz PL)</text>
+        <text x="636" y="82" fill="#5C6778" font-size="10.5" text-anchor="middle">Custom 1.8V-HP Carrier (or ZUBoard+Shift)</text>
 
-        <rect x="516" y="94" width="240" height="82" rx="8" fill="#152c26" stroke="#34d399"/>
+        <rect x="516" y="94" width="240" height="82" rx="8" fill="#ECFDF5" stroke="#157F5B"/>
         <text x="636" y="113" fill="#fff" font-size="11.8" font-weight="700" text-anchor="middle">PL: 3× mems_ctrl_top.sv (~65% DSP)</text>
-        <text x="636" y="130" fill="#a7f3d0" font-size="10.5" text-anchor="middle">40b NCO (0.91 µHz) · 3-Stg I/Q Lock-In</text>
-        <text x="636" y="146" fill="#cbd5e1" font-size="10.5" text-anchor="middle">4× 32b PI · 0xB0/B4 Tempco · CTRL[9] MR</text>
-        <text x="636" y="162" fill="#fde68a" font-size="10.3" text-anchor="middle">Multi-Lane SPI/LVDS ADC &amp; DAC Masters</text>
+        <text x="636" y="130" fill="#0F5132" font-size="10.5" text-anchor="middle">40b NCO (0.91 µHz) · 3-Stg I/Q Lock-In</text>
+        <text x="636" y="146" fill="#364152" font-size="10.5" text-anchor="middle">4× 32b PI · 0xB0/B4 Tempco · CTRL[9] MR</text>
+        <text x="636" y="162" fill="#92400E" font-size="10.3" text-anchor="middle">Multi-Lane SPI/LVDS ADC &amp; DAC Masters</text>
 
-        <rect x="516" y="186" width="240" height="44" rx="8" fill="#1b1c33" stroke="#c084fc"/>
-        <text x="636" y="205" fill="#e9d5ff" font-size="11.5" font-weight="700" text-anchor="middle">Cortex-R5F @ 1 kHz (Hard RT)</text>
-        <text x="636" y="221" fill="#cbd5e1" font-size="10.3" text-anchor="middle">drg_selfcal_gn.c · BT/BX GN · ES-EKF</text>
+        <rect x="516" y="186" width="240" height="44" rx="8" fill="#EFF6FF" stroke="#7A4B94"/>
+        <text x="636" y="205" fill="#5B3470" font-size="11.5" font-weight="700" text-anchor="middle">Cortex-R5F @ 1 kHz (Hard RT)</text>
+        <text x="636" y="221" fill="#364152" font-size="10.3" text-anchor="middle">drg_selfcal_gn.c · BT/BX GN · ES-EKF</text>
 
-        <rect x="516" y="238" width="240" height="42" rx="8" fill="#142236" stroke="#38bdf8"/>
-        <text x="636" y="256" fill="#bae6fd" font-size="11.5" font-weight="700" text-anchor="middle">Cortex-A53 + AXI-DMA / GbE / RS-422</text>
-        <text x="636" y="272" fill="#93a4be" font-size="10.2" text-anchor="middle">Host Cal Telemetry · Field Nav Bus</text>
+        <rect x="516" y="238" width="240" height="42" rx="8" fill="#EFF6FF" stroke="#1E4D8C"/>
+        <text x="636" y="256" fill="#1E4D8C" font-size="11.5" font-weight="700" text-anchor="middle">Cortex-A53 + AXI-DMA / GbE / RS-422</text>
+        <text x="636" y="272" fill="#5C6778" font-size="10.2" text-anchor="middle">Host Cal Telemetry · Field Nav Bus</text>
 
         <!-- Precision Support Rail (Right) -->
-        <rect x="798" y="44" width="186" height="248" rx="11" fill="#171f2e" stroke="#64748b" stroke-width="1.6"/>
-        <text x="891" y="65" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">SUPPORT SUBSYSTEMS</text>
-        <rect x="810" y="78" width="162" height="54" rx="7" fill="#111927" stroke="#38bdf8"/>
-        <text x="891" y="96" fill="#7dd3fc" font-size="11" font-weight="700" text-anchor="middle">Precision Clock</text>
-        <text x="891" y="112" fill="#cbd5e1" font-size="10" text-anchor="middle">SiT5356 Super-TCXO</text>
-        <text x="891" y="125" fill="#a7f3d0" font-size="9.8" text-anchor="middle">±0.1 ppm (0.0033 °C eq)</text>
+        <rect x="798" y="44" width="186" height="248" rx="11" fill="#EFF6FF" stroke="#5C6778" stroke-width="1.6"/>
+        <text x="891" y="65" fill="#161B22" font-size="12" font-weight="700" text-anchor="middle">SUPPORT SUBSYSTEMS</text>
+        <rect x="810" y="78" width="162" height="54" rx="7" fill="#FFFFFF" stroke="#1E4D8C"/>
+        <text x="891" y="96" fill="#1E4D8C" font-size="11" font-weight="700" text-anchor="middle">Precision Clock</text>
+        <text x="891" y="112" fill="#364152" font-size="10" text-anchor="middle">SiT5356 Super-TCXO</text>
+        <text x="891" y="125" fill="#0F5132" font-size="9.8" text-anchor="middle">±0.1 ppm (0.0033 °C eq)</text>
 
-        <rect x="810" y="140" width="162" height="56" rx="7" fill="#111927" stroke="#fbbf24"/>
-        <text x="891" y="158" fill="#fde68a" font-size="11" font-weight="700" text-anchor="middle">Precision V_ref &amp; LDOs</text>
-        <text x="891" y="174" fill="#cbd5e1" font-size="10" text-anchor="middle">LTC6655 / ADR1001 Zener</text>
-        <text x="891" y="188" fill="#93a4be" font-size="9.8" text-anchor="middle">Ultra-low 1/f · Split AGND</text>
+        <rect x="810" y="140" width="162" height="56" rx="7" fill="#FFFFFF" stroke="#B45309"/>
+        <text x="891" y="158" fill="#92400E" font-size="11" font-weight="700" text-anchor="middle">Precision V_ref &amp; LDOs</text>
+        <text x="891" y="174" fill="#364152" font-size="10" text-anchor="middle">LTC6655 / ADR1001 Zener</text>
+        <text x="891" y="188" fill="#5C6778" font-size="9.8" text-anchor="middle">Ultra-low 1/f · Split AGND</text>
 
-        <rect x="810" y="204" width="162" height="76" rx="7" fill="#111927" stroke="#34d399"/>
-        <text x="891" y="222" fill="#6ee7b7" font-size="11" font-weight="700" text-anchor="middle">3-Axis Accel + Thermal</text>
-        <text x="891" y="238" fill="#cbd5e1" font-size="10" text-anchor="middle">Tactical MEMS Accel Triad</text>
-        <text x="891" y="253" fill="#cbd5e1" font-size="10" text-anchor="middle">Pt1000 RTDs + Micro-Heater</text>
-        <text x="891" y="268" fill="#93a4be" font-size="9.8" text-anchor="middle">SPI Sync Timestamps</text>
+        <rect x="810" y="204" width="162" height="76" rx="7" fill="#FFFFFF" stroke="#157F5B"/>
+        <text x="891" y="222" fill="#157F5B" font-size="11" font-weight="700" text-anchor="middle">3-Axis Accel + Thermal</text>
+        <text x="891" y="238" fill="#364152" font-size="10" text-anchor="middle">Tactical MEMS Accel Triad</text>
+        <text x="891" y="253" fill="#364152" font-size="10" text-anchor="middle">Pt1000 RTDs + Micro-Heater</text>
+        <text x="891" y="268" fill="#5C6778" font-size="9.8" text-anchor="middle">SPI Sync Timestamps</text>
 
         <!-- Mechanical / Isolation / EMI Chassis Bar (Bottom) -->
-        <rect x="16" y="316" width="968" height="112" rx="11" fill="#121824" stroke="#f87171" stroke-width="1.6"/>
-        <text x="32" y="339" fill="#fca5a5" font-size="12.5" font-weight="700">MECHANICAL, VIBRATION, EMI &amp; ENVIRONMENTAL BARRIER (THE HIDDEN BIAS KILLERS)</text>
-        <text x="32" y="362" fill="#dbeafe" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">Vibration Isolation (g / g² VRE):</tspan> Elastomeric / wire-rope mounts tuned f_iso ≈ 150–400 Hz (&gt;25× below 11 kHz f₀); rigid CNC Al/Ti sensor block (&gt;2.5 kHz).</text>
-        <text x="32" y="383" fill="#dbeafe" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">3-Axis Acoustic De-Confliction:</tspan> Deliberately stagger X, Y, Z gyro f₀ by &gt;500 Hz (e.g. 10.4 / 11.0 / 11.6 kHz) so axis-to-axis beat tones never enter FTR passband.</text>
-        <text x="32" y="404" fill="#dbeafe" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">EMI &amp; Guard Rings:</tspan> Drawn μ-metal/NiAg shield cans over C2V nodes; driven guard rings around femtoamp pickoff pins; star-grounded analog/digital split.</text>
+        <rect x="16" y="316" width="968" height="112" rx="11" fill="#EFF6FF" stroke="#C84B28" stroke-width="1.6"/>
+        <text x="32" y="339" fill="#B91C1C" font-size="12.5" font-weight="700">MECHANICAL, VIBRATION, EMI &amp; ENVIRONMENTAL BARRIER (THE HIDDEN BIAS KILLERS)</text>
+        <text x="32" y="362" fill="#1E4D8C" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">Vibration Isolation (g / g² VRE):</tspan> Elastomeric / wire-rope mounts tuned f_iso ≈ 150–400 Hz (&gt;25× below 11 kHz f₀); rigid CNC Al/Ti sensor block (&gt;2.5 kHz).</text>
+        <text x="32" y="383" fill="#1E4D8C" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">3-Axis Acoustic De-Confliction:</tspan> Deliberately stagger X, Y, Z gyro f₀ by &gt;500 Hz (e.g. 10.4 / 11.0 / 11.6 kHz) so axis-to-axis beat tones never enter FTR passband.</text>
+        <text x="32" y="404" fill="#1E4D8C" font-size="11.5">&bull; <tspan font-weight="700" fill="#fff">EMI &amp; Guard Rings:</tspan> Drawn μ-metal/NiAg shield cans over C2V nodes; driven guard rings around femtoamp pickoff pins; star-grounded analog/digital split.</text>
 
         <!-- Arrows -->
-        <line x1="226" y1="102" x2="257" y2="102" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#mB)"/>
-        <text x="241" y="94" fill="#7dd3fc" font-size="9.5" text-anchor="middle">i_s</text>
-        <line x1="257" y1="228" x2="229" y2="228" stroke="#fbbf24" stroke-width="2.2" marker-end="url(#mA)"/>
-        <text x="242" y="220" fill="#fde68a" font-size="9.5" text-anchor="middle">u,V_t</text>
-        <line x1="465" y1="108" x2="499" y2="108" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#mB)"/>
-        <text x="482" y="98" fill="#7dd3fc" font-size="9.2" text-anchor="middle">Q2.22</text>
-        <line x1="499" y1="228" x2="468" y2="228" stroke="#fbbf24" stroke-width="2.2" marker-end="url(#mA)"/>
-        <text x="482" y="218" fill="#fde68a" font-size="9.2" text-anchor="middle">Q10.22</text>
-        <line x1="798" y1="120" x2="773" y2="120" stroke="#34d399" stroke-width="1.8" marker-end="url(#mG)"/>
-        <line x1="798" y1="210" x2="773" y2="210" stroke="#c084fc" stroke-width="1.8" marker-end="url(#mP)"/>
+        <line x1="226" y1="102" x2="257" y2="102" stroke="#1E4D8C" stroke-width="2.2" marker-end="url(#mB)"/>
+        <text x="241" y="94" fill="#1E4D8C" font-size="9.5" text-anchor="middle">i_s</text>
+        <line x1="257" y1="228" x2="229" y2="228" stroke="#B45309" stroke-width="2.2" marker-end="url(#mA)"/>
+        <text x="242" y="220" fill="#92400E" font-size="9.5" text-anchor="middle">u,V_t</text>
+        <line x1="465" y1="108" x2="499" y2="108" stroke="#1E4D8C" stroke-width="2.2" marker-end="url(#mB)"/>
+        <text x="482" y="98" fill="#1E4D8C" font-size="9.2" text-anchor="middle">Q2.22</text>
+        <line x1="499" y1="228" x2="468" y2="228" stroke="#B45309" stroke-width="2.2" marker-end="url(#mA)"/>
+        <text x="482" y="218" fill="#92400E" font-size="9.2" text-anchor="middle">Q10.22</text>
+        <line x1="798" y1="120" x2="773" y2="120" stroke="#157F5B" stroke-width="1.8" marker-end="url(#mG)"/>
+        <line x1="798" y1="210" x2="773" y2="210" stroke="#7A4B94" stroke-width="1.8" marker-end="url(#mP)"/>
       </svg>
       <div class="cap">Full physical control-node architecture showing exact signal handoffs into our verified <code>XCZU1CG</code> Stage 1 v4 PL &amp; R5F stack.</div>
     </div>
@@ -988,23 +988,23 @@ function updateExplorer() {
 
   // Plot 1: ARW Noise Decomposition Bar Chart
   const darkLayout = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0d1320',
-    font: { color: '#cbd5e1', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 11 },
     margin: { l: 50, r: 14, t: 34, b: 40 },
   };
   Plotly.react('pltNoise', [{
     x: ['Brownian', 'AFE Pickoff', '24b ADC', 'Forcer DAC', 'Total RSS'],
     y: [arwBr, arwAfe, arwAdc, arwDac, arwTot],
     type: 'bar',
-    marker: { color: ['#38bdf8', '#2dd4bf', '#a78bfa', arwDac > arwBr ? '#f87171' : '#fbbf24', '#34d399'] },
+    marker: { color: ['#1E4D8C', '#0F766E', '#7A4B94', arwDac > arwBr ? '#C84B28' : '#B45309', '#157F5B'] },
     text: [arwBr, arwAfe, arwAdc, arwDac, arwTot].map(v => v.toFixed(4)),
     textposition: 'outside',
-    textfont: { size: 10.5, color: '#e2e8f0' }
+    textfont: { size: 10.5, color: '#161B22' }
   }], {
     ...darkLayout,
-    title: { text: 'ARW Noise Budget (°/√hr)', font: { size: 13, color: '#f8fafc' } },
-    yaxis: { title: '°/√hr', gridcolor: '#1e293b', rangemode: 'tozero' },
-    xaxis: { gridcolor: '#1e293b' },
+    title: { text: 'ARW Noise Budget (°/√hr)', font: { size: 13, color: '#161B22' } },
+    yaxis: { title: '°/√hr', gridcolor: '#E8E5DD', rangemode: 'tozero' },
+    xaxis: { gridcolor: '#E8E5DD' },
     showlegend: false
   }, { responsive: true, displayModeBar: false });
 
@@ -1018,21 +1018,21 @@ function updateExplorer() {
     qGasArr.push(qGasFn(pv));
   }
   Plotly.react('pltVac', [
-    { x: pArr, y: qGasArr, name: 'Squeeze-Film Q_gas', line: { color: '#f87171', dash: 'dot', width: 1.8 } },
-    { x: pArr, y: qNetArr, name: 'Net Loaded Q', line: { color: '#38bdf8', width: 2.8 } },
-    { x: [P], y: [Q_net], name: 'Operating Point', mode: 'markers', marker: { color: '#fbbf24', size: 11, line: { color: '#0b0f17', width: 2 } } }
+    { x: pArr, y: qGasArr, name: 'Squeeze-Film Q_gas', line: { color: '#C84B28', dash: 'dot', width: 1.8 } },
+    { x: pArr, y: qNetArr, name: 'Net Loaded Q', line: { color: '#1E4D8C', width: 2.8 } },
+    { x: [P], y: [Q_net], name: 'Operating Point', mode: 'markers', marker: { color: '#B45309', size: 11, line: { color: '#FAF9F6', width: 2 } } }
   ], {
     ...darkLayout,
-    title: { text: 'Resonator Q vs. Vacuum Pressure', font: { size: 13, color: '#f8fafc' } },
-    xaxis: { type: 'log', title: 'Pressure (Torr)', gridcolor: '#1e293b', range: [-6, -1] },
-    yaxis: { type: 'log', title: 'Quality Factor Q', gridcolor: '#1e293b', range: [3, 7] },
+    title: { text: 'Resonator Q vs. Vacuum Pressure', font: { size: 13, color: '#161B22' } },
+    xaxis: { type: 'log', title: 'Pressure (Torr)', gridcolor: '#E8E5DD', range: [-6, -1] },
+    yaxis: { type: 'log', title: 'Quality Factor Q', gridcolor: '#E8E5DD', range: [3, 7] },
     shapes: [{
       type: 'rect', xref: 'x', yref: 'paper', x0: 1e-5, x1: 1e-3, y0: 0, y1: 1,
       fillcolor: 'rgba(52,211,153,0.12)', line: { width: 0 }
     }],
     annotations: [{
       x: -4.0, y: 6.75, xref: 'x', yref: 'y', text: 'SAES NEG Getter Band',
-      showarrow: false, font: { size: 10, color: '#34d399' }
+      showarrow: false, font: { size: 10, color: '#157F5B' }
     }],
     legend: { orientation: 'h', y: -0.26, font: { size: 10 } }
   }, { responsive: true, displayModeBar: false });
@@ -1043,23 +1043,23 @@ function updateExplorer() {
 // ============================================================================
 function renderCostPlots() {
   const dark = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0d1320',
-    font: { color: '#cbd5e1', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 11 },
     margin: { l: 54, r: 16, t: 38, b: 48 }
   };
 
   const paths = ['Path A1<br>(COTS IMU)', 'Path A2<br>(MPW Die)', 'Path B<br>(Custom MEMS)', 'Path C<br>(MEMS+ASIC)'];
   Plotly.newPlot('pltNre', [
-    { name: 'MEMS Fab NRE', x: paths, y: [0, 45, 480, 480], type: 'bar', marker: { color: '#38bdf8' } },
-    { name: 'Vacuum Pkg NRE', x: paths, y: [0, 55, 220, 260], type: 'bar', marker: { color: '#c084fc' } },
-    { name: 'HV ASIC + EDA', x: paths, y: [0, 0, 0, 1850], type: 'bar', marker: { color: '#f87171' } },
-    { name: 'PCB / Mech Spins', x: paths, y: [35, 85, 140, 110], type: 'bar', marker: { color: '#34d399' } },
-    { name: 'Test Lab + Qual', x: paths, y: [165, 335, 610, 900], type: 'bar', marker: { color: '#fbbf24' } }
+    { name: 'MEMS Fab NRE', x: paths, y: [0, 45, 480, 480], type: 'bar', marker: { color: '#1E4D8C' } },
+    { name: 'Vacuum Pkg NRE', x: paths, y: [0, 55, 220, 260], type: 'bar', marker: { color: '#7A4B94' } },
+    { name: 'HV ASIC + EDA', x: paths, y: [0, 0, 0, 1850], type: 'bar', marker: { color: '#C84B28' } },
+    { name: 'PCB / Mech Spins', x: paths, y: [35, 85, 140, 110], type: 'bar', marker: { color: '#157F5B' } },
+    { name: 'Test Lab + Qual', x: paths, y: [165, 335, 610, 900], type: 'bar', marker: { color: '#B45309' } }
   ], {
     ...dark,
     barmode: 'stack',
-    title: { text: 'Direct Hardware NRE & Lab CapEx ($k, Excl. Payroll)', font: { size: 12.8, color: '#f8fafc' } },
-    yaxis: { title: '$k USD', gridcolor: '#1e293b' },
+    title: { text: 'Direct Hardware NRE & Lab CapEx ($k, Excl. Payroll)', font: { size: 12.8, color: '#161B22' } },
+    yaxis: { title: '$k USD', gridcolor: '#E8E5DD' },
     legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
   }, { responsive: true, displayModeBar: false });
 
@@ -1070,21 +1070,21 @@ function renderCostPlots() {
   const cogsC  = [1900, 880,  620,  360,  210,  155,  135,  115];
 
   Plotly.newPlot('pltBom', [
-    { name: 'Path A1 (COTS Tactical)', x: vols, y: cogsA1, mode: 'lines+markers', line: { color: '#94a3b8', dash: 'dot', width: 2 } },
-    { name: 'Path B (MEMS + ZU1CG)', x: vols, y: cogsB, mode: 'lines+markers', line: { color: '#34d399', width: 2.8 } },
-    { name: 'Path C (MEMS + HV ASIC)', x: vols, y: cogsC, mode: 'lines+markers', line: { color: '#c084fc', width: 2.8 } }
+    { name: 'Path A1 (COTS Tactical)', x: vols, y: cogsA1, mode: 'lines+markers', line: { color: '#5C6778', dash: 'dot', width: 2 } },
+    { name: 'Path B (MEMS + ZU1CG)', x: vols, y: cogsB, mode: 'lines+markers', line: { color: '#157F5B', width: 2.8 } },
+    { name: 'Path C (MEMS + HV ASIC)', x: vols, y: cogsC, mode: 'lines+markers', line: { color: '#7A4B94', width: 2.8 } }
   ], {
     ...dark,
-    title: { text: '3-Axis IMU Unit COGS vs. Volume (USD)', font: { size: 12.8, color: '#f8fafc' } },
-    xaxis: { type: 'log', title: 'Annual Volume (3-Axis IMUs)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Unit COGS ($ USD)', gridcolor: '#1e293b' },
+    title: { text: '3-Axis IMU Unit COGS vs. Volume (USD)', font: { size: 12.8, color: '#161B22' } },
+    xaxis: { type: 'log', title: 'Annual Volume (3-Axis IMUs)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Unit COGS ($ USD)', gridcolor: '#E8E5DD' },
     shapes: [{
       type: 'line', x0: 4211, x1: 4211, y0: 0, y1: 2700,
-      line: { color: '#fbbf24', dash: 'dash', width: 1.6 }
+      line: { color: '#B45309', dash: 'dash', width: 1.6 }
     }],
     annotations: [{
       x: Math.log10(4211), y: 2350, text: 'ASIC NRE Break-Even<br>~4,200 IMUs',
-      showarrow: false, font: { size: 10, color: '#fbbf24' }
+      showarrow: false, font: { size: 10, color: '#B45309' }
     }],
     legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
   }, { responsive: true, displayModeBar: false });
@@ -1148,37 +1148,37 @@ function renderPlan(key, btn) {
   }
   const p = PLANS[key];
   const dark = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0d1320',
-    font: { color: '#cbd5e1', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 11 },
     margin: { l: 54, r: 46, t: 38, b: 48 }
   };
 
   Plotly.react('pltBurn', [
-    { name: 'Payroll', x: p.phases, y: p.payroll, type: 'bar', marker: { color: '#38bdf8' } },
-    { name: 'Lab/OpEx', x: p.phases, y: p.opex, type: 'bar', marker: { color: '#64748b' } },
-    { name: 'Direct Fab/HW', x: p.phases, y: p.direct, type: 'bar', marker: { color: '#fbbf24' } },
+    { name: 'Payroll', x: p.phases, y: p.payroll, type: 'bar', marker: { color: '#1E4D8C' } },
+    { name: 'Lab/OpEx', x: p.phases, y: p.opex, type: 'bar', marker: { color: '#5C6778' } },
+    { name: 'Direct Fab/HW', x: p.phases, y: p.direct, type: 'bar', marker: { color: '#B45309' } },
     { name: 'Cumulative ($k)', x: p.phases, y: p.cum, type: 'scatter', mode: 'lines+markers+text',
-      yaxis: 'y2', line: { color: '#34d399', width: 2.8 }, marker: { size: 8 },
+      yaxis: 'y2', line: { color: '#157F5B', width: 2.8 }, marker: { size: 8 },
       text: p.cum.map(v => '$' + (v / 1000).toFixed(2) + 'M'), textposition: 'top center',
-      textfont: { color: '#34d399', size: 10.5 } }
+      textfont: { color: '#157F5B', size: 10.5 } }
   ], {
     ...dark,
     barmode: 'stack',
-    title: { text: p.label + ' — Cash Burn ($k)', font: { size: 12.4, color: '#f8fafc' } },
-    yaxis: { title: 'Phase Spend ($k)', gridcolor: '#1e293b' },
+    title: { text: p.label + ' — Cash Burn ($k)', font: { size: 12.4, color: '#161B22' } },
+    yaxis: { title: 'Phase Spend ($k)', gridcolor: '#E8E5DD' },
     yaxis2: { title: 'Cumulative ($k)', overlaying: 'y', side: 'right', showgrid: false, rangemode: 'tozero' },
     legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
   }, { responsive: true, displayModeBar: false });
 
-  const colors = ['#c084fc', '#f87171', '#38bdf8', '#fbbf24', '#34d399'];
+  const colors = ['#7A4B94', '#C84B28', '#1E4D8C', '#B45309', '#157F5B'];
   const traces = Object.entries(p.roles).map(([rName, vals], i) => ({
     name: rName, x: p.phases, y: vals, type: 'bar', marker: { color: colors[i % colors.length] }
   }));
   Plotly.react('pltTeam', traces, {
     ...dark,
     barmode: 'stack',
-    title: { text: 'Minimum Viable Team Ramp (FTE Headcount)', font: { size: 12.4, color: '#f8fafc' } },
-    yaxis: { title: 'FTE Engineers', gridcolor: '#1e293b', dtick: 2 },
+    title: { text: 'Minimum Viable Team Ramp (FTE Headcount)', font: { size: 12.4, color: '#161B22' } },
+    yaxis: { title: 'FTE Engineers', gridcolor: '#E8E5DD', dtick: 2 },
     legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
   }, { responsive: true, displayModeBar: false });
 }

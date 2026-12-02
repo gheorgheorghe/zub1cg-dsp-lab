@@ -26,17 +26,17 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 STUDIES_DIR = REPO_ROOT / "studies"
 BOARD_IMG = REPO_ROOT / "hw" / "board_files" / "zub1cg" / "1.0" / "zub1cg_top.png"
 
-BG = "#0b0f17"
-CARD = "#111827"
-GRID = "#1e293b"
-BORDER = "#2a3952"
-TEXT = "#e6edf7"
-MUTED = "#93a4be"
-BLUE = "#38bdf8"
-GREEN = "#34d399"
-AMBER = "#fbbf24"
-RED = "#f87171"
-PURPLE = "#a78bfa"
+BG = "#FFFFFF"
+CARD = "#FAF9F6"
+GRID = "#E8E5DD"
+BORDER = "#C9C4B8"
+TEXT = "#161B22"
+MUTED = "#5C6778"
+BLUE = "#1E4D8C"
+GREEN = "#157F5B"
+AMBER = "#B45309"
+RED = "#B91C1C"
+PURPLE = "#7A4B94"
 
 
 def style_ax(ax: plt.Axes) -> None:
@@ -61,15 +61,15 @@ def make_annotated_board() -> None:
     # Give clean margins around the PCB image (image spans x: 0..w, y: h..0)
     ax.imshow(arr, extent=[0, w, h, 0], interpolation="lanczos", zorder=2)
 
-    # Subtle glowing frame behind PCB
+    # Subtle frame behind PCB
     rect = mpatches.FancyBboxPatch(
         (-6, -6),
         w + 12,
         h + 12,
         boxstyle="round,pad=4,rounding_size=14",
         linewidth=1.5,
-        edgecolor="#293b57",
-        facecolor="#0f172a",
+        edgecolor="#C9C4B8",
+        facecolor="#F2F0EA",
         zorder=1,
     )
     ax.add_patch(rect)
@@ -160,8 +160,8 @@ def make_annotated_board() -> None:
 
     for (tx, ty), (lx, ly), title, sub, col, ha in callouts:
         # Target dot on board
-        ax.scatter([tx], [ty], s=62, facecolor=col, edgecolor="#0b0f17", linewidth=1.6, zorder=6)
-        ax.scatter([tx], [ty], s=140, facecolor="none", edgecolor=col, linewidth=1.2, alpha=0.65, zorder=5)
+        ax.scatter([tx], [ty], s=62, facecolor=col, edgecolor="#FFFFFF", linewidth=1.6, zorder=6)
+        ax.scatter([tx], [ty], s=140, facecolor="none", edgecolor=col, linewidth=1.2, alpha=0.75, zorder=5)
 
         ax.annotate(
             f"{title}\n{sub}",
@@ -175,7 +175,7 @@ def make_annotated_board() -> None:
             fontweight="bold",
             bbox=dict(
                 boxstyle="round,pad=0.48,rounding_size=0.4",
-                facecolor="#131c2e",
+                facecolor="#FFFFFF",
                 edgecolor=col,
                 linewidth=1.6,
             ),
@@ -196,7 +196,7 @@ def make_annotated_board() -> None:
 
     fig.suptitle(
         "Avnet ZUBoard 1CG Hardware Hookup & Boot Switch Map (Stage 0 / Stage 1 HIL)",
-        color="#ffffff",
+        color=TEXT,
         fontsize=14.8,
         fontweight="bold",
         y=0.965,
@@ -232,8 +232,8 @@ def make_vivado_util_timing() -> None:
 
     x = np.arange(len(cats))
     bw = 0.36
-    b0 = ax1.bar(x - bw / 2, s0_pct, bw, color=BLUE, alpha=0.88, edgecolor="#7dd3fc", label="Stage 0 Shell (NCO + AXI-DMA)")
-    b1 = ax1.bar(x + bw / 2, s1_pct, bw, color=GREEN, alpha=0.88, edgecolor="#6ee7b7", label="Stage 1 v4 (48-bit MEMS HIL + SelfCal)")
+    b0 = ax1.bar(x - bw / 2, s0_pct, bw, color=BLUE, alpha=0.88, edgecolor="#163968", label="Stage 0 Shell (NCO + AXI-DMA)")
+    b1 = ax1.bar(x + bw / 2, s1_pct, bw, color=GREEN, alpha=0.88, edgecolor="#0E5A40", label="Stage 1 v4 (48-bit MEMS HIL + SelfCal)")
 
     for rect, pct, raw in zip(b0, s0_pct, s0_raw):
         ax1.text(
@@ -243,7 +243,7 @@ def make_vivado_util_timing() -> None:
             ha="center",
             va="bottom",
             fontsize=8.0,
-            color="#bae6fd",
+            color=BLUE,
             fontweight="bold",
         )
     for rect, pct, raw in zip(b1, s1_pct, s1_raw):
@@ -254,7 +254,7 @@ def make_vivado_util_timing() -> None:
             ha="center",
             va="bottom",
             fontsize=8.0,
-            color="#a7f3d0",
+            color=GREEN,
             fontweight="bold",
         )
 
@@ -262,8 +262,8 @@ def make_vivado_util_timing() -> None:
     ax1.set_xticklabels(cats, color=TEXT, fontsize=9.2, fontweight="bold")
     ax1.set_ylabel("XCZU1CG Fabric Utilization (%)", color=TEXT, fontsize=10, fontweight="bold")
     ax1.set_ylim(0, 42)
-    ax1.set_title("Routed PL Resource Utilization (Vivado 2024.2)", color="#fff", fontsize=11.5, fontweight="bold", pad=10)
-    ax1.legend(loc="upper right", facecolor="#131c2e", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.8)
+    ax1.set_title("Routed PL Resource Utilization (Vivado 2024.2)", color=TEXT, fontsize=11.5, fontweight="bold", pad=10)
+    ax1.legend(loc="upper right", facecolor="#FFFFFF", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.8)
     ax1.annotate(
         "~69% LUTs & ~75% DSP48E2 free\nfor Stage 2 Radar / Stage 3 IMU!",
         xy=(2.18, 25.0),
@@ -272,7 +272,7 @@ def make_vivado_util_timing() -> None:
         color=AMBER,
         fontsize=8.3,
         fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.35", facecolor="#1f1b10", edgecolor=AMBER, lw=1.0),
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#FEF3C7", edgecolor=AMBER, lw=1.0),
     )
 
     # Panel 2: Timing Budget Breakdown (10.000 ns period @ 100 MHz pl_clk0)
@@ -282,20 +282,20 @@ def make_vivado_util_timing() -> None:
     slack_ns = [6.117, 1.563]
     y = np.arange(len(labels))
 
-    ax2.barh(y, used_ns, height=0.40, color=PURPLE, alpha=0.88, edgecolor="#c4b5fd", label="Critical Path Delay (ns)")
-    ax2.barh(y, slack_ns, left=used_ns, height=0.40, color=GREEN, alpha=0.88, edgecolor="#6ee7b7", label="Positive Slack WNS (ns)")
+    ax2.barh(y, used_ns, height=0.40, color=PURPLE, alpha=0.88, edgecolor="#5B3470", label="Critical Path Delay (ns)")
+    ax2.barh(y, slack_ns, left=used_ns, height=0.40, color=GREEN, alpha=0.88, edgecolor="#0E5A40", label="Positive Slack WNS (ns)")
     ax2.axvline(10.0, color=RED, linestyle="--", linewidth=1.8, label="100 MHz Period (10.0 ns)")
 
     for yi, u, s in zip(y, used_ns, slack_ns):
         fmax = 1000.0 / u
-        ax2.text(u / 2, yi, f"{u:.2f} ns", ha="center", va="center", color="#fff", fontsize=9.5, fontweight="bold")
+        ax2.text(u / 2, yi, f"{u:.2f} ns", ha="center", va="center", color="#FFFFFF", fontsize=9.5, fontweight="bold")
         ax2.text(
             u + s / 2,
             yi,
             f"+{s:.2f} ns" if s > 2.0 else f"+{s:.2f}",
             ha="center",
             va="center",
-            color="#06281e",
+            color="#FFFFFF",
             fontsize=8.8,
             fontweight="bold",
         )
@@ -315,12 +315,12 @@ def make_vivado_util_timing() -> None:
     ax2.set_xlim(0, 15.2)
     ax2.set_ylim(-0.55, 1.85)
     ax2.set_xlabel("Clock Cycle Budget @ pl_clk0 = 100 MHz (ns)", color=TEXT, fontsize=9.8, fontweight="bold")
-    ax2.set_title("Static Timing Closure (0 Failing Paths)", color="#fff", fontsize=11.5, fontweight="bold", pad=10)
-    ax2.legend(loc="upper right", facecolor="#131c2e", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.0)
+    ax2.set_title("Static Timing Closure (0 Failing Paths)", color=TEXT, fontsize=11.5, fontweight="bold", pad=10)
+    ax2.legend(loc="upper right", facecolor="#FFFFFF", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.0)
 
     fig.suptitle(
         "Real Vivado 2024.2 Synthesis & Timing Reports — xczu1cg-sbva484-1-e",
-        color="#ffffff",
+        color=TEXT,
         fontsize=13.5,
         fontweight="bold",
         y=0.98,
@@ -368,15 +368,15 @@ def make_bitwidth_and_nco_study() -> None:
         fontsize=8.6,
         fontweight="bold",
         ha="center",
-        bbox=dict(boxstyle="round,pad=0.32", facecolor="#0d241c", edgecolor=GREEN, lw=1.0),
+        bbox=dict(boxstyle="round,pad=0.32", facecolor="#ECFDF5", edgecolor=GREEN, lw=1.0),
     )
 
     ax1.set_xticks(bit_widths)
     ax1.set_xlabel("State Accumulator Width (signed bits, Q4.N)", color=TEXT, fontsize=10, fontweight="bold")
     ax1.set_ylabel("Effective Q Relative Error (%)", color=TEXT, fontsize=10, fontweight="bold")
     ax1.set_ylim(1e-4, 300)
-    ax1.set_title("Why High-Q FPGA Plants Need 48-Bit States", color="#fff", fontsize=11.3, fontweight="bold", pad=10)
-    ax1.legend(loc="lower left", facecolor="#131c2e", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.8)
+    ax1.set_title("Why High-Q FPGA Plants Need 48-Bit States", color=TEXT, fontsize=11.3, fontweight="bold", pad=10)
+    ax1.legend(loc="lower left", facecolor="#FFFFFF", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.8)
 
     # Panel 2: Coherent FFT SFDR matching sim/test_nco.py (bin k=137, N=4096, Q1.15 CORDIC)
     style_ax(ax2)
@@ -412,19 +412,19 @@ def make_bitwidth_and_nco_study() -> None:
         fontsize=8.6,
         fontweight="bold",
         arrowprops=dict(arrowstyle="->", color=GREEN, lw=1.3),
-        bbox=dict(boxstyle="round,pad=0.3", facecolor="#131c2e", edgecolor=GREEN, lw=1.0),
+        bbox=dict(boxstyle="round,pad=0.3", facecolor="#FFFFFF", edgecolor=GREEN, lw=1.0),
     )
 
     ax2.set_xlim(0, 50)
     ax2.set_ylim(-135, 8)
     ax2.set_xlabel("Frequency (MHz, Nyquist = 50 MHz @ 100 MHz pl_clk0)", color=TEXT, fontsize=10, fontweight="bold")
     ax2.set_ylabel("Magnitude (dBc)", color=TEXT, fontsize=10, fontweight="bold")
-    ax2.set_title("cocotb + Verilator Verification: NCO SFDR Spectrum", color="#fff", fontsize=11.3, fontweight="bold", pad=10)
-    ax2.legend(loc="lower right", facecolor="#131c2e", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.5)
+    ax2.set_title("cocotb + Verilator Verification: NCO SFDR Spectrum", color=TEXT, fontsize=11.3, fontweight="bold", pad=10)
+    ax2.legend(loc="lower right", facecolor="#FFFFFF", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.5)
 
     fig.suptitle(
         "Golden Model Quantization & RTL Verification Plots (model/fixed_point.py & sim/test_nco.py)",
-        color="#ffffff",
+        color=TEXT,
         fontsize=13.2,
         fontweight="bold",
         y=0.98,
@@ -465,8 +465,8 @@ def make_disk_and_build_time() -> None:
     ax1.set_yticklabels(configs, color=TEXT, fontsize=9.0, fontweight="bold")
     ax1.set_xlim(0, 215)
     ax1.set_xlabel("Disk Space Required on Linux Host (GB)", color=TEXT, fontsize=10, fontweight="bold")
-    ax1.set_title("Install Footprint: Why Unchecking Versal/Virtex Saves ~90 GB", color="#fff", fontsize=11.0, fontweight="bold", pad=10)
-    ax1.legend(loc="lower right", facecolor="#131c2e", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.3)
+    ax1.set_title("Install Footprint: Why Unchecking Versal/Virtex Saves ~90 GB", color=TEXT, fontsize=11.0, fontweight="bold", pad=10)
+    ax1.legend(loc="lower right", facecolor="#FFFFFF", edgecolor=BORDER, labelcolor=TEXT, fontsize=8.3)
 
     # Panel 2: Real Iteration Turnaround Time (log scale seconds)
     style_ax(ax2)
@@ -492,11 +492,11 @@ def make_disk_and_build_time() -> None:
     ax2.set_yticklabels(steps, color=TEXT, fontsize=9.2, fontweight="bold")
     ax2.set_xlim(0.8, 1250)
     ax2.set_xlabel("Wall-Clock Time (seconds, log scale — 8-core Linux)", color=TEXT, fontsize=9.6, fontweight="bold")
-    ax2.set_title("Inner Loop vs. Outer Loop Turnaround", color="#fff", fontsize=11.0, fontweight="bold", pad=10)
+    ax2.set_title("Inner Loop vs. Outer Loop Turnaround", color=TEXT, fontsize=11.0, fontweight="bold", pad=10)
 
     fig.suptitle(
         "Toolchain Sizing & Iteration Speed — Lint & Sim in Seconds Before Running Vivado",
-        color="#ffffff",
+        color=TEXT,
         fontsize=13.2,
         fontweight="bold",
         y=0.98,

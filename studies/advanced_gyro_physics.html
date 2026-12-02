@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,14 +29,14 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 18px 16px;
-    background: linear-gradient(135deg, #1d1436 0%, #111c30 100%);
-    border: 1px solid #3c2b6b; border-radius: 16px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #F5F3FF 0%, #F2F0EA 100%);
+    border: 1px solid #D8C8EC; border-radius: 16px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--purple); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.8vw, 31px); line-height: 1.16; }
   header p { margin: 0; color: var(--muted); font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(167,139,250,0.16); color: var(--purple); border: 1px solid rgba(167,139,250,0.38);
@@ -44,13 +44,13 @@
   .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.blue { background: rgba(56,189,248,0.16); color: var(--blue); border-color: rgba(56,189,248,0.38); }
-  .plot { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 12px 0; }
+  .plot { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 12px 0; }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
   .cap { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--purple);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--purple);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #e9d5ff; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #5B3470; overflow-x: auto;
   }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
   @media (max-width: 680px) { .grid3 { grid-template-columns: 1fr; } }
@@ -153,13 +153,13 @@
   }
 
   const baseLay = (title, xt, yt, extra) => Object.assign({
-    title: { text: title, font: { size: 12.2, color: '#f1f5f9' } },
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-    font: { color: '#cbd5e1', size: 10.5 },
+    title: { text: title, font: { size: 12.2, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10.5 },
     margin: { l: 54, r: 16, t: 36, b: 40 },
-    xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-    yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-    legend: { bgcolor: 'rgba(9,13,20,0.82)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+    xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
     hovermode: 'x unified',
   }, extra || {});
   const cfg = { responsive: true, displaylogo: false };
@@ -175,8 +175,8 @@
     fyVp.push(Math.sqrt(Math.max((f0Mech + dfFab) ** 2 - 2 * f0Mech * alphaVp * v * v, 0)));
   }
   Plotly.newPlot('pltSoftA', [
-    { x: vp, y: fxVp, name: 'Drive Mode f_x(V_p)', line: { color: '#38bdf8', width: 2.3 } },
-    { x: vp, y: fyVp, name: 'Sense Mode f_y(V_p)', line: { color: '#34d399', width: 2.3 } },
+    { x: vp, y: fxVp, name: 'Drive Mode f_x(V_p)', line: { color: '#1E4D8C', width: 2.3 } },
+    { x: vp, y: fyVp, name: 'Sense Mode f_y(V_p)', line: { color: '#157F5B', width: 2.3 } },
   ], baseLay('A. DC Polarization Spring Softening', 'Common Bias V_p (V)', 'Resonant Freq (Hz)'), cfg);
 
   // 1B: Sense Tuning Mode-Match (V_match = 12.25 V)
@@ -189,8 +189,8 @@
     dfVt.push(fy - fxNom);
   }
   Plotly.newPlot('pltSoftB', [
-    { x: vt, y: dfVt, name: 'Mode Split Δf = f_y − f_x', line: { color: '#a78bfa', width: 2.5 } },
-    { x: [12.247], y: [0], name: 'Exact Mode-Match (12.25 V)', mode: 'markers', marker: { size: 9, color: '#34d399', line: { color: '#090d14', width: 1.5 } } },
+    { x: vt, y: dfVt, name: 'Mode Split Δf = f_y − f_x', line: { color: '#7A4B94', width: 2.5 } },
+    { x: [12.247], y: [0], name: 'Exact Mode-Match (12.25 V)', mode: 'markers', marker: { size: 9, color: '#157F5B', line: { color: '#FFFFFF', width: 1.5 } } },
   ], baseLay('B. Sense Tuning Collapses 18 Hz Split → 0 Hz', 'Sense Tuning Voltage V_tune (V)', 'Mode Split Δf (Hz)'), cfg);
 
   // 1C: Duffing Shark-Fin Resonance Curves
@@ -202,9 +202,9 @@
     dfBb.push((3 / 8) * beta3 * f0 * a * a);
   }
   const duffTraces = [
-    { x: dfBb, y: ampsBb, name: 'Backbone Δf(A) ∝ β₃A²', line: { color: '#f87171', width: 2.1, dash: 'dash' } },
+    { x: dfBb, y: ampsBb, name: 'Backbone Δf(A) ∝ β₃A²', line: { color: '#C84B28', width: 2.1, dash: 'dash' } },
   ];
-  const cols = ['#38bdf8', '#34d399', '#fbbf24', '#c084fc'];
+  const cols = ['#1E4D8C', '#157F5B', '#B45309', '#7A4B94'];
   [0.4, 0.9, 1.4, 1.9].forEach((ap, idx) => {
     const fx = [], ay = [];
     for (let i = 0; i < 80; i++) {
@@ -220,15 +220,15 @@
     duffTraces.push({ x: fx, y: ay, name: 'A_peak = ' + ap.toFixed(1), line: { color: cols[idx], width: 2.0 } });
   });
   Plotly.newPlot('pltDuffA', duffTraces, baseLay('C. Bent Duffing Shark-Fin (A_crit = 0.66 @ Q=100k)', 'Detuning f − f₀ (Hz)', 'Norm Amplitude A', {
-    xaxis: { title: 'Detuning f − f₀ (Hz)', range: [-1.2, 0.8], gridcolor: '#1e293b' },
+    xaxis: { title: 'Detuning f − f₀ (Hz)', range: [-1.2, 0.8], gridcolor: '#E8E5DD' },
     hovermode: 'closest',
   }), cfg);
 
   // 1D: Apparent PLL Self-Thermometry Pull from AGC Overdrive
   const appTemp = ampsBb.map(a => -((3 / 8) * beta3 * f0 * a * a) / 0.33); // -0.33 Hz/C -> positive apparent temp!
   Plotly.newPlot('pltDuffB', [
-    { x: ampsBb, y: appTemp, name: 'Apparent ΔT in PLLAdj (°C)', line: { color: '#fbbf24', width: 2.5 }, fill: 'tozeroy', fillcolor: 'rgba(251,191,36,0.12)' },
-    { x: [2.0], y: [((3 / 8) * Math.abs(beta3) * f0 * 4.0) / 0.33], name: 'Overdrive Pull (+1.75 °C)', mode: 'markers', marker: { size: 9, color: '#f87171' } },
+    { x: ampsBb, y: appTemp, name: 'Apparent ΔT in PLLAdj (°C)', line: { color: '#B45309', width: 2.5 }, fill: 'tozeroy', fillcolor: 'rgba(251,191,36,0.12)' },
+    { x: [2.0], y: [((3 / 8) * Math.abs(beta3) * f0 * 4.0) / 0.33], name: 'Overdrive Pull (+1.75 °C)', mode: 'markers', marker: { size: 9, color: '#C84B28' } },
   ], baseLay('D. AGC Overdrive Corrupts PLL Self-Thermometry', 'AGC Drive Amplitude (norm)', 'Apparent ΔT (°C)'), cfg);
 
   // --- 2. Whole-Angle (WA) Micro-HRG (+500 / -300 deg/s burst) ---
@@ -260,25 +260,25 @@
   }
 
   Plotly.newPlot('pltWaA', [
-    { x: tWa, y: omWa, name: 'Input Spin Ω_z(t)', line: { color: '#38bdf8', width: 2.4 }, fill: 'tozeroy', fillcolor: 'rgba(56,189,248,0.12)' },
-    { x: [0, 600], y: [250, 250], name: 'Typical FTR Rail (+250 °/s)', line: { color: '#f87171', width: 1.5, dash: 'dash' } },
+    { x: tWa, y: omWa, name: 'Input Spin Ω_z(t)', line: { color: '#1E4D8C', width: 2.4 }, fill: 'tozeroy', fillcolor: 'rgba(56,189,248,0.12)' },
+    { x: [0, 600], y: [250, 250], name: 'Typical FTR Rail (+250 °/s)', line: { color: '#C84B28', width: 1.5, dash: 'dash' } },
   ], baseLay('A. Violent +500 / −300 °/s Spin Burst', 'Time (ms)', 'Spin Rate (°/s)'), cfg);
 
   Plotly.newPlot('pltWaB', [
-    { x: tWa, y: angTrue, name: 'True Body Angle Θ_true (+50.0°)', line: { color: '#94a3b8', width: 2.0, dash: 'dash' } },
-    { x: tWa, y: angWa, name: 'WA Readout −θ_wave / A_g', line: { color: '#34d399', width: 2.4 } },
-    { x: tWa, y: thWave, name: 'Standing Wave θ_wave (−14.0°)', line: { color: '#c084fc', width: 2.0 } },
+    { x: tWa, y: angTrue, name: 'True Body Angle Θ_true (+50.0°)', line: { color: '#5C6778', width: 2.0, dash: 'dash' } },
+    { x: tWa, y: angWa, name: 'WA Readout −θ_wave / A_g', line: { color: '#157F5B', width: 2.4 } },
+    { x: tWa, y: thWave, name: 'Standing Wave θ_wave (−14.0°)', line: { color: '#7A4B94', width: 2.0 } },
   ], baseLay('B. Free Standing-Wave Precession & Body Angle', 'Time (ms)', 'Angle (deg)'), cfg);
 
   Plotly.newPlot('pltWaC', [
-    { x: tWa, y: errMdeg, name: 'WA Angle Error (Peak 9.41 mdeg)', line: { color: '#fbbf24', width: 2.2 } },
+    { x: tWa, y: errMdeg, name: 'WA Angle Error (Peak 9.41 mdeg)', line: { color: '#B45309', width: 2.2 } },
   ], baseLay('C. Whole-Angle Integrated Error (30 °/s Quad Active)', 'Time (ms)', 'Angle Error (mdeg)'), cfg);
 
   Plotly.newPlot('pltWaD', [
-    { x: tWa, y: eArr, name: 'Lynch Energy E (held = 1.000)', line: { color: '#38bdf8', width: 2.2 } },
-    { x: tWa, y: qArr.map(v => v * 1000), name: 'Lynch Quad Q × 10³ (|Q| < 0.73e-3)', yaxis: 'y2', line: { color: '#f87171', width: 2.0 } },
+    { x: tWa, y: eArr, name: 'Lynch Energy E (held = 1.000)', line: { color: '#1E4D8C', width: 2.2 } },
+    { x: tWa, y: qArr.map(v => v * 1000), name: 'Lynch Quad Q × 10³ (|Q| < 0.73e-3)', yaxis: 'y2', line: { color: '#C84B28', width: 2.0 } },
   ], baseLay('D. Orthogonal Lynch E & Q Invariants', 'Time (ms)', 'Energy E (norm)', {
-    yaxis: { title: 'Energy E', range: [0.998, 1.002], gridcolor: '#1e293b' },
+    yaxis: { title: 'Energy E', range: [0.998, 1.002], gridcolor: '#E8E5DD' },
     yaxis2: { title: 'Q (×10⁻³)', overlaying: 'y', side: 'right', range: [-1.2, 1.2], showgrid: false },
     margin: { l: 54, r: 48, t: 36, b: 40 },
   }), cfg);

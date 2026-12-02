@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,15 +29,15 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #1b1335 0%, #122139 55%, #0e2b24 100%);
-    border: 1px solid #35476e; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #F5F3FF 0%, #EFF6FF 55%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--purple); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.6vw, 32px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 0 0 6px; font-size: 16px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -46,38 +46,38 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .callout {
     background: linear-gradient(135deg, rgba(192,132,252,0.12), rgba(56,189,248,0.08));
     border: 1px solid rgba(192,132,252,0.42); border-radius: 14px; padding: 14px 16px;
   }
   .callout p { margin: 6px 0; font-size: 14.8px; color: #e9e4fa; }
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--blue);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--blue);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #bae6fd; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #1E4D8C; overflow-x: auto;
   }
-  .eq.green { border-left-color: var(--green); color: #a7f3d0; }
-  .eq.red { border-left-color: var(--red); color: #fecaca; }
+  .eq.green { border-left-color: var(--green); color: #0F5132; }
+  .eq.red { border-left-color: var(--red); color: #991B1B; }
 
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
   .box { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px; }
-  .box p { margin: 6px 0 0; font-size: 14.2px; color: #cbd8ec; }
+  .box p { margin: 6px 0 0; font-size: 14.2px; color: #364152; }
 
   /* Interactive Controls */
   .ctrl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   @media (max-width: 680px) { .ctrl-grid { grid-template-columns: 1fr; } }
   .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
-  .ctrl label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #cbd8ec; margin-bottom: 6px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #364152; margin-bottom: 6px; }
   .ctrl input[type="range"] { width: 100%; accent-color: var(--purple); }
   .mode-btns { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
   button.mbtn {
     background: var(--card2); border: 1px solid var(--border); color: var(--text);
     padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;
   }
-  button.mbtn.active { border-color: var(--green); background: rgba(52,211,153,0.16); color: #a7f3d0; }
-  button.mbtn.warn.active { border-color: var(--red); background: rgba(248,113,113,0.16); color: #fecaca; }
+  button.mbtn.active { border-color: var(--green); background: rgba(52,211,153,0.16); color: #0F5132; }
+  button.mbtn.warn.active { border-color: var(--red); background: rgba(248,113,113,0.16); color: #991B1B; }
 
   .readouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
   @media (max-width: 640px) { .readouts { grid-template-columns: 1fr 1fr; } }
@@ -87,16 +87,16 @@
 
   .canvas-pair { display: grid; grid-template-columns: 1.05fr 1fr; gap: 10px; }
   @media (max-width: 760px) { .canvas-pair { grid-template-columns: 1fr; } }
-  .cbox { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+  .cbox { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
   .cbox canvas { width: 100%; display: block; border-radius: 8px; }
   .cap { font-size: 12.3px; color: var(--muted); margin-top: 7px; text-align: center; }
-  .plot { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
+  .plot { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13.6px; margin-top: 8px; }
   th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: #93a4be; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; background: #0e1420; }
+  th { color: #5C6778; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; background: #FFFFFF; }
 </style>
 </head>
 <body>
@@ -404,29 +404,29 @@ function drawGap() {
   const rightX = cx + massW / 2 + gapPx + misPx;
 
   // Draw Left Electrode (-): dimmed if single-ended
-  ctx.fillStyle = mode === 'se' ? 'rgba(100,116,139,0.22)' : '#fbbf24';
+  ctx.fillStyle = mode === 'se' ? 'rgba(100,116,139,0.22)' : '#B45309';
   ctx.fillRect(leftX - 12, plateY - plateH / 2, 12, plateH);
-  ctx.fillStyle = mode === 'se' ? '#64748b' : '#fde68a';
+  ctx.fillStyle = mode === 'se' ? '#5C6778' : '#92400E';
   ctx.font = 'bold 11px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(mode === 'se' ? 'Unused' : (mode === 'quad' ? '90°/270° (−)' : 'Elec −'), leftX - 6, plateY - plateH / 2 - 8);
 
   // Draw Right Electrode (+)
-  ctx.fillStyle = '#38bdf8';
+  ctx.fillStyle = '#1E4D8C';
   ctx.fillRect(rightX, plateY - plateH / 2, 12, plateH);
-  ctx.fillStyle = '#bae6fd';
+  ctx.fillStyle = '#1E4D8C';
   ctx.fillText(mode === 'quad' ? '0°/180° (+)' : 'Elec +', rightX + 6, plateY - plateH / 2 - 8);
 
   // Draw Moving Proof Mass (Resonator Rim)
   const mx = cx + dxPx;
-  ctx.fillStyle = '#34d399';
+  ctx.fillStyle = '#157F5B';
   ctx.fillRect(mx - massW / 2, plateY - plateH / 2 + 4, massW, plateH - 8);
-  ctx.fillStyle = '#062019';
+  ctx.fillStyle = '#ECFDF5';
   ctx.font = 'bold 11px sans-serif';
   ctx.fillText('V_p', mx, plateY + 4);
 
   // Gap dimension labels
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#5C6778';
   ctx.font = '10.5px monospace';
   if (mode !== 'se') {
     ctx.fillText('d−=' + (1 - delta + uNow).toFixed(2), (leftX + mx - massW / 2) / 2, plateY + plateH / 2 + 15);
@@ -440,7 +440,7 @@ function drawGap() {
   const plotW = plotR - plotL;
   const scaleY = (botY - topY) * 0.34 / Math.max(amp, 0.05);
 
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#E8E5DD';
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(plotL, midY); ctx.lineTo(plotR, midY); ctx.stroke();
 
@@ -453,7 +453,7 @@ function drawGap() {
     const x = plotL + f * plotW;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = '#64748b';
+  ctx.strokeStyle = '#5C6778';
   ctx.setLineDash([4, 4]);
   ctx.lineWidth = 1.4;
   ctx.stroke();
@@ -470,11 +470,11 @@ function drawGap() {
     const x = plotL + f * plotW;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = mode === 'se' ? '#f87171' : '#34d399';
+  ctx.strokeStyle = mode === 'se' ? '#C84B28' : '#157F5B';
   ctx.lineWidth = 2.4;
   ctx.stroke();
 
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#364152';
   ctx.font = '10.5px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('Actual Pickoff vs. Ideal Linear Sine (dashed)', plotL, topY - 4);
@@ -494,19 +494,19 @@ function drawSpec() {
   const yOf = (db) => pad.t + ph * (1 - (Math.max(floorDb, Math.min(topDb, db)) - floorDb) / (topDb - floorDb));
 
   // Grid
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#E8E5DD';
   ctx.lineWidth = 1;
   for (const db of [-100, -80, -60, -40, -20, 0]) {
     const yp = yOf(db);
     ctx.beginPath(); ctx.moveTo(pad.l, yp); ctx.lineTo(pad.l + pw, yp); ctx.stroke();
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#5C6778';
     ctx.font = '10px monospace';
     ctx.textAlign = 'right';
     ctx.fillText(String(db), pad.l - 5, yp + 3);
   }
 
   const labels = ['DC', 'f₀', '2f₀', '3f₀', '4f₀'];
-  const colors = ['#c084fc', '#38bdf8', '#f87171', '#fbbf24', '#f472b6'];
+  const colors = ['#7A4B94', '#1E4D8C', '#C84B28', '#B45309', '#f472b6'];
   const slotW = pw / 5;
   const barW = Math.min(36, slotW * 0.56);
 
@@ -518,21 +518,21 @@ function drawSpec() {
     ctx.fillStyle = colors[i];
     ctx.fillRect(cx - barW / 2, yt, barW, Math.max(2, yb - yt));
 
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = '#161B22';
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'center';
     const txt = db <= -109 ? '<−110' : db.toFixed(0);
     ctx.fillText(txt, cx, Math.max(pad.t + 10, yt - 5));
 
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#5C6778';
     ctx.font = 'bold 11px sans-serif';
     ctx.fillText(labels[i], cx, pad.t + ph + 16);
   }
 
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = '#C9C4B8';
   ctx.lineWidth = 1.2;
   ctx.strokeRect(pad.l, pad.t, pw, ph);
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#364152';
   ctx.font = '10.5px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('Pickoff Harmonic Spectrum (dBc)', pad.l + 4, pad.t - 6);
@@ -554,10 +554,10 @@ function buildDiffPlotly() {
     return;
   }
   const darkBase = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#111827',
-    font: { color: '#e2e8f0', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#161B22', size: 11 },
     margin: { l: 48, r: 14, t: 36, b: 40 },
-    legend: { bgcolor: 'rgba(11,15,23,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.0 } }
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } }
   };
   const cfg = { responsive: true, displaylogo: false };
 
@@ -567,27 +567,27 @@ function buildDiffPlotly() {
   const ySe = u.map(x => +(1 / (1 - x) - 1).toFixed(4));
   const yId = u.map(x => +(0.5 * (1 / (1 - x) - 1 / (1 + x))).toFixed(4));
   Plotly.newPlot('pltDfA', [
-    { x: uPct, y: u, name: 'Ideal Linear (Modal Sim)', line: { color: '#94a3b8', dash: 'dash', width: 1.5 } },
-    { x: uPct, y: ySe, name: 'Single-Ended C+(x)', line: { color: '#f87171', width: 2.3 } },
-    { x: uPct, y: yId, name: 'Differential (C+ − C−)/2', line: { color: '#34d399', width: 2.5 } }
+    { x: uPct, y: u, name: 'Ideal Linear (Modal Sim)', line: { color: '#5C6778', dash: 'dash', width: 1.5 } },
+    { x: uPct, y: ySe, name: 'Single-Ended C+(x)', line: { color: '#C84B28', width: 2.3 } },
+    { x: uPct, y: yId, name: 'Differential (C+ − C−)/2', line: { color: '#157F5B', width: 2.5 } }
   ], {
     ...darkBase, title: { text: 'A. Pickoff Linearity: SE vs. Push-Pull', font: { size: 12.2 } },
-    xaxis: { title: 'x / d₀ (%)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Normalized Output', gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    xaxis: { title: 'x / d₀ (%)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Normalized Output', gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel B: Harmonic spectrum bars (base = -110 dBc)
   const hLbl = ['DC', 'f₀', '2f₀ (x²)', '3f₀ (x³)', '4f₀ (x⁴)'];
   const toH = (arr) => arr.map(v => v - (-110));
   Plotly.newPlot('pltDfB', [
-    { type: 'bar', x: hLbl, y: toH([-20.0, 0, -19.9, -39.8, -59.7]), base: -110, name: 'Single-Ended', marker: { color: '#f87171' }, customdata: [-20.0, 0, -19.9, -39.8, -59.7], hovertemplate: '%{x}: %{customdata:.1f} dBc<extra>SE</extra>' },
-    { type: 'bar', x: hLbl, y: toH([-20.0, 0, -44.1, -39.8, -79.2]), base: -110, name: 'Diff (δ=2%)', marker: { color: '#fbbf24' }, customdata: [-20.0, 0, -44.1, -39.8, -79.2], hovertemplate: '%{x}: %{customdata:.1f} dBc<extra>δ=2%</extra>' },
-    { type: 'bar', x: hLbl, y: toH([-110,  0, -110,  -39.8, -110]),  base: -110, name: 'Ideal Diff',   marker: { color: '#34d399' }, customdata: [-110, 0, -110, -39.8, -110],  hovertemplate: '%{x}: %{customdata:.1f} dBc<extra>Ideal</extra>' }
+    { type: 'bar', x: hLbl, y: toH([-20.0, 0, -19.9, -39.8, -59.7]), base: -110, name: 'Single-Ended', marker: { color: '#C84B28' }, customdata: [-20.0, 0, -19.9, -39.8, -59.7], hovertemplate: '%{x}: %{customdata:.1f} dBc<extra>SE</extra>' },
+    { type: 'bar', x: hLbl, y: toH([-20.0, 0, -44.1, -39.8, -79.2]), base: -110, name: 'Diff (δ=2%)', marker: { color: '#B45309' }, customdata: [-20.0, 0, -44.1, -39.8, -79.2], hovertemplate: '%{x}: %{customdata:.1f} dBc<extra>δ=2%</extra>' },
+    { type: 'bar', x: hLbl, y: toH([-110,  0, -110,  -39.8, -110]),  base: -110, name: 'Ideal Diff',   marker: { color: '#157F5B' }, customdata: [-110, 0, -110, -39.8, -110],  hovertemplate: '%{x}: %{customdata:.1f} dBc<extra>Ideal</extra>' }
   ], {
     ...darkBase, barmode: 'group', title: { text: 'B. Pickoff Harmonics @ 20% Gap (dBc)', font: { size: 12.2 } },
-    yaxis: { title: 'Level (dBc)', range: [-110, 12], gridcolor: '#1e293b' },
-    legend: { orientation: 'h', x: 0.05, y: 1.02, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    yaxis: { title: 'Level (dBc)', range: [-110, 12], gridcolor: '#E8E5DD' },
+    legend: { orientation: 'h', x: 0.05, y: 1.02, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel C: Rejection vs delta (%)
@@ -596,15 +596,15 @@ function buildDiffPlotly() {
   const rejN1 = dPct.map(dp => +(-20 * Math.log10(1.5 * dp / 100)).toFixed(1));
   const rejV2 = dPct.map(dp => +(-20 * Math.log10(2.0 * dp / 100)).toFixed(1));
   Plotly.newPlot('pltDfC', [
-    { x: dPct, y: rejCm, name: 'CM C_ft / n=0', line: { color: '#34d399', width: 2.3 } },
-    { x: dPct, y: rejN1, name: '4-Quad n=1 Shock', line: { color: '#38bdf8', width: 2.1 } },
-    { x: dPct, y: rejV2, name: 'v_d² (FTR Ω²)', line: { color: '#fbbf24', dash: 'dash', width: 2.1 } }
+    { x: dPct, y: rejCm, name: 'CM C_ft / n=0', line: { color: '#157F5B', width: 2.3 } },
+    { x: dPct, y: rejN1, name: '4-Quad n=1 Shock', line: { color: '#1E4D8C', width: 2.1 } },
+    { x: dPct, y: rejV2, name: 'v_d² (FTR Ω²)', line: { color: '#B45309', dash: 'dash', width: 2.1 } }
   ], {
     ...darkBase, title: { text: 'C. Differential Rejection vs. Gap Mismatch δ', font: { size: 12.2 } },
-    xaxis: { title: 'Gap Mismatch δ (%, log)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'Suppression (dB)', range: [10, 82], gridcolor: '#1e293b' },
+    xaxis: { title: 'Gap Mismatch δ (%, log)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Suppression (dB)', range: [10, 82], gridcolor: '#E8E5DD' },
     shapes: [{ type: 'rect', x0: 0.5, x1: 2.5, y0: 10, y1: 82, fillcolor: 'rgba(56,189,248,0.12)', line: { width: 0 } }],
-    legend: { x: 0.48, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    legend: { x: 0.48, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel D: Closed-Loop FTR +/-500 deg/s error
@@ -612,14 +612,14 @@ function buildDiffPlotly() {
   const errSe  = om.map(w => +(0.5 * (0.08 * w / 500) * w + 6.0).toFixed(3));
   const errMis = om.map(w => +(0.5 * (0.08 * w / 500) * 0.04 * w + 0.12).toFixed(3));
   Plotly.newPlot('pltDfD', [
-    { x: om, y: errSe,  name: 'Single-Ended (+6°/s + Ω² bow!)', line: { color: '#f87171', width: 2.4 } },
-    { x: om, y: errMis, name: 'Diff (δ=2%: 0.12°/s)', line: { color: '#fbbf24', width: 2.1 } },
-    { x: om, y: om.map(() => 0), name: 'Ideal Diff (0.00 °/s)', line: { color: '#34d399', dash: 'dash', width: 2.3 } }
+    { x: om, y: errSe,  name: 'Single-Ended (+6°/s + Ω² bow!)', line: { color: '#C84B28', width: 2.4 } },
+    { x: om, y: errMis, name: 'Diff (δ=2%: 0.12°/s)', line: { color: '#B45309', width: 2.1 } },
+    { x: om, y: om.map(() => 0), name: 'Ideal Diff (0.00 °/s)', line: { color: '#157F5B', dash: 'dash', width: 2.3 } }
   ], {
     ...darkBase, title: { text: 'D. FTR Rate Error (±500 °/s + Feedthrough)', font: { size: 12.2 } },
-    xaxis: { title: 'True Spin Rate Ω (°/s)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Rate Error (°/s)', gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    xaxis: { title: 'True Spin Rate Ω (°/s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Rate Error (°/s)', gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 }
 buildDiffPlotly();

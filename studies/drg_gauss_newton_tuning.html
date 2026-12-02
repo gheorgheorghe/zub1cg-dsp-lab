@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,18 +7,18 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --teal: #2dd4bf;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --teal: #0F766E;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -30,15 +30,15 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 20px;
-    background: linear-gradient(135deg, #0d2438 0%, #1c1438 52%, #0e2a23 100%);
-    border: 1px solid #2e4c70; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #F5F3FF 52%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 14.6px; }
+  header p { margin: 0; color: #364152; font-size: 14.6px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 18.5px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 12px 0 6px; font-size: 15px; color: #f8fafc; }
+  h2 { margin: 0 0 10px; font-size: 18.5px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 12px 0 6px; font-size: 15px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -46,7 +46,7 @@
   .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
 
   .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; margin: 10px 0; }
   @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
@@ -59,7 +59,7 @@
   @media (max-width: 860px) { .bench-grid { grid-template-columns: 1fr; } }
 
   .ring-box {
-    background: #090d14; border: 1px solid var(--border); border-radius: 14px;
+    background: #FFFFFF; border: 1px solid var(--border); border-radius: 14px;
     padding: 10px; text-align: center;
   }
   canvas#ringCanvas { width: 100%; max-width: 368px; aspect-ratio: 1 / 1; display: block; margin: 0 auto; }
@@ -72,10 +72,10 @@
   }
   .btn:hover { border-color: var(--blue); }
   .btn:active { transform: translateY(1px); }
-  .btn.primary { background: rgba(52,211,153,0.18); border-color: var(--green); color: #a7f3d0; }
-  .btn.amber { background: rgba(251,191,36,0.16); border-color: var(--amber); color: #fde68a; }
-  .btn.blue { background: rgba(56,189,248,0.16); border-color: var(--blue); color: #bae6fd; }
-  .btn.purple { background: rgba(192,132,252,0.16); border-color: var(--purple); color: #e9d5ff; }
+  .btn.primary { background: rgba(52,211,153,0.18); border-color: var(--green); color: #0F5132; }
+  .btn.amber { background: rgba(251,191,36,0.16); border-color: var(--amber); color: #92400E; }
+  .btn.blue { background: rgba(56,189,248,0.16); border-color: var(--blue); color: #1E4D8C; }
+  .btn.purple { background: rgba(192,132,252,0.16); border-color: var(--purple); color: #5B3470; }
 
   .sl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   @media (max-width: 600px) { .sl-grid { grid-template-columns: 1fr; } }
@@ -83,35 +83,35 @@
   .sl-card label { display: flex; justify-content: space-between; font-size: 12.4px; font-weight: 700; margin-bottom: 4px; }
   .sl-card input[type="range"] { width: 100%; accent-color: var(--blue); margin: 0; }
   .sl-card select {
-    width: 100%; background: #0d1421; color: var(--text); border: 1px solid var(--border);
+    width: 100%; background: #EFF6FF; color: var(--text); border: 1px solid var(--border);
     border-radius: 7px; padding: 4px 7px; font-size: 12.5px; font-weight: 600;
   }
 
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--blue);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--blue);
     border-radius: 10px; padding: 10px 13px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #e0f2fe; overflow-x: auto; line-height: 1.65;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #1E4D8C; overflow-x: auto; line-height: 1.65;
   }
-  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 12.8px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
-  th, td { padding: 7px 8px; border: 1px solid #223047; text-align: right; }
-  th { background: #101827; color: var(--muted); font-family: -apple-system, sans-serif; font-size: 11px; text-transform: uppercase; text-align: center; }
-  td:first-child { text-align: left; font-weight: 700; color: #f8fafc; font-family: -apple-system, sans-serif; }
+  th, td { padding: 7px 8px; border: 1px solid #E2DFD7; text-align: right; }
+  th { background: #EFF6FF; color: var(--muted); font-family: -apple-system, sans-serif; font-size: 11px; text-transform: uppercase; text-align: center; }
+  td:first-child { text-align: left; font-weight: 700; color: #161B22; font-family: -apple-system, sans-serif; }
   .jcell { transition: background 0.2s ease; }
 
   .log-box {
-    background: #090d14; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; color: #cbd5e1;
+    background: #FFFFFF; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; color: #364152;
     max-height: 145px; overflow-y: auto; line-height: 1.55; margin-top: 8px;
   }
   .gloss { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
   @media (max-width: 700px) { .gloss { grid-template-columns: 1fr; } }
-  .gcard { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #cbd8ec; }
-  .gcard strong { color: #f8fafc; }
+  .gcard { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #364152; }
+  .gcard strong { color: #161B22; }
 </style>
 </head>
 <body>
@@ -486,7 +486,7 @@ function gnUpdate(vCurr, J, r, lam) {
   return dv.map(d => d * scale);
 }
 
-function logMsg(msg, col = '#cbd5e1') {
+function logMsg(msg, col = '#364152') {
   const box = document.getElementById('iterLog');
   const line = document.createElement('div');
   line.style.color = col;
@@ -514,7 +514,7 @@ function renderJacobianTable(J) {
       const bg = val >= 0
         ? `rgba(52,211,153,${(0.06 + 0.26 * frac).toFixed(2)})`
         : `rgba(248,113,113,${(0.06 + 0.26 * frac).toFixed(2)})`;
-      const hl = (probeHighlight === j) ? 'outline:2px solid #fbbf24;' : '';
+      const hl = (probeHighlight === j) ? 'outline:2px solid #B45309;' : '';
       html += `<td class="jcell" style="background:${bg};${hl}">${val >= 0 ? '+' : ''}${val.toFixed(3)}</td>`;
     }
     tr.innerHTML = html;
@@ -534,7 +534,7 @@ function measureJacobian(animate = false) {
     const tick = () => {
       probeHighlight = idx;
       renderJacobianTable(J);
-      logMsg(`Probe +${p.deltaV.toFixed(2)} V on ${names[idx]} → ∂f0=${J[0][idx].toFixed(2)} Hz/V, ∂Δf=${J[1][idx].toFixed(2)} Hz/V, ∂CLQ=${(J[2][idx]*HZ_TO_QUAD_DPS).toFixed(1)} dps/V`, '#7dd3fc');
+      logMsg(`Probe +${p.deltaV.toFixed(2)} V on ${names[idx]} → ∂f0=${J[0][idx].toFixed(2)} Hz/V, ∂Δf=${J[1][idx].toFixed(2)} Hz/V, ∂CLQ=${(J[2][idx]*HZ_TO_QUAD_DPS).toFixed(1)} dps/V`, '#1E4D8C');
       idx++;
       if (idx < 4) setTimeout(tick, 180);
       else setTimeout(() => { probeHighlight = -1; renderJacobianTable(J); }, 250);
@@ -557,7 +557,7 @@ function stepGaussNewton() {
   renderJacobianTable(J);
   logMsg(
     `Iter ${history.length - 1}: ΔV=[${dv.map(x => (x>=0?'+':'')+x.toFixed(2)).join(', ')}] V → |Δf|=${(st.splitNet*1000).toFixed(1)} mHz, CLQ=${st.clqDps.toFixed(2)} dps, ||r||=${st.cost.toFixed(4)}`,
-    st.splitNet < 0.01 ? '#34d399' : '#fde68a'
+    st.splitNet < 0.01 ? '#157F5B' : '#92400E'
   );
   updateUI();
   return st;
@@ -580,7 +580,7 @@ function toggleAutoTune() {
       clearInterval(autoTimer);
       autoTimer = null;
       btn.textContent = '▶ Auto-Tune (Converge)';
-      logMsg(`✓ Converged in ${steps} Gauss-Newton iterations! |Δf| = ${(st.splitNet*1000).toFixed(2)} mHz, CLQ = ${st.clqDps.toFixed(3)} dps.`, '#34d399');
+      logMsg(`✓ Converged in ${steps} Gauss-Newton iterations! |Δf| = ${(st.splitNet*1000).toFixed(2)} mHz, CLQ = ${st.clqDps.toFixed(3)} dps.`, '#157F5B');
     }
   }, 260);
 }
@@ -626,7 +626,7 @@ function resetHistory() {
   lastJ = J;
   renderJacobianTable(J);
   document.getElementById('iterLog').innerHTML = '';
-  logMsg(`Initialized: |Δf|=${st.splitNet.toFixed(2)} Hz, CLQ=${st.clqDps.toFixed(1)} dps, Δf0=${st.dfCenter.toFixed(2)} Hz. Click "Auto-Tune" or step manually!`, '#93a4be');
+  logMsg(`Initialized: |Δf|=${st.splitNet.toFixed(2)} Hz, CLQ=${st.clqDps.toFixed(1)} dps, Δf0=${st.dfCenter.toFixed(2)} Hz. Click "Auto-Tune" or step manually!`, '#5C6778');
   updateUI();
 }
 
@@ -657,7 +657,7 @@ function applyTempStep() {
   document.getElementById('slFabSplit').value = Math.max(-22, Math.min(22, curSplit + 0.8)).toFixed(1);
   const st = evalPlant(V, false);
   history.push({ k: history.length, v: [...V], st });
-  logMsg(`🔥 +15 °C thermal kick applied (Δf0 shifted −3.75 Hz via Si TCF) → click Step or Auto-Tune to re-lock!`, '#f87171');
+  logMsg(`🔥 +15 °C thermal kick applied (Δf0 shifted −3.75 Hz via Si TCF) → click Step or Auto-Tune to re-lock!`, '#C84B28');
   updateUI();
 }
 
@@ -665,13 +665,13 @@ function applyTempStep() {
 // 4. Interactive Plotly Charts (Convergence, Voltages, Dual-Mode Spectrum, Method Trade)
 // ============================================================================
 const lay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, font: { size: 12.2, color: '#f1f5f9' } },
-  paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-  font: { color: '#cbd5e1', size: 10.5 },
+  title: { text: title, font: { size: 12.2, color: '#161B22' } },
+  paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+  font: { color: '#364152', size: 10.5 },
   margin: { l: 54, r: 16, t: 36, b: 40 },
-  xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-  yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-  legend: { bgcolor: 'rgba(9,13,20,0.82)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+  xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+  yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+  legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
   hovermode: 'x unified',
 }, extra || {});
 const cfg = { responsive: true, displaylogo: false };
@@ -695,11 +695,11 @@ function renderComparisonPlot() {
   };
   const ks = [0,1,2,3,4,5,6,7,8,9,10];
   Plotly.react('pltCompare', [
-    { x: ks, y: runMethod(true, 0.002), name: 'Gauss-Newton (Re-Probed J · Quadratic!)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#34d399', width: 2.5 } },
-    { x: ks, y: runMethod(true, 0.15), name: 'Damped LM (λ = 0.15 · Smooth)', mode: 'lines+markers', marker: { size: 5 }, line: { color: '#38bdf8', width: 2.1 } },
-    { x: ks, y: runMethod(false, 0.002), name: 'Fixed Initial J (Chord · Slows on V²!)', mode: 'lines+markers', marker: { size: 5 }, line: { color: '#fbbf24', width: 2.0, dash: 'dash' } },
+    { x: ks, y: runMethod(true, 0.002), name: 'Gauss-Newton (Re-Probed J · Quadratic!)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#157F5B', width: 2.5 } },
+    { x: ks, y: runMethod(true, 0.15), name: 'Damped LM (λ = 0.15 · Smooth)', mode: 'lines+markers', marker: { size: 5 }, line: { color: '#1E4D8C', width: 2.1 } },
+    { x: ks, y: runMethod(false, 0.002), name: 'Fixed Initial J (Chord · Slows on V²!)', mode: 'lines+markers', marker: { size: 5 }, line: { color: '#B45309', width: 2.0, dash: 'dash' } },
   ], lay('D. Optimizer Shootout: Re-Probed GN vs. LM vs. Fixed-J', 'Iteration k', 'Mode Split |f₁ − f₂| (Hz, Log)', {
-    yaxis: { title: '|f₁ − f₂| (Hz, Log)', type: 'log', range: [-5.2, 1.8], gridcolor: '#1e293b' },
+    yaxis: { title: '|f₁ − f₂| (Hz, Log)', type: 'log', range: [-5.2, 1.8], gridcolor: '#E8E5DD' },
   }), cfg);
 }
 
@@ -722,21 +722,21 @@ function updateUI() {
   // Plot A: Log-Scale Convergence History
   const ks = history.map(h => h.k);
   Plotly.react('pltConv', [
-    { x: ks, y: history.map(h => Math.max(h.st.splitNet, 1e-5)), name: '|f₁ − f₂| Split (Hz)', mode: 'lines+markers', line: { color: '#fbbf24', width: 2.5 } },
-    { x: ks, y: history.map(h => Math.max(Math.abs(h.st.clqDps) / HZ_TO_QUAD_DPS, 1e-5)), name: '|CLQAdj|/12 (Hz eq.)', mode: 'lines+markers', line: { color: '#f87171', width: 2.1 } },
-    { x: ks, y: history.map(h => Math.max(Math.abs(h.st.dfCenter), 1e-5)), name: '|Δf₀| Center Err (Hz)', mode: 'lines+markers', line: { color: '#38bdf8', width: 2.1 } },
+    { x: ks, y: history.map(h => Math.max(h.st.splitNet, 1e-5)), name: '|f₁ − f₂| Split (Hz)', mode: 'lines+markers', line: { color: '#B45309', width: 2.5 } },
+    { x: ks, y: history.map(h => Math.max(Math.abs(h.st.clqDps) / HZ_TO_QUAD_DPS, 1e-5)), name: '|CLQAdj|/12 (Hz eq.)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.1 } },
+    { x: ks, y: history.map(h => Math.max(Math.abs(h.st.dfCenter), 1e-5)), name: '|Δf₀| Center Err (Hz)', mode: 'lines+markers', line: { color: '#1E4D8C', width: 2.1 } },
   ], lay('A. Live Gauss-Newton Convergence (Log Residual)', 'Iteration k', 'Error Magnitude (Hz, Log)', {
-    yaxis: { title: 'Error (Hz, Log)', type: 'log', range: [-5.2, 1.8], gridcolor: '#1e293b' },
+    yaxis: { title: 'Error (Hz, Log)', type: 'log', range: [-5.2, 1.8], gridcolor: '#E8E5DD' },
   }), cfg);
 
   // Plot B: 4-Electrode Voltage Trajectory
   Plotly.react('pltVolts', [
-    { x: ks, y: history.map(h => h.v[0]), name: 'BT1 (0°)', mode: 'lines+markers', line: { color: '#38bdf8', width: 2.2 } },
-    { x: ks, y: history.map(h => h.v[1]), name: 'BT2 (90°)', mode: 'lines+markers', line: { color: '#2dd4bf', width: 2.2 } },
-    { x: ks, y: history.map(h => h.v[2]), name: 'BX1 (+22.5°)', mode: 'lines+markers', line: { color: '#fbbf24', width: 2.2 } },
-    { x: ks, y: history.map(h => h.v[3]), name: 'BX2 (−22.5°)', mode: 'lines+markers', line: { color: '#c084fc', width: 2.2 } },
+    { x: ks, y: history.map(h => h.v[0]), name: 'BT1 (0°)', mode: 'lines+markers', line: { color: '#1E4D8C', width: 2.2 } },
+    { x: ks, y: history.map(h => h.v[1]), name: 'BT2 (90°)', mode: 'lines+markers', line: { color: '#0F766E', width: 2.2 } },
+    { x: ks, y: history.map(h => h.v[2]), name: 'BX1 (+22.5°)', mode: 'lines+markers', line: { color: '#B45309', width: 2.2 } },
+    { x: ks, y: history.map(h => h.v[3]), name: 'BX2 (−22.5°)', mode: 'lines+markers', line: { color: '#7A4B94', width: 2.2 } },
   ], lay('B. Tuning Voltage Trajectory (BT1, BT2, BX1, BX2)', 'Iteration k', 'Voltage (V)', {
-    yaxis: { title: 'Voltage (V)', range: [-21, 21], gridcolor: '#1e293b' },
+    yaxis: { title: 'Voltage (V)', range: [-21, 21], gridcolor: '#E8E5DD' },
   }), cfg);
 
   // Plot C: Dual-Mode Lorentzian Resonance Spectrum Merging into Mode Match!
@@ -750,8 +750,8 @@ function updateUI() {
     h2.push(1.0 / Math.sqrt(1.0 + Math.pow((f - st.f2) / bw, 2)));
   }
   Plotly.react('pltSpec', [
-    { x: fs, y: h1, name: `Mode 1 (f₁ = ${(st.f1 - F_TARGET >= 0 ? '+' : '') + (st.f1 - F_TARGET).toFixed(2)} Hz)`, line: { color: '#38bdf8', width: 2.4 } },
-    { x: fs, y: h2, name: `Mode 2 (f₂ = ${(st.f2 - F_TARGET >= 0 ? '+' : '') + (st.f2 - F_TARGET).toFixed(2)} Hz)`, line: { color: '#fbbf24', width: 2.4, dash: 'dash' } },
+    { x: fs, y: h1, name: `Mode 1 (f₁ = ${(st.f1 - F_TARGET >= 0 ? '+' : '') + (st.f1 - F_TARGET).toFixed(2)} Hz)`, line: { color: '#1E4D8C', width: 2.4 } },
+    { x: fs, y: h2, name: `Mode 2 (f₂ = ${(st.f2 - F_TARGET >= 0 ? '+' : '') + (st.f2 - F_TARGET).toFixed(2)} Hz)`, line: { color: '#B45309', width: 2.4, dash: 'dash' } },
   ], lay('C. Dual-Mode Resonance Spectrum (Merging to Δf = 0)', 'Frequency Offset f − f_target (Hz)', 'Norm |H(f)|'), cfg);
 
   renderComparisonPlot();
@@ -772,17 +772,17 @@ function drawRing() {
 
   // Background subtle radial
   const g = ctx.createRadialGradient(cx, cy, 18, cx, cy, 185);
-  g.addColorStop(0, '#131d2f');
-  g.addColorStop(1, '#090d14');
+  g.addColorStop(0, '#EFF6FF');
+  g.addColorStop(1, '#FFFFFF');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 
   // 4 tuning electrode groups (2 pairs each around 360 deg!)
   const elecCfg = [
-    { idx: 0, angles: [0, 180], col: '#38bdf8', lbl: 'BT1' },
-    { idx: 1, angles: [90, 270], col: '#2dd4bf', lbl: 'BT2' },
-    { idx: 2, angles: [22.5, 112.5, 202.5, 292.5], col: '#fbbf24', lbl: 'BX1' },
-    { idx: 3, angles: [67.5, 157.5, 247.5, 337.5], col: '#c084fc', lbl: 'BX2' },
+    { idx: 0, angles: [0, 180], col: '#1E4D8C', lbl: 'BT1' },
+    { idx: 1, angles: [90, 270], col: '#0F766E', lbl: 'BT2' },
+    { idx: 2, angles: [22.5, 112.5, 202.5, 292.5], col: '#B45309', lbl: 'BX1' },
+    { idx: 3, angles: [67.5, 157.5, 247.5, 337.5], col: '#7A4B94', lbl: 'BX2' },
   ];
   elecCfg.forEach(ec => {
     const pullMag = Math.pow((V_BIAS - V[ec.idx]) / 120.0, 2); // 0.44..1.0 normalized glow
@@ -811,7 +811,7 @@ function drawRing() {
   const thRad = st.thetaDeg * Math.PI / 180.0;
   ctx.save();
   ctx.setLineDash([6, 4]);
-  ctx.strokeStyle = Math.abs(st.clqDps) < 0.2 ? '#34d399' : '#fbbf24';
+  ctx.strokeStyle = Math.abs(st.clqDps) < 0.2 ? '#157F5B' : '#B45309';
   ctx.lineWidth = 2.0;
   ctx.beginPath();
   ctx.moveTo(cx - (R + 16) * Math.cos(thRad), cy - (R + 16) * Math.sin(thRad));
@@ -832,14 +832,14 @@ function drawRing() {
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.closePath();
-  ctx.strokeStyle = (st.splitNet < 0.01 && Math.abs(st.dfCenter) < 0.01) ? '#34d399' : '#38bdf8';
+  ctx.strokeStyle = (st.splitNet < 0.01 && Math.abs(st.dfCenter) < 0.01) ? '#157F5B' : '#1E4D8C';
   ctx.lineWidth = 4.0;
   ctx.stroke();
 
   // Center hub
   ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2);
-  ctx.fillStyle = '#192233'; ctx.fill();
-  ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.fillStyle = '#F2F0EA'; ctx.fill();
+  ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 1.6; ctx.stroke();
 
   requestAnimationFrame(drawRing);
 }

@@ -76,7 +76,7 @@ def main() -> None:
             "arw": 0.30,
             "bi": 7.5,
             "rrw": 38.0,
-            "color": "#f87171",
+            "color": "#C84B28",
             "seed": 101,
         },
         {
@@ -84,7 +84,7 @@ def main() -> None:
             "arw": 0.015,
             "bi": 0.15,
             "rrw": 0.85,
-            "color": "#fbbf24",
+            "color": "#B45309",
             "seed": 102,
         },
         {
@@ -92,7 +92,7 @@ def main() -> None:
             "arw": 0.004,
             "bi": 0.035,
             "rrw": 0.20,
-            "color": "#c084fc",
+            "color": "#7A4B94",
             "seed": 103,
         },
         {
@@ -100,7 +100,7 @@ def main() -> None:
             "arw": 0.002,
             "bi": 0.012,
             "rrw": 0.075,
-            "color": "#38bdf8",
+            "color": "#1E4D8C",
             "seed": 104,
         },
         {
@@ -108,13 +108,13 @@ def main() -> None:
             "arw": 0.0002,
             "bi": 0.0012,
             "rrw": 0.0075,
-            "color": "#34d399",
+            "color": "#157F5B",
             "seed": 105,
         },
     ]
 
-    fig, ax = plt.subplots(figsize=(11.2, 7.2), facecolor="#0b0f17")
-    ax.set_facecolor("#0f172a")
+    fig, ax = plt.subplots(figsize=(11.2, 7.2), facecolor="#FFFFFF")
+    ax.set_facecolor("#FAF9F6")
 
     for sp in specs:
         taus, adevs, bi_est, tau_min = generate_adev_curve(
@@ -126,41 +126,41 @@ def main() -> None:
         idx_min = int(np.argmin(adevs))
         ax.scatter(
             [taus[idx_min]], [adevs[idx_min]],
-            s=52, facecolor=sp["color"], edgecolor="#0b0f17", linewidth=1.6, zorder=6,
+            s=52, facecolor=sp["color"], edgecolor="#FFFFFF", linewidth=1.6, zorder=6,
         )
         print(f"{sp['label']:40s} | min ADEV = {adevs[idx_min]:.4g} °/hr (BI≈{bi_est:.4g} °/hr) @ tau={tau_min:.0f}s")
 
     # Reference grade bands
     for y_val, txt in [(10.0, "Consumer (~10 °/hr)"), (0.1, "Tactical (~0.1 °/hr)"), (0.01, "Nav-Grade (~0.01 °/hr)")]:
-        ax.axhline(y_val, color="#475569", ls=":", lw=1.0, zorder=1)
-        ax.text(0.055, y_val * 1.18, txt, color="#94a3b8", fontsize=9.5, va="bottom")
+        ax.axhline(y_val, color="#94A3B8", ls=":", lw=1.0, zorder=1)
+        ax.text(0.055, y_val * 1.18, txt, color="#5C6778", fontsize=9.5, va="bottom")
 
     # Slope -1/2 (ARW) and +1/2 (RRW) visual guides
     t_arw = np.array([0.08, 2.5])
-    ax.loglog(t_arw, 2.9 / np.sqrt(t_arw), "--", color="#64748b", lw=1.2, zorder=2)
-    ax.text(0.18, 9.0, "Slope −1/2 (ARW)", color="#94a3b8", fontsize=10, rotation=-24)
+    ax.loglog(t_arw, 2.9 / np.sqrt(t_arw), "--", color="#5C6778", lw=1.2, zorder=2)
+    ax.text(0.18, 9.0, "Slope −1/2 (ARW)", color="#5C6778", fontsize=10, rotation=-24)
 
     t_rrw = np.array([150.0, 950.0])
-    ax.loglog(t_rrw, 0.00058 * np.sqrt(t_rrw), "--", color="#64748b", lw=1.2, zorder=2)
-    ax.text(260.0, 0.0048, "Slope +1/2 (RRW)", color="#94a3b8", fontsize=10, rotation=22)
+    ax.loglog(t_rrw, 0.00058 * np.sqrt(t_rrw), "--", color="#5C6778", lw=1.2, zorder=2)
+    ax.text(260.0, 0.0048, "Slope +1/2 (RRW)", color="#5C6778", fontsize=10, rotation=22)
 
     ax.set_xlim(0.05, 1000.0)
     ax.set_ylim(3e-4, 220.0)
-    ax.set_xlabel("Cluster Averaging Time τ (seconds)", color="#e6edf7", fontsize=12, fontweight="bold")
-    ax.set_ylabel("Overlapping Allan Deviation σ(τ)  [°/hr]", color="#e6edf7", fontsize=12, fontweight="bold")
+    ax.set_xlabel("Cluster Averaging Time τ (seconds)", color="#161B22", fontsize=12, fontweight="bold")
+    ax.set_ylabel("Overlapping Allan Deviation σ(τ)  [°/hr]", color="#161B22", fontsize=12, fontweight="bold")
     ax.set_title(
         "Gyro Allan Deviation (ADEV) Comparison — Silicon vs. Quartz DRG vs. HRG",
-        color="#ffffff", fontsize=13.5, fontweight="bold", pad=12,
+        color="#161B22", fontsize=13.5, fontweight="bold", pad=12,
     )
-    ax.tick_params(colors="#cbd5e1", which="both")
+    ax.tick_params(colors="#364152", which="both")
     for spine in ax.spines.values():
-        spine.set_color("#334155")
-    ax.grid(True, which="major", color="#1e293b", lw=0.9)
-    ax.grid(True, which="minor", color="#1e293b", lw=0.45, alpha=0.7)
+        spine.set_color("#C9C4B8")
+    ax.grid(True, which="major", color="#E8E5DD", lw=0.9)
+    ax.grid(True, which="minor", color="#E8E5DD", lw=0.45, alpha=0.7)
 
-    leg = ax.legend(loc="lower left", frameon=True, facecolor="#0b1220", edgecolor="#334155", fontsize=9.3)
+    leg = ax.legend(loc="lower left", frameon=True, facecolor="#FAF9F6", edgecolor="#C9C4B8", fontsize=9.3)
     for txt in leg.get_texts():
-        txt.set_color("#e6edf7")
+        txt.set_color("#161B22")
 
     plt.tight_layout()
     for out_path in [root / "studies" / "adev_presets_comparison.png", root / "model" / "plots" / "adev_presets_comparison.png"]:

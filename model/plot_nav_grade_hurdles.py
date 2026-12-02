@@ -36,7 +36,7 @@ def main() -> None:
             "arw": 0.015,
             "bi": 0.24,
             "rrw": 1.60,
-            "color": "#f87171",
+            "color": "#C84B28",
             "seed": 201,
         },
         {
@@ -45,7 +45,7 @@ def main() -> None:
             "arw": 0.0045,
             "bi": 0.080,
             "rrw": 0.55,
-            "color": "#fbbf24",
+            "color": "#B45309",
             "seed": 202,
         },
         {
@@ -54,7 +54,7 @@ def main() -> None:
             "arw": 0.0040,
             "bi": 0.030,
             "rrw": 0.22,
-            "color": "#c084fc",
+            "color": "#7A4B94",
             "seed": 203,
         },
         {
@@ -63,7 +63,7 @@ def main() -> None:
             "arw": 0.0032,
             "bi": 0.0080,
             "rrw": 0.050,
-            "color": "#38bdf8",
+            "color": "#1E4D8C",
             "seed": 204,
         },
         {
@@ -72,18 +72,18 @@ def main() -> None:
             "arw": 0.0020,
             "bi": 0.0035,
             "rrw": 0.022,
-            "color": "#34d399",
+            "color": "#157F5B",
             "seed": 205,
         },
     ]
 
     fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(14.5, 6.6), facecolor="#0b0f17",
+        1, 2, figsize=(14.5, 6.6), facecolor="#FFFFFF",
         gridspec_kw={"width_ratios": [1.55, 1.0]},
     )
 
     # --- Panel A: Overlapping ADEV Bathtub Waterfall ---
-    ax1.set_facecolor("#0f172a")
+    ax1.set_facecolor("#FAF9F6")
     measured_bis = []
     for st in stages:
         taus, adevs, bi_est, tau_min = generate_adev_curve(
@@ -95,47 +95,47 @@ def main() -> None:
         idx_min = int(np.argmin(adevs))
         ax1.scatter(
             [taus[idx_min]], [adevs[idx_min]],
-            s=56, facecolor=st["color"], edgecolor="#0b0f17", linewidth=1.6, zorder=6,
+            s=56, facecolor=st["color"], edgecolor="#FFFFFF", linewidth=1.6, zorder=6,
         )
         print(f"{st['label']:54s} | BI≈{bi_est:.4f} °/hr (min ADEV={adevs[idx_min]:.4f} @ tau={tau_min:.0f}s)")
 
     # Shaded Navigation-Grade target zone (<= 0.01 deg/hr)
-    ax1.axhspan(1e-4, 0.01, color="#10b981", alpha=0.10, zorder=1)
-    ax1.axhline(0.01, color="#34d399", ls="--", lw=1.6, zorder=3)
-    ax1.text(0.058, 0.0112, "NAVIGATION-GRADE THRESHOLD (0.01 °/hr)", color="#34d399",
+    ax1.axhspan(1e-4, 0.01, color="#157F5B", alpha=0.10, zorder=1)
+    ax1.axhline(0.01, color="#157F5B", ls="--", lw=1.6, zorder=3)
+    ax1.text(0.058, 0.0112, "NAVIGATION-GRADE THRESHOLD (0.01 °/hr)", color="#157F5B",
              fontsize=9.5, fontweight="bold", va="bottom")
 
-    ax1.axhline(0.1, color="#94a3b8", ls=":", lw=1.0, zorder=2)
-    ax1.text(0.058, 0.115, "Tactical Grade (~0.1 °/hr)", color="#94a3b8", fontsize=9.0, va="bottom")
+    ax1.axhline(0.1, color="#5C6778", ls=":", lw=1.0, zorder=2)
+    ax1.text(0.058, 0.115, "Tactical Grade (~0.1 °/hr)", color="#5C6778", fontsize=9.0, va="bottom")
 
     ax1.set_xlim(0.05, 1000.0)
     ax1.set_ylim(1.2e-3, 12.0)
-    ax1.set_xlabel("Cluster Averaging Time τ (seconds)", color="#e6edf7", fontsize=11.5, fontweight="bold")
-    ax1.set_ylabel("Overlapping Allan Deviation σ(τ)  [°/hr]", color="#e6edf7", fontsize=11.5, fontweight="bold")
-    ax1.set_title("A. Cumulative ADEV Waterfall: Tactical → Nav-Grade DRG", color="#ffffff", fontsize=12.5, fontweight="bold", pad=10)
-    ax1.tick_params(colors="#cbd5e1", which="both")
+    ax1.set_xlabel("Cluster Averaging Time τ (seconds)", color="#161B22", fontsize=11.5, fontweight="bold")
+    ax1.set_ylabel("Overlapping Allan Deviation σ(τ)  [°/hr]", color="#161B22", fontsize=11.5, fontweight="bold")
+    ax1.set_title("A. Cumulative ADEV Waterfall: Tactical → Nav-Grade DRG", color="#161B22", fontsize=12.5, fontweight="bold", pad=10)
+    ax1.tick_params(colors="#364152", which="both")
     for spine in ax1.spines.values():
-        spine.set_color("#334155")
-    ax1.grid(True, which="major", color="#1e293b", lw=0.9)
-    ax1.grid(True, which="minor", color="#1e293b", lw=0.45, alpha=0.7)
+        spine.set_color("#C9C4B8")
+    ax1.grid(True, which="major", color="#E8E5DD", lw=0.9)
+    ax1.grid(True, which="minor", color="#E8E5DD", lw=0.45, alpha=0.7)
 
-    leg = ax1.legend(loc="lower left", frameon=True, facecolor="#0b1220", edgecolor="#334155", fontsize=8.3)
+    leg = ax1.legend(loc="lower left", frameon=True, facecolor="#FAF9F6", edgecolor="#C9C4B8", fontsize=8.3)
     for txt in leg.get_texts():
-        txt.set_color("#e6edf7")
+        txt.set_color("#161B22")
 
     # --- Panel B: Bias Instability Waterfall Bar Chart (Log Scale) ---
-    ax2.set_facecolor("#0f172a")
+    ax2.set_facecolor("#FAF9F6")
     y_pos = np.arange(len(stages))[::-1]
     colors = [st["color"] for st in stages]
     labels = [st["short"] for st in stages]
 
-    bars = ax2.barh(y_pos, measured_bis, height=0.58, color=colors, edgecolor="#0b0f17", linewidth=1.2, zorder=4)
+    bars = ax2.barh(y_pos, measured_bis, height=0.58, color=colors, edgecolor="#FFFFFF", linewidth=1.2, zorder=4)
     ax2.set_xscale("log")
     ax2.set_xlim(1e-3, 3.5)
     ax2.set_ylim(-0.65, 4.65)
-    ax2.axvline(0.01, color="#34d399", ls="--", lw=1.6, zorder=5)
-    ax2.axvspan(1e-3, 0.01, color="#10b981", alpha=0.10, zorder=1)
-    ax2.text(0.0082, 4.55, "Nav-Grade ≤ 0.01 °/hr", color="#34d399", fontsize=8.5,
+    ax2.axvline(0.01, color="#157F5B", ls="--", lw=1.6, zorder=5)
+    ax2.axvspan(1e-3, 0.01, color="#157F5B", alpha=0.10, zorder=1)
+    ax2.text(0.0082, 4.55, "Nav-Grade ≤ 0.01 °/hr", color="#157F5B", fontsize=8.5,
              fontweight="bold", ha="right", va="top")
 
     base_bi = measured_bis[0]
@@ -143,22 +143,22 @@ def main() -> None:
         gain = base_bi / bi_val
         tag = f" {bi_val:.4f} °/hr ({gain:.0f}×)" if gain > 1.2 else f" {bi_val:.3f} °/hr (1×)"
         ax2.text(bi_val * 1.15, bar.get_y() + bar.get_height() / 2.0, tag,
-                 color="#f1f5f9", fontsize=9.0, fontweight="bold", va="center", ha="left")
+                 color="#161B22", fontsize=9.0, fontweight="bold", va="center", ha="left")
 
     ax2.set_yticks(y_pos)
-    ax2.set_yticklabels(labels, color="#e6edf7", fontsize=9.2, fontweight="bold")
-    ax2.set_xlabel("Bias Instability BI  [°/hr]  (Lower is Better)", color="#e6edf7", fontsize=11.0, fontweight="bold")
+    ax2.set_yticklabels(labels, color="#161B22", fontsize=9.2, fontweight="bold")
+    ax2.set_xlabel("Bias Instability BI  [°/hr]  (Lower is Better)", color="#161B22", fontsize=11.0, fontweight="bold")
     total_gain = base_bi / measured_bis[-1]
-    ax2.set_title(f"B. Total BI Reduction ({total_gain:.0f}× Gain)", color="#ffffff", fontsize=12.5, fontweight="bold", pad=10)
-    ax2.tick_params(colors="#cbd5e1", which="both")
+    ax2.set_title(f"B. Total BI Reduction ({total_gain:.0f}× Gain)", color="#161B22", fontsize=12.5, fontweight="bold", pad=10)
+    ax2.tick_params(colors="#364152", which="both")
     for spine in ax2.spines.values():
-        spine.set_color("#334155")
-    ax2.grid(True, axis="x", which="major", color="#1e293b", lw=0.9)
-    ax2.grid(True, axis="x", which="minor", color="#1e293b", lw=0.45, alpha=0.7)
+        spine.set_color("#C9C4B8")
+    ax2.grid(True, axis="x", which="major", color="#E8E5DD", lw=0.9)
+    ax2.grid(True, axis="x", which="minor", color="#E8E5DD", lw=0.45, alpha=0.7)
 
     fig.suptitle(
         "Closing the Gap to Navigation-Grade MEMS DRGs (≤ 0.01 °/hr Bias Instability)",
-        color="#ffffff", fontsize=14.0, fontweight="bold", y=0.98,
+        color="#161B22", fontsize=14.0, fontweight="bold", y=0.98,
     )
     plt.tight_layout(rect=[0, 0, 1, 0.94])
 

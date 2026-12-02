@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,15 +29,15 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #0d2238 0%, #161c34 55%, #0e2c24 100%);
-    border: 1px solid #2b4a69; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #EFF6FF 55%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.6vw, 32px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 0 0 6px; font-size: 16px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -46,16 +46,16 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .verdict {
     background: linear-gradient(135deg, rgba(52,211,153,0.12), rgba(56,189,248,0.08));
     border: 1px solid rgba(52,211,153,0.42); border-radius: 14px; padding: 14px 16px;
   }
   .verdict p { margin: 6px 0; font-size: 14.9px; color: #e6f7f0; }
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--blue);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--blue);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #bae6fd; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #1E4D8C; overflow-x: auto;
   }
 
   /* Interactive Controls */
@@ -65,14 +65,14 @@
     padding: 6px 11px; border-radius: 8px; font-size: 12.8px; font-weight: 600; cursor: pointer;
   }
   button.pbtn:hover { border-color: var(--blue); }
-  button.pbtn.best { border-color: var(--green); color: #a7f3d0; background: rgba(52,211,153,0.1); }
+  button.pbtn.best { border-color: var(--green); color: #0F5132; background: rgba(52,211,153,0.1); }
   .ctrl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   @media (max-width: 680px) { .ctrl-grid { grid-template-columns: 1fr; } }
   .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
-  .ctrl label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #cbd8ec; margin-bottom: 6px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #364152; margin-bottom: 6px; }
   .ctrl select, .ctrl input[type="range"] { width: 100%; }
   .ctrl select {
-    background: #0b0f17; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+    background: #FAF9F6; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
     padding: 6px 8px; font-size: 13.5px;
   }
   .ctrl input[type="range"] { accent-color: var(--blue); }
@@ -83,26 +83,26 @@
   .rd .l { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
   .rd .v { font-size: 15px; font-weight: 800; margin-top: 3px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
 
-  .cbox { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+  .cbox { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
   .cbox canvas { width: 100%; display: block; border-radius: 8px; }
   .cap { font-size: 12.3px; color: var(--muted); margin-top: 7px; text-align: center; }
 
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
   .path-card { background: var(--card2); border: 1px solid var(--border); border-radius: 13px; padding: 13px; }
-  .path-card p { margin: 6px 0 0; font-size: 14px; color: #cbd8ec; }
+  .path-card p { margin: 6px 0 0; font-size: 14px; color: #364152; }
   .gain {
     display: inline-block; margin-top: 7px; font-size: 12px; font-weight: 700;
-    padding: 2px 8px; border-radius: 999px; background: rgba(52,211,153,0.12); color: #a7f3d0; border: 1px solid rgba(52,211,153,0.32);
+    padding: 2px 8px; border-radius: 999px; background: rgba(52,211,153,0.12); color: #0F5132; border: 1px solid rgba(52,211,153,0.32);
   }
 
-  .plot { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
+  .plot { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-top: 8px; }
   th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: #93a4be; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; background: #0e1420; }
+  th { color: #5C6778; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; background: #FFFFFF; }
 </style>
 </head>
 <body>
@@ -288,10 +288,10 @@
 <script>
 const T_K = 300.0, K_B = 1.380649e-23, RAD2DEG = 180.0 / Math.PI;
 const MATS = {
-  si:  { name: 'Silicon (<111>)',       E: 169e9,  alpha: 2.60e-6, Cv: 1.63e6, kappa: 148.0,  color: '#38bdf8' },
-  qtz: { name: 'Fused Silica / Quartz', E: 73e9,   alpha: 0.55e-6, Cv: 1.63e6, kappa: 1.38,   color: '#34d399' },
-  sic: { name: '4H-SiC (Doped)',        E: 410e9,  alpha: 2.80e-6, Cv: 2.22e6, kappa: 450.0,  color: '#fbbf24' },
-  dia: { name: 'Diamond (B-doped)',     E: 1050e9, alpha: 1.00e-6, Cv: 1.79e6, kappa: 2000.0, color: '#c084fc' },
+  si:  { name: 'Silicon (<111>)',       E: 169e9,  alpha: 2.60e-6, Cv: 1.63e6, kappa: 148.0,  color: '#1E4D8C' },
+  qtz: { name: 'Fused Silica / Quartz', E: 73e9,   alpha: 0.55e-6, Cv: 1.63e6, kappa: 1.38,   color: '#157F5B' },
+  sic: { name: '4H-SiC (Doped)',        E: 410e9,  alpha: 2.80e-6, Cv: 2.22e6, kappa: 450.0,  color: '#B45309' },
+  dia: { name: 'Diamond (B-doped)',     E: 1050e9, alpha: 1.00e-6, Cv: 1.79e6, kappa: 2000.0, color: '#7A4B94' },
 };
 
 function calcQted(key, fHz, bUm) {
@@ -397,12 +397,12 @@ function drawTed(activeMat, bUm, fKhz, qOther, qTedCur, qTotCur) {
   const yOf = (q) => pad.t + ph * (1 - (Math.log10(Math.max(5e3, Math.min(2e7, q))) - logQmin) / (logQmax - logQmin));
 
   // Grid
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = '#E8E5DD';
   ctx.lineWidth = 1;
   for (const fk of [1, 3, 10, 30, 100, 300, 1000]) {
     const xp = xOf(fk);
     ctx.beginPath(); ctx.moveTo(xp, pad.t); ctx.lineTo(xp, pad.t + ph); ctx.stroke();
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#5C6778';
     ctx.font = '10px monospace';
     ctx.textAlign = 'center';
     ctx.fillText(fk >= 1000 ? '1M' : (fk + 'k'), xp, pad.t + ph + 14);
@@ -410,7 +410,7 @@ function drawTed(activeMat, bUm, fKhz, qOther, qTedCur, qTotCur) {
   for (const qv of [1e4, 1e5, 1e6, 1e7]) {
     const yp = yOf(qv);
     ctx.beginPath(); ctx.moveTo(pad.l, yp); ctx.lineTo(pad.l + pw, yp); ctx.stroke();
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#5C6778';
     ctx.font = '10px monospace';
     ctx.textAlign = 'right';
     ctx.fillText(fmtQ(qv), pad.l - 6, yp + 3);
@@ -473,7 +473,7 @@ function drawTed(activeMat, bUm, fKhz, qOther, qTedCur, qTotCur) {
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
 
   ctx.beginPath(); ctx.arc(xm, ymTot, 6.5, 0, 2 * Math.PI);
-  ctx.fillStyle = '#34d399'; ctx.fill();
+  ctx.fillStyle = '#157F5B'; ctx.fill();
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
 
   // Legend row at top left
@@ -484,17 +484,17 @@ function drawTed(activeMat, bUm, fKhz, qOther, qTedCur, qTotCur) {
     const m = MATS[key];
     ctx.fillStyle = m.color;
     ctx.fillRect(lx, pad.t + 6, 10, 4);
-    ctx.fillStyle = key === activeMat ? '#fff' : '#94a3b8';
+    ctx.fillStyle = key === activeMat ? '#fff' : '#5C6778';
     const shortLbl = key === 'si' ? 'Si' : (key === 'qtz' ? 'Quartz' : (key === 'sic' ? 'SiC' : 'Diamond'));
     ctx.fillText(shortLbl, lx + 13, pad.t + 11);
     lx += (shortLbl.length * 7 + 26);
   }
 
   // Frame & axis labels
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = '#C9C4B8';
   ctx.lineWidth = 1.2;
   ctx.strokeRect(pad.l, pad.t, pw, ph);
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#5C6778';
   ctx.font = '11px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('Resonant Frequency f₀ (Hz, log) — Ring Width b = ' + bUm.toFixed(0) + ' µm', pad.l + pw / 2, h - 6);
@@ -509,10 +509,10 @@ function buildSiliconPlotly() {
     return;
   }
   const darkBase = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#111827',
-    font: { color: '#e2e8f0', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#161B22', size: 11 },
     margin: { l: 48, r: 14, t: 36, b: 42 },
-    legend: { bgcolor: 'rgba(11,15,23,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } }
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } }
   };
   const cfg = { responsive: true, displaylogo: false };
 
@@ -520,31 +520,31 @@ function buildSiliconPlotly() {
   const fK = Array.from({length: 120}, (_, i) => +(Math.pow(10, -0.15 + i * 3.3 / 119)).toFixed(3));
   const qArr = (k, b) => fK.map(f => Math.round(calcQted(k, f * 1e3, b).qTed));
   Plotly.newPlot('pltSiA', [
-    { x: fK, y: qArr('si', 25),  name: 'Si (b=25 µm)', line: { color: '#38bdf8', width: 2.2 } },
-    { x: fK, y: qArr('si', 12),  name: 'Si Thin (b=12 µm)', line: { color: '#7dd3fc', dash: 'dashdot', width: 2.4 } },
-    { x: fK, y: qArr('qtz', 25), name: 'Quartz (b=25 µm)', line: { color: '#34d399', width: 2.2 } },
-    { x: fK, y: qArr('sic', 25), name: '4H-SiC (b=25 µm)', line: { color: '#fbbf24', dash: 'dash', width: 1.8 } },
-    { x: fK, y: qArr('dia', 25), name: 'Diamond (b=25 µm)', line: { color: '#c084fc', dash: 'dash', width: 1.8 } },
+    { x: fK, y: qArr('si', 25),  name: 'Si (b=25 µm)', line: { color: '#1E4D8C', width: 2.2 } },
+    { x: fK, y: qArr('si', 12),  name: 'Si Thin (b=12 µm)', line: { color: '#1E4D8C', dash: 'dashdot', width: 2.4 } },
+    { x: fK, y: qArr('qtz', 25), name: 'Quartz (b=25 µm)', line: { color: '#157F5B', width: 2.2 } },
+    { x: fK, y: qArr('sic', 25), name: '4H-SiC (b=25 µm)', line: { color: '#B45309', dash: 'dash', width: 1.8 } },
+    { x: fK, y: qArr('dia', 25), name: 'Diamond (b=25 µm)', line: { color: '#7A4B94', dash: 'dash', width: 1.8 } },
     { x: [3.0, 11.0, 12.0], y: [1570172, 98892, 1431240], mode: 'markers', name: 'Key Designs',
       text: ['Lumped <111> Si (1.57M)', 'Base Si (99k)', 'Quartz DRG (1.43M)'],
-      marker: { size: 9, color: ['#7dd3fc', '#f87171', '#34d399'], line: { color: '#fff', width: 1.5 } } }
+      marker: { size: 9, color: ['#1E4D8C', '#C84B28', '#157F5B'], line: { color: '#161B22', width: 1.5 } } }
   ], {
     ...darkBase, title: { text: 'A. Zener Q_TED(f₀): Geometry vs. Material', font: { size: 12.2 } },
-    xaxis: { title: 'f₀ (kHz, log)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'Q_TED (log)', type: 'log', range: [3.7, 7.3], gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    xaxis: { title: 'f₀ (kHz, log)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Q_TED (log)', type: 'log', range: [3.7, 7.3], gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel B: 6-step Pure Silicon upgrade bar ladder
   const stg = ['1. Base Si', '2. <111>+H₂', '3. Lumped 3k', '4. Duffing', '5. 75/25+CLQ', '6. MR+Self-T'];
   Plotly.newPlot('pltSiB', [
-    { type: 'bar', x: stg, y: [0.25, 0.16, 0.065, 0.048, 0.028, 0.0068], name: 'Bias Instability (°/hr)', marker: { color: '#fbbf24' } },
-    { type: 'bar', x: stg, y: [0.016, 0.012, 0.0046, 0.0024, 0.0022, 0.0022], name: 'ARW (°/√hr)', marker: { color: '#38bdf8' } }
+    { type: 'bar', x: stg, y: [0.25, 0.16, 0.065, 0.048, 0.028, 0.0068], name: 'Bias Instability (°/hr)', marker: { color: '#B45309' } },
+    { type: 'bar', x: stg, y: [0.016, 0.012, 0.0046, 0.0024, 0.0022, 0.0022], name: 'ARW (°/√hr)', marker: { color: '#1E4D8C' } }
   ], {
     ...darkBase, barmode: 'group', title: { text: 'B. Pure-Silicon 6-Step Upgrade Ladder', font: { size: 12.2 } },
-    yaxis: { title: 'Metric (log)', type: 'log', range: [-3, -0.2], gridcolor: '#1e293b' },
-    shapes: [{ type: 'line', x0: -0.5, x1: 5.5, y0: 0.01, y1: 0.01, line: { color: '#34d399', dash: 'dash', width: 1.8 } }],
-    legend: { x: 0.48, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 9.0 } }
+    yaxis: { title: 'Metric (log)', type: 'log', range: [-3, -0.2], gridcolor: '#E8E5DD' },
+    shapes: [{ type: 'line', x0: -0.5, x1: 5.5, y0: 0.01, y1: 0.01, line: { color: '#157F5B', dash: 'dash', width: 1.8 } }],
+    legend: { x: 0.48, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 9.0 } }
   }, cfg);
 
   // Panel C: ADEV Comparison
@@ -554,16 +554,16 @@ function buildSiliconPlotly() {
     return +Math.sqrt(n*n/th + (0.664*b)**2 + k*k*th/3).toFixed(5);
   });
   Plotly.newPlot('pltSiC', [
-    { x: tau, y: adev(0.016, 0.25, 1.6), name: 'Base <100> Si (0.25 °/hr)', line: { color: '#f87171', dash: 'dash', width: 2 } },
-    { x: tau, y: adev(0.004, 0.041, 0.22), name: 'Standard Quartz DRG (0.041)', line: { color: '#c084fc', dash: 'dashdot', width: 2 } },
-    { x: tau, y: adev(0.0024, 0.048, 0.32), name: 'Lumped <111> Si Only (Q=750k)', line: { color: '#38bdf8', width: 2.1 } },
-    { x: tau, y: adev(0.0022, 0.0068, 0.016), name: 'Full All-Si Stack (0.0068!)', line: { color: '#34d399', width: 2.8 } }
+    { x: tau, y: adev(0.016, 0.25, 1.6), name: 'Base <100> Si (0.25 °/hr)', line: { color: '#C84B28', dash: 'dash', width: 2 } },
+    { x: tau, y: adev(0.004, 0.041, 0.22), name: 'Standard Quartz DRG (0.041)', line: { color: '#7A4B94', dash: 'dashdot', width: 2 } },
+    { x: tau, y: adev(0.0024, 0.048, 0.32), name: 'Lumped <111> Si Only (Q=750k)', line: { color: '#1E4D8C', width: 2.1 } },
+    { x: tau, y: adev(0.0022, 0.0068, 0.016), name: 'Full All-Si Stack (0.0068!)', line: { color: '#157F5B', width: 2.8 } }
   ], {
     ...darkBase, title: { text: 'C. ADEV: All-Silicon Stack vs. Quartz', font: { size: 12.2 } },
-    xaxis: { title: 'τ (s, log)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'σ(τ) (°/hr, log)', type: 'log', range: [-2.7, 1.3], gridcolor: '#1e293b' },
-    shapes: [{ type: 'line', x0: 0.1, x1: 1e4, y0: 0.01, y1: 0.01, line: { color: '#34d399', dash: 'dot', width: 1.4 } }],
-    legend: { x: 0.32, y: 0.98, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 8.8 } }
+    xaxis: { title: 'τ (s, log)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'σ(τ) (°/hr, log)', type: 'log', range: [-2.7, 1.3], gridcolor: '#E8E5DD' },
+    shapes: [{ type: 'line', x0: 0.1, x1: 1e4, y0: 0.01, y1: 0.01, line: { color: '#157F5B', dash: 'dot', width: 1.4 } }],
+    legend: { x: 0.32, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel D: Ringdown tau vs Fab Readiness
@@ -573,13 +573,13 @@ function buildSiliconPlotly() {
     y: [2.9, 80.0, 21.0, 12.0, 35.0, 380.0],
     text: ['Base Si', 'Lumped <111> Si', 'Quartz DRG', 'SiC DRG', 'Diamond', '3D HRG'],
     textposition: ['top left', 'top center', 'top center', 'bottom right', 'top center', 'middle right'],
-    textfont: { size: 9.5, color: '#e2e8f0' },
-    marker: { size: [12, 16, 14, 13, 13, 15], color: ['#f87171', '#38bdf8', '#34d399', '#fbbf24', '#c084fc', '#94a3b8'], line: { color: '#fff', width: 1.4 } },
+    textfont: { size: 9.5, color: '#161B22' },
+    marker: { size: [12, 16, 14, 13, 13, 15], color: ['#C84B28', '#1E4D8C', '#157F5B', '#B45309', '#7A4B94', '#5C6778'], line: { color: '#161B22', width: 1.4 } },
     hovertemplate: '<b>%{text}</b><br>Fab Readiness: %{x}/10<br>Ringdown τ: %{y} s<extra></extra>'
   }], {
     ...darkBase, title: { text: 'D. Ringdown τ vs. Planar Fab Readiness', font: { size: 12.2 } },
-    xaxis: { title: 'Planar MEMS Fab Readiness (1–10)', range: [1.5, 10.4], gridcolor: '#1e293b' },
-    yaxis: { title: 'Ringdown τ (s, log)', type: 'log', range: [0.2, 2.95], gridcolor: '#1e293b' }
+    xaxis: { title: 'Planar MEMS Fab Readiness (1–10)', range: [1.5, 10.4], gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Ringdown τ (s, log)', type: 'log', range: [0.2, 2.95], gridcolor: '#E8E5DD' }
   }, cfg);
 }
 buildSiliconPlotly();

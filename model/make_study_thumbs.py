@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate crisp 280x180 dark-mode figure thumbnails for all 15 study cards.
+"""Generate crisp 280x180 light-mode figure thumbnails for all 15 study cards.
 
 - For the 10 studies with existing Matplotlib / live silicon figures, crops the
   most iconic plot panel directly from the real PNG at high resolution.
-- For the 5 pure interactive HTML studies, renders a faithful dark-mode mini-figure
+- For the 5 pure interactive HTML studies, renders a faithful light-mode mini-figure
   matching the exact centerpiece visual inside each study page.
 - Also writes /tmp/thumbs_contact_sheet.png for visual verification.
 """
@@ -36,16 +36,16 @@ def crop_panel(src_name: str, box_frac: tuple[float, float, float, float], dst_n
 
 def init_fig() -> tuple[plt.Figure, plt.Axes]:
     fig, ax = plt.subplots(figsize=(2.8, 1.8), dpi=100)
-    fig.patch.set_facecolor("#0b0f17")
-    ax.set_facecolor("#111827")
+    fig.patch.set_facecolor("#FFFFFF")
+    ax.set_facecolor("#FAF9F6")
     for sp in ax.spines.values():
-        sp.set_color("#26334a")
-    ax.tick_params(colors="#64748b", labelsize=6, length=2)
+        sp.set_color("#C9C4B8")
+    ax.tick_params(colors="#5C6778", labelsize=6, length=2)
     return fig, ax
 
 
 def make_summary_thumb() -> None:
-    """Clean dark-mode ZUBoard 1CG Master Summary figure (SoC + Live Step + KPIs)."""
+    """Clean light-mode ZUBoard 1CG Master Summary figure (SoC + Live Step + KPIs)."""
     fig, ax = init_fig()
     # Clean 100 deg/s closed-loop FTR + Feedforward step curve + KPI banner
     t = np.linspace(0, 400, 260)
@@ -54,18 +54,18 @@ def make_summary_thumb() -> None:
     ftr = np.where(t >= 180, 100.0 * (1.0 - np.exp(-dt_step / 14.0) * (np.cos(dt_step / 14.0) - 0.6 * np.sin(dt_step / 14.0))), 0.0)
     ff = np.where(t >= 180, 100.0 * (1.0 + 0.06 * np.exp(-dt_step / 10.0)), 0.0)
 
-    ax.fill_between(t, 0, ff, color="#34d399", alpha=0.11)
-    ax.plot(t, u, ":", color="#94a3b8", lw=1.2)
-    ax.plot(t, ftr, color="#38bdf8", lw=1.9, label="FTR")
-    ax.plot(t, ff, color="#34d399", lw=2.3, label="FF")
+    ax.fill_between(t, 0, ff, color="#157F5B", alpha=0.11)
+    ax.plot(t, u, ":", color="#5C6778", lw=1.2)
+    ax.plot(t, ftr, color="#1E4D8C", lw=1.9, label="FTR")
+    ax.plot(t, ff, color="#157F5B", lw=2.3, label="FF")
 
     # Sleek header pills inside thumbnail (well clear of the step curve!)
-    ax.text(14, 134, "ZUBoard 1CG · Stage 1 v3", color="#34d399", fontsize=7.3, fontweight="bold")
-    ax.text(14, 46, "0.027 °/hr\nQ = 100,003\n0.006 °C", color="#cbd5e1", fontsize=6.4, fontweight="bold")
-    ax.text(290, 30, "+100 °/s\nLive Step", color="#bae6fd", fontsize=6.8, fontweight="bold", ha="center")
+    ax.text(14, 134, "ZUBoard 1CG · Stage 1 v3", color="#157F5B", fontsize=7.3, fontweight="bold")
+    ax.text(14, 46, "0.027 °/hr\nQ = 100,003\n0.006 °C", color="#364152", fontsize=6.4, fontweight="bold")
+    ax.text(290, 30, "+100 °/s\nLive Step", color="#1E4D8C", fontsize=6.8, fontweight="bold", ha="center")
 
     ax.set_xlim(0, 400); ax.set_ylim(-8, 154)
-    ax.grid(True, color="#1e293b", ls="--", lw=0.6)
+    ax.grid(True, color="#E8E5DD", ls="--", lw=0.6)
     ax.set_xticks([]); ax.set_yticks([])
     plt.subplots_adjust(0.04, 0.06, 0.96, 0.94)
     fig.savefig(THUMBS_DIR / "summary.png", dpi=100, facecolor=fig.get_facecolor())
@@ -79,13 +79,13 @@ def make_cvg_crash_thumb() -> None:
     r0 = np.ones_like(th)
     r_drv = 1.0 + 0.24 * np.cos(2 * th)
     r_sns = 1.0 + 0.24 * np.sin(2 * th)
-    ax.plot(r0 * np.cos(th), r0 * np.sin(th), ":", color="#475569", lw=1.1)
-    ax.fill(r_drv * np.cos(th), r_drv * np.sin(th), color="#38bdf8", alpha=0.16)
-    ax.plot(r_drv * np.cos(th), r_drv * np.sin(th), color="#38bdf8", lw=2.2)
-    ax.plot(r_sns * np.cos(th), r_sns * np.sin(th), "--", color="#fbbf24", lw=1.7)
-    ax.scatter([1.24, -1.24, 0, 0], [0, 0, 0.76, -0.76], s=18, color="#38bdf8", zorder=5)
-    ax.text(-1.55, 1.08, "n=2 Wineglass", color="#e2e8f0", fontsize=7.5, fontweight="bold")
-    ax.text(0.45, -1.28, "DX / SX / SY", color="#fbbf24", fontsize=7.0, fontweight="bold")
+    ax.plot(r0 * np.cos(th), r0 * np.sin(th), ":", color="#94A3B8", lw=1.1)
+    ax.fill(r_drv * np.cos(th), r_drv * np.sin(th), color="#1E4D8C", alpha=0.16)
+    ax.plot(r_drv * np.cos(th), r_drv * np.sin(th), color="#1E4D8C", lw=2.2)
+    ax.plot(r_sns * np.cos(th), r_sns * np.sin(th), "--", color="#B45309", lw=1.7)
+    ax.scatter([1.24, -1.24, 0, 0], [0, 0, 0.76, -0.76], s=18, color="#1E4D8C", zorder=5)
+    ax.text(-1.55, 1.08, "n=2 Wineglass", color="#161B22", fontsize=7.5, fontweight="bold")
+    ax.text(0.45, -1.28, "DX / SX / SY", color="#B45309", fontsize=7.0, fontweight="bold")
     ax.set_aspect("equal")
     ax.set_xlim(-1.65, 1.65); ax.set_ylim(-1.40, 1.35)
     ax.axis("off")
@@ -102,12 +102,12 @@ def make_pi_vs_pid_thumb() -> None:
     step = 1.0 - np.exp(-t / 0.14)
     pi_sig = step + rng.normal(0, 0.015, len(t))
     pid_sig = step + 0.12 * np.sin(28 * t) * np.exp(-t * 3) + rng.normal(0, 0.11, len(t))
-    ax.axhline(1.0, color="#475569", ls=":", lw=1.0)
-    ax.plot(t, pid_sig, color="#f87171", lw=1.2, alpha=0.88, label="PID (D noise!)")
-    ax.plot(t, pi_sig, color="#34d399", lw=2.2, label="PI (Clean)")
+    ax.axhline(1.0, color="#94A3B8", ls=":", lw=1.0)
+    ax.plot(t, pid_sig, color="#C84B28", lw=1.2, alpha=0.88, label="PID (D noise!)")
+    ax.plot(t, pi_sig, color="#157F5B", lw=2.2, label="PI (Clean)")
     ax.set_xlim(0, 1.0); ax.set_ylim(-0.15, 1.48)
-    ax.grid(True, color="#1e293b", ls="--", lw=0.6)
-    ax.legend(loc="lower right", fontsize=6.5, framealpha=0.90, facecolor="#0b0f17", edgecolor="#334155", labelcolor="#e2e8f0")
+    ax.grid(True, color="#E8E5DD", ls="--", lw=0.6)
+    ax.legend(loc="lower right", fontsize=6.5, framealpha=0.90, facecolor="#FFFFFF", edgecolor="#C9C4B8", labelcolor="#161B22")
     ax.set_xticks([]); ax.set_yticks([])
     plt.subplots_adjust(0.05, 0.07, 0.96, 0.93)
     fig.savefig(THUMBS_DIR / "pi_vs_pid.png", dpi=100, facecolor=fig.get_facecolor())
@@ -121,13 +121,13 @@ def make_quad_vacuum_thumb() -> None:
     q_ted = 1.2e5
     q_gas = 4.0e2 / p_torr
     q_tot = 1.0 / (1.0 / q_ted + 1.0 / q_gas)
-    ax.loglog(p_torr, q_tot, color="#fbbf24", lw=2.4)
-    ax.axvspan(1e-7, 1e-5, color="#34d399", alpha=0.16)
-    ax.axhline(q_ted, color="#38bdf8", ls="--", lw=1.1)
-    ax.text(2e-7, 1.5e5, "Q_TED Plateau", color="#bae6fd", fontsize=6.8, fontweight="bold")
-    ax.text(1.5e-7, 8e3, "NEG Getter\n<1 µTorr", color="#a7f3d0", fontsize=6.5, fontweight="bold")
+    ax.loglog(p_torr, q_tot, color="#B45309", lw=2.4)
+    ax.axvspan(1e-7, 1e-5, color="#157F5B", alpha=0.16)
+    ax.axhline(q_ted, color="#1E4D8C", ls="--", lw=1.1)
+    ax.text(2e-7, 1.5e5, "Q_TED Plateau", color="#1E4D8C", fontsize=6.8, fontweight="bold")
+    ax.text(1.5e-7, 8e3, "NEG Getter\n<1 µTorr", color="#0F5132", fontsize=6.5, fontweight="bold")
     ax.set_xlim(1e-7, 1e-1); ax.set_ylim(3e3, 3e5)
-    ax.grid(True, which="both", color="#1e293b", ls="--", lw=0.5)
+    ax.grid(True, which="both", color="#E8E5DD", ls="--", lw=0.5)
     ax.set_xticks([]); ax.set_yticks([])
     plt.subplots_adjust(0.06, 0.08, 0.96, 0.93)
     fig.savefig(THUMBS_DIR / "quad_vacuum.png", dpi=100, facecolor=fig.get_facecolor())
@@ -139,14 +139,14 @@ def make_bug02_rgmii_thumb() -> None:
     fig, ax = init_fig()
     t = np.linspace(0, 2 * math.pi, 200)
     eye_hi = np.tanh(3.5 * np.sin(t))
-    ax.fill_between(t, -eye_hi, eye_hi, color="#34d399", alpha=0.14)
-    ax.plot(t, eye_hi, color="#34d399", lw=2.0)
-    ax.plot(t, -eye_hi, color="#34d399", lw=2.0)
+    ax.fill_between(t, -eye_hi, eye_hi, color="#157F5B", alpha=0.14)
+    ax.plot(t, eye_hi, color="#157F5B", lw=2.0)
+    ax.plot(t, -eye_hi, color="#157F5B", lw=2.0)
     # Bad edge-aligned TXC (red) vs fixed 2ns shifted TXC (cyan)
-    ax.axvline(math.pi, color="#f87171", ls="--", lw=1.8)
-    ax.axvline(math.pi * 0.5, color="#38bdf8", ls="-", lw=2.2)
-    ax.text(0.45, 0.72, "2ns DLL\n0x06D1", color="#bae6fd", fontsize=6.7, fontweight="bold")
-    ax.text(3.35, -0.82, "0x16D1\nFAIL", color="#fecaca", fontsize=6.7, fontweight="bold")
+    ax.axvline(math.pi, color="#C84B28", ls="--", lw=1.8)
+    ax.axvline(math.pi * 0.5, color="#1E4D8C", ls="-", lw=2.2)
+    ax.text(0.45, 0.72, "2ns DLL\n0x06D1", color="#1E4D8C", fontsize=6.7, fontweight="bold")
+    ax.text(3.35, -0.82, "0x16D1\nFAIL", color="#991B1B", fontsize=6.7, fontweight="bold")
     ax.set_xlim(0, 2 * math.pi); ax.set_ylim(-1.25, 1.25)
     ax.set_xticks([]); ax.set_yticks([])
     plt.subplots_adjust(0.05, 0.07, 0.96, 0.93)
@@ -158,19 +158,87 @@ def make_bug01_ddr_thumb() -> None:
     """A53 / R5F LPDDR4 Memory Collision -> Partitioned Map mini-figure."""
     fig, ax = init_fig()
     # Left bar: Collision; Right bar: Fixed partition
-    ax.barh([1.15], [0.75], left=0.05, height=0.38, color="#38bdf8", edgecolor="#0b0f17")
-    ax.barh([1.15], [0.25], left=0.05, height=0.38, color="#f87171", hatch="///", edgecolor="#fff")
-    ax.text(0.48, 1.15, "COLLISION @ 0x100000!", color="#fecaca", fontsize=6.8, fontweight="bold", va="center")
+    ax.barh([1.15], [0.75], left=0.05, height=0.38, color="#1E4D8C", edgecolor="#FFFFFF")
+    ax.barh([1.15], [0.25], left=0.05, height=0.38, color="#C84B28", hatch="///", edgecolor="#161B22")
+    ax.text(0.55, 1.15, "COLLISION @ 0x100000!", color="#FFFFFF", fontsize=6.6, fontweight="bold", ha="center", va="center")
 
-    ax.barh([0.45], [0.60], left=0.05, height=0.38, color="#34d399", edgecolor="#0b0f17")
-    ax.barh([0.45], [0.26], left=0.68, height=0.38, color="#c084fc", edgecolor="#0b0f17")
-    ax.text(0.35, 0.45, "A53 (0x0..768M)", color="#062019", fontsize=6.6, fontweight="bold", ha="center", va="center")
-    ax.text(0.81, 0.45, "R5F\n0x30M", color="#1a0b2e", fontsize=6.3, fontweight="bold", ha="center", va="center")
+    ax.barh([0.45], [0.60], left=0.05, height=0.38, color="#157F5B", edgecolor="#FFFFFF")
+    ax.barh([0.45], [0.26], left=0.68, height=0.38, color="#7A4B94", edgecolor="#FFFFFF")
+    ax.text(0.35, 0.45, "A53 (0x0..768M)", color="#FFFFFF", fontsize=6.6, fontweight="bold", ha="center", va="center")
+    ax.text(0.81, 0.45, "R5F\n0x30M", color="#FFFFFF", fontsize=6.3, fontweight="bold", ha="center", va="center")
 
     ax.set_xlim(0, 1.0); ax.set_ylim(0.05, 1.60)
     ax.axis("off")
     plt.subplots_adjust(0.03, 0.05, 0.97, 0.95)
     fig.savefig(THUMBS_DIR / "bug01_ddr.png", dpi=100, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
+def make_bug03_split_reg_tear_thumb() -> None:
+    """36-bit split-register tear (0x94/0x98) spike vs clean atomic wave mini-figure."""
+    fig, ax = init_fig()
+    t = np.linspace(0, 2.0, 260)
+    clean = 0.28 * np.sin(2.0 * math.pi * 0.75 * t + 0.15) + 0.12 * np.sin(2.0 * math.pi * 1.5 * t)
+    torn = clean.copy()
+    # Inject sharp tear spikes right at true zero-crossings of the bipolar waveform
+    zcs = [i for i in range(10, len(t) - 14) if clean[i - 1] * clean[i] <= 0]
+    for idx in zcs:
+        # + -> - tears to +2^32; - -> + tears to -2^32
+        sgn = 1.0 if clean[idx - 1] > 0 else -1.0
+        torn[idx:idx + 4] = sgn * 1.08
+        torn[idx + 4:idx + 14] += sgn * 0.42 * np.exp(-np.arange(10) / 3.0)
+
+    ax.axhline(0.0, color="#C9C4B8", ls=":", lw=0.9)
+    ax.plot(t, torn, color="#C84B28", lw=1.4, alpha=0.92)
+    ax.plot(t, clean, color="#157F5B", lw=2.1)
+    bbox_red = dict(boxstyle="round,pad=0.22", facecolor="#FEF2F2", edgecolor="#C84B28", lw=0.8, alpha=0.92)
+    bbox_grn = dict(boxstyle="round,pad=0.22", facecolor="#ECFDF5", edgecolor="#157F5B", lw=0.8, alpha=0.92)
+    ax.text(0.06, 1.13, "0x94/0x98 TEAR: 49,037 dps", color="#991B1B", fontsize=6.4, fontweight="bold", bbox=bbox_red)
+    ax.text(0.06, -1.21, "Atomic CTRL[0]: 0.229 dps", color="#0F5132", fontsize=6.4, fontweight="bold", bbox=bbox_grn)
+    ax.set_xlim(0.0, 2.0); ax.set_ylim(-1.38, 1.38)
+    ax.grid(True, color="#E8E5DD", ls="--", lw=0.5)
+    ax.set_xticks([]); ax.set_yticks([])
+    plt.subplots_adjust(0.05, 0.07, 0.96, 0.93)
+    fig.savefig(THUMBS_DIR / "bug03_split_reg_tear.png", dpi=100, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
+def make_r5f_selfcal_gn_thumb() -> None:
+    """Autonomous Cortex-R5F GN + SelfCal 2-panel light-mode thumbnail."""
+    import json
+
+    bench_path = STUDIES_DIR / "r5f_selfcal_gn_bench.json"
+    if not bench_path.is_file():
+        return
+    data = json.loads(bench_path.read_text())
+    s1 = data["scenario1_gn"]
+    s5 = data["scenario5_adev"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(2.8, 1.8), dpi=100, facecolor="#FFFFFF")
+    fig.suptitle("R5F Autonomous GN + SelfCal", color="#157F5B", fontsize=8.0, fontweight="bold", y=0.95)
+    for ax in (ax1, ax2):
+        ax.set_facecolor("#FAF9F6")
+        for sp in ax.spines.values():
+            sp.set_color("#C9C4B8")
+        ax.grid(True, color="#E8E5DD", ls="--", lw=0.5)
+
+    ks = np.arange(len(s1["cmp_gn"]))
+    ax1.semilogy(ks, s1["cmp_chord"], "--", color="#B45309", lw=1.3)
+    ax1.semilogy(ks, s1["cmp_gn"], "o-", color="#157F5B", lw=1.9, ms=2.6)
+    ax1.set_title("GN |Δf|→1 mHz", color="#364152", fontsize=7.0, pad=3)
+    ax1.set_ylim(1e-4, 30)
+
+    taus = np.array(s5["taus_s"])
+    ax2.loglog(taus, s5["adev_before_dph"], color="#C84B28", lw=1.6)
+    ax2.loglog(taus, s5["adev_after_dph"], color="#1E4D8C", lw=2.0)
+    ax2.set_title("ADEV 8× Drop", color="#364152", fontsize=7.0, pad=3)
+
+    for ax in (ax1, ax2):
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.minorticks_off()
+    fig.subplots_adjust(left=0.05, right=0.96, top=0.79, bottom=0.08, wspace=0.14)
+    fig.savefig(THUMBS_DIR / "r5f_selfcal_gn.png", dpi=100, facecolor=fig.get_facecolor())
     plt.close(fig)
 
 
@@ -189,12 +257,14 @@ def main() -> None:
     crop_panel("zub1cg_board_annotated.png",   (0.14, 0.14, 0.86, 0.88), "fpga_run_flash.png")
     crop_panel("fpga_vivado_utilization_timing.png", (0.01, 0.10, 0.52, 0.98), "fpga_build_guide.png")
 
-    # 2. Render crisp matching dark-mode figures for the 5 pure interactive HTML studies
+    # 2. Render crisp matching light-mode figures for the 5 pure interactive HTML studies
     make_cvg_crash_thumb()
     make_pi_vs_pid_thumb()
     make_quad_vacuum_thumb()
     make_bug02_rgmii_thumb()
     make_bug01_ddr_thumb()
+    make_bug03_split_reg_tear_thumb()
+    make_r5f_selfcal_gn_thumb()
 
     # 3. Build a 5x3 contact sheet in /tmp to visually inspect all 15 thumbnails in one read!
     names = [
@@ -202,7 +272,7 @@ def main() -> None:
         "quad_vacuum.png", "nav_hurdles.png", "silicon_paths.png", "electrode_pins.png", "diff_pairs.png",
         "adev_compare.png", "fpga_v2.png", "advanced_phys.png", "bug02_rgmii.png", "bug01_ddr.png",
     ]
-    sheet = Image.new("RGB", (5 * TW + 6 * 8, 3 * TH + 4 * 8), (11, 15, 23))
+    sheet = Image.new("RGB", (5 * TW + 6 * 8, 3 * TH + 4 * 8), (250, 249, 246))
     for i, nm in enumerate(names):
         im = Image.open(THUMBS_DIR / nm)
         r, c = divmod(i, 5)

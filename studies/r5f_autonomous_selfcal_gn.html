@@ -1,118 +1,240 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Autonomous Cortex-R5F DRG Self-Calibration &amp; Gauss-Newton Tuning (HIL)</title>
+<title>Autonomous Cortex-R5F DRG Self-Calibration, Gauss-Newton Tuning &amp; Real-Silicon Noise Analysis (HIL)</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
-  :root {
+  :root, [data-theme="light"] {
+    --bg: #FAF9F6;
+    --surface: #FFFFFF;
+    --surface-alt: #F2F0EA;
+    --border: #E2DFD7;
+    --border-strong: #C9C4B8;
+    --ink: #161B22;
+    --ink-secondary: #364152;
+    --ink-muted: #5C6778;
+    --accent: #1E4D8C;
+    --accent-2: #C84B28;
+    --ok: #157F5B;
+    --warn: #B45309;
+    --err: #B91C1C;
+    --purple: #7A4B94;
+    --teal: #0F766E;
+    --hero-bg: linear-gradient(135deg, #EEF4FB 0%, #F4F0FA 52%, #EDF8F3 100%);
+    --hero-border: #C5D5E8;
+    --code-bg: #EEF2F7;
+    --code-ink: #1E3A5F;
+    --eq-bg: #F6F8FA;
+    --eq-ink: #143A2E;
+    --callout-ok-bg: #EDF8F3;
+    --callout-ok-ink: #144332;
+    --callout-blue-bg: #EEF4FB;
+    --callout-blue-ink: #1B3B66;
+    --callout-warn-bg: #FEF6E7;
+    --callout-warn-ink: #6B3A08;
+    --callout-err-bg: #FDF0F0;
+    --callout-err-ink: #721C1C;
+    --svg-bg: #FAF9F6;
+    --svg-panel: #FFFFFF;
+    --svg-sub: #F2F0EA;
+    --svg-text: #161B22;
+    --svg-subtext: #364152;
+    --svg-muted: #5C6778;
+  }
+  [data-theme="dark"] {
     --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
+    --surface: #131a26;
+    --surface-alt: #192233;
     --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --teal: #2dd4bf;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
+    --border-strong: #364766;
+    --ink: #e6edf7;
+    --ink-secondary: #cbd5e1;
+    --ink-muted: #93a4be;
+    --accent: #38bdf8;
+    --accent-2: #fb923c;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
     --purple: #c084fc;
+    --teal: #2dd4bf;
+    --hero-bg: linear-gradient(135deg, #0d2638 0%, #171636 52%, #0d2b22 100%);
+    --hero-border: #2e536b;
+    --code-bg: rgba(56,189,248,0.12);
+    --code-ink: #bae6fd;
+    --eq-bg: #090d14;
+    --eq-ink: #d1fae5;
+    --callout-ok-bg: rgba(52,211,153,0.09);
+    --callout-ok-ink: #d1fae5;
+    --callout-blue-bg: rgba(56,189,248,0.09);
+    --callout-blue-ink: #e0f2fe;
+    --callout-warn-bg: rgba(251,191,36,0.09);
+    --callout-warn-ink: #fef3c7;
+    --callout-err-bg: rgba(248,113,113,0.10);
+    --callout-err-ink: #fee2e2;
+    --svg-bg: #090d14;
+    --svg-panel: #131d2d;
+    --svg-sub: #101827;
+    --svg-text: #f1f5f9;
+    --svg-subtext: #cbd5e1;
+    --svg-muted: #93a4be;
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; background: var(--bg); color: var(--text);
+    margin: 0; background: var(--bg); color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-    line-height: 1.56; font-size: 15.2px; -webkit-font-smoothing: antialiased;
+    line-height: 1.58; font-size: 15px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1020px; margin: 0 auto; padding: 18px 14px 64px; }
-  a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
-  header {
-    padding: 20px 20px;
-    background: linear-gradient(135deg, #0d2638 0%, #171636 52%, #0d2b22 100%);
-    border: 1px solid #2e536b; border-radius: 18px; margin-bottom: 16px;
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 18px 16px 68px; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  a.back { color: var(--accent); text-decoration: none; font-size: 14px; font-weight: 600; }
+  a.back:hover { text-decoration: underline; }
+  .theme-btn {
+    background: var(--surface); border: 1px solid var(--border-strong); color: var(--ink-secondary);
+    padding: 5px 12px; border-radius: 999px; font-size: 12.2px; font-weight: 700; cursor: pointer;
   }
-  .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
-  h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.16; }
-  header p { margin: 0; color: #c7d5e8; font-size: 14.6px; }
-  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 18.5px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 12px 0 6px; font-size: 15px; color: #f8fafc; }
-  .badge {
-    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
-    background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
-  }
-  .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
-  .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
-  .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  .theme-btn:hover { border-color: var(--accent); color: var(--accent); }
 
-  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 4px; }
-  @media (max-width: 760px) { .kpis { grid-template-columns: 1fr 1fr; } }
-  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px; }
-  .kpi .lbl { font-size: 10.4px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-  .kpi .val { font-size: 17.5px; font-weight: 800; margin-top: 3px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
-  .kpi .sub { font-size: 11.8px; color: var(--muted); margin-top: 3px; }
+  header {
+    padding: 22px 22px; background: var(--hero-bg);
+    border: 1px solid var(--hero-border); border-radius: 16px; margin-bottom: 18px;
+  }
+  .kicker { font-size: 11.8px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ok); margin-bottom: 6px; }
+  h1 { margin: 0 0 8px; font-size: clamp(22px, 4.4vw, 30px); line-height: 1.18; color: var(--ink); }
+  header p { margin: 0; color: var(--ink-secondary); font-size: 14.5px; }
+
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(22,27,34,0.03); }
+  h2 { margin: 0 0 10px; font-size: 18.5px; color: var(--ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 14px 0 6px; font-size: 15.2px; color: var(--ink); }
+  p { color: var(--ink-secondary); margin: 0 0 10px; }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+    background: var(--callout-blue-bg); color: var(--accent); border: 1px solid var(--border-strong);
+  }
+  .badge.green { background: var(--callout-ok-bg); color: var(--ok); border-color: var(--ok); }
+  .badge.amber { background: var(--callout-warn-bg); color: var(--warn); border-color: var(--warn); }
+  .badge.red { background: var(--callout-err-bg); color: var(--err); border-color: var(--err); }
+  .badge.purple { background: rgba(122,75,148,0.12); color: var(--purple); border-color: var(--purple); }
+  code {
+    background: var(--code-bg); color: var(--code-ink); padding: 1px 5px; border-radius: 5px;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.87em;
+  }
+
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 6px; }
+  .kpis.k4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 820px) { .kpis, .kpis.k4 { grid-template-columns: 1fr 1fr; } }
+  .kpi { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px; }
+  .kpi .lbl { font-size: 10.4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); }
+  .kpi .val { font-size: 17px; font-weight: 800; margin-top: 3px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; color: var(--ink); }
+  .kpi .sub { font-size: 11.8px; color: var(--ink-muted); margin-top: 3px; }
 
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--green);
-    border-radius: 10px; padding: 10px 13px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.6px; color: #d1fae5; overflow-x: auto; line-height: 1.65;
+    background: var(--eq-bg); border: 1px solid var(--border); border-left: 3.5px solid var(--ok);
+    border-radius: 9px; padding: 10px 14px; margin: 10px 0;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--eq-ink); overflow-x: auto; line-height: 1.65;
   }
   .callout {
-    background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.32);
-    border-left: 4px solid var(--green); border-radius: 12px; padding: 11px 14px; margin: 10px 0;
-    font-size: 14px; color: #d1fae5;
+    background: var(--callout-ok-bg); border: 1px solid var(--border); border-left: 4px solid var(--ok);
+    border-radius: 10px; padding: 11px 14px; margin: 10px 0; font-size: 13.8px; color: var(--callout-ok-ink);
   }
-  .callout.blue { background: rgba(56,189,248,0.08); border-color: rgba(56,189,248,0.32); border-left-color: var(--blue); color: #e0f2fe; }
-  .callout.amber { background: rgba(251,191,36,0.08); border-color: rgba(251,191,36,0.32); border-left-color: var(--amber); color: #fef3c7; }
+  .callout.blue { background: var(--callout-blue-bg); border-left-color: var(--accent); color: var(--callout-blue-ink); }
+  .callout.amber { background: var(--callout-warn-bg); border-left-color: var(--warn); color: var(--callout-warn-ink); }
+  .callout.red { background: var(--callout-err-bg); border-left-color: var(--err); color: var(--callout-err-ink); }
 
-  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 11px 0; }
-  .fig img { width: 100%; height: auto; border-radius: 8px; display: block; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  @media (max-width: 740px) { .grid2 { grid-template-columns: 1fr; } }
-  .cap { font-size: 12.3px; color: var(--muted); margin-top: 7px; text-align: center; }
+  .fig { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px; padding: 11px; margin: 12px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+  .cap { font-size: 12.2px; color: var(--ink-muted); margin-top: 8px; text-align: center; }
 
-  .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 10px; }
-  .mbtn {
-    background: var(--card2); border: 1px solid var(--border); color: var(--text);
-    padding: 7px 12px; border-radius: 9px; font-size: 12.6px; font-weight: 700; cursor: pointer;
+  .plot-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px; }
+  .plot-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+  .plot-lbl { font-size: 11.4px; font-weight: 700; color: var(--ink-muted); letter-spacing: 0.03em; text-transform: uppercase; }
+  .plot-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ptab {
+    background: var(--surface-alt); border: 1px solid var(--border-strong); color: var(--ink-muted);
+    padding: 3px 9px; border-radius: 7px; font-size: 11.2px; font-weight: 700; cursor: pointer;
   }
-  .mbtn:hover { border-color: var(--blue); }
-  .mbtn.active { background: rgba(52,211,153,0.16); border-color: var(--green); color: #a7f3d0; }
+  .ptab:hover { border-color: var(--accent); color: var(--ink); }
+  .ptab.active { background: var(--callout-ok-bg); border-color: var(--ok); color: var(--ok); }
+
+  .offline-fallback {
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    height: 100%; padding: 18px; color: var(--ink-muted); font-size: 12.6px;
+    background: var(--surface-alt); border: 1px dashed var(--border-strong); border-radius: 8px;
+  }
+
+  /* Interactive Real-Silicon Lab Controls */
+  .sim-panel {
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
+    padding: 13px 14px; margin: 12px 0;
+  }
+  .preset-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; align-items: center; }
+  .pbtn {
+    background: var(--surface-alt); border: 1px solid var(--border-strong); color: var(--ink);
+    padding: 6px 11px; border-radius: 8px; font-size: 12.2px; font-weight: 700; cursor: pointer;
+  }
+  .pbtn:hover { border-color: var(--accent); color: var(--accent); }
+  .pbtn.active { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+  .ctrl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 14px; }
+  @media (max-width: 820px) { .ctrl-grid { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 520px) { .ctrl-grid { grid-template-columns: 1fr; } }
+  .ctrl { display: flex; flex-direction: column; gap: 3px; }
+  .ctrl-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
+  .ctrl-val { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-weight: 700; color: var(--accent); }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .ctrl-note { font-size: 10.9px; color: var(--ink-muted); }
+  .sim-status {
+    margin-top: 10px; padding: 9px 12px; border-radius: 9px;
+    background: var(--surface-alt); border: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 12.3px; color: var(--ink-secondary);
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  .sim-status b { color: var(--ink); }
+
+  .mech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin: 10px 0; }
+  @media (max-width: 780px) { .mech-grid { grid-template-columns: 1fr; } }
+  .mech-card {
+    background: var(--surface-alt); border: 1px solid var(--border); border-radius: 11px; padding: 12px 13px;
+  }
+  .mech-card h3 { margin: 0 0 6px; font-size: 14.3px; color: var(--ink); }
+  .mech-card p { margin: 0; font-size: 13.3px; color: var(--ink-secondary); }
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.8px; }
-  th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
-  .ok { color: var(--green); font-weight: 700; }
-  .warn { color: var(--amber); font-weight: 700; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; color: var(--ink-secondary); }
+  th { color: var(--ink-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; background: var(--surface-alt); }
+  .ok { color: var(--ok); font-weight: 700; }
+  .warn { color: var(--warn); font-weight: 700; }
+  .err { color: var(--err); font-weight: 700; }
   .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+  <div class="topbar">
+    <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
+    <button class="theme-btn" id="themeToggle" onclick="toggleTheme()">Theme: Observatory Light &rarr; Dark</button>
+  </div>
 
   <header>
-    <div class="kicker">ZUBoard 1CG Stage 1 v4 · Bare-Metal Cortex-R5F Deterministic Control &amp; HIL Verification</div>
+    <div class="kicker">ZUBoard 1CG Stage 1 v4 · Bare-Metal Cortex-R5F Deterministic Control, HIL &amp; Real-Silicon Diagnostics</div>
     <h1>Autonomous Cortex-R5F DRG Self-Calibration &amp; Gauss-Newton Electrostatic Tuning</h1>
-    <p>Deterministic, heap-free C99 implementation (<code>sw/r5f_realtime/src/drg_selfcal_gn.c</code>) combining non-blocking 4-electrode <strong>Gauss-Newton / Levenberg-Marquardt</strong> mode-matching (<code>BT1, BT2, BX1, BX2</code>) with the full <strong>Fix 1A&ndash;3C SelfCal</strong> control architecture mapped directly onto Stage 1 v4 RTL registers (<code>0x5A55_0104</code>) and cross-verified bit-for-bit against a Python/NumPy golden reference.</p>
+    <p>Deterministic, heap-free C99 implementation (<code>sw/r5f_realtime/src/drg_selfcal_gn.c</code>) combining non-blocking 4-electrode <strong>Gauss-Newton / Levenberg-Marquardt</strong> mode-matching (<code>BT1, BT2, BX1, BX2</code>) with the full <strong>Fix 1A&ndash;3C SelfCal</strong> control architecture and <strong>Fix 4A&ndash;4C Real-Silicon Noise Upgrades</strong> (Synchronous Adaptive LMS <code>f<sub>d</sub>+2f<sub>d</sub></code> Dither Canceller, Band-Limited <code>dsx/dt</code> Differentiator, and Optimal Slow Wiener <code>&tau;<sub>SC</sub></code>) mapped onto Stage 1 v4 RTL registers (<code>0x5A55_0104</code>) and verified across 6 C99 HIL scenarios + 15/15 pytest checks.</p>
   </header>
 
-  <!-- EXECUTIVE SCORECARD -->
+  <!-- 1. EXECUTIVE SCORECARD -->
   <section>
-    <h2><span class="badge green">C HIL Scorecard</span> Verified Key Benchmark Numbers (<code>test_selfcal_gn.c</code> + 8/8 Pytest)</h2>
+    <h2><span class="badge green">C HIL Scorecard</span> Verified Benchmark Numbers (<code>test_selfcal_gn.c</code> + 15/15 Pytest)</h2>
     <div class="kpis">
       <div class="kpi">
         <div class="lbl">1. GN Mode-Match &amp; Cond</div>
-        <div class="val" style="color:var(--green)">16.82 Hz &rarr; 0.98 mHz</div>
+        <div class="val" style="color:var(--ok)">16.82 Hz &rarr; 0.98 mHz</div>
         <div class="sub">3 iters (163 ms) · <code>&kappa;(J)=7.15</code> (16-bit DAC)</div>
       </div>
       <div class="kpi">
         <div class="lbl">2. 290&ndash;320 K Thermal Drift</div>
-        <div class="val" style="color:var(--blue)">0.489 &rarr; 0.0030 dph/K</div>
+        <div class="val" style="color:var(--accent)">0.489 &rarr; 0.0030 dph/K</div>
         <div class="sub">163&times; drop · 300 K BT-Sweep err <code>0.71%</code></div>
       </div>
       <div class="kpi">
@@ -122,98 +244,99 @@
       </div>
       <div class="kpi">
         <div class="lbl">4. 1000 &deg;/s&sup2; CLQCORR Spike</div>
-        <div class="val" style="color:var(--amber)">0.1216 &rarr; 0.0058</div>
+        <div class="val" style="color:var(--warn)">0.1216 &rarr; 0.0058</div>
         <div class="sub">21.1&times; smaller · SC leak <code>10.94 &rarr; 0.001 dph</code></div>
       </div>
       <div class="kpi">
-        <div class="lbl">5. 120 s ADEV (30 s / BI)</div>
-        <div class="val" style="color:var(--purple)">0.353 &rarr; 0.044 dph</div>
-        <div class="sub">8.0&times; drop @ 30 s · 120 s drift <code>30&times;</code> lower</div>
+        <div class="lbl">5. Real-Silicon Fix 4A&ndash;4C</div>
+        <div class="val" style="color:var(--ok)">1052.6 &rarr; 28.5 dph</div>
+        <div class="sub"><code>f<sub>d</sub> &minus;126.6 dB</code> · <code>2f<sub>d</sub> &minus;100.6 dB</code> · 0 ms lag</div>
       </div>
       <div class="kpi">
         <div class="lbl">6. Deterministic R5F Tick</div>
-        <div class="val" style="color:var(--green)">0.32 &mu;s / tick</div>
+        <div class="val" style="color:var(--purple)">0.30 &mu;s / tick</div>
         <div class="sub">Zero heap · zero <code>-lm</code> · R5F DDR <code>0x30000000</code></div>
       </div>
     </div>
 
-    <!-- ARCHITECTURE DIAGRAM -->
+    <!-- ARCHITECTURE DIAGRAM (Theme-aware SVG) -->
     <div class="fig">
-      <svg viewBox="0 0 980 330" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;">
+      <svg viewBox="0 0 980 342" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;">
         <defs>
-          <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
-          <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
-          <marker id="arrA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
-          <marker id="arrP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#c084fc"/></marker>
+          <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--accent)"/></marker>
+          <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ok)"/></marker>
+          <marker id="arrA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--warn)"/></marker>
+          <marker id="arrP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--purple)"/></marker>
         </defs>
-        <rect width="980" height="330" fill="#090d14" rx="12"/>
-        <text x="20" y="26" fill="#34d399" font-size="13.5" font-weight="700">ZUBOARD 1CG (XCZU1CG) AUTONOMOUS CORTEX-R5F SELFCAL + GAUSS-NEWTON HIL ARCHITECTURE</text>
+        <rect width="980" height="342" fill="var(--svg-bg)" rx="12"/>
+        <text x="20" y="26" fill="var(--ok)" font-size="13.2" font-weight="800">ZUBOARD 1CG (XCZU1CG) AUTONOMOUS CORTEX-R5F SELFCAL + GAUSS-NEWTON + FIX 4A–4C HIL ARCHITECTURE</text>
 
         <!-- Disjoint LPDDR4 Strip -->
-        <rect x="20" y="40" width="940" height="34" rx="7" fill="#101827" stroke="#26334a"/>
-        <rect x="28" y="46" width="540" height="22" rx="4" fill="#132a3e" stroke="#38bdf8"/>
-        <text x="298" y="61" fill="#bae6fd" font-size="11" font-weight="700" text-anchor="middle">Cortex-A53 LPDDR4: 0x0000_0000 .. 0x2FFF_FFFF (768 MB · lwIP UDP + AXI-DMA)</text>
-        <rect x="578" y="46" width="374" height="22" rx="4" fill="#1b1433" stroke="#c084fc"/>
-        <text x="765" y="61" fill="#e9d5ff" font-size="11" font-weight="700" text-anchor="middle">Cortex-R5F LPDDR4: 0x3000_0000 .. 0x3FEF_FFFF (255 MB · Static .bss)</text>
+        <rect x="20" y="40" width="940" height="34" rx="7" fill="var(--svg-sub)" stroke="var(--border-strong)"/>
+        <rect x="28" y="46" width="540" height="22" rx="4" fill="var(--callout-blue-bg)" stroke="var(--accent)"/>
+        <text x="298" y="61" fill="var(--accent)" font-size="11" font-weight="700" text-anchor="middle">Cortex-A53 LPDDR4: 0x0000_0000 .. 0x2FFF_FFFF (768 MB · lwIP UDP + AXI-DMA)</text>
+        <rect x="578" y="46" width="374" height="22" rx="4" fill="var(--surface)" stroke="var(--purple)"/>
+        <text x="765" y="61" fill="var(--purple)" font-size="11" font-weight="700" text-anchor="middle">Cortex-R5F LPDDR4: 0x3000_0000 .. 0x3FEF_FFFF (255 MB · Static .bss)</text>
 
         <!-- R5F 1 kHz Core -->
-        <rect x="20" y="92" width="340" height="218" rx="11" fill="#0f231e" stroke="#34d399" stroke-width="1.8"/>
-        <text x="190" y="114" fill="#6ee7b7" font-size="13" font-weight="700" text-anchor="middle">Cortex-R5F 1 kHz Supervisor (main.c)</text>
-        <rect x="34" y="126" width="312" height="76" rx="8" fill="#131d2d" stroke="#38bdf8"/>
-        <text x="190" y="145" fill="#bae6fd" font-size="12" font-weight="700" text-anchor="middle">Gauss-Newton / LM FSM (drg_selfcal_gn.c)</text>
-        <text x="190" y="164" fill="#cbd5e1" font-size="10.8" text-anchor="middle">SETTLE &rarr; PROBE(BT1,BT2,BX1,BX2) &rarr; 4&times;4 SOLVE</text>
-        <text x="190" y="182" fill="#a7f3d0" font-size="10.8" text-anchor="middle">Hadamard Nullspace: v_bal = &frac14;[(BT1+BT2)&minus;(BX1+BX2)]</text>
-        <text x="190" y="196" fill="#93a4be" font-size="10.2" text-anchor="middle">Thermal Re-Trim Monitor + 300 K BT-Sweep OLS (Fix 2A)</text>
+        <rect x="20" y="90" width="346" height="232" rx="11" fill="var(--svg-panel)" stroke="var(--ok)" stroke-width="1.8"/>
+        <text x="193" y="112" fill="var(--ok)" font-size="12.8" font-weight="800" text-anchor="middle">Cortex-R5F 1 kHz Supervisor (main.c)</text>
+        <rect x="34" y="122" width="318" height="74" rx="8" fill="var(--svg-sub)" stroke="var(--accent)"/>
+        <text x="193" y="140" fill="var(--accent)" font-size="11.8" font-weight="700" text-anchor="middle">Gauss-Newton / LM FSM (drg_selfcal_gn.c)</text>
+        <text x="193" y="158" fill="var(--svg-subtext)" font-size="10.6" text-anchor="middle">SETTLE &rarr; PROBE(BT1,BT2,BX1,BX2) &rarr; 4&times;4 SOLVE</text>
+        <text x="193" y="175" fill="var(--ok)" font-size="10.6" font-weight="600" text-anchor="middle">Hadamard Nullspace: v_bal = &frac14;[(BT1+BT2)&minus;(BX1+BX2)]</text>
+        <text x="193" y="190" fill="var(--svg-muted)" font-size="10.1" text-anchor="middle">Thermal Re-Trim Monitor + 300 K BT-Sweep OLS (Fix 2A)</text>
 
-        <rect x="34" y="212" width="312" height="86" rx="8" fill="#1a172e" stroke="#c084fc"/>
-        <text x="190" y="231" fill="#e9d5ff" font-size="12" font-weight="700" text-anchor="middle">Fix 1A&ndash;3C SelfCal Pipeline</text>
-        <text x="190" y="250" fill="#cbd5e1" font-size="10.6" text-anchor="middle">1A: CLQAdv Notch · 1B/1C: I/Q Auto-Track Demod Phase</text>
-        <text x="190" y="267" fill="#cbd5e1" font-size="10.6" text-anchor="middle">2B/2C: DRIVE_PHI_TEMPCO + Phase(F) + Mode-Swap</text>
-        <text x="190" y="284" fill="#fde68a" font-size="10.6" text-anchor="middle">3A/3B/3C: MIMO Decouple + Schmitt Freeze + Adapt Dither</text>
+        <rect x="34" y="206" width="318" height="104" rx="8" fill="var(--svg-sub)" stroke="var(--purple)"/>
+        <text x="193" y="224" fill="var(--purple)" font-size="11.8" font-weight="700" text-anchor="middle">Fix 1A&ndash;4C SelfCal + INT8 TCN Hybrid Pipeline</text>
+        <text x="193" y="242" fill="var(--svg-subtext)" font-size="10.4" text-anchor="middle">1A–1C: CLQAdv Notch + I/Q Auto-Track Demod Phase</text>
+        <text x="193" y="258" fill="var(--svg-subtext)" font-size="10.4" text-anchor="middle">2B–3C: DRIVE_PHI_TEMPCO + MIMO Decouple + Schmitt Freeze</text>
+        <text x="193" y="275" fill="var(--ok)" font-size="10.5" font-weight="700" text-anchor="middle">4A–4C: Sync LMS (f_d+2f_d) + BL dsx/dt + Wiener &tau;_SC</text>
+        <text x="193" y="292" fill="var(--warn)" font-size="10.3" font-weight="600" text-anchor="middle">Optional Feedforward: INT8 Causal Gyro TCN (drg_tcn_comp.c)</text>
 
         <!-- AXI4-Lite Register Bridge -->
-        <rect x="405" y="92" width="245" height="218" rx="11" fill="#101f33" stroke="#38bdf8" stroke-width="1.8"/>
-        <text x="527" y="114" fill="#7dd3fc" font-size="13" font-weight="700" text-anchor="middle">AXI4-Lite @ 0x8001_0000</text>
-        <text x="527" y="135" fill="#cbd5e1" font-size="11" text-anchor="middle">0x00 CTRL ([11] Slew Freeze, [9] Swap)</text>
-        <text x="527" y="155" fill="#cbd5e1" font-size="11" text-anchor="middle">0x14 SX_REF (Rate-Adaptive Dither)</text>
-        <text x="527" y="175" fill="#a7f3d0" font-size="11" text-anchor="middle">0xB0 DRIVE_PHI_BASE (Q1.22 rad)</text>
-        <text x="527" y="195" fill="#a7f3d0" font-size="11" text-anchor="middle">0xB4 DRIVE_PHI_FREQCO (k_F slope)</text>
-        <text x="527" y="215" fill="#fde68a" font-size="11" text-anchor="middle">0xB8 SLEW_SX_THRESH (Q2.22 T_hi)</text>
-        <text x="527" y="235" fill="#fde68a" font-size="11" text-anchor="middle">0xBC CLQ_DECOUPLE_K (Q2.14 dW)</text>
-        <line x1="420" y1="248" x2="635" y2="248" stroke="#26334a"/>
-        <text x="527" y="268" fill="#93a4be" font-size="10.8" text-anchor="middle">RO: 0xC0..0xDC DX/DY/SX/SY + 40b PLL</text>
-        <text x="527" y="286" fill="#93a4be" font-size="10.8" text-anchor="middle">0xE4 STATUS ([4]=clq_slew_hold)</text>
-        <text x="527" y="302" fill="#34d399" font-size="10.8" font-weight="700" text-anchor="middle">0xEC VERSION = 0x5A55_0104</text>
+        <rect x="408" y="90" width="242" height="232" rx="11" fill="var(--svg-panel)" stroke="var(--accent)" stroke-width="1.8"/>
+        <text x="529" y="112" fill="var(--accent)" font-size="12.8" font-weight="800" text-anchor="middle">AXI4-Lite @ 0x8001_0000</text>
+        <text x="529" y="134" fill="var(--svg-subtext)" font-size="10.9" text-anchor="middle">0x00 CTRL ([11] Slew Freeze, [9] Swap)</text>
+        <text x="529" y="154" fill="var(--svg-subtext)" font-size="10.9" text-anchor="middle">0x14 SX_REF (20 Hz Exact-Int Dither)</text>
+        <text x="529" y="174" fill="var(--ok)" font-size="10.9" font-weight="600" text-anchor="middle">0xB0 DRIVE_PHI_BASE (Q1.22 rad)</text>
+        <text x="529" y="194" fill="var(--ok)" font-size="10.9" font-weight="600" text-anchor="middle">0xB4 DRIVE_PHI_FREQCO (k_F slope)</text>
+        <text x="529" y="214" fill="var(--warn)" font-size="10.9" font-weight="600" text-anchor="middle">0xB8 SLEW_SX_THRESH (Q2.22 T_hi)</text>
+        <text x="529" y="234" fill="var(--warn)" font-size="10.9" font-weight="600" text-anchor="middle">0xBC CLQ_DECOUPLE_K (Q2.14 dW)</text>
+        <line x1="422" y1="248" x2="636" y2="248" stroke="var(--border-strong)"/>
+        <text x="529" y="268" fill="var(--svg-muted)" font-size="10.7" text-anchor="middle">RO: 0xC0..0xDC DX/DY/SX/SY + 40b PLL</text>
+        <text x="529" y="288" fill="var(--svg-muted)" font-size="10.7" text-anchor="middle">0xE4 STATUS ([4]=clq_slew_hold)</text>
+        <text x="529" y="308" fill="var(--ok)" font-size="10.8" font-weight="800" text-anchor="middle">0xEC VERSION = 0x5A55_0104</text>
 
         <!-- PL Stage 1 v4 + HV DACs -->
-        <rect x="695" y="92" width="265" height="114" rx="11" fill="#182234" stroke="#38bdf8" stroke-width="1.6"/>
-        <text x="827" y="114" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">PL: mems_hil_axis_wrap (v4)</text>
-        <text x="827" y="136" fill="#bae6fd" font-size="11" text-anchor="middle">1 MHz Strang-Split 2-DOF Plant</text>
-        <text x="827" y="156" fill="#cbd5e1" font-size="11" text-anchor="middle">40-bit CORDIC NCO + 4&times; Q10.22 PI</text>
-        <text x="827" y="176" fill="#a7f3d0" font-size="11" text-anchor="middle">2-Stage RotateDrive2 + Schmitt Gate</text>
-        <text x="827" y="195" fill="#93a4be" font-size="10.5" text-anchor="middle">8-Word AXI-DMA Telemetry &rarr; A53</text>
+        <rect x="694" y="90" width="266" height="118" rx="11" fill="var(--svg-panel)" stroke="var(--accent)" stroke-width="1.6"/>
+        <text x="827" y="112" fill="var(--svg-text)" font-size="12.8" font-weight="800" text-anchor="middle">PL: mems_hil_axis_wrap (v4)</text>
+        <text x="827" y="134" fill="var(--accent)" font-size="11" font-weight="600" text-anchor="middle">1 MHz Strang-Split 2-DOF Plant</text>
+        <text x="827" y="154" fill="var(--svg-subtext)" font-size="10.9" text-anchor="middle">40-bit CORDIC NCO + 4&times; Q10.22 PI</text>
+        <text x="827" y="174" fill="var(--ok)" font-size="10.9" text-anchor="middle">2-Stage RotateDrive2 + Schmitt Gate</text>
+        <text x="827" y="194" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">8-Word AXI-DMA Telemetry &rarr; A53</text>
 
-        <rect x="695" y="220" width="265" height="90" rx="11" fill="#291f10" stroke="#fbbf24" stroke-width="1.6"/>
-        <text x="827" y="242" fill="#fde68a" font-size="12.5" font-weight="700" text-anchor="middle">16-Bit HV Tuning DACs (&plusmn;20 V)</text>
-        <text x="827" y="263" fill="#cbd5e1" font-size="11" text-anchor="middle">BT1 (0&deg;), BT2 (90&deg;), BX1 (+22.5&deg;), BX2 (&minus;22.5&deg;)</text>
-        <text x="827" y="282" fill="#cbd5e1" font-size="10.8" text-anchor="middle">100 V Bias &rarr; (100&minus;V)&sup2; Softening</text>
-        <text x="827" y="299" fill="#a7f3d0" font-size="10.5" text-anchor="middle">0.610 mV/LSB &rarr; Sub-mHz Mode Match</text>
+        <rect x="694" y="222" width="266" height="100" rx="11" fill="var(--svg-panel)" stroke="var(--warn)" stroke-width="1.6"/>
+        <text x="827" y="244" fill="var(--warn)" font-size="12.4" font-weight="800" text-anchor="middle">16-Bit HV Tuning DACs (&plusmn;20 V)</text>
+        <text x="827" y="265" fill="var(--svg-subtext)" font-size="10.9" text-anchor="middle">BT1 (0&deg;), BT2 (90&deg;), BX1 (+22.5&deg;), BX2 (&minus;22.5&deg;)</text>
+        <text x="827" y="284" fill="var(--svg-subtext)" font-size="10.7" text-anchor="middle">100 V Bias &rarr; (100&minus;V)&sup2; Softening</text>
+        <text x="827" y="304" fill="var(--ok)" font-size="10.5" font-weight="600" text-anchor="middle">0.610 mV/LSB &rarr; Sub-mHz Mode Match</text>
 
         <!-- Arrows -->
-        <line x1="360" y1="168" x2="402" y2="168" stroke="#34d399" stroke-width="2" marker-end="url(#arrG)"/>
-        <line x1="402" y1="274" x2="360" y2="274" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrB)"/>
-        <line x1="650" y1="148" x2="692" y2="148" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrB)"/>
-        <line x1="692" y1="184" x2="650" y2="184" stroke="#c084fc" stroke-width="2" marker-end="url(#arrP)"/>
-        <path d="M 360 250 L 382 250 L 382 320 L 827 320 L 827 312" fill="none" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrA)"/>
+        <line x1="366" y1="168" x2="405" y2="168" stroke="var(--ok)" stroke-width="2" marker-end="url(#arrG)"/>
+        <line x1="405" y1="274" x2="366" y2="274" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrB)"/>
+        <line x1="650" y1="148" x2="691" y2="148" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrB)"/>
+        <line x1="691" y1="184" x2="650" y2="184" stroke="var(--purple)" stroke-width="2" marker-end="url(#arrP)"/>
+        <path d="M 366 254 L 386 254 L 386 332 L 827 332 L 827 324" fill="none" stroke="var(--warn)" stroke-width="2" marker-end="url(#arrA)"/>
       </svg>
       <div class="cap">Strictly disjoint A53/R5F LPDDR4 memory map + deterministic 1 kHz AXI4-Lite control loop; passive guard when <code>CTRL_RAW_HOST</code> or host-armed loops are active.</div>
     </div>
   </section>
 
-  <!-- HADAMARD NULLSPACE DISCOVERY -->
+  <!-- 2. HADAMARD NULLSPACE DISCOVERY -->
   <section>
     <h2><span class="badge purple">Key Insight</span> Fixing the 4-Electrode Nullspace: Orthogonal Hadamard Regularizer (&kappa;: 1281 &rarr; 7.15)</h2>
-    <p style="margin-top:0; color:#cbd8ec;">A 4-electrode DRG (<code>BT1, BT2, BX1, BX2</code>) controls 3 physical modal targets (<code>&Delta;f<sub>0</sub></code>, <code>&Delta;f<sub>diag</sub></code>, <code>f<sub>quad</sub></code>), leaving a 1-D nullspace. During host C verification, penalizing naive <code>mean(V) = &frac14;(BT1+BT2+BX1+BX2)</code> yielded a near-singular Jacobian (<strong><code>&kappa;(J) = 1281</code></strong>) requiring 14 sluggish iterations because <code>&Delta;f<sub>0</sub> &prop; (BT1+BT2+BX1+BX2)</code> ALREADY spans that exact vector — leaving <code>[+1, +1, &minus;1, &minus;1]<sup>T</sup></code> unregularized and fighting thermal frequency re-centering!</p>
+    <p>A 4-electrode DRG (<code>BT1, BT2, BX1, BX2</code>) controls 3 physical modal targets (<code>&Delta;f<sub>0</sub></code>, <code>&Delta;f<sub>diag</sub></code>, <code>f<sub>quad</sub></code>), leaving a 1-D nullspace. During host C verification, penalizing naive <code>mean(V) = &frac14;(BT1+BT2+BX1+BX2)</code> yielded a near-singular Jacobian (<strong><code>&kappa;(J) = 1281</code></strong>) requiring 14 sluggish iterations because <code>&Delta;f<sub>0</sub> &prop; (BT1+BT2+BX1+BX2)</code> ALREADY spans that exact vector — leaving <code>[+1, +1, &minus;1, &minus;1]<sup>T</sup></code> unregularized and fighting thermal frequency re-centering!</p>
     <div class="eq">
       Row 0 (&Delta;f_center):   [ +1,  +1,  +1,  +1 ]   (Common-mode softening &rarr; tracks Silicon TCF)<br/>
       Row 1 (&Delta;f_diag):     [ +1,  &minus;1,   0,   0 ]   (Diagonal mode split f_x &minus; f_y)<br/>
@@ -225,36 +348,292 @@
     </div>
   </section>
 
-  <!-- INTERACTIVE PLOTLY DASHBOARD -->
+  <!-- 3. INTERACTIVE 6-PANEL C HIL BENCHMARKS -->
   <section>
-    <h2><span class="badge blue">Interactive C HIL Benchmarks</span> Explore All 5 Verification Scenarios</h2>
-    <div class="btn-row" id="viewBtns">
-      <button class="mbtn active" data-v="gn" onclick="setGnView('gn')">Chart A: GN vs LM vs Chord</button>
-      <button class="mbtn" data-v="volts" onclick="setGnView('volts')">Chart A: BT1/BT2/BX1/BX2 Trajectory</button>
-      <button class="mbtn" data-t="bias" onclick="setTempView('bias')">Chart B: 290&ndash;320 K Bias Drift</button>
-      <button class="mbtn" data-t="split" onclick="setTempView('split')">Chart B: GN Thermal Mode-Split Lock</button>
+    <h2><span class="badge">Interactive 6-Panel C HIL Benchmarks</span> Explore Scenarios 1&ndash;5 in Plotly.js</h2>
+    <div class="fig">
+      <div class="grid2">
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">Panel A · Gauss-Newton &amp; HV DACs</span>
+            <div class="plot-tabs" id="tabsA">
+              <button class="ptab active" data-v="gn" onclick="setGnView('gn')">GN vs LM vs Chord</button>
+              <button class="ptab" data-v="volts" onclick="setGnView('volts')">BT1–BX2 Voltages</button>
+              <button class="ptab" data-v="res" onclick="setGnView('res')">Modal Residuals</button>
+            </div>
+          </div>
+          <div id="pltA" style="width:100%;height:315px;"></div>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">Panel B · 290&ndash;320 K Thermal &amp; BT-Sweep</span>
+            <div class="plot-tabs" id="tabsB">
+              <button class="ptab active" data-t="bias" onclick="setTempView('bias')">Bias Drift + Temp</button>
+              <button class="ptab" data-t="split" onclick="setTempView('split')">GN Mode-Split Lock</button>
+            </div>
+          </div>
+          <div id="pltB" style="width:100%;height:315px;"></div>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">Panel C · 5-Cycle Turn-On Bias</span>
+            <div class="plot-tabs" id="tabsC">
+              <button class="ptab active" data-c="stdev" onclick="setTobView('stdev')">TOB 1&sigma; STDEV</button>
+              <button class="ptab" data-c="cycles" onclick="setTobView('cycles')">Cycle Spread &amp; &phi; Lock</button>
+            </div>
+          </div>
+          <div id="pltC" style="width:100%;height:310px;"></div>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">Panel D · 1000 &deg;/s&sup2; Slew Rate Ramp</span>
+            <span style="font-size:11px;color:var(--ink-muted);">Double-click chart to unzoom full 0&ndash;0.48 s</span>
+          </div>
+          <div id="pltD" style="width:100%;height:310px;"></div>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">Panel E · CLQ Spike, SC Leak &amp; Dither</span>
+            <div class="plot-tabs" id="tabsE">
+              <button class="ptab active" data-e="clq" onclick="setDynView('clq')">CLQCORR + SC Bias Leak</button>
+              <button class="ptab" data-e="dither" onclick="setDynView('dither')">Adaptive Dither Taper</button>
+            </div>
+          </div>
+          <div id="pltE" style="width:100%;height:315px;"></div>
+        </div>
+
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">Panel F · 120 s Idealized HIL ADEV Bathtub</span>
+            <span style="font-size:11px;color:var(--ok);font-weight:700;">8.0&times; drop @ &tau;=30 s</span>
+          </div>
+          <div id="pltF" style="width:100%;height:315px;"></div>
+        </div>
+      </div>
+      <div class="cap">All 6 idealized HIL benchmark panels rendered interactively in Plotly.js directly from compiled C HIL testbench output (<code>studies/r5f_selfcal_gn_bench.json</code>) — zoom, pan, hover tooltips, and click legend entries to toggle traces.</div>
+    </div>
+  </section>
+
+  <!-- 4. REAL-SILICON NOISE, DITHER-SUBTRACTION PATHOLOGY & FAILURE-MODE ANALYSIS -->
+  <section id="real-silicon">
+    <h2><span class="badge red">Real-Silicon Analysis</span> Noise Pathology, Dither-Subtraction Failure Modes &amp; Fix 4A&ndash;4C Firmware Upgrades</h2>
+    <p>In idealized HIL (Panels A&ndash;F above), subtracting the commanded open-loop dither waveform <code>dither_cmd_dps = A<sub>d</sub> sin(&omega;<sub>d</sub> t)</code> looks effortless. On <strong>real MEMS/DRG silicon hardware</strong>, however, engineers routinely discover that turning SelfCal ON injects heavy noise into the bias-subtracted rate channel — forcing long moving-average LPFs (<code>0.5&ndash;2.0 s</code>) just to recover a noise floor comparable to the uncompensated gyro, at the cost of destroying rate bandwidth and phase margin. Below is the exact physical root-cause breakdown, every major real-silicon failure mode, the compiled C99 Scenario 6 proof of <strong>Fix 4A&ndash;4C</strong>, and an interactive 4-panel simulator to explore every tradeoff live.</p>
+
+    <div class="callout red">
+      <strong>Core Physical Diagnosis:</strong> On real hardware, a <code>&plusmn;3.5 &deg;/s</code> (<code>12,600 &deg;/hr</code>) FTR dither is <strong>~14,000&times; larger</strong> than a tactical-grade gyro ARW floor (<code>~0.9 &deg;/hr/&radic;Hz</code>). You cannot cancel a <code>+83 dB</code> carrier with open-loop subtraction or integrate a <code>10&times;</code>-amplified demodulator noise floor with a <code>1.6 s</code> time constant without blowing up short- and mid-<code>&tau;</code> rate noise!
+    </div>
+
+    <h3>A. Five Mechanisms Behind the Dither-Subtraction Rate-Noise Penalty</h3>
+    <div class="mech-grid">
+      <div class="mech-card">
+        <h3>1. Open-Loop FTR Gain &amp; Phase Mismatch</h3>
+        <p>The closed-loop FTR loop + pickoff filter has finite bandwidth and temperature-varying group delay, giving complex transfer <code>G(f<sub>d</sub>) e<sup>j&phi;(f<sub>d</sub>)</sup> &ne; 1</code> at <code>f<sub>d</sub></code>. Open-loop subtraction leaves a coherent residual carrier:<br/>
+        <code>&Omega;<sub>res,pk</sub> &approx; A<sub>d</sub> &radic;[(&Delta;G/G)&sup2; + &Delta;&phi;&sup2;]</code>.<br/>
+        On <code>A<sub>d</sub> = 12,600 dph</code>, just <strong>1% gain error</strong> or <strong>0.6&deg; phase lag</strong> leaves <code>126 dph</code> RMS tone; a realistic <code>&minus;3.5%</code> gain + <code>&minus;6.5&deg;</code> lag leaves <strong><code>1,471 dph</code> peak</strong> (<code>1,053 dph</code> RMS)!</p>
+      </div>
+      <div class="mech-card">
+        <h3>2. Demodulator Noise Amplification (<code>1/m</code>) &amp; Mid-&tau; ADEV Bump</h3>
+        <p>The SelfCal <code>dQ</code> bias estimate comes from demodulating a weak dither modulation depth <code>m</code> atop the sensor noise floor, amplifying white-noise ASD by <code>N<sub>SC</sub> &approx; N<sub>gyro</sub> / m</code> (typically <code>5&times;&ndash;30&times;</code>). Integrating this noisy channel with a fast <code>&tau;<sub>SC</sub> = 1.6 s</code> re-injects <code>&sigma;<sub>b</sub> = N<sub>SC</sub> / &radic;(2&tau;<sub>SC</sub>)</code> directly into the <code>1&ndash;10 s</code> ADEV band, creating a <strong><code>5&times;&ndash;15&times;</code> mid-&tau; bump</strong> worse than the uncompensated gyro until a long LPF masks it.</p>
+      </div>
+      <div class="mech-card">
+        <h3>3. Non-Integer Dither Leakage &amp; Quadratic/Duffing Harmonics (<code>2f<sub>d</sub>, 3f<sub>d</sub></code>)</h3>
+        <p>Electrostatic softening <code>F &prop; (V<sub>p</sub> &minus; V)&sup2;</code> and silicon Duffing stiffness <code>k<sub>3</sub> x&sup3;</code> fold the fundamental dither into <code>2f<sub>d</sub></code> and <code>3f<sub>d</sub></code> harmonics (<code>1&ndash;2%</code> &rArr; <code>125&ndash;250 dph</code>) completely untouched by fundamental subtraction. Worse, choosing <code>f<sub>d</sub> = 14 Hz</code> at <code>f<sub>s</sub> = 1000 Hz</code> yields <code>71.4286</code> samples/cycle (non-integer), spilling spectral sidelobes into any boxcar or synchronous averaging window.</p>
+      </div>
+      <div class="mech-card">
+        <h3>4. Raw Differentiator Blowup &amp; Self-Induced Slew-Blank Latch</h3>
+        <p>Raw <code>1 kHz</code> finite differencing <code>2(sx &minus; sx<sub>prev</sub>)/dt</code> in Fix 3A has <code>+20 dB/dec</code> gain (<code>~3140&times;</code> at Nyquist), pumping pickoff noise into <code>&omega;<sub>ffwd</sub></code>. <strong>Real bug caught by Scenario 6:</strong> legacy <code>est_alpha_dps2</code> differentiated raw <code>&omega;<sub>raw</sub></code> <em>before</em> subtracting the <code>&plusmn;3.5 dps @ 20 Hz</code> dither (<code>440 &deg;/s&sup2;</code> peak &gt; <code>25 &deg;/s&sup2;</code> threshold), silently latching <code>slew_blank = true</code> 100% of the time when real plant dither was present! Fixed directly in <code>drg_selfcal_gn.c</code>.</p>
+      </div>
+    </div>
+
+    <div class="eq">
+      Fix 4A (Synchronous Adaptive LMS f_d + 2f_d Canceller — zero extra trig via double-angle identities):<br/>
+        sin(2&theta;) = 2&middot;sin(&theta;)&middot;cos(&theta;),   cos(2&theta;) = cos&sup2;(&theta;) &minus; sin&sup2;(&theta;)<br/>
+        dither_sub[k] = A_d &middot; (a_1 sin &theta; + b_1 cos &theta; + a_2 sin 2&theta; + b_2 cos 2&theta;)<br/>
+        e_hp[k] = &alpha;_hp (e_hp[k&minus;1] + e_raw[k] &minus; e_raw[k&minus;1])   (DC blocker: true low-freq rate never corrupts LMS!)<br/>
+        [a_1, b_1] &larr; [a_1, b_1] + (&mu;_1 / A_d)&middot;e_hp&middot;[sin &theta;, cos &theta;],   [a_2, b_2] &larr; [a_2, b_2] + (&mu;_2 / A_d)&middot;e_hp&middot;[sin 2&theta;, cos 2&theta;]<br/><br/>
+      Fix 4B (Band-Limited Differentiator):   H_diff(s) = s / (1 + s / &omega;_c),   f_c = 80 Hz  (&minus;11.6 dB HF noise, full &gt;80 Hz BW)<br/>
+      Fix 4C (Exact Integer Period &amp; Wiener Optimal &tau;_SC):<br/>
+        f_d,int = f_s / round(f_s / f_target) = 1000 / 50 = 20.00 Hz   (vs. leaky 1000 / 14 = 71.4286 samp/cyc)<br/>
+        &tau;_SC* = N_SC / K_drift   (drg_wiener_optimal_tau_s: matches ADEV crossover &rArr; zero mid-&tau; bump!)
+    </div>
+
+    <h3>B. Verified C99 Scenario 6 Real-Silicon Scorecard (<code>240 s @ 1 kHz</code>, <code>&minus;3.5%</code> Gain, <code>&minus;6.5&deg;</code> Lag, <code>1.8%</code> 2nd-Harm, <code>10&times;</code> Demod Noise)</h3>
+    <div class="kpis k4" id="s6Kpis">
+      <div class="kpi">
+        <div class="lbl">Steady-State Rate RMS</div>
+        <div class="val" style="color:var(--ok)">1052.6 &rarr; 28.5 dph</div>
+        <div class="sub">Matches raw uncomp (<code>29.7 dph</code>), 0 LPF</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Tone Suppression (f<sub>d</sub> / 2f<sub>d</sub>)</div>
+        <div class="val" style="color:var(--accent)">&minus;126.6 / &minus;100.6 dB</div>
+        <div class="sub">LMS plant ID err <code>&lt; 0.00012</code> across 4 taps</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">ADEV(2 s) &amp; ADEV(50 s)</div>
+        <div class="val" style="color:var(--teal)">9.35 &rarr; 0.72 dph</div>
+        <div class="sub">13.0&times; drop @ 2 s · 3.9&times; drop @ 50 s vs uncomp</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">20 &deg;/s Step Lag &amp; Diff 4B</div>
+        <div class="val" style="color:var(--purple)">499 ms &rarr; 0 ms</div>
+        <div class="sub">Full BW preserved · Diff 4B <code>&minus;11.6 dB</code> HF</div>
+      </div>
+    </div>
+
+    <!-- INTERACTIVE 4-PANEL REAL-SILICON WORKBENCH -->
+    <h3>C. Interactive Workbench: Real-Silicon Dither Canceller &amp; Wiener &tau;<sub>SC</sub> Lab</h3>
+    <div class="sim-panel">
+      <div class="preset-row">
+        <span style="font-size:12px;font-weight:700;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.04em;">Presets:</span>
+        <button class="pbtn" id="prePain" onclick="applyRsPreset('pain')">1. Real Hardware Pain (14 Hz Open-Loop + 1.6 s)</button>
+        <button class="pbtn" id="preLpf" onclick="applyRsPreset('lpf')">2. Heavy 1.0 s Moving-Avg LPF Workaround</button>
+        <button class="pbtn active" id="preFix4" onclick="applyRsPreset('fix4')">3. Fix 4A–4C (Sync LMS + 20 Hz + Wiener &tau;<sub>SC</sub>)</button>
+        <button class="ptab" id="btnOverlayC" onclick="toggleCOverlay()" style="margin-left:auto;">C99 Scenario 6 ADEV Overlay: ON</button>
+      </div>
+
+      <div class="ctrl-grid">
+        <div class="ctrl">
+          <div class="ctrl-head"><span>FTR Gain Mismatch (&Delta;G/G)</span><span class="ctrl-val" id="vGain">&minus;3.5%</span></div>
+          <input type="range" id="slGain" min="-10" max="10" step="0.5" value="-3.5" oninput="runRsSim()" />
+          <div class="ctrl-note">FTR closed-loop amplitude error at f<sub>d</sub></div>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>FTR Phase Lag (&Delta;&phi;)</span><span class="ctrl-val" id="vPhase">&minus;6.5&deg;</span></div>
+          <input type="range" id="slPhase" min="-15" max="15" step="0.5" value="-6.5" oninput="runRsSim()" />
+          <div class="ctrl-note">Control loop + pickoff phase lag at f<sub>d</sub></div>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>2nd-Harmonic Distortion (2f<sub>d</sub>)</span><span class="ctrl-val" id="vHarm2">1.8%</span></div>
+          <input type="range" id="slHarm2" min="0" max="5" step="0.2" value="1.8" oninput="runRsSim()" />
+          <div class="ctrl-note">Quadratic (V<sub>p</sub>&minus;V)&sup2; &amp; Duffing k<sub>3</sub>x&sup3; bleed</div>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>Demod Noise Amp (1/m)</span><span class="ctrl-val" id="vDemod">10&times;</span></div>
+          <input type="range" id="slDemod" min="1" max="25" step="1" value="10" oninput="runRsSim()" />
+          <div class="ctrl-note">SelfCal dQ white-noise ASD vs raw gyro</div>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>SelfCal Bias &tau;<sub>SC</sub> (Fix 4C)</span><span class="ctrl-val" id="vTau">30 s</span></div>
+          <input type="range" id="slTau" min="1" max="120" step="1" value="30" oninput="runRsSim()" />
+          <div class="ctrl-note" id="noteWiener">Wiener optimum &tau;<sub>SC</sub>* = 30.0 s</div>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span>LMS Step Size &mu; &amp; Dither f<sub>d</sub></span><span class="ctrl-val" id="vMu">0.004 · 20 Hz</span></div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="range" id="slMu" min="0.0005" max="0.015" step="0.0005" value="0.004" oninput="runRsSim()" style="flex:1;" />
+            <button class="ptab active" id="btnFd20" onclick="setRsFd(20)">20 Hz</button>
+            <button class="ptab" id="btnFd14" onclick="setRsFd(14)">14 Hz</button>
+          </div>
+          <div class="ctrl-note" id="notePeriod">1000 / 20 Hz = 50.00 samp/cyc (exact integer)</div>
+        </div>
+      </div>
+
+      <div class="sim-status" id="rsStatus">Computing live simulation&hellip;</div>
     </div>
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltA" style="width:100%;height:300px;"></div>
-        <div id="pltB" style="width:100%;height:300px;"></div>
-        <div id="pltC" style="width:100%;height:295px;"></div>
-        <div id="pltD" style="width:100%;height:295px;"></div>
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">RS-1 · Time-Domain Residual &amp; LMS Convergence</span>
+            <div class="plot-tabs" id="tabsRS1">
+              <button class="ptab active" data-m="live" onclick="setRsTimeMode('live')">Live JS Sim</button>
+              <button class="ptab" data-m="c99" onclick="setRsTimeMode('c99')">Verified C99 (Scen 6)</button>
+            </div>
+          </div>
+          <div id="pltRS_time" style="width:100%;height:310px;"></div>
+        </div>
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">RS-2 · Rate Power Spectral Density (0.5&ndash;100 Hz)</span>
+            <span style="font-size:11px;color:var(--ink-muted);">4096-pt Hann FFT @ 1 kHz</span>
+          </div>
+          <div id="pltRS_psd" style="width:100%;height:310px;"></div>
+        </div>
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">RS-3 · Overlapping ADEV &sigma;(&tau;) — Mid-&tau; Bump Diagnosis</span>
+            <span style="font-size:11px;color:var(--ok);font-weight:700;" id="lblAdevWiener">Wiener &tau;*=30 s</span>
+          </div>
+          <div id="pltRS_adev" style="width:100%;height:320px;"></div>
+        </div>
+        <div class="plot-card">
+          <div class="plot-bar">
+            <span class="plot-lbl">RS-4 · Dynamic 20 &deg;/s Step Response (Bandwidth vs Lag)</span>
+            <span style="font-size:11px;color:var(--ink-muted);">1.0 s LPF = 500 ms lag · Fix 4A = 0 ms</span>
+          </div>
+          <div id="pltRS_step" style="width:100%;height:320px;"></div>
+        </div>
       </div>
-      <div id="pltE" style="width:100%;height:310px;margin-top:10px;"></div>
-      <div class="cap">All curves rendered live from the compiled C testbench benchmark output (<code>studies/r5f_selfcal_gn_bench.json</code>).</div>
+      <div class="cap">Live client-side replica of the Cortex-R5F <code>drg_selfcal_gn.c</code> pipeline (exact LMS update, DC blocker, slew-blanked step freeze, windowed FFT PSD, and 240 s overlapping ADEV) with one-click overlay of compiled C99 Scenario 6 HIL measurements.</div>
     </div>
 
-    <h3>Static High-Resolution 6-Panel Verification Summary (Offline-Ready)</h3>
-    <div class="fig">
-      <img src="r5f_selfcal_gn_comparison.png" alt="6-panel Cortex-R5F Autonomous DRG SelfCal and Gauss-Newton Comparison" />
+    <h3>D. Comprehensive Real-Silicon Failure-Mode &amp; Mitigation Matrix</h3>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Failure Mode (Real Silicon)</th><th>Physical Mechanism &amp; Signature</th><th>Firmware / System Mitigation</th><th>Status in R5F Code</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Dither Residual &amp; <code>2f<sub>d</sub></code> Leakage</strong></td>
+            <td>FTR gain/phase lag + <code>(V<sub>p</sub>&minus;V)&sup2;</code> / Duffing distortion leaves <code>100&ndash;1500 dph</code> tones at <code>f<sub>d</sub>, 2f<sub>d</sub></code>; <code>14 Hz</code> gives non-integer <code>71.43</code> samp/cyc leakage.</td>
+            <td><strong>Fix 4A:</strong> Synchronous adaptive LMS fundamental + 2nd-harmonic canceller with DC-blocked error + exact integer period <code>f<sub>d</sub> = 20 Hz</code>.</td>
+            <td class="ok">Implemented &amp; verified (&minus;126.6 / &minus;100.6 dB)</td>
+          </tr>
+          <tr>
+            <td><strong>2. Fast <code>&tau;<sub>SC</sub></code> Mid-&tau; ADEV Hump</strong></td>
+            <td><code>1/m</code> demodulator noise amplification (<code>5&ndash;30&times;</code>) re-injected at <code>&tau;<sub>SC</sub> = 1.6 s</code> degrades <code>1&ndash;10 s</code> ADEV by <code>5&ndash;15&times;</code>, forcing long LPFs.</td>
+            <td><strong>Fix 4C:</strong> Set <code>&tau;<sub>SC</sub> = drg_wiener_optimal_tau_s(N<sub>SC</sub>, K<sub>drift</sub>)</code> matched to ADEV crossover (<code>30&ndash;300 s</code>), eliminating the hump with zero LPF.</td>
+            <td class="ok">Implemented &amp; verified (ADEV 2 s: 9.35 &rarr; 0.72 dph)</td>
+          </tr>
+          <tr>
+            <td><strong>3. <code>df_diag_hz</code> Unobservable in Closed-Loop FTR</strong></td>
+            <td>In single-axis closed-loop FTR without direct sense-mode ringdown or dual-frequency probing, <code>drg_selfcal_gn.c</code> sets <code>df_diag_hz = 0</code> when <code>!use_direct_phys</code> — leaving GN blind to diagonal split <code>f<sub>x</sub> &minus; f<sub>y</sub></code>!</td>
+            <td>Add periodic low-amplitude sense-axis chirp / open-loop ringdown probe during startup/standby, or extract <code>&Delta;f<sub>diag</sub></code> from FTR-to-CLQ cross-transfer phase response.</td>
+            <td class="warn">Hardware roadmap (requires PL chirp/ringdown probe)</td>
+          </tr>
+          <tr>
+            <td><strong>4. High-Q Ringdown (1&ndash;3 s) vs. 8 ms GN Probe</strong></td>
+            <td>Vacuum DRGs (<code>Q &approx; 50k&ndash;150k</code>, <code>f<sub>0</sub> &approx; 11 kHz</code>) have mechanical ringdown <code>&tau; = Q/(&pi;f<sub>0</sub>) &approx; 1.4&ndash;4.3 s</code>; stepping <code>BT/BX</code> every <code>8 ms</code> measures unsettled transients and injects rate spikes into navigation.</td>
+            <td>Gate full GN probes to pre-mission warm-up or ZUPT windows with <code>gn_probe_settle_ticks &ge; 3&tau;</code>; during flight, use smooth feedforward <code>BT/BX(PLLFreqAdj)</code> lookup tables instead of hard step pokes.</td>
+            <td class="warn">Config knob ready (<code>gn_probe_settle_ticks</code>)</td>
+          </tr>
+          <tr>
+            <td><strong>5. Steep Mode-Match Phase Slope (<code>&minus;2Q/f<sub>0</sub></code>)</strong></td>
+            <td>Near <code>&Delta;f &rarr; 0</code>, resonator phase slope reaches <code>10&deg;&ndash;30&deg;/Hz</code>; a tiny <code>50 mHz</code> thermal lag flips the sign of <code>Q<sub>dither</sub></code> and can destabilize Fix 1C online phase auto-track.</td>
+            <td>Bound <code>phi_demod_offset_deg</code> (&plusmn;6&deg; clamp active), schedule <code>k<sub>demod</sub>(PLLFreqAdj)</code> (Fix 2C), and hold Fix 1C adaptation whenever <code>|df_diag|</code> is changing rapidly.</td>
+            <td class="ok">Clamp + Fix 2C active; verify margin on silicon</td>
+          </tr>
+          <tr>
+            <td><strong>6. HV DAC 1/f Noise, Dielectric Charging &amp; Mode-Swap ARW</strong></td>
+            <td><code>&plusmn;20 V</code> DAC <code>1/f</code> noise and SiO<sub>2</sub> trapped-charge relaxation shift effective <code>V<sub>p</sub></code> slowly; Mode-Reversal (<code>CTRL[9]</code>) with <code>150 ms / 500 ms</code> blanking loses 30% duty cycle (<code>+19.5%</code> ARW hit).</td>
+            <td>Use low-noise bipolar chopper HV DACs, keep <code>enable_mode_reversal = false</code> for low-ARW flight legs, and let slow Fix 4C SelfCal absorb dielectric charging.</td>
+            <td class="ok">Optional flag; dielectric drift tracked by Fix 4C</td>
+          </tr>
+          <tr>
+            <td><strong>7. Broadband Platform Vibration Aliasing &amp; Slew Latch</strong></td>
+            <td>Structural vibration near <code>f<sub>d</sub></code> aliases into synchronous demodulation, while sustained <code>|SX| &gt; 0xB8</code> permanently latches Fix 3B/3C slew blanking.</td>
+            <td><strong>Fix 4C:</strong> Vibration anti-latch guard (<code>slew_max_hold_ticks = 2000 ms</code> releases when <code>!alpha_slew</code>) + hop <code>f<sub>d</sub></code> to an exact integer period away from vehicle structural modes.</td>
+            <td class="ok">Implemented &amp; verified (<code>vib_antilatch_ok = true</code>)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout blue">
+      <strong>Recommended Production Architecture — Hybrid INT8 Causal Gyro TCN + Ultra-Slow Fix 4A&ndash;4C SelfCal:</strong> Notice that our bare-metal R5F build already integrates the RTX-5070-trained INT8/Q6.10 Causal Gyro TCN (<code>sw/r5f_realtime/src/drg_tcn_comp.c</code> + <code>zu1cg_gyro_tcn.c</code>, verified bit-exact 0-LSB at <code>5 Hz</code>). Because the TCN runs strictly on temperature / PLL frequency / quadrature telemetry (<code>&Delta;f, d(&Delta;f)/dt, Q, |&Omega;|</code>) rather than noisy rate demodulation, it cancels fast-to-medium thermal hysteresis with <strong>zero added white-noise ARW penalty</strong>! Pair the INT8 TCN feedforward path with an <strong>ultra-slow Fix 4A&ndash;4C SelfCal outer trim (<code>&tau;<sub>SC</sub> = 60&ndash;300 s</code>)</strong> to absorb slow non-thermal aging and dielectric charging — giving clean short-<code>&tau;</code> ARW, zero mid-<code>&tau;</code> bump, full <code>&gt;80 Hz</code> bandwidth, and rock-solid long-<code>&tau;</code> bias stability.
     </div>
   </section>
 
-  <!-- REGISTER MAP & FIX 1A-3C VERIFICATION MATRIX -->
+  <!-- 5. REGISTER MAP & FIX 1A-4C TRACEABILITY MATRIX -->
   <section>
-    <h2><span class="badge amber">Traceability</span> Fix 1A&ndash;3C Implementation &amp; Stage 1 v4 Register Sync Matrix</h2>
+    <h2><span class="badge amber">Traceability</span> Fix 1A&ndash;4C Implementation &amp; Stage 1 v4 Register Sync Matrix</h2>
     <div class="tbl-wrap">
       <table>
         <thead>
@@ -269,7 +648,7 @@
           </tr>
           <tr>
             <td><strong>Fix 1A</strong><br/><code>CLQAdv</code></td>
-            <td>2nd-order digital notch at <code>f<sub>dither</sub> = 14 Hz</code> on CLQ path</td>
+            <td>2nd-order digital notch at <code>f<sub>dither</sub></code> on CLQ path</td>
             <td class="mono">0xD8 CLQ_ADJ_RO</td>
             <td class="ok">TOB STDEV: 1.132 &rarr; 0.588 dph (~1.9&times; drop)</td>
           </tr>
@@ -303,132 +682,818 @@
             <td class="mono">0x14 SX_REF<br/>0xE4 STATUS[4]</td>
             <td class="ok">SC bias leak 10.94 &rarr; 0.001 dph; dither 3.50 &rarr; 1.75 &rarr; 0.00 dps</td>
           </tr>
+          <tr>
+            <td><strong>Fix 4A</strong><br/><code>Sync LMS f<sub>d</sub>+2f<sub>d</sub></code></td>
+            <td>4-tap adaptive LMS fundamental + 2nd-harmonic canceller (exact double-angle, DC-blocked error, slew-frozen, dither-subtracted <code>est_alpha</code>)</td>
+            <td class="mono">0x14 SX_REF<br/>R5F Rate Path</td>
+            <td class="ok">RMS 1052.6 &rarr; 28.5 dph; <code>f<sub>d</sub> &minus;126.6 dB</code>, <code>2f<sub>d</sub> &minus;100.6 dB</code>; step lag 0 ms</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 4B</strong><br/><code>Band-Lim dsx/dt</code></td>
+            <td>1-pole band-limited differentiator <code>s / (1 + s/&omega;<sub>c</sub>)</code> at <code>f<sub>c</sub> = 80 Hz</code> replacing raw 1 kHz finite diff</td>
+            <td class="mono">0xC8 SX_RO<br/>R5F FFWD Path</td>
+            <td class="ok">HF pickoff noise cut <code>&minus;11.6 dB</code> (19.59 &rarr; 5.16 dps) while keeping &gt;80 Hz BW</td>
+          </tr>
+          <tr>
+            <td><strong>Fix 4C</strong><br/><code>Wiener &tau;<sub>SC</sub> + Anti-Latch</code></td>
+            <td><code>drg_wiener_optimal_tau_s</code> + <code>drg_nearest_integer_period_dither_hz(1000, 20)</code> + <code>slew_max_hold_ticks = 2000 ms</code> guard</td>
+            <td class="mono">0x14 SX_REF<br/>0xE4 STATUS[4]</td>
+            <td class="ok">ADEV(2 s) 9.35 &rarr; 0.72 dph (13.0&times;); ADEV(50 s) 2.78 &rarr; 0.72 dph; anti-latch PASS</td>
+          </tr>
         </tbody>
       </table>
     </div>
 
     <div class="callout blue" style="margin-top:10px;">
-      <strong>Build &amp; Safety Audit:</strong> Both <code>drg_selfcal_gn.c</code> and <code>main.c</code> compile warning-free under <code>gcc -std=c99 -Wall -Wextra -Werror -O2</code> with zero heap allocation and zero external <code>-lm</code> dependency. <code>sw/build_vitis.py</code> imports all 3 R5F files while preserving the strictly disjoint LPDDR4 partition (A53 <code>0x0000_0000..0x2FFF_FFFF</code>, R5F <code>0x3000_0000..0x3FEF_FFFF</code>). All 8 golden-model pytest tests (<code>model/test_r5f_selfcal_gn.py</code>), 6 existing model tests (<code>make test-model</code>), Verilator lint (<code>make lint</code>), and host mock check (<code>make mock-host</code>) pass cleanly.
+      <strong>Build &amp; Safety Audit:</strong> <code>drg_selfcal_gn.c</code>, <code>drg_tcn_comp.c</code>, <code>zu1cg_gyro_tcn.c</code>, and <code>main.c</code> compile warning-free under <code>gcc -std=c99 -Wall -Wextra -Werror -O2</code> with zero heap allocation and zero external <code>-lm</code> dependency. <code>sw/build_vitis.py</code> preserves the strictly disjoint LPDDR4 partition (A53 <code>0x0000_0000..0x2FFF_FFFF</code>, R5F <code>0x3000_0000..0x3FEF_FFFF</code>). All <strong>15/15 R5F pytest tests</strong> (<code>model/test_r5f_selfcal_gn.py</code> + <code>model/test_r5f_tcn_integration.py</code>), 6 model tests (<code>make test-model</code>), Verilator lint (<code>make lint</code>), and host mock check (<code>make mock-host</code>) pass cleanly.
     </div>
   </section>
 </div>
 
 <script>
-const BENCH = {"meta":{"avg_tick_us_host":0.3234,"rtl_version_hex":"0x5A550104","r5f_ddr_origin":"0x30000000","r5f_ddr_length":"0x0FF00000"},"scenario1_gn":{"n_iters":3,"ticks_to_converge":163,"init_split_hz":16.81703,"final_split_hz":0.000978,"init_df0_hz":0.0,"final_df0_hz":0.000588,"init_clq_dps":135.0,"final_clq_dps":-0.0026,"init_theta_deg":10.4968,"final_theta_deg":-41.7644,"cond_est":7.148,"final_v":[-7.9718,9.2627,-1.82617,3.33801],"hist_split_hz":[16.81703,0.13052,0.001681,0.000978],"hist_clq_hz":[11.25,0.115351,0.001418,0.000219],"hist_df0_hz":[0.0,0.436089,0.004121,0.000588],"hist_v":[[0.0,0.0,0.0,0.0],[-8.2422,8.7402,-1.8683,3.1927],[-8.0341,9.1705,-1.7609,3.418],[-7.9718,9.2627,-1.8262,3.338]],"cmp_gn":[16.81703,0.025385,0.000291,0.000224,0.000364,0.000473,3.7e-05,3.7e-05,3.7e-05,3.7e-05,3.7e-05],"cmp_lm":[16.81703,1.248532,0.115701,0.013021,0.001654,0.000473,0.000116,0.000455,0.000476,0.000669,0.000314],"cmp_chord":[16.81703,0.025385,0.045766,0.002579,0.000771,0.000473,3.7e-05,3.7e-05,3.7e-05,3.7e-05,3.7e-05]},"scenario2_thermal":{"k_f_true":0.02025,"k_f_btsweep_c":0.020393,"k_f_err_pct":0.7075,"reg_drive_phi_freqco":5695,"dbdt_uncomp_dph_k":0.48914,"dbdt_comp_dph_k":0.00305,"max_split_uncomp_hz":1.0728,"max_split_gn_hz":0.00085,"gn_retrim_count":6,"t_s":[0.0,60.0,120.0,180.0,240.0,300.0,360.0,420.0,480.0,540.0,600.0,660.0,720.0,780.0,840.0,900.0,960.0,1020.0,1080.0,1140.0,1200.0,1260.0,1320.0,1380.0,1440.0,1500.0,1560.0,1620.0,1680.0,1740.0,1800.0,1860.0,1920.0,1980.0,2040.0,2100.0,2160.0,2220.0,2280.0,2340.0,2400.0,2460.0,2520.0,2580.0,2640.0,2700.0,2760.0,2820.0,2880.0,2940.0,3000.0,3060.0,3120.0,3180.0,3240.0,3300.0,3360.0,3420.0,3480.0,3540.0,3600.0],"temp_k":[300.0,300.0,300.0,300.0,300.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,300.0,300.0,300.0,300.0,300.0,300.0],"bias_uncomp_dph":[-0.012,0.13,-0.1755,0.068,0.0797,5.307,4.9505,4.8346,4.8478,4.8093,4.7157,4.922,4.9477,4.9423,4.8235,-2.4332,-2.3385,-2.5712,-2.3757,-2.3827,-2.2498,-2.372,-2.407,-2.4621,-2.4303,-9.7861,-10.0626,-9.9656,-9.9246,-9.7062,-9.9235,-9.6097,-9.7327,-9.9481,-9.6057,-2.2123,-2.3947,-2.5185,-2.4313,-2.3149,-2.5439,-2.4748,-2.7176,-2.222,-2.4267,4.7984,4.8602,4.6799,4.5648,4.643,5.0249,4.9309,4.7376,5.079,4.8667,-0.0338,0.1882,0.112,-0.0884,0.0685,-0.0802],"bias_comp_dph":[0.0619,-0.112,-0.0438,-0.0175,-0.0782,-0.0606,-0.0172,-0.0235,0.0394,-0.041,-0.0335,-0.0771,0.0187,-0.0797,-0.0382,0.0679,0.0464,0.0063,0.0099,0.0565,0.0784,0.0923,0.0368,0.0716,0.0613,0.0996,0.0858,0.0143,0.1621,0.0327,0.0362,0.0587,0.0135,0.0575,0.1184,0.0083,-0.0542,-0.0208,0.0258,0.0739,0.0121,0.005,0.0044,-0.0352,-0.0146,-0.0808,0.1126,-0.0478,-0.0427,-0.0199,-0.0186,0.0861,-0.0631,-0.014,-0.0077,-0.0945,-0.0051,0.0201,0.0651,-0.0156,0.0413],"split_uncomp_hz":[0.00037,0.00037,0.00037,0.00037,0.00037,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.00037,0.00037,0.00037,0.00037,0.00037,0.00037],"split_gn_hz":[0.00037,0.00037,0.00037,0.00037,0.00037,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.00085,0.00085,0.00085,0.00085,0.00085,0.00085]},"scenario3_tob":{"stdev_baseline_dph":1.13177,"stdev_fix1a_dph":0.58825,"stdev_fix1b_dph":0.01368,"stdev_fix1c_dph":0.0178,"avgs_baseline":[190.8672,188.5856,189.5204,190.6552,191.8523],"avgs_fix1a":[225.7427,224.1463,224.3994,225.195,224.4871],"avgs_fix1b":[224.8974,224.8785,224.9154,224.8996,224.8801],"avgs_fix1c":[224.9262,224.8868,224.8919,224.887,224.8729],"autotrack_final_phi_deg":[131.052,131.219,130.978,131.171,131.072]},"scenario4_dynamics":{"base_slope_err_pct":13.468,"base_undershoot_dps":-3.853,"base_clq_peak":0.12156,"base_sc_bias_peak_dph":10.94,"fixed_slope_err_pct":0.92,"fixed_undershoot_dps":-0.161,"fixed_clq_peak":0.00577,"fixed_sc_bias_peak_dph":0.0014,"dither_amp_0dps":3.5,"dither_amp_160dps":1.75,"dither_amp_250dps":0.0,"t_s":[0.0,0.004,0.008,0.012,0.016,0.02,0.024,0.028,0.032,0.036,0.04,0.044,0.048,0.052,0.056,0.06,0.064,0.068,0.072,0.076,0.08,0.084,0.088,0.092,0.096,0.1,0.104,0.108,0.112,0.116,0.12,0.124,0.128,0.132,0.136,0.14,0.144,0.148,0.152,0.156,0.16,0.164,0.168,0.172,0.176,0.18,0.184,0.188,0.192,0.196,0.2,0.204,0.208,0.212,0.216,0.22,0.224,0.228,0.232,0.236,0.24,0.244,0.248,0.252,0.256,0.26,0.264,0.268,0.272,0.276,0.28,0.284,0.288,0.292,0.296,0.3,0.304,0.308,0.312,0.316,0.32,0.324,0.328,0.332,0.336,0.34,0.344,0.348,0.352,0.356,0.36,0.364,0.368,0.372,0.376,0.38,0.384,0.388,0.392,0.396,0.4,0.404,0.408,0.412,0.416,0.42,0.424,0.428,0.432,0.436,0.44,0.444,0.448,0.452,0.456,0.46,0.464,0.468,0.472,0.476],"om_true":[15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,11.0,7.0,3.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"rate_base":[14.955,14.716,14.854,15.029,15.222,15.513,15.642,15.755,15.799,15.706,15.522,15.297,14.919,14.563,14.291,14.033,13.854,13.775,13.803,14.034,14.264,14.661,15.006,15.396,15.706,15.973,16.041,16.063,15.869,15.604,15.316,14.878,14.565,14.282,14.099,14.009,14.089,14.217,14.516,14.854,15.166,15.569,15.835,16.007,16.056,16.063,12.814,8.132,3.304,-1.222,-2.572,-3.221,-3.605,-3.787,-3.814,-3.533,-3.049,-2.489,-1.776,-1.139,-0.508,0.033,0.495,0.776,0.893,0.867,0.773,0.597,0.489,0.369,0.3,0.325,0.419,0.677,0.972,1.331,1.622,1.877,2.168,2.208,2.2,1.992,1.753,1.369,0.957,0.452,0.067,-0.19,-0.442,-0.533,-0.463,-0.268,-0.046,0.282,0.592,0.843,1.118,1.119,1.196,1.021,0.817,0.458,0.057,-0.328,-0.622,-0.848,-1.07,-1.006,-0.911,-0.704,-0.413,-0.047,0.351,0.659,0.915,0.961,0.994,0.873,0.638,0.299],"rate_fixed":[14.904,14.995,15.036,15.015,14.983,15.051,14.993,14.987,15.003,14.987,14.983,15.025,14.975,14.969,15.03,15.045,15.044,15.027,14.989,15.033,14.973,15.01,14.966,14.983,14.979,15.026,14.994,15.045,15.005,14.998,15.039,14.96,14.991,14.996,15.007,14.993,15.024,14.981,15.011,15.012,14.963,15.024,15.01,14.998,14.982,15.051,11.196,7.064,3.035,-0.147,-0.161,-0.15,-0.08,-0.029,-0.062,-0.021,0.025,0.001,0.047,-0.001,-0.011,-0.018,0.025,0.035,0.025,-0.001,0.001,-0.026,0.024,0.029,0.017,0.008,-0.031,0.002,0.002,0.029,-0.01,-0.042,0.045,-0.008,0.021,-0.022,0.022,0.011,0.024,-0.048,-0.037,0.024,-0.017,-0.026,-0.003,0.028,-0.006,0.014,0.004,-0.029,0.036,-0.069,0.024,-0.013,0.031,0.003,-0.024,-0.033,0.005,0.03,-0.053,0.024,0.004,-0.015,-0.034,-0.022,0.02,0.016,0.042,-0.032,0.006,0.015,0.018,-0.003],"clq_base":[0.0,4e-05,0.00062,0.00222,0.00491,0.00836,0.01204,0.01527,0.01741,0.01793,0.01651,0.01309,0.00791,0.00144,-0.00565,-0.01259,-0.01857,-0.0229,-0.02505,-0.02476,-0.02205,-0.0172,-0.01079,-0.00354,0.00368,0.01005,0.01482,0.01745,0.01767,0.01548,0.01118,0.00534,-0.00131,-0.00792,-0.01366,-0.01781,-0.01984,-0.01948,-0.01677,-0.01203,-0.00583,0.00108,0.00786,0.01369,0.01785,0.01984,0.01755,0.01056,-0.00236,-0.02084,-0.04257,-0.0652,-0.08588,-0.10264,-0.11433,-0.1205,-0.12128,-0.11729,-0.10951,-0.09911,-0.08739,-0.07557,-0.0647,-0.05559,-0.04872,-0.04419,-0.04183,-0.04112,-0.0414,-0.04186,-0.04174,-0.04037,-0.03729,-0.03232,-0.02553,-0.01731,-0.00823,0.00093,0.00938,0.01633,0.02118,0.02352,0.02321,0.02042,0.0156,0.00941,0.00267,-0.00374,-0.00902,-0.01252,-0.01378,-0.01267,-0.00934,-0.00421,0.00206,0.00869,0.01482,0.01968,0.02264,0.02329,0.02153,0.01754,0.01178,0.00491,-0.00225,-0.00885,-0.01411,-0.01741,-0.01838,-0.01692,-0.01323,-0.00778,-0.00126,0.00552,0.01171,0.01654,0.0194,0.01993,0.01806,0.01401],"clq_fixed":[0.0,9e-05,0.0003,0.0006,0.00095,0.00134,0.00174,0.00214,0.00254,0.00292,0.00328,0.00361,0.00391,0.00419,0.00444,0.00465,0.00485,0.00502,0.00516,0.00528,0.00539,0.00547,0.00555,0.0056,0.00565,0.00569,0.00572,0.00574,0.00575,0.00576,0.00577,0.00577,0.00577,0.00577,0.00577,0.00576,0.00576,0.00576,0.00575,0.00575,0.00574,0.00574,0.00573,0.00573,0.00572,0.00572,0.00419,0.00266,0.00114,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,5e-05,8e-05,0.00012,0.00014,0.00016,0.00017,0.00018,0.00018,0.00018,0.00018,0.00017,0.00016,0.00015,0.00014,0.00013,0.00012,0.00011,0.0001,9e-05,8e-05,7e-05,6e-05,5e-05,4e-05,3e-05,3e-05,2e-05,2e-05,1e-05,1e-05,1e-05,1e-05,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0],"sc_bias_base":[-0.006,0.248,0.99,2.223,3.851,5.709,7.558,9.166,10.326,10.897,10.794,10.052,8.745,7.05,5.164,3.281,1.603,0.311,-0.484,-0.662,-0.219,0.811,2.298,4.069,5.893,7.532,8.726,9.375,9.36,8.694,7.505,5.934,4.191,2.482,1.002,-0.087,-0.654,-0.633,0.006,1.218,2.83,4.693,6.553,8.157,9.305,9.862,10.267,10.328,10.17,9.886,8.925,7.585,5.949,4.054,1.976,-0.132,-2.119,-3.826,-5.146,-6.04,-6.48,-6.552,-6.348,-5.981,-5.555,-5.124,-4.745,-4.442,-4.215,-4.021,-3.871,-3.71,-3.496,-3.139,-2.591,-1.824,-0.844,0.305,1.581,2.879,4.125,5.211,6.115,6.804,7.274,7.537,7.628,7.569,7.373,7.1,6.801,6.576,6.471,6.548,6.851,7.327,7.949,8.617,9.277,9.829,10.241,10.478,10.548,10.442,10.195,9.816,9.307,8.746,8.186,7.698,7.359,7.251,7.37,7.685,8.166,8.697,9.231,9.679,9.997,10.174],"sc_bias_fixed":[-0.0005,-0.0004,-0.0,-0.0004,-0.0006,-0.0001,0.0003,0.0006,0.0008,0.0011,0.001,0.0014,0.0012,0.0011,0.0013,0.0011,0.0008,0.0008,0.0002,0.0003,0.0002,0.0003,0.0002,0.0001,0.0,0.0003,-0.0004,0.0001,0.0003,-0.0001,0.0001,-0.0001,-0.0002,-0.0002,-0.0001,-0.0002,-0.0002,-0.0005,-0.0006,0.0,-0.0003,0.0,0.0002,-0.0,-0.0003,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,0.0001,-0.0003,-0.0,0.0003,0.0005,0.0003,0.0004,0.0007,0.0004,0.0003,-0.0002,0.0,-0.0,-0.0001,0.0004,0.0003,0.0007,0.0006,0.0012,0.0012,0.0013,0.001,0.0009,0.0003,0.0004,0.0007,0.0002,0.0002,0.0003,0.0001,-0.0002,0.0001,0.0004,0.0002,0.0005,-0.0001,-0.0001,-0.0003,-0.0005,-0.0002]},"scenario5_adev":{"bi_before_dph":0.22402,"bi_after_dph":0.04403,"end_before_dph":0.35283,"end_after_dph":0.04406,"drift_p2p_before_dph":3.5177,"drift_p2p_after_dph":0.1166,"taus_s":[0.01,0.02,0.03,0.04,0.05,0.06,0.08,0.1,0.12,0.16,0.2,0.25,0.31,0.39,0.49,0.61,0.77,0.97,1.22,1.53,1.93,2.42,3.05,3.83,4.81,6.05,7.6,9.56,12.02,15.1,18.99,23.87,30.0],"adev_before_dph":[2.43909,1.71386,1.37943,1.19089,1.0662,0.97033,0.84395,0.75302,0.69021,0.60379,0.54811,0.49172,0.44081,0.39125,0.35288,0.32395,0.2923,0.26476,0.23849,0.22744,0.22402,0.22733,0.23561,0.24367,0.25465,0.27077,0.29504,0.31902,0.34234,0.36827,0.38564,0.3792,0.35283],"adev_after_dph":[2.43912,1.71372,1.37927,1.19052,1.0656,0.96953,0.84279,0.75163,0.68851,0.60142,0.54505,0.48799,0.43656,0.38612,0.3462,0.31525,0.28019,0.24714,0.21184,0.19017,0.17409,0.16151,0.14838,0.13125,0.11047,0.09314,0.08253,0.07853,0.07247,0.06599,0.05032,0.04403,0.04406]}};
+const BENCH = {"meta":{"avg_tick_us_host":0.3003,"rtl_version_hex":"0x5A550104","r5f_ddr_origin":"0x30000000","r5f_ddr_length":"0x0FF00000"},"scenario1_gn":{"n_iters":3,"ticks_to_converge":163,"init_split_hz":16.81703,"final_split_hz":0.000978,"init_df0_hz":0.0,"final_df0_hz":0.000588,"init_clq_dps":135.0,"final_clq_dps":-0.0026,"init_theta_deg":10.4968,"final_theta_deg":-41.7644,"cond_est":7.148,"final_v":[-7.9718,9.2627,-1.82617,3.33801],"hist_split_hz":[16.81703,0.13052,0.001681,0.000978],"hist_clq_hz":[11.25,0.115351,0.001418,0.000219],"hist_df0_hz":[0.0,0.436089,0.004121,0.000588],"hist_v":[[0.0,0.0,0.0,0.0],[-8.2422,8.7402,-1.8683,3.1927],[-8.0341,9.1705,-1.7609,3.418],[-7.9718,9.2627,-1.8262,3.338]],"cmp_gn":[16.81703,0.025385,0.000291,0.000224,0.000364,0.000473,3.7e-05,3.7e-05,3.7e-05,3.7e-05,3.7e-05],"cmp_lm":[16.81703,1.248532,0.115701,0.013021,0.001654,0.000473,0.000116,0.000455,0.000476,0.000669,0.000314],"cmp_chord":[16.81703,0.025385,0.045766,0.002579,0.000771,0.000473,3.7e-05,3.7e-05,3.7e-05,3.7e-05,3.7e-05]},"scenario2_thermal":{"k_f_true":0.02025,"k_f_btsweep_c":0.020393,"k_f_err_pct":0.7075,"reg_drive_phi_freqco":5695,"dbdt_uncomp_dph_k":0.48914,"dbdt_comp_dph_k":0.00305,"max_split_uncomp_hz":1.0728,"max_split_gn_hz":0.00085,"gn_retrim_count":6,"t_s":[0.0,60.0,120.0,180.0,240.0,300.0,360.0,420.0,480.0,540.0,600.0,660.0,720.0,780.0,840.0,900.0,960.0,1020.0,1080.0,1140.0,1200.0,1260.0,1320.0,1380.0,1440.0,1500.0,1560.0,1620.0,1680.0,1740.0,1800.0,1860.0,1920.0,1980.0,2040.0,2100.0,2160.0,2220.0,2280.0,2340.0,2400.0,2460.0,2520.0,2580.0,2640.0,2700.0,2760.0,2820.0,2880.0,2940.0,3000.0,3060.0,3120.0,3180.0,3240.0,3300.0,3360.0,3420.0,3480.0,3540.0,3600.0],"temp_k":[300.0,300.0,300.0,300.0,300.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,320.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,305.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,290.0,300.0,300.0,300.0,300.0,300.0,300.0],"bias_uncomp_dph":[-0.012,0.13,-0.1755,0.068,0.0797,5.307,4.9505,4.8346,4.8478,4.8093,4.7157,4.922,4.9477,4.9423,4.8235,-2.4332,-2.3385,-2.5712,-2.3757,-2.3827,-2.2498,-2.372,-2.407,-2.4621,-2.4303,-9.7861,-10.0626,-9.9656,-9.9246,-9.7062,-9.9235,-9.6097,-9.7327,-9.9481,-9.6057,-2.2123,-2.3947,-2.5185,-2.4313,-2.3149,-2.5439,-2.4748,-2.7176,-2.222,-2.4267,4.7984,4.8602,4.6799,4.5648,4.643,5.0249,4.9309,4.7376,5.079,4.8667,-0.0338,0.1882,0.112,-0.0884,0.0685,-0.0802],"bias_comp_dph":[0.0619,-0.112,-0.0438,-0.0175,-0.0782,-0.0606,-0.0172,-0.0235,0.0394,-0.041,-0.0335,-0.0771,0.0187,-0.0797,-0.0382,0.0679,0.0464,0.0063,0.0099,0.0565,0.0784,0.0923,0.0368,0.0716,0.0613,0.0996,0.0858,0.0143,0.1621,0.0327,0.0362,0.0587,0.0135,0.0575,0.1184,0.0083,-0.0542,-0.0208,0.0258,0.0739,0.0121,0.005,0.0044,-0.0352,-0.0146,-0.0808,0.1126,-0.0478,-0.0427,-0.0199,-0.0186,0.0861,-0.0631,-0.014,-0.0077,-0.0945,-0.0051,0.0201,0.0651,-0.0156,0.0413],"split_uncomp_hz":[0.00037,0.00037,0.00037,0.00037,0.00037,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,1.0728,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.26841,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.53597,0.00037,0.00037,0.00037,0.00037,0.00037,0.00037],"split_gn_hz":[0.00037,0.00037,0.00037,0.00037,0.00037,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0005,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.0003,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00046,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.00017,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.0002,0.00085,0.00085,0.00085,0.00085,0.00085,0.00085]},"scenario3_tob":{"stdev_baseline_dph":1.13177,"stdev_fix1a_dph":0.58825,"stdev_fix1b_dph":0.01368,"stdev_fix1c_dph":0.0178,"avgs_baseline":[190.8672,188.5856,189.5204,190.6552,191.8523],"avgs_fix1a":[225.7427,224.1463,224.3994,225.195,224.4871],"avgs_fix1b":[224.8974,224.8785,224.9154,224.8996,224.8801],"avgs_fix1c":[224.9262,224.8868,224.8919,224.887,224.8729],"autotrack_final_phi_deg":[131.052,131.219,130.978,131.171,131.072]},"scenario4_dynamics":{"base_slope_err_pct":13.468,"base_undershoot_dps":-3.853,"base_clq_peak":0.12156,"base_sc_bias_peak_dph":10.94,"fixed_slope_err_pct":0.92,"fixed_undershoot_dps":-0.161,"fixed_clq_peak":0.00577,"fixed_sc_bias_peak_dph":0.0014,"dither_amp_0dps":3.5,"dither_amp_160dps":1.75,"dither_amp_250dps":0.0,"t_s":[0.0,0.004,0.008,0.012,0.016,0.02,0.024,0.028,0.032,0.036,0.04,0.044,0.048,0.052,0.056,0.06,0.064,0.068,0.072,0.076,0.08,0.084,0.088,0.092,0.096,0.1,0.104,0.108,0.112,0.116,0.12,0.124,0.128,0.132,0.136,0.14,0.144,0.148,0.152,0.156,0.16,0.164,0.168,0.172,0.176,0.18,0.184,0.188,0.192,0.196,0.2,0.204,0.208,0.212,0.216,0.22,0.224,0.228,0.232,0.236,0.24,0.244,0.248,0.252,0.256,0.26,0.264,0.268,0.272,0.276,0.28,0.284,0.288,0.292,0.296,0.3,0.304,0.308,0.312,0.316,0.32,0.324,0.328,0.332,0.336,0.34,0.344,0.348,0.352,0.356,0.36,0.364,0.368,0.372,0.376,0.38,0.384,0.388,0.392,0.396,0.4,0.404,0.408,0.412,0.416,0.42,0.424,0.428,0.432,0.436,0.44,0.444,0.448,0.452,0.456,0.46,0.464,0.468,0.472,0.476],"om_true":[15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,11.0,7.0,3.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"rate_base":[14.955,14.716,14.854,15.029,15.222,15.513,15.642,15.755,15.799,15.706,15.522,15.297,14.919,14.563,14.291,14.033,13.854,13.775,13.803,14.034,14.264,14.661,15.006,15.396,15.706,15.973,16.041,16.063,15.869,15.604,15.316,14.878,14.565,14.282,14.099,14.009,14.089,14.217,14.516,14.854,15.166,15.569,15.835,16.007,16.056,16.063,12.814,8.132,3.304,-1.222,-2.572,-3.221,-3.605,-3.787,-3.814,-3.533,-3.049,-2.489,-1.776,-1.139,-0.508,0.033,0.495,0.776,0.893,0.867,0.773,0.597,0.489,0.369,0.3,0.325,0.419,0.677,0.972,1.331,1.622,1.877,2.168,2.208,2.2,1.992,1.753,1.369,0.957,0.452,0.067,-0.19,-0.442,-0.533,-0.463,-0.268,-0.046,0.282,0.592,0.843,1.118,1.119,1.196,1.021,0.817,0.458,0.057,-0.328,-0.622,-0.848,-1.07,-1.006,-0.911,-0.704,-0.413,-0.047,0.351,0.659,0.915,0.961,0.994,0.873,0.638,0.299],"rate_fixed":[14.904,14.995,15.036,15.015,14.983,15.051,14.993,14.987,15.003,14.987,14.983,15.025,14.975,14.969,15.03,15.045,15.044,15.027,14.989,15.033,14.973,15.01,14.966,14.983,14.979,15.026,14.994,15.045,15.005,14.998,15.039,14.96,14.991,14.996,15.007,14.993,15.024,14.981,15.011,15.012,14.963,15.024,15.01,14.998,14.982,15.051,11.196,7.064,3.035,-0.147,-0.161,-0.15,-0.08,-0.029,-0.062,-0.021,0.025,0.001,0.047,-0.001,-0.011,-0.018,0.025,0.035,0.025,-0.001,0.001,-0.026,0.024,0.029,0.017,0.008,-0.031,0.002,0.002,0.029,-0.01,-0.042,0.045,-0.008,0.021,-0.022,0.022,0.011,0.024,-0.048,-0.037,0.024,-0.017,-0.026,-0.003,0.028,-0.006,0.014,0.004,-0.029,0.036,-0.069,0.024,-0.013,0.031,0.003,-0.024,-0.033,0.005,0.03,-0.053,0.024,0.004,-0.015,-0.034,-0.022,0.02,0.016,0.042,-0.032,0.006,0.015,0.018,-0.003],"clq_base":[0.0,4e-05,0.00062,0.00222,0.00491,0.00836,0.01204,0.01527,0.01741,0.01793,0.01651,0.01309,0.00791,0.00144,-0.00565,-0.01259,-0.01857,-0.0229,-0.02505,-0.02476,-0.02205,-0.0172,-0.01079,-0.00354,0.00368,0.01005,0.01482,0.01745,0.01767,0.01548,0.01118,0.00534,-0.00131,-0.00792,-0.01366,-0.01781,-0.01984,-0.01948,-0.01677,-0.01203,-0.00583,0.00108,0.00786,0.01369,0.01785,0.01984,0.01755,0.01056,-0.00236,-0.02084,-0.04257,-0.0652,-0.08588,-0.10264,-0.11433,-0.1205,-0.12128,-0.11729,-0.10951,-0.09911,-0.08739,-0.07557,-0.0647,-0.05559,-0.04872,-0.04419,-0.04183,-0.04112,-0.0414,-0.04186,-0.04174,-0.04037,-0.03729,-0.03232,-0.02553,-0.01731,-0.00823,0.00093,0.00938,0.01633,0.02118,0.02352,0.02321,0.02042,0.0156,0.00941,0.00267,-0.00374,-0.00902,-0.01252,-0.01378,-0.01267,-0.00934,-0.00421,0.00206,0.00869,0.01482,0.01968,0.02264,0.02329,0.02153,0.01754,0.01178,0.00491,-0.00225,-0.00885,-0.01411,-0.01741,-0.01838,-0.01692,-0.01323,-0.00778,-0.00126,0.00552,0.01171,0.01654,0.0194,0.01993,0.01806,0.01401],"clq_fixed":[0.0,9e-05,0.0003,0.0006,0.00095,0.00134,0.00174,0.00214,0.00254,0.00292,0.00328,0.00361,0.00391,0.00419,0.00444,0.00465,0.00485,0.00502,0.00516,0.00528,0.00539,0.00547,0.00555,0.0056,0.00565,0.00569,0.00572,0.00574,0.00575,0.00576,0.00577,0.00577,0.00577,0.00577,0.00577,0.00576,0.00576,0.00576,0.00575,0.00575,0.00574,0.00574,0.00573,0.00573,0.00572,0.00572,0.00419,0.00266,0.00114,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,5e-05,8e-05,0.00012,0.00014,0.00016,0.00017,0.00018,0.00018,0.00018,0.00018,0.00017,0.00016,0.00015,0.00014,0.00013,0.00012,0.00011,0.0001,9e-05,8e-05,7e-05,6e-05,5e-05,4e-05,3e-05,3e-05,2e-05,2e-05,1e-05,1e-05,1e-05,1e-05,0.0,0.0,0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0,-0.0],"sc_bias_base":[-0.006,0.248,0.99,2.223,3.851,5.709,7.558,9.166,10.326,10.897,10.794,10.052,8.745,7.05,5.164,3.281,1.603,0.311,-0.484,-0.662,-0.219,0.811,2.298,4.069,5.893,7.532,8.726,9.375,9.36,8.694,7.505,5.934,4.191,2.482,1.002,-0.087,-0.654,-0.633,0.006,1.218,2.83,4.693,6.553,8.157,9.305,9.862,10.267,10.328,10.17,9.886,8.925,7.585,5.949,4.054,1.976,-0.132,-2.119,-3.826,-5.146,-6.04,-6.48,-6.552,-6.348,-5.981,-5.555,-5.124,-4.745,-4.442,-4.215,-4.021,-3.871,-3.71,-3.496,-3.139,-2.591,-1.824,-0.844,0.305,1.581,2.879,4.125,5.211,6.115,6.804,7.274,7.537,7.628,7.569,7.373,7.1,6.801,6.576,6.471,6.548,6.851,7.327,7.949,8.617,9.277,9.829,10.241,10.478,10.548,10.442,10.195,9.816,9.307,8.746,8.186,7.698,7.359,7.251,7.37,7.685,8.166,8.697,9.231,9.679,9.997,10.174],"sc_bias_fixed":[-0.0005,-0.0004,-0.0,-0.0004,-0.0006,-0.0001,0.0003,0.0006,0.0008,0.0011,0.001,0.0014,0.0012,0.0011,0.0013,0.0011,0.0008,0.0008,0.0002,0.0003,0.0002,0.0003,0.0002,0.0001,0.0,0.0003,-0.0004,0.0001,0.0003,-0.0001,0.0001,-0.0001,-0.0002,-0.0002,-0.0001,-0.0002,-0.0002,-0.0005,-0.0006,0.0,-0.0003,0.0,0.0002,-0.0,-0.0003,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,-0.0001,0.0001,-0.0003,-0.0,0.0003,0.0005,0.0003,0.0004,0.0007,0.0004,0.0003,-0.0002,0.0,-0.0,-0.0001,0.0004,0.0003,0.0007,0.0006,0.0012,0.0012,0.0013,0.001,0.0009,0.0003,0.0004,0.0007,0.0002,0.0002,0.0003,0.0001,-0.0002,0.0001,0.0004,0.0002,0.0005,-0.0001,-0.0001,-0.0003,-0.0005,-0.0002]},"scenario5_adev":{"bi_before_dph":0.22402,"bi_after_dph":0.04403,"end_before_dph":0.35283,"end_after_dph":0.04406,"drift_p2p_before_dph":3.5177,"drift_p2p_after_dph":0.1166,"taus_s":[0.01,0.02,0.03,0.04,0.05,0.06,0.08,0.1,0.12,0.16,0.2,0.25,0.31,0.39,0.49,0.61,0.77,0.97,1.22,1.53,1.93,2.42,3.05,3.83,4.81,6.05,7.6,9.56,12.02,15.1,18.99,23.87,30.0],"adev_before_dph":[2.43909,1.71386,1.37943,1.19089,1.0662,0.97033,0.84395,0.75302,0.69021,0.60379,0.54811,0.49172,0.44081,0.39125,0.35288,0.32395,0.2923,0.26476,0.23849,0.22744,0.22402,0.22733,0.23561,0.24367,0.25465,0.27077,0.29504,0.31902,0.34234,0.36827,0.38564,0.3792,0.35283],"adev_after_dph":[2.43912,1.71372,1.37927,1.19052,1.0656,0.96953,0.84279,0.75163,0.68851,0.60142,0.54505,0.48799,0.43656,0.38612,0.3462,0.31525,0.28019,0.24714,0.21184,0.19017,0.17409,0.16151,0.14838,0.13125,0.11047,0.09314,0.08253,0.07853,0.07247,0.06599,0.05032,0.04403,0.04406]},"scenario6_real_silicon":{"f_d_open_hz":14.0,"f_d_fix4_hz":20.0,"true_weights":[0.9588,-0.10924,0.014,-0.011],"lms_weights":[0.95877,-0.10923,0.01392,-0.01111],"rms_uncomp_dph":29.723,"rms_open_fast_dph":1052.578,"rms_open_lpf_dph":5.286,"rms_fix4_dph":28.508,"fund_open_dph":1471.001,"fund_fix4_dph":0.0007,"fund_supp_db":126.6,"harm2_open_dph":224.331,"harm2_fix4_dph":0.0021,"harm2_supp_db":100.59,"adev_2s_uncomp_dph":0.6439,"adev_2s_open_fast_dph":9.3504,"adev_2s_fix4_dph":0.7168,"adev_50s_uncomp_dph":2.78,"adev_50s_fix4_dph":0.7152,"diff_raw_rms_dps":19.59064,"diff_fix4b_rms_dps":5.15731,"diff_noise_red_db":11.59,"step_lag50_lpf_ms":499.0,"step_lag50_fix4_ms":0.0,"vib_antilatch_ok":true,"wiener_tau_opt_s":30.0,"taus_s":[0.001,0.002,0.003,0.005,0.007,0.009,0.012,0.017,0.023,0.031,0.043,0.059,0.08,0.11,0.15,0.205,0.28,0.384,0.525,0.717,0.981,1.342,1.836,2.511,3.434,4.696,6.423,8.785,12.015,16.433,22.475,30.739,42.041,57.5],"adev_uncomp_dph":[28.3645,20.0827,16.3929,12.7129,10.7434,9.4774,8.2109,6.8647,5.862,5.0389,4.2966,3.6835,3.1876,2.7396,2.3266,1.9567,1.6645,1.437,1.2424,1.0517,0.9016,0.7793,0.6598,0.6035,0.5949,0.6175,0.6664,0.7586,0.9027,1.1023,1.3604,1.7579,2.3785,3.1525],"adev_open_fast_dph":[73.3221,136.3863,202.2007,331.8481,455.5908,571.1266,725.3187,922.0764,1049.0717,1033.575,701.1993,157.0235,58.708,299.3885,22.2531,26.6873,8.0303,74.6666,50.7493,2.678,19.1421,10.1458,12.2258,4.5831,3.6721,5.2386,3.5635,3.2456,3.1018,2.5375,2.282,1.9431,1.6937,0.9519],"adev_open_lpf_dph":[0.0286,0.0355,0.0426,0.0553,0.0664,0.0765,0.0906,0.1121,0.1364,0.1673,0.2115,0.2682,0.3401,0.4395,0.5677,0.7382,0.9608,1.2485,1.5966,1.987,2.3861,2.7708,3.1117,3.3836,3.5572,3.623,3.5209,3.2324,2.9045,2.5311,1.9435,1.7389,1.5091,0.9379],"adev_fix4_dph":[28.4616,20.1447,16.4314,12.707,10.6932,9.3915,8.1009,6.7674,5.7883,5.0229,4.3245,3.6989,3.195,2.7513,2.3383,1.9643,1.6695,1.4434,1.2514,1.0665,0.9265,0.8215,0.7259,0.6932,0.7054,0.7464,0.8064,0.8885,0.9606,1.0003,0.9723,0.9311,0.7752,0.6702],"conv_t_s":[0.025,0.075,0.125,0.175,0.225,0.275,0.325,0.375,0.425,0.475,0.525,0.575,0.625,0.675,0.725,0.775,0.825,0.875,0.925,0.975,1.025,1.075,1.125,1.175,1.225,1.275,1.325,1.375,1.425,1.475,1.525,1.575,1.625,1.675,1.725,1.775,1.825,1.875,1.925,1.975,2.025,2.075,2.125,2.175,2.225,2.275,2.325,2.375,2.425,2.475,2.525,2.575,2.625,2.675,2.725,2.775,2.825,2.875,2.925,2.975,3.025,3.075,3.125,3.175,3.225,3.275,3.325,3.375,3.425,3.475,3.525,3.575,3.625,3.675,3.725,3.775,3.825,3.875,3.925,3.975,4.025,4.075,4.125,4.175,4.225,4.275,4.325,4.375,4.425,4.475,4.525,4.575,4.625,4.675,4.725,4.775,4.825,4.875,4.925,4.975,5.025,5.075,5.125,5.175,5.225,5.275,5.325,5.375,5.425,5.475,5.525,5.575,5.625,5.675,5.725,5.775,5.825,5.875,5.925,5.975],"conv_open_dph":[1105.12,933.17,1177.54,998.58,953.11,1197.59,934.38,1078.23,1074.24,1034.23,1098.79,939.78,1175.47,996.62,954.29,1193.36,934.4,1084.9,1077.84,1050.63,1105.86,928.69,1174.2,998.67,956.85,1187.04,937.18,1078.17,1081.57,1035.83,1095.17,943.66,1167.13,998.35,961.54,1189.45,935.37,1075.13,1071.39,1032.89,1100.5,945.54,1175.43,986.94,951.16,1192.74,933.86,1083.57,1078.29,1037.69,1098.17,938.87,1167.61,993.44,955.8,1188.6,934.98,1079.31,1081.3,1036.72,1100.87,937.26,1181.22,993.55,958.87,1189.84,929.05,1080.01,1076.19,1038.36,1110.9,934.15,1179.49,996.5,956.29,1190.12,929.1,1081.2,1080.99,1043.5,1105.1,939.14,1172.54,991.97,958.43,1195.83,920.59,1076.8,1094.18,1040.43,1104.66,945.89,1173.51,995.45,960.68,1192.9,928.01,1081.24,1077.22,1032.86,1096.16,950.18,1168.85,1000.93,955.08,1192.01,929.29,1078.4,1081.44,1035.25,1106.89,934.8,1170.74,999.97,953.88,1197.29,933.58,1073.59,1077.16,1047.67],"conv_fix4_dph":[1006.1,922.18,822.48,753.15,680.58,616.06,567.29,509.35,466.05,412.76,376.02,344.49,311.43,279.69,261.28,232.46,217.24,196.77,176.18,159.66,150.06,142.21,118.96,115.72,103.74,96.09,87.72,79.6,68.3,71.6,58.04,49.4,52.08,50.58,44.88,47.93,41.6,32.02,45.23,41.98,34.94,37.77,29.35,30.96,31.73,29.9,29.8,29.22,27.65,30.94,21.8,31.18,29.2,31.28,25.13,31.81,27.09,28.38,25.78,27.62,33.08,27.55,28.52,23.27,30.05,31.44,24.44,26.22,29.17,30.06,25.14,31.87,27.05,24.08,27.93,23.63,24.47,30.62,33.05,26.12,28.79,31.56,28.39,27.06,31.01,27.9,25.42,25.18,28.71,27.97,32.39,30.71,33.08,31.03,29.27,27.22,29.24,29.18,24.63,28.89,27.19,28.4,31.71,25.11,28.67,26.97,23.94,29.72,27.76,29.59,29.09,25.61,23.8,27.93,29.95,27.98,26.62,24.96,27.48,31.77]}};
 
 let gnView = 'gn';
 let tempView = 'bias';
+let tobView = 'stdev';
+let dynView = 'clq';
+let rsTimeMode = 'live';
+let rsShowCOverlay = true;
+let rsFdHz = 20;
 
-const lay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, font: { size: 12.2, color: '#f1f5f9' } },
-  paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-  font: { color: '#cbd5e1', size: 10.5 },
-  margin: { l: 56, r: 18, t: 36, b: 42 },
-  xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-  yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-  legend: { bgcolor: 'rgba(9,13,20,0.84)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
-  hovermode: 'x unified',
-}, extra || {});
+function isDark() {
+  return document.documentElement.getAttribute('data-theme') === 'dark';
+}
+
+function pal() {
+  if (isDark()) {
+    return {
+      paper: '#0c1220', plot: '#0f172a', ink: '#e6edf7', muted: '#93a4be',
+      grid: '#1e293b', zero: '#334155', legBg: 'rgba(9,13,20,0.88)', legBd: '#334155',
+      hoverBg: '#131a26', hoverBd: '#334155',
+      blue: '#38bdf8', green: '#34d399', red: '#f87171', amber: '#fbbf24', purple: '#c084fc', teal: '#2dd4bf', slate: '#94a3b8',
+      annGreenBg: 'rgba(9,29,24,0.9)', annGreenInk: '#a7f3d0',
+      annBlueBg: 'rgba(12,28,46,0.9)', annBlueInk: '#bae6fd',
+      annAmberBg: 'rgba(38,28,12,0.92)', annAmberInk: '#fde68a',
+    };
+  }
+  return {
+    paper: '#FFFFFF', plot: '#FFFFFF', ink: '#161B22', muted: '#5C6778',
+    grid: '#E8E5DD', zero: '#C9C4B8', legBg: 'rgba(255,255,255,0.94)', legBd: '#C9C4B8',
+    hoverBg: '#FFFFFF', hoverBd: '#C9C4B8',
+    blue: '#1E4D8C', green: '#157F5B', red: '#C84B28', amber: '#C48A14', purple: '#7A4B94', teal: '#0F766E', slate: '#5C6778',
+    annGreenBg: 'rgba(237,248,243,0.95)', annGreenInk: '#144332',
+    annBlueBg: 'rgba(238,244,251,0.95)', annBlueInk: '#1B3B66',
+    annAmberBg: 'rgba(254,246,231,0.95)', annAmberInk: '#6B3A08',
+  };
+}
+
+function toggleTheme() {
+  const next = isDark() ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  const btn = document.getElementById('themeToggle');
+  if (btn) btn.innerHTML = next === 'dark' ? 'Theme: Dark &rarr; Observatory Light' : 'Theme: Observatory Light &rarr; Dark';
+  renderAll();
+  runRsSim();
+}
+
+const lay = (title, xt, yt, extra) => {
+  const p = pal();
+  return Object.assign({
+    title: { text: title, font: { size: 12.2, color: p.ink } },
+    paper_bgcolor: p.paper, plot_bgcolor: p.plot,
+    font: { color: p.ink, size: 10.6 },
+    margin: { l: 58, r: 22, t: 36, b: 42 },
+    xaxis: { title: xt, gridcolor: p.grid, zerolinecolor: p.zero },
+    yaxis: { title: yt, gridcolor: p.grid, zerolinecolor: p.zero },
+    legend: { bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 9.2, color: p.ink } },
+    hoverlabel: { bgcolor: p.hoverBg, bordercolor: p.hoverBd, font: { color: p.ink, size: 10.5 } },
+    hovermode: 'x unified',
+  }, extra || {});
+};
 const cfg = { responsive: true, displaylogo: false };
+
+function showOfflineFallback(id, summary) {
+  const el = document.getElementById(id);
+  if (el) {
+    el.innerHTML = `<div class="offline-fallback"><div><strong>Plotly.js CDN unavailable (offline)</strong><br/>${summary}</div></div>`;
+  }
+}
 
 function setGnView(v) {
   gnView = v;
-  document.querySelectorAll('#viewBtns [data-v]').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+  document.querySelectorAll('#tabsA [data-v]').forEach(b => b.classList.toggle('active', b.dataset.v === v));
   renderA();
 }
-
 function setTempView(v) {
   tempView = v;
-  document.querySelectorAll('#viewBtns [data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === v));
+  document.querySelectorAll('#tabsB [data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === v));
   renderB();
+}
+function setTobView(v) {
+  tobView = v;
+  document.querySelectorAll('#tabsC [data-c]').forEach(b => b.classList.toggle('active', b.dataset.c === v));
+  renderC();
+}
+function setDynView(v) {
+  dynView = v;
+  document.querySelectorAll('#tabsE [data-e]').forEach(b => b.classList.toggle('active', b.dataset.e === v));
+  renderE();
 }
 
 function renderA() {
-  if (typeof Plotly === 'undefined') return;
-  const s1 = BENCH.scenario1_gn;
+  const s1 = BENCH.scenario1_gn, p = pal();
+  if (typeof Plotly === 'undefined') {
+    showOfflineFallback('pltA', `GN converged in ${s1.n_iters} iters (${s1.ticks_to_converge} ms): ${s1.init_split_hz.toFixed(2)} Hz &rarr; ${(s1.final_split_hz * 1e3).toFixed(2)} mHz, &kappa;(J)=${s1.cond_est.toFixed(2)}.`);
+    return;
+  }
   if (gnView === 'gn') {
     const ks = s1.cmp_gn.map((_, i) => i);
     Plotly.react('pltA', [
-      { x: ks, y: s1.cmp_gn, name: 'R5F Re-Probed GN (Hadamard Null)', mode: 'lines+markers', line: { color: '#34d399', width: 2.5 } },
-      { x: ks, y: s1.cmp_lm, name: 'Damped LM (λ=0.15)', mode: 'lines+markers', line: { color: '#38bdf8', width: 2.0 } },
-      { x: ks, y: s1.cmp_chord, name: 'Fixed-J Chord (V² lag)', mode: 'lines+markers', line: { color: '#fbbf24', width: 1.9, dash: 'dash' } },
-    ], lay('A. 4-Electrode GN Mode-Match (C HIL)', 'Iteration k', 'Mode Split |f₁ − f₂| (Hz, Log)', {
-      yaxis: { title: '|f₁ − f₂| (Hz, Log)', type: 'log', range: [-4.1, 1.5], gridcolor: '#1e293b' },
+      { x: ks, y: s1.cmp_gn, name: 'R5F Re-Probed GN (Hadamard Null)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: p.green, width: 2.5 }, hovertemplate: 'Iter %{x}: %{y:.4g} Hz<extra>GN</extra>' },
+      { x: ks, y: s1.cmp_lm, name: 'Damped LM (\u03bb=0.15)', mode: 'lines+markers', marker: { size: 5, symbol: 'square' }, line: { color: p.blue, width: 2.0 }, hovertemplate: 'Iter %{x}: %{y:.4g} Hz<extra>LM</extra>' },
+      { x: ks, y: s1.cmp_chord, name: 'Fixed-J Chord (V\u00b2 lag)', mode: 'lines+markers', marker: { size: 5, symbol: 'triangle-up' }, line: { color: p.amber, width: 1.9, dash: 'dash' }, hovertemplate: 'Iter %{x}: %{y:.4g} Hz<extra>Chord</extra>' },
+      { x: [0, ks[ks.length - 1]], y: [0.002, 0.002], name: '2 mHz Lock Target', mode: 'lines', line: { color: p.slate, dash: 'dot', width: 1.3 }, hoverinfo: 'skip' },
+    ], lay('A. 4-Electrode GN Mode-Match (16-bit DAC)', 'Iteration k', 'Mode Split |f\u2081 \u2212 f\u2082| (Hz, Log)', {
+      yaxis: { title: '|f\u2081 \u2212 f\u2082| (Hz, Log)', type: 'log', range: [-4.1, 1.5], gridcolor: p.grid },
+      legend: { x: 0.99, y: 0.99, xanchor: 'right', yanchor: 'top', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 9.0, color: p.ink } },
+      annotations: [{
+        xref: 'paper', yref: 'paper', x: 0.03, y: 0.05, xanchor: 'left', yanchor: 'bottom', showarrow: false,
+        text: `${s1.n_iters} iters (${s1.ticks_to_converge} ms)<br>|\u0394f|: ${s1.init_split_hz.toFixed(2)} Hz \u2192 ${(s1.final_split_hz * 1e3).toFixed(2)} mHz<br>\u03ba(J) = ${s1.cond_est.toFixed(2)}`,
+        font: { size: 9.6, color: p.annGreenInk }, align: 'left',
+        bgcolor: p.annGreenBg, bordercolor: p.green, borderwidth: 1, borderpad: 4,
+      }],
+    }), cfg);
+  } else if (gnView === 'volts') {
+    const ks = s1.hist_v.map((_, i) => i);
+    const names = ['BT1 (0\u00b0)', 'BT2 (90\u00b0)', 'BX1 (+22.5\u00b0)', 'BX2 (\u221222.5\u00b0)'];
+    const cols = [p.blue, p.teal, p.amber, p.purple];
+    const traces = names.map((nm, j) => ({
+      x: ks, y: s1.hist_v.map(v => v[j]), name: `${nm}: ${s1.final_v[j] >= 0 ? '+' : ''}${s1.final_v[j].toFixed(2)} V`,
+      mode: 'lines+markers', marker: { size: 6 }, line: { color: cols[j], width: 2.4 },
+      hovertemplate: `Iter %{x}: %{y:+.4f} V<extra>${nm}</extra>`,
+    }));
+    Plotly.react('pltA', traces, lay('A. Converged Tuning Voltages (\u00b120 V HV DAC)', 'GN Iteration k', 'Electrode Voltage (V)', {
+      xaxis: { title: 'GN Iteration k', dtick: 1, gridcolor: p.grid, zerolinecolor: p.zero },
+      legend: { x: 0.02, y: 0.02, xanchor: 'left', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 9.0, color: p.ink } },
     }), cfg);
   } else {
-    const ks = s1.hist_v.map((_, i) => i);
-    const names = ['BT1 (0°)', 'BT2 (90°)', 'BX1 (+22.5°)', 'BX2 (−22.5°)'];
-    const cols = ['#38bdf8', '#2dd4bf', '#fbbf24', '#c084fc'];
-    const traces = names.map((nm, j) => ({
-      x: ks, y: s1.hist_v.map(v => v[j]), name: nm, mode: 'lines+markers', line: { color: cols[j], width: 2.3 }
-    }));
-    Plotly.react('pltA', traces, lay('A. Converged Tuning Voltages (BT1/BT2/BX1/BX2)', 'GN Iteration k', 'Voltage (V)'), cfg);
+    const ks = s1.hist_split_hz.map((_, i) => i);
+    const epsFloor = v => Math.max(Math.abs(v), 1e-6);
+    Plotly.react('pltA', [
+      { x: ks, y: s1.hist_split_hz.map(epsFloor), name: 'Mode Split |f\u2081 \u2212 f\u2082|', mode: 'lines+markers', marker: { size: 6 }, line: { color: p.green, width: 2.4 } },
+      { x: ks, y: s1.hist_clq_hz.map(epsFloor), name: 'Quadrature f_quad (CLQ/12)', mode: 'lines+markers', marker: { size: 6 }, line: { color: p.amber, width: 2.2 } },
+      { x: ks.slice(1), y: s1.hist_df0_hz.slice(1).map(epsFloor), name: 'Center Shift |\u0394f\u2080| (k\u22651)', mode: 'lines+markers', marker: { size: 6 }, line: { color: p.blue, width: 2.0, dash: 'dot' } },
+    ], lay('A. Modal Residual Decay Across 3 GN Iterations', 'GN Iteration k', 'Residual Magnitude (Hz, Log)', {
+      xaxis: { title: 'GN Iteration k', dtick: 1, gridcolor: p.grid },
+      yaxis: { title: 'Residual (Hz, Log)', type: 'log', range: [-4.1, 1.5], gridcolor: p.grid },
+    }), cfg);
   }
 }
 
 function renderB() {
-  if (typeof Plotly === 'undefined') return;
-  const s2 = BENCH.scenario2_thermal;
+  const s2 = BENCH.scenario2_thermal, p = pal();
+  if (typeof Plotly === 'undefined') {
+    showOfflineFallback('pltB', `290–320 K drift: ${s2.dbdt_uncomp_dph_k.toFixed(3)} &rarr; ${s2.dbdt_comp_dph_k.toFixed(4)} dph/K; BT-Sweep err ${s2.k_f_err_pct.toFixed(2)}%.`);
+    return;
+  }
   if (tempView === 'bias') {
     Plotly.react('pltB', [
-      { x: s2.t_s, y: s2.bias_uncomp_dph, name: `Uncomp (${s2.dbdt_uncomp_dph_k.toFixed(3)} dph/K)`, line: { color: '#f87171', width: 2.1 } },
-      { x: s2.t_s, y: s2.bias_comp_dph, name: `R5F Fix 2A+2B (${s2.dbdt_comp_dph_k.toFixed(4)} dph/K)`, line: { color: '#34d399', width: 2.5 } },
-    ], lay('B. 290↔320 K Thermal Ramp Bias Stability', 'Time (s)', 'Bias Error (°/hr)'), cfg);
+      { x: s2.t_s, y: s2.bias_uncomp_dph, name: `Uncomp (${s2.dbdt_uncomp_dph_k.toFixed(3)} dph/K)`, line: { color: p.red, width: 2.0 }, yaxis: 'y' },
+      { x: s2.t_s, y: s2.bias_comp_dph, name: `R5F Fix 2A+2B (${s2.dbdt_comp_dph_k.toFixed(4)} dph/K)`, line: { color: p.green, width: 2.5 }, yaxis: 'y' },
+      { x: s2.t_s, y: s2.temp_k, name: 'Chamber Temp (K)', line: { color: p.blue, width: 1.5, dash: 'dot' }, yaxis: 'y2' },
+    ], lay('B. 290\u2194320 K Ramp: Fix 2A/2B Tempco + GN', 'Time (s)', 'Thermal Bias Drift (\u00b0/hr)', {
+      margin: { l: 54, r: 52, t: 36, b: 42 },
+      yaxis2: { title: { text: 'Temp (K)', font: { color: p.blue, size: 10.2 } }, tickfont: { color: p.blue, size: 9.5 }, overlaying: 'y', side: 'right', range: [285, 326], showgrid: false },
+      legend: { x: 0.99, y: 0.02, xanchor: 'right', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.8, color: p.ink } },
+      annotations: [{
+        xref: 'paper', yref: 'paper', x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', showarrow: false,
+        text: `300 K BT-Sweep k_F = +${s2.k_f_btsweep_c.toFixed(5)} \u00b0/Hz (${s2.k_f_err_pct.toFixed(2)}% err)<br>GN re-trims: ${s2.gn_retrim_count}\u00d7 \u00b7 max |\u0394f| = ${(s2.max_split_gn_hz * 1e3).toFixed(2)} mHz`,
+        font: { size: 9.3, color: p.annBlueInk }, align: 'left',
+        bgcolor: p.annBlueBg, bordercolor: p.blue, borderwidth: 1, borderpad: 4,
+      }],
+    }), cfg);
   } else {
     Plotly.react('pltB', [
-      { x: s2.t_s, y: s2.split_uncomp_hz, name: 'Fixed 300 K Voltages (Hz)', line: { color: '#f87171', width: 2.1 } },
-      { x: s2.t_s, y: s2.split_gn_hz, name: `Autonomous GN Re-Trim (${s2.gn_retrim_count}×)`, line: { color: '#34d399', width: 2.5 } },
-    ], lay('B. Autonomous GN Thermal Mode-Split Tracking', 'Time (s)', 'Residual |f₁ − f₂| (Hz)'), cfg);
+      { x: s2.t_s, y: s2.split_uncomp_hz, name: `Fixed 300 K Voltages (max ${s2.max_split_uncomp_hz.toFixed(3)} Hz)`, line: { color: p.red, width: 2.1 }, yaxis: 'y' },
+      { x: s2.t_s, y: s2.split_gn_hz, name: `Autonomous GN Re-Trim (${s2.gn_retrim_count}\u00d7, max ${(s2.max_split_gn_hz * 1e3).toFixed(2)} mHz)`, line: { color: p.green, width: 2.5 }, yaxis: 'y' },
+      { x: s2.t_s, y: s2.temp_k, name: 'Chamber Temp (K)', line: { color: p.blue, width: 1.5, dash: 'dot' }, yaxis: 'y2' },
+    ], lay('B. Autonomous GN Thermal Mode-Split Tracking', 'Time (s)', 'Residual |f\u2081 \u2212 f\u2082| (Hz)', {
+      margin: { l: 54, r: 52, t: 36, b: 42 },
+      yaxis2: { title: { text: 'Temp (K)', font: { color: p.blue, size: 10.2 } }, tickfont: { color: p.blue, size: 9.5 }, overlaying: 'y', side: 'right', range: [285, 326], showgrid: false },
+      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.8, color: p.ink } },
+    }), cfg);
   }
 }
 
-function renderAll() {
-  if (typeof Plotly === 'undefined') return;
-  renderA();
-  renderB();
+function renderC() {
+  const s3 = BENCH.scenario3_tob, p = pal();
+  if (typeof Plotly === 'undefined') {
+    showOfflineFallback('pltC', `5-Cycle TOB STDEV: ${s3.stdev_baseline_dph.toFixed(3)} &rarr; ${s3.stdev_fix1c_dph.toFixed(4)} dph (63&times; drop).`);
+    return;
+  }
+  if (tobView === 'stdev') {
+    const labels = ['Baseline (128.2\u00b0)', 'Fix 1A (CLQAdv)', 'Fix 1B (131.1\u00b0)', 'Fix 1C (Auto-Track)'];
+    const vals = [s3.stdev_baseline_dph, s3.stdev_fix1a_dph, s3.stdev_fix1b_dph, s3.stdev_fix1c_dph];
+    Plotly.react('pltC', [
+      {
+        x: labels, y: vals, type: 'bar',
+        marker: { color: [p.red, p.amber, p.blue, p.green] },
+        text: vals.map(v => v.toFixed(3) + ' dph'),
+        textposition: 'outside',
+        textfont: { color: p.ink, size: 10.2 },
+        name: 'TOB 1\u03c3 STDEV',
+        hovertemplate: '%{x}<br>1\u03c3 STDEV: %{y:.5f} dph<extra></extra>',
+      },
+      {
+        x: [labels[0], labels[labels.length - 1]], y: [0.16, 0.16],
+        mode: 'lines', line: { color: p.green, dash: 'dash', width: 1.8 },
+        name: 'Target \u2264 0.16 dph',
+      }
+    ], lay('C. 5-Cycle Turn-On Bias STDEV (Fix 1A\u20131C)', 'Controller Mode', 'TOB 1\u03c3 (\u00b0/hr)', {
+      yaxis: { title: 'TOB 1\u03c3 (\u00b0/hr)', range: [0, 1.38], gridcolor: p.grid },
+      legend: { x: 0.99, y: 0.99, xanchor: 'right', yanchor: 'top', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 9.0, color: p.ink } },
+    }), cfg);
+  } else {
+    const cyc = [1, 2, 3, 4, 5];
+    const center = arr => { const m = arr.reduce((a, b) => a + b, 0) / arr.length; return arr.map(v => v - m); };
+    Plotly.react('pltC', [
+      { x: cyc, y: center(s3.avgs_baseline), name: 'Baseline \u0394Bias (1\u03c3=1.132)', mode: 'lines+markers', line: { color: p.red, width: 2.0 }, yaxis: 'y' },
+      { x: cyc, y: center(s3.avgs_fix1a), name: 'Fix 1A \u0394Bias (1\u03c3=0.588)', mode: 'lines+markers', line: { color: p.amber, width: 1.9 }, yaxis: 'y' },
+      { x: cyc, y: center(s3.avgs_fix1c), name: 'Fix 1C \u0394Bias (1\u03c3=0.018)', mode: 'lines+markers', line: { color: p.green, width: 2.4 }, yaxis: 'y' },
+      { x: cyc, y: s3.autotrack_final_phi_deg, name: 'Fix 1C Locked \u03c6 (\u00b0)', mode: 'lines+markers', marker: { symbol: 'diamond', size: 6 }, line: { color: p.purple, width: 1.9, dash: 'dot' }, yaxis: 'y2' },
+    ], lay('C. Per-Cycle Turn-On Spread & Auto-Track \u03c6 Lock', 'Power Cycle #', 'Bias \u2212 Mean (\u00b0/hr)', {
+      margin: { l: 54, r: 52, t: 36, b: 42 },
+      xaxis: { title: 'Power Cycle #', dtick: 1, gridcolor: p.grid },
+      yaxis2: { title: { text: 'Locked \u03c6 (\u00b0)', font: { color: p.purple, size: 10.2 } }, tickfont: { color: p.purple, size: 9.5 }, overlaying: 'y', side: 'right', range: [130.6, 131.6], showgrid: false },
+      legend: { x: 0.02, y: 0.02, xanchor: 'left', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.6, color: p.ink } },
+    }), cfg);
+  }
+}
 
-  const s3 = BENCH.scenario3_tob;
-  Plotly.react('pltC', [
-    {
-      x: ['Baseline (128.2°)', 'Fix 1A (CLQAdv)', 'Fix 1B (131.1°)', 'Fix 1C (Auto-Track)'],
-      y: [s3.stdev_baseline_dph, s3.stdev_fix1a_dph, s3.stdev_fix1b_dph, s3.stdev_fix1c_dph],
-      type: 'bar',
-      marker: { color: ['#f87171', '#fbbf24', '#38bdf8', '#34d399'] },
-      text: [s3.stdev_baseline_dph, s3.stdev_fix1a_dph, s3.stdev_fix1b_dph, s3.stdev_fix1c_dph].map(v => v.toFixed(3) + ' dph'),
-      textposition: 'outside',
-      name: 'TOB 1σ STDEV',
-    },
-    {
-      x: ['Baseline (128.2°)', 'Fix 1C (Auto-Track)'],
-      y: [0.16, 0.16],
-      mode: 'lines',
-      line: { color: '#34d399', dash: 'dash', width: 1.8 },
-      name: 'Target ≤ 0.16 dph',
-    }
-  ], lay('C. 5-Cycle Turn-On Bias STDEV (Fix 1A–1C)', 'Controller Mode', 'TOB 1σ (°/hr)', {
-    yaxis: { title: 'TOB 1σ (°/hr)', range: [0, 1.35], gridcolor: '#1e293b' },
-  }), cfg);
-
-  const s4 = BENCH.scenario4_dynamics;
+function renderD() {
+  const s4 = BENCH.scenario4_dynamics, p = pal();
+  if (typeof Plotly === 'undefined') {
+    showOfflineFallback('pltD', `1000 &deg;/s&sup2; undershoot: ${s4.base_undershoot_dps.toFixed(2)} &rarr; ${s4.fixed_undershoot_dps.toFixed(2)} dps.`);
+    return;
+  }
   Plotly.react('pltD', [
-    { x: s4.t_s, y: s4.om_true, name: 'True Rate (15→0 dps)', line: { color: '#94a3b8', dash: 'dot', width: 1.6 } },
-    { x: s4.t_s, y: s4.rate_base, name: `Baseline (under ${s4.base_undershoot_dps.toFixed(2)} dps)`, line: { color: '#f87171', width: 2.0 } },
-    { x: s4.t_s, y: s4.rate_fixed, name: `R5F Fix 3A–3C (under ${s4.fixed_undershoot_dps.toFixed(2)} dps)`, line: { color: '#34d399', width: 2.4 } },
-  ], lay('D. 1000 °/s² High-Dynamics Rate Ramp (15 ms)', 'Time (s)', 'Rate (°/s)', {
-    xaxis: { title: 'Time (s)', range: [0.14, 0.34], gridcolor: '#1e293b' },
-  }), cfg);
-
-  const s5 = BENCH.scenario5_adev;
-  Plotly.react('pltE', [
-    { x: s5.taus_s, y: s5.adev_before_dph, name: `Before: Untuned/Uncomp (BI=${s5.bi_before_dph.toFixed(3)} dph, 30s=${s5.end_before_dph.toFixed(3)} dph)`, mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#f87171', width: 2.2 } },
-    { x: s5.taus_s, y: s5.adev_after_dph, name: `After: R5F GN + Fix 1A–3C SelfCal (BI=${s5.bi_after_dph.toFixed(3)} dph, 30s=${s5.end_after_dph.toFixed(3)} dph)`, mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#34d399', width: 2.6 } },
-  ], lay('E. 120 s Simulated Before vs. After Overlapping ADEV Bathtub', 'Averaging Time τ (s, Log)', 'ADEV σ(τ) (°/hr, Log)', {
-    xaxis: { title: 'Averaging Time τ (s, Log)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'ADEV σ(τ) (°/hr, Log)', type: 'log', gridcolor: '#1e293b' },
+    { x: s4.t_s, y: s4.om_true, name: 'True Rate (15\u21920 dps)', line: { color: p.slate, dash: 'dot', width: 1.7 } },
+    { x: s4.t_s, y: s4.rate_base, name: `Baseline (under ${s4.base_undershoot_dps.toFixed(2)} dps, slope err ${s4.base_slope_err_pct.toFixed(1)}%)`, line: { color: p.red, width: 2.0 } },
+    { x: s4.t_s, y: s4.rate_fixed, name: `R5F Fix 3A\u20133C (under ${s4.fixed_undershoot_dps.toFixed(2)} dps, slope err ${s4.fixed_slope_err_pct.toFixed(2)}%)`, line: { color: p.green, width: 2.4 } },
+  ], lay('D. 1000 \u00b0/s\u00b2 High-Dynamics Rate Ramp (Fix 3A+3B FFWD)', 'Time (s)', 'Angular Rate (\u00b0/s)', {
+    xaxis: { title: 'Time (s)', range: [0.14, 0.34], gridcolor: p.grid, zerolinecolor: p.zero },
+    legend: { x: 0.99, y: 0.99, xanchor: 'right', yanchor: 'top', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.7, color: p.ink } },
   }), cfg);
 }
 
+function renderE() {
+  const s4 = BENCH.scenario4_dynamics, p = pal();
+  if (typeof Plotly === 'undefined') {
+    showOfflineFallback('pltE', `CLQCORR peak: ${s4.base_clq_peak.toFixed(4)} &rarr; ${s4.fixed_clq_peak.toFixed(4)} (21.1&times;); SC leak: ${s4.base_sc_bias_peak_dph.toFixed(2)} &rarr; ${s4.fixed_sc_bias_peak_dph.toFixed(4)} dph.`);
+    return;
+  }
+  if (dynView === 'clq') {
+    const ratio = (s4.base_clq_peak / Math.max(s4.fixed_clq_peak, 1e-9)).toFixed(1);
+    Plotly.react('pltE', [
+      { x: s4.t_s, y: s4.clq_base, name: `Base CLQ (pk ${s4.base_clq_peak.toFixed(4)})`, line: { color: p.red, width: 2.0 }, yaxis: 'y' },
+      { x: s4.t_s, y: s4.clq_fixed, name: `Frozen CLQ (pk ${s4.fixed_clq_peak.toFixed(4)})`, line: { color: p.green, width: 2.4 }, yaxis: 'y' },
+      { x: s4.t_s, y: s4.sc_bias_base, name: `Base SC Bias (${s4.base_sc_bias_peak_dph.toFixed(2)} dph)`, line: { color: p.amber, width: 1.7, dash: 'dash' }, yaxis: 'y2' },
+      { x: s4.t_s, y: s4.sc_bias_fixed, name: `Blanked SC Bias (${s4.fixed_sc_bias_peak_dph.toFixed(4)} dph)`, line: { color: p.purple, width: 1.9, dash: 'dashdot' }, yaxis: 'y2' },
+    ], lay('E. 1000 \u00b0/s\u00b2 CLQCORR Spike & SelfCal-ON Bias Leak', 'Time (s)', 'CLQCORR Transient', {
+      margin: { l: 56, r: 54, t: 36, b: 42 },
+      xaxis: { title: 'Time (s)', range: [0.14, 0.34], gridcolor: p.grid, zerolinecolor: p.zero },
+      yaxis2: { title: { text: 'SC Bias Est (dph)', font: { color: p.amber, size: 10.2 } }, tickfont: { color: p.amber, size: 9.5 }, overlaying: 'y', side: 'right', showgrid: false },
+      legend: { x: 0.99, y: 0.02, xanchor: 'right', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.6, color: p.ink } },
+      annotations: [{
+        xref: 'paper', yref: 'paper', x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', showarrow: false,
+        text: `CLQ spike: ${ratio}\u00d7 smaller<br>SC bias leak: ${s4.base_sc_bias_peak_dph.toFixed(2)} \u2192 ${s4.fixed_sc_bias_peak_dph.toFixed(4)} dph`,
+        font: { size: 9.3, color: p.annAmberInk }, align: 'left',
+        bgcolor: p.annAmberBg, bordercolor: p.amber, borderwidth: 1, borderpad: 4,
+      }],
+    }), cfg);
+  } else {
+    const rates = [0, 50, 100, 130, 160, 190, 220, 250, 300];
+    const taper = rates.map(r => r <= 100 ? 3.5 : (r >= 220 ? 0.0 : 3.5 * (220 - r) / 120));
+    Plotly.react('pltE', [
+      { x: rates, y: taper, name: 'Fix 3C Taper Schedule (100\u2013220 dps)', mode: 'lines', line: { color: p.blue, width: 2.6 }, fill: 'tozeroy', fillcolor: isDark() ? 'rgba(56,189,248,0.14)' : 'rgba(30,77,140,0.10)' },
+      {
+        x: [0, 160, 250],
+        y: [s4.dither_amp_0dps, s4.dither_amp_160dps, s4.dither_amp_250dps],
+        name: 'Verified C HIL Checkpoints (0x14 SX_REF)',
+        mode: 'markers+text',
+        marker: { color: p.green, size: 9, line: { color: p.paper, width: 1.5 } },
+        text: [`${s4.dither_amp_0dps.toFixed(2)} dps`, `${s4.dither_amp_160dps.toFixed(2)} dps`, `${s4.dither_amp_250dps.toFixed(2)} dps`],
+        textposition: ['top right', 'top right', 'top center'],
+        textfont: { color: p.ok || p.green, size: 10 },
+      },
+    ], lay('E. Fix 3C Rate-Adaptive SelfCal Dither Taper', 'Measured |Angular Rate| (\u00b0/s)', 'Dither Amplitude (\u00b0/s)', {
+      yaxis: { title: 'Dither Amp (\u00b0/s)', range: [-0.2, 4.2], gridcolor: p.grid, zerolinecolor: p.zero },
+      legend: { x: 0.99, y: 0.99, xanchor: 'right', yanchor: 'top', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.8, color: p.ink } },
+    }), cfg);
+  }
+}
+
+function renderF() {
+  const s5 = BENCH.scenario5_adev, p = pal();
+  if (typeof Plotly === 'undefined') {
+    showOfflineFallback('pltF', `120 s ADEV: BI ${s5.bi_before_dph.toFixed(3)} &rarr; ${s5.bi_after_dph.toFixed(3)} dph; &tau;=30 s ${s5.end_before_dph.toFixed(3)} &rarr; ${s5.end_after_dph.toFixed(3)} dph.`);
+    return;
+  }
+  Plotly.react('pltF', [
+    { x: s5.taus_s, y: s5.adev_before_dph, name: `Before: Untuned/Uncomp (BI=${s5.bi_before_dph.toFixed(3)} dph)`, mode: 'lines+markers', marker: { size: 4.5 }, line: { color: p.red, width: 2.2 }, hovertemplate: '\u03c4=%{x:.2f} s: %{y:.4f} dph<extra>Before</extra>' },
+    { x: s5.taus_s, y: s5.adev_after_dph, name: `After: R5F GN + Fix 1A\u20133C (BI=${s5.bi_after_dph.toFixed(3)} dph)`, mode: 'lines+markers', marker: { size: 4.5, symbol: 'square' }, line: { color: p.green, width: 2.6 }, hovertemplate: '\u03c4=%{x:.2f} s: %{y:.4f} dph<extra>R5F SelfCal</extra>' },
+  ], lay('F. 120 s Idealized HIL Before vs. After Overlapping ADEV', 'Averaging Time \u03c4 (s, Log)', 'ADEV \u03c3(\u03c4) (\u00b0/hr, Log)', {
+    xaxis: { title: 'Averaging Time \u03c4 (s, Log)', type: 'log', gridcolor: p.grid },
+    yaxis: { title: 'ADEV \u03c3(\u03c4) (\u00b0/hr, Log)', type: 'log', gridcolor: p.grid },
+    legend: { x: 0.02, y: 0.02, xanchor: 'left', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.8, color: p.ink } },
+    annotations: [{
+      xref: 'paper', yref: 'paper', x: 0.98, y: 0.97, xanchor: 'right', yanchor: 'top', showarrow: false,
+      text: `\u03c4=30 s: ${s5.end_before_dph.toFixed(3)} \u2192 ${s5.end_after_dph.toFixed(3)} dph (8.0\u00d7)<br>120 s p2p drift: ${s5.drift_p2p_before_dph.toFixed(2)} \u2192 ${s5.drift_p2p_after_dph.toFixed(2)} dph (30\u00d7)`,
+      font: { size: 9.2, color: p.annGreenInk }, align: 'right',
+      bgcolor: p.annGreenBg, bordercolor: p.green, borderwidth: 1, borderpad: 4,
+    }],
+  }), cfg);
+}
+
+/* ============================================================================
+ * Interactive Real-Silicon Dither Canceller & Wiener tau_SC Lab Engine
+ * ============================================================================ */
+function makePrng(seed) {
+  let s = seed >>> 0;
+  return function randn() {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    let u1 = ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
+    if (u1 < 1e-7) u1 = 1e-7;
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t2 = Math.imul(s ^ (s >>> 15), 1 | s);
+    t2 = (t2 + Math.imul(t2 ^ (t2 >>> 7), 61 | t2)) ^ t2;
+    let u2 = ((t2 ^ (t2 >>> 14)) >>> 0) / 4294967296.0;
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+  };
+}
+
+function fftRadix2(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let tmp = re[i]; re[i] = re[j]; re[j] = tmp;
+      tmp = im[i]; im[i] = im[j]; im[j] = tmp;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2.0 * Math.PI / len;
+    const wlenRe = Math.cos(ang), wlenIm = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let wRe = 1.0, wIm = 0.0;
+      const half = len >> 1;
+      for (let j = 0; j < half; j++) {
+        const uRe = re[i + j], uIm = im[i + j];
+        const vRe = re[i + j + half] * wRe - im[i + j + half] * wIm;
+        const vIm = re[i + j + half] * wIm + im[i + j + half] * wRe;
+        re[i + j] = uRe + vRe; im[i + j] = uIm + vIm;
+        re[i + j + half] = uRe - vRe; im[i + j + half] = uIm - vIm;
+        const nextRe = wRe * wlenRe - wIm * wlenIm;
+        wIm = wRe * wlenIm + wIm * wlenRe;
+        wRe = nextRe;
+      }
+    }
+  }
+}
+
+function computePsdDb(sigDph, fsHz) {
+  const n = sigDph.length;
+  const re = new Float64Array(n);
+  const im = new Float64Array(n);
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += sigDph[i];
+  mean /= n;
+  let winPow = 0;
+  for (let i = 0; i < n; i++) {
+    const w = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * i / (n - 1)));
+    winPow += w * w;
+    re[i] = (sigDph[i] - mean) * w;
+  }
+  fftRadix2(re, im);
+  const freqs = [], psdDb = [];
+  const scale = 2.0 / (fsHz * winPow);
+  const kMax = Math.min(n >> 1, Math.floor(105.0 * n / fsHz));
+  for (let k = 2; k <= kMax; k++) {
+    const f = k * fsHz / n;
+    if (f < 0.45) continue;
+    const p = (re[k] * re[k] + im[k] * im[k]) * scale;
+    freqs.push(f);
+    psdDb.push(10.0 * Math.log10(Math.max(p, 1e-9)));
+  }
+  return { freqs, psdDb };
+}
+
+function computeAdevJs(rateDps, fsHz) {
+  const n = rateDps.length;
+  const theta = new Float64Array(n);
+  let acc = 0.0;
+  const invFs = 1.0 / fsHz;
+  for (let i = 0; i < n; i++) { acc += rateDps[i] * invFs; theta[i] = acc; }
+  const maxM = Math.max(2, Math.floor(n / 4));
+  const taus = [], adevs = [];
+  let prevM = 0;
+  const nPts = 28;
+  for (let idx = 0; idx < nPts; idx++) {
+    const m = Math.max(1, Math.round(Math.pow(maxM, idx / (nPts - 1))));
+    if (m === prevM || 2 * m >= n) continue;
+    prevM = m;
+    const cnt = n - 2 * m;
+    let sumSq = 0.0;
+    for (let i = 0; i < cnt; i++) {
+      const d = theta[i + 2 * m] - 2.0 * theta[i + m] + theta[i];
+      sumSq += d * d;
+    }
+    const tau = m * invFs;
+    const avar = Math.max(1e-30, (sumSq / cnt) / (2.0 * tau * tau));
+    taus.push(tau);
+    adevs.push(Math.sqrt(avar) * 3600.0);
+  }
+  return { taus, adevs };
+}
+
+function simulateRealSilicon(params) {
+  const { gainErrPct, phaseLagDeg, harm2Pct, demodAmp, tauScS, muLms, fdHz } = params;
+  const fs = 1000.0, dt = 1.0 / fs;
+  const nFast = 8192; // 8.192 s @ 1 kHz (first 4.096 s convergence, last 4.096 s FFT PSD)
+  const ditherAmp = 3.5;
+  const arwDegRtHr = 0.015;
+  const arwDphRtHz = arwDegRtHr * 60.0; // 0.90 dph/rt-Hz
+  const sigmaArwDps = (arwDegRtHr / 60.0) * Math.sqrt(fs);
+  const gPlant = 1.0 + gainErrPct / 100.0;
+  const lagRad = phaseLagDeg * Math.PI / 180.0;
+  const a1T = gPlant * Math.cos(lagRad), b1T = gPlant * Math.sin(lagRad);
+  const h2 = harm2Pct / 100.0;
+  const a2T = h2 * 0.78, b2T = -h2 * 0.62;
+
+  const randn = makePrng(20260406);
+  const uncompDph = new Float64Array(nFast);
+  const openDph = new Float64Array(nFast);
+  const lpfDph = new Float64Array(nFast);
+  const fix4Dph = new Float64Array(nFast);
+
+  let a1 = 1.0, b1 = 0.0, a2 = 0.0, b2 = 0.0;
+  let hpPrevIn = 0.0, hpPrevOut = 0.0;
+  const hpAlpha = 0.985;
+  let bOpen = 0.0, bFix4 = 0.0;
+  const betaOpen = dt / 1.6;
+  const betaFix4 = Math.min(0.5, dt / Math.max(0.5, tauScS));
+  const lpfWin = 1000;
+  let lpfSum = 0.0;
+  let ph = 0.0;
+  const dPh = 2.0 * Math.PI * fdHz * dt;
+
+  for (let i = 0; i < nFast; i++) {
+    const wDps = sigmaArwDps * randn();
+    const wDemodDph = demodAmp * sigmaArwDps * 3600.0 * randn();
+    const sd = Math.sin(ph), cd = Math.cos(ph);
+    const s2 = 2.0 * sd * cd, c2 = cd * cd - sd * sd;
+    const dPlant = ditherAmp * (a1T * sd + b1T * cd + a2T * s2 + b2T * c2);
+    const dCmd = ditherAmp * sd;
+    const omMeas = wDps + dPlant;
+
+    bOpen += betaOpen * (wDemodDph - bOpen);
+    bFix4 += betaFix4 * (wDemodDph - bFix4);
+
+    const rUncomp = wDps;
+    const rOpen = omMeas - dCmd - bOpen / 3600.0;
+
+    lpfSum += rOpen;
+    if (i >= lpfWin) lpfSum -= openDph[i - lpfWin] / 3600.0;
+    const rLpf = lpfSum / Math.min(i + 1, lpfWin);
+
+    const dSub = ditherAmp * (a1 * sd + b1 * cd + a2 * s2 + b2 * c2);
+    const rFix4 = omMeas - dSub - bFix4 / 3600.0;
+    const errHp = hpAlpha * (hpPrevOut + rFix4 - hpPrevIn);
+    hpPrevIn = rFix4; hpPrevOut = errHp;
+    const st1 = (muLms * errHp) / ditherAmp;
+    const st2 = (0.75 * muLms * errHp) / ditherAmp;
+    a1 = Math.max(-2.5, Math.min(2.5, a1 + st1 * sd));
+    b1 = Math.max(-2.5, Math.min(2.5, b1 + st1 * cd));
+    a2 = Math.max(-0.5, Math.min(0.5, a2 + st2 * s2));
+    b2 = Math.max(-0.5, Math.min(0.5, b2 + st2 * c2));
+
+    uncompDph[i] = rUncomp * 3600.0;
+    openDph[i] = rOpen * 3600.0;
+    lpfDph[i] = rLpf * 3600.0;
+    fix4Dph[i] = rFix4 * 3600.0;
+    ph += dPh; if (ph >= 2.0 * Math.PI) ph -= 2.0 * Math.PI;
+  }
+
+  // Downsampled 50 ms RMS convergence envelope over 0..6 s (120 pts)
+  const convT = [], convOpen = [], convLpf = [], convFix4 = [];
+  for (let b = 0; b < 120; b++) {
+    let so = 0, sl = 0, sf = 0;
+    for (let j = 0; j < 50; j++) {
+      const idx = b * 50 + j;
+      so += openDph[idx] * openDph[idx];
+      sl += lpfDph[idx] * lpfDph[idx];
+      sf += fix4Dph[idx] * fix4Dph[idx];
+    }
+    convT.push((b * 50 + 25) * dt);
+    convOpen.push(Math.sqrt(so / 50));
+    convLpf.push(Math.sqrt(sl / 50));
+    convFix4.push(Math.sqrt(sf / 50));
+  }
+
+  // Steady-state RMS & 4096-pt PSD on second half [4096..8192)
+  const half = 4096;
+  const ssUncomp = uncompDph.subarray(half);
+  const ssOpen = openDph.subarray(half);
+  const ssLpf = lpfDph.subarray(half);
+  const ssFix4 = fix4Dph.subarray(half);
+  const rmsOf = arr => { let s = 0; for (let i = 0; i < arr.length; i++) s += arr[i] * arr[i]; return Math.sqrt(s / arr.length); };
+  const rmsUncomp = rmsOf(ssUncomp), rmsOpen = rmsOf(ssOpen), rmsLpf = rmsOf(ssLpf), rmsFix4 = rmsOf(ssFix4);
+
+  const psdUncomp = computePsdDb(ssUncomp, fs);
+  const psdOpen = computePsdDb(ssOpen, fs);
+  const psdLpf = computePsdDb(ssLpf, fs);
+  const psdFix4 = computePsdDb(ssFix4, fs);
+
+  // 240 s Overlapping ADEV @ 100 Hz (24,000 samples -> Nyquist 50 Hz captures both f_d and 2*f_d!)
+  const fsA = 100.0, dtA = 1.0 / fsA, nA = 24000, ssA = 1000;
+  const sigArwA = (arwDegRtHr / 60.0) * Math.sqrt(fsA);
+  const driftRrw = 0.30; // dph/sqrt(s) -> matches C99 Scenario 6
+  const wienerOptS = Math.max(2.0, Math.min(300.0, (demodAmp * arwDphRtHz) / driftRrw));
+  const rAUncomp = new Float64Array(nA - ssA);
+  const rAOpen = new Float64Array(nA - ssA);
+  const rALpf = new Float64Array(nA - ssA);
+  const rAFix4 = new Float64Array(nA - ssA);
+  const randA = makePrng(991142);
+  let rrw = 0.0, boA = 0.0, bfA = 0.0;
+  const lpfAWin = 100;
+  const lpfABuf = new Float64Array(lpfAWin);
+  let lpfASum = 0.0;
+  const resA1 = a1T - a1, resB1 = b1T - b1, resA2 = a2T - a2, resB2 = b2T - b2;
+  const openResA1 = a1T - 1.0, openResB1 = b1T;
+  const bOpenA = dtA / 1.6, bFix4A = Math.min(0.5, dtA / Math.max(0.5, tauScS));
+  for (let i = 0; i < nA; i++) {
+    const t = i * dtA;
+    const wG = sigArwA * randA();
+    const wD = demodAmp * sigArwA * 3600.0 * randA();
+    rrw += driftRrw * Math.sqrt(dtA) * randA();
+    const bTrue = 18.0 * (t / 240.0) + rrw;
+    boA += bOpenA * (bTrue + wD - boA);
+    bfA += bFix4A * (bTrue + wD - bfA);
+    const phiA = 2.0 * Math.PI * fdHz * t;
+    const s1 = Math.sin(phiA), c1 = Math.cos(phiA);
+    const s2 = 2.0 * s1 * c1, c2 = c1 * c1 - s1 * s1;
+    const toneOpen = ditherAmp * (openResA1 * s1 + openResB1 * c1 + a2T * s2 + b2T * c2);
+    const toneFix4 = ditherAmp * (resA1 * s1 + resB1 * c1 + resA2 * s2 + resB2 * c2);
+    const uVal = wG + bTrue / 3600.0;
+    const oVal = wG + (bTrue - boA) / 3600.0 + toneOpen;
+    const fVal = wG + (bTrue - bfA) / 3600.0 + toneFix4;
+    const idxB = i % lpfAWin;
+    lpfASum -= lpfABuf[idxB];
+    lpfABuf[idxB] = oVal;
+    lpfASum += oVal;
+    const lVal = lpfASum / Math.min(i + 1, lpfAWin);
+    if (i >= ssA) {
+      const k = i - ssA;
+      rAUncomp[k] = uVal; rAOpen[k] = oVal; rALpf[k] = lVal; rAFix4[k] = fVal;
+    }
+  }
+  const adevUncomp = computeAdevJs(rAUncomp, fsA);
+  const adevOpen = computeAdevJs(rAOpen, fsA);
+  const adevLpf = computeAdevJs(rALpf, fsA);
+  const adevFix4 = computeAdevJs(rAFix4, fsA);
+
+  // Dynamic 20 dps step response (1.4 s @ 1 kHz, downsampled to 5 ms -> 280 pts)
+  const nStep = 1400, stepAt = 150;
+  const stT = [], stTrue = [], stOpen = [], stLpf = [], stFix4 = [];
+  const stBuf = new Float64Array(1000);
+  let stSum = 0.0, phS = 0.0;
+  let lagLpfMs = 500, lagFix4Ms = 0, gotL = false, gotF = false;
+  for (let i = 0; i < nStep; i++) {
+    const omTrue = (i >= stepAt) ? 20.0 : 0.0;
+    const s1 = Math.sin(phS), c1 = Math.cos(phS);
+    const s2 = 2.0 * s1 * c1, c2 = c1 * c1 - s1 * s1;
+    const dPlant = ditherAmp * (a1T * s1 + b1T * c1 + a2T * s2 + b2T * c2);
+    const yOpen = omTrue + dPlant - ditherAmp * s1;
+    const yFix4 = omTrue + dPlant - ditherAmp * (a1 * s1 + b1 * c1 + a2 * s2 + b2 * c2);
+    const bi = i % 1000;
+    stSum -= stBuf[bi]; stBuf[bi] = yOpen; stSum += yOpen;
+    const yLpf = stSum / 1000.0;
+    if (i >= stepAt) {
+      if (!gotL && yLpf >= 10.0) { lagLpfMs = i - stepAt; gotL = true; }
+      if (!gotF && yFix4 >= 10.0) { lagFix4Ms = i - stepAt; gotF = true; }
+    }
+    if (i % 5 === 0) {
+      stT.push(i); stTrue.push(omTrue); stOpen.push(yOpen); stLpf.push(yLpf); stFix4.push(yFix4);
+    }
+    phS += dPh; if (phS >= 2.0 * Math.PI) phS -= 2.0 * Math.PI;
+  }
+
+  return {
+    wienerOptS, a1, b1, a2, b2, a1T, b1T, a2T, b2T,
+    rmsUncomp, rmsOpen, rmsLpf, rmsFix4,
+    convT, convOpen, convLpf, convFix4,
+    psdUncomp, psdOpen, psdLpf, psdFix4,
+    adevUncomp, adevOpen, adevLpf, adevFix4,
+    stT, stTrue, stOpen, stLpf, stFix4, lagLpfMs, lagFix4Ms,
+  };
+}
+
+let lastRsRes = null;
+
+function setRsFd(f) {
+  rsFdHz = f;
+  document.getElementById('btnFd20').classList.toggle('active', f === 20);
+  document.getElementById('btnFd14').classList.toggle('active', f === 14);
+  runRsSim();
+}
+
+function setRsTimeMode(m) {
+  rsTimeMode = m;
+  document.querySelectorAll('#tabsRS1 [data-m]').forEach(b => b.classList.toggle('active', b.dataset.m === m));
+  if (lastRsRes) renderRsPlots(lastRsRes, readRsParams());
+}
+
+function toggleCOverlay() {
+  rsShowCOverlay = !rsShowCOverlay;
+  const btn = document.getElementById('btnOverlayC');
+  if (btn) {
+    btn.textContent = `C99 Scenario 6 ADEV Overlay: ${rsShowCOverlay ? 'ON' : 'OFF'}`;
+    btn.classList.toggle('active', rsShowCOverlay);
+  }
+  if (lastRsRes) renderRsPlots(lastRsRes, readRsParams());
+}
+
+function applyRsPreset(kind) {
+  ['prePain', 'preLpf', 'preFix4'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  });
+  if (kind === 'pain') {
+    document.getElementById('prePain').classList.add('active');
+    document.getElementById('slGain').value = -3.5;
+    document.getElementById('slPhase').value = -6.5;
+    document.getElementById('slHarm2').value = 1.8;
+    document.getElementById('slDemod').value = 12;
+    document.getElementById('slTau').value = 2;
+    document.getElementById('slMu').value = 0.004;
+    setRsFd(14);
+    return;
+  } else if (kind === 'lpf') {
+    document.getElementById('preLpf').classList.add('active');
+    document.getElementById('slGain').value = -5.0;
+    document.getElementById('slPhase').value = -8.0;
+    document.getElementById('slHarm2').value = 2.4;
+    document.getElementById('slDemod').value = 15;
+    document.getElementById('slTau').value = 2;
+    document.getElementById('slMu').value = 0.004;
+    setRsFd(14);
+    return;
+  } else {
+    document.getElementById('preFix4').classList.add('active');
+    document.getElementById('slGain').value = -3.5;
+    document.getElementById('slPhase').value = -6.5;
+    document.getElementById('slHarm2').value = 1.8;
+    document.getElementById('slDemod').value = 10;
+    document.getElementById('slTau').value = 30;
+    document.getElementById('slMu').value = 0.004;
+    setRsFd(20);
+    return;
+  }
+}
+
+function readRsParams() {
+  return {
+    gainErrPct: parseFloat(document.getElementById('slGain').value),
+    phaseLagDeg: parseFloat(document.getElementById('slPhase').value),
+    harm2Pct: parseFloat(document.getElementById('slHarm2').value),
+    demodAmp: parseFloat(document.getElementById('slDemod').value),
+    tauScS: parseFloat(document.getElementById('slTau').value),
+    muLms: parseFloat(document.getElementById('slMu').value),
+    fdHz: rsFdHz,
+  };
+}
+
+function runRsSim() {
+  const params = readRsParams();
+  document.getElementById('vGain').textContent = `${params.gainErrPct >= 0 ? '+' : ''}${params.gainErrPct.toFixed(1)}%`;
+  document.getElementById('vPhase').textContent = `${params.phaseLagDeg >= 0 ? '+' : ''}${params.phaseLagDeg.toFixed(1)}\u00b0`;
+  document.getElementById('vHarm2').textContent = `${params.harm2Pct.toFixed(1)}%`;
+  document.getElementById('vDemod').textContent = `${params.demodAmp.toFixed(0)}\u00d7`;
+  document.getElementById('vTau').textContent = `${params.tauScS.toFixed(0)} s`;
+  document.getElementById('vMu').textContent = `${params.muLms.toFixed(4)} \u00b7 ${params.fdHz} Hz`;
+  const sampPerCyc = 1000.0 / params.fdHz;
+  document.getElementById('notePeriod').textContent = params.fdHz === 20
+    ? `1000 / 20 Hz = ${sampPerCyc.toFixed(2)} samp/cyc (exact integer)`
+    : `1000 / 14 Hz = ${sampPerCyc.toFixed(2)} samp/cyc (non-integer sidelobe leak)`;
+
+  const res = simulateRealSilicon(params);
+  lastRsRes = res;
+  document.getElementById('noteWiener').textContent = `Wiener optimum \u03c4_SC* = ${res.wienerOptS.toFixed(1)} s`;
+  document.getElementById('lblAdevWiener').textContent = `Wiener \u03c4*=${res.wienerOptS.toFixed(1)} s`;
+
+  const toneLeakPk = 3.5 * 3600.0 * Math.hypot(params.gainErrPct / 100.0, params.phaseLagDeg * Math.PI / 180.0);
+  document.getElementById('rsStatus').innerHTML =
+    `<span>Open-Loop Tone Pk: <b>${toneLeakPk.toFixed(0)} dph</b></span>` +
+    `<span>SS RMS (Uncomp / Open / Fix4): <b>${res.rmsUncomp.toFixed(1)}</b> / <b style="color:var(--err)">${res.rmsOpen.toFixed(1)}</b> / <b style="color:var(--ok)">${res.rmsFix4.toFixed(1)} dph</b></span>` +
+    `<span>LMS Lock: <b>[${res.a1.toFixed(3)}, ${res.b1.toFixed(3)}, ${res.a2.toFixed(3)}, ${res.b2.toFixed(3)}]</b></span>` +
+    `<span>Step Lag (LPF vs Fix4): <b style="color:var(--warn)">${res.lagLpfMs} ms</b> vs <b style="color:var(--ok)">${res.lagFix4Ms} ms</b></span>`;
+
+  renderRsPlots(res, params);
+}
+
+function renderRsPlots(res, params) {
+  const p = pal();
+  const s6 = BENCH.scenario6_real_silicon;
+  if (typeof Plotly === 'undefined') {
+    showOfflineFallback('pltRS_time', `Fix 4A–4C RMS: ${res.rmsOpen.toFixed(1)} &rarr; ${res.rmsFix4.toFixed(1)} dph (Uncomp ${res.rmsUncomp.toFixed(1)} dph).`);
+    showOfflineFallback('pltRS_psd', `Fundamental f_d and 2f_d peaks suppressed >100 dB by Sync LMS.`);
+    showOfflineFallback('pltRS_adev', `Wiener &tau;_SC* = ${res.wienerOptS.toFixed(1)} s eliminates mid-&tau; ADEV bump.`);
+    showOfflineFallback('pltRS_step', `20 dps step lag: 1.0 s LPF ${res.lagLpfMs} ms vs Fix 4A–4C ${res.lagFix4Ms} ms.`);
+    return;
+  }
+
+  // RS-1: Time-Domain Convergence
+  if (rsTimeMode === 'c99' && s6) {
+    Plotly.react('pltRS_time', [
+      { x: s6.conv_t_s, y: s6.conv_open_dph, name: `C99 Open-Loop Fast (${s6.rms_open_fast_dph.toFixed(0)} dph)`, line: { color: p.red, width: 2.0 } },
+      { x: s6.conv_t_s, y: s6.conv_fix4_dph, name: `C99 Fix 4A\u20134C LMS (${s6.rms_fix4_dph.toFixed(1)} dph)`, line: { color: p.green, width: 2.5 } },
+      { x: [0, 6], y: [s6.rms_uncomp_dph, s6.rms_uncomp_dph], name: `Raw Uncomp Floor (${s6.rms_uncomp_dph.toFixed(1)} dph)`, line: { color: p.slate, dash: 'dot', width: 1.6 } },
+    ], lay('RS-1. Compiled C99 Scenario 6: 50 ms RMS Envelope (Log)', 'Time (s)', 'Rate Error RMS (\u00b0/hr, Log)', {
+      yaxis: { title: 'RMS (\u00b0/hr, Log)', type: 'log', gridcolor: p.grid },
+      legend: { x: 0.99, y: 0.99, xanchor: 'right', yanchor: 'top', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.8, color: p.ink } },
+    }), cfg);
+  } else {
+    Plotly.react('pltRS_time', [
+      { x: res.convT, y: res.convOpen, name: `Open-Loop Fast (${res.rmsOpen.toFixed(0)} dph)`, line: { color: p.red, width: 2.0 } },
+      { x: res.convT, y: res.convLpf, name: `Open-Loop + 1.0 s LPF (${res.rmsLpf.toFixed(1)} dph)`, line: { color: p.amber, width: 1.9, dash: 'dash' } },
+      { x: res.convT, y: res.convFix4, name: `Fix 4A\u20134C Sync LMS (${res.rmsFix4.toFixed(1)} dph)`, line: { color: p.green, width: 2.5 } },
+      { x: [0, 6], y: [res.rmsUncomp, res.rmsUncomp], name: `Raw Uncomp ARW Floor (${res.rmsUncomp.toFixed(1)} dph)`, line: { color: p.slate, dash: 'dot', width: 1.5 } },
+    ], lay('RS-1. LMS Dither Convergence (50 ms RMS Envelope, Log)', 'Time (s)', 'Rate Error RMS (\u00b0/hr, Log)', {
+      yaxis: { title: 'RMS (\u00b0/hr, Log)', type: 'log', gridcolor: p.grid },
+      legend: { x: 0.99, y: 0.99, xanchor: 'right', yanchor: 'top', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.6, color: p.ink } },
+    }), cfg);
+  }
+
+  // RS-2: Power Spectral Density
+  Plotly.react('pltRS_psd', [
+    { x: res.psdUncomp.freqs, y: res.psdUncomp.psdDb, name: 'Uncomp Gyro Floor', line: { color: p.slate, width: 1.4, dash: 'dot' } },
+    { x: res.psdOpen.freqs, y: res.psdOpen.psdDb, name: `Open-Loop Fast (f_d=${params.fdHz}, 2f_d=${2 * params.fdHz} Hz)`, line: { color: p.red, width: 1.8 } },
+    { x: res.psdLpf.freqs, y: res.psdLpf.psdDb, name: 'Open-Loop + 1.0 s LPF (BW crushed <0.5 Hz)', line: { color: p.amber, width: 1.7, dash: 'dash' } },
+    { x: res.psdFix4.freqs, y: res.psdFix4.psdDb, name: 'Fix 4A\u20134C Sync LMS (Surgical Notches)', line: { color: p.green, width: 2.2 } },
+  ], lay('RS-2. Steady-State Rate PSD (0.5\u2013100 Hz)', 'Frequency (Hz, Log)', 'PSD (dB rel. (\u00b0/hr)\u00b2/Hz)', {
+    xaxis: { title: 'Frequency (Hz, Log)', type: 'log', gridcolor: p.grid },
+    yaxis: { title: 'PSD (dB rel. dph\u00b2/Hz)', gridcolor: p.grid },
+    legend: { x: 0.02, y: 0.02, xanchor: 'left', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.4, color: p.ink } },
+  }), cfg);
+
+  // RS-3: Overlapping ADEV
+  const adevTraces = [
+    { x: res.adevUncomp.taus, y: res.adevUncomp.adevs, name: 'Uncompensated (drifts at long \u03c4)', mode: 'lines', line: { color: p.slate, width: 2.0, dash: 'dot' } },
+    { x: res.adevOpen.taus, y: res.adevOpen.adevs, name: 'Open-Loop + Fast \u03c4=1.6 s (Mid-\u03c4 Bump!)', mode: 'lines', line: { color: p.red, width: 2.1 } },
+    { x: res.adevLpf.taus, y: res.adevLpf.adevs, name: 'Open-Loop + 1.0 s LPF (artificially smooth)', mode: 'lines', line: { color: p.amber, width: 1.8, dash: 'dash' } },
+    { x: res.adevFix4.taus, y: res.adevFix4.adevs, name: `Fix 4A\u20134C Live (\u03c4_SC=${params.tauScS.toFixed(0)} s)`, mode: 'lines+markers', marker: { size: 4 }, line: { color: p.green, width: 2.6 } },
+  ];
+  if (rsShowCOverlay && s6) {
+    adevTraces.push({
+      x: s6.taus_s, y: s6.adev_fix4_dph, name: 'Verified C99 Scen 6 Fix 4A\u20134C (\u03c4=30 s)',
+      mode: 'markers', marker: { size: 6.5, symbol: 'diamond-open', color: p.blue, line: { width: 1.8, color: p.blue } },
+    });
+  }
+  Plotly.react('pltRS_adev', adevTraces, lay('RS-3. 240 s Overlapping ADEV: Mid-\u03c4 Bump & Wiener \u03c4_SC', 'Averaging Time \u03c4 (s, Log)', 'ADEV \u03c3(\u03c4) (\u00b0/hr, Log)', {
+    xaxis: { title: 'Averaging Time \u03c4 (s, Log)', type: 'log', gridcolor: p.grid },
+    yaxis: { title: 'ADEV \u03c3(\u03c4) (\u00b0/hr, Log)', type: 'log', gridcolor: p.grid },
+    legend: { x: 0.02, y: 0.02, xanchor: 'left', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.3, color: p.ink } },
+  }), cfg);
+
+  // RS-4: Dynamic 20 dps Step Response
+  Plotly.react('pltRS_step', [
+    { x: res.stT, y: res.stTrue, name: 'True 20 \u00b0/s Step', line: { color: p.slate, width: 1.8, dash: 'dot' } },
+    { x: res.stT, y: res.stOpen, name: 'Open-Loop Fast (dither ripple)', line: { color: p.red, width: 1.6 } },
+    { x: res.stT, y: res.stLpf, name: `1.0 s Moving-Avg LPF (${res.lagLpfMs} ms lag!)`, line: { color: p.amber, width: 2.2, dash: 'dash' } },
+    { x: res.stT, y: res.stFix4, name: `Fix 4A\u20134C Sync LMS (${res.lagFix4Ms} ms lag)`, line: { color: p.green, width: 2.6 } },
+  ], lay('RS-4. Dynamic 20 \u00b0/s Step Response (Full BW vs LPF Lag)', 'Time (ms)', 'Output Angular Rate (\u00b0/s)', {
+    xaxis: { title: 'Time (ms)', range: [0, 1400], gridcolor: p.grid, zerolinecolor: p.zero },
+    yaxis: { title: 'Angular Rate (\u00b0/s)', range: [-2, 23], gridcolor: p.grid, zerolinecolor: p.zero },
+    legend: { x: 0.99, y: 0.03, xanchor: 'right', yanchor: 'bottom', bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 8.5, color: p.ink } },
+  }), cfg);
+}
+
+function renderAll() {
+  renderA();
+  renderB();
+  renderC();
+  renderD();
+  renderE();
+  renderF();
+}
+
 renderAll();
+runRsSim();
 </script>
 </body>
 </html>

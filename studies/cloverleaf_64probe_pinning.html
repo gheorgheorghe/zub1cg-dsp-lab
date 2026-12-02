@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #c084fc;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,15 +29,15 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #0d2538 0%, #1d1536 55%, #0e2c23 100%);
-    border: 1px solid #35476e; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #EFF6FF 0%, #F5F3FF 55%, #ECFDF5 100%);
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.5vw, 32px); line-height: 1.15; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h3 { margin: 0 0 6px; font-size: 15.8px; color: #fff; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 0 0 6px; font-size: 15.8px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -46,11 +46,11 @@
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
   .badge.red { background: rgba(248,113,113,0.16); color: var(--red); border-color: rgba(248,113,113,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .eq {
-    background: #090d14; border: 1px solid var(--border); border-left: 3px solid var(--green);
+    background: #FFFFFF; border: 1px solid var(--border); border-left: 3px solid var(--green);
     border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #a7f3d0; overflow-x: auto;
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 13px; color: #0F5132; overflow-x: auto;
   }
   .callout {
     background: linear-gradient(135deg, rgba(56,189,248,0.11), rgba(192,132,252,0.09));
@@ -64,14 +64,14 @@
     padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer;
   }
   button.pbtn:hover { border-color: var(--blue); }
-  button.pbtn.kick { border-color: var(--amber); color: #fde68a; background: rgba(251,191,36,0.14); }
-  button.pbtn.best { border-color: var(--green); color: #a7f3d0; background: rgba(52,211,153,0.13); }
+  button.pbtn.kick { border-color: var(--amber); color: #92400E; background: rgba(251,191,36,0.14); }
+  button.pbtn.best { border-color: var(--green); color: #0F5132; background: rgba(52,211,153,0.13); }
 
   .ctrl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 12px; }
   @media (max-width: 720px) { .ctrl-grid { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 480px) { .ctrl-grid { grid-template-columns: 1fr; } }
   .ctrl { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 9px 11px; }
-  .ctrl label { display: flex; justify-content: space-between; font-size: 12.4px; font-weight: 700; color: #cbd8ec; margin-bottom: 5px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 12.4px; font-weight: 700; color: #364152; margin-bottom: 5px; }
   .ctrl input[type="range"] { width: 100%; accent-color: var(--blue); }
 
   .readouts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
@@ -84,19 +84,19 @@
   @media (max-width: 760px) { .canvas-pair { grid-template-columns: 1fr; } }
   .scope-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
   @media (max-width: 760px) { .scope-pair { grid-template-columns: 1fr; } }
-  .scope-title { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 6px; font-size: 12.2px; font-weight: 700; color: #dbe7f8; }
+  .scope-title { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 6px; font-size: 12.2px; font-weight: 700; color: #161B22; }
   .scope-title span.sub { font-size: 11px; font-weight: 500; color: var(--muted); font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
-  .units-key { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--card2); border: 1px solid var(--border); font-size: 12.2px; color: #cbd8ec; line-height: 1.55; }
-  .units-key strong { color: #f8fafc; }
-  .cbox { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+  .units-key { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--card2); border: 1px solid var(--border); font-size: 12.2px; color: #364152; line-height: 1.55; }
+  .units-key strong { color: #161B22; }
+  .cbox { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
   .cbox canvas { width: 100%; display: block; border-radius: 8px; }
   .cap { font-size: 12.2px; color: var(--muted); margin-top: 7px; text-align: center; }
-  .plot { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
+  .plot { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 10px 0; }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
   .box { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px; }
-  .box p { margin: 5px 0 0; font-size: 14px; color: #cbd8ec; }
+  .box p { margin: 5px 0 0; font-size: 14px; color: #364152; }
 </style>
 </head>
 <body>
@@ -423,7 +423,7 @@ function render() {
   const cx = w1 / 2, cy = h1 / 2, R = Math.min(w1, h1) * 0.40;
 
   // Polar grid circles
-  g1.strokeStyle = '#1e293b'; g1.lineWidth = 1;
+  g1.strokeStyle = '#E8E5DD'; g1.lineWidth = 1;
   for (const frac of [0.33, 0.66, 1.0]) {
     g1.beginPath(); g1.arc(cx, cy, R * frac, 0, 2 * Math.PI); g1.stroke();
   }
@@ -449,7 +449,7 @@ function render() {
   g1.closePath();
   g1.fillStyle = 'rgba(56,189,248,0.16)';
   g1.fill();
-  g1.strokeStyle = '#38bdf8';
+  g1.strokeStyle = '#1E4D8C';
   g1.lineWidth = 2.2;
   g1.stroke();
 
@@ -460,7 +460,7 @@ function render() {
     const x = cx + Math.cos(phi) * r, y = cy - Math.sin(phi) * r;
     g1.beginPath();
     g1.arc(x, y, 2.7, 0, 2 * Math.PI);
-    g1.fillStyle = probes[k] > 0.75 ? '#fbbf24' : '#7dd3fc';
+    g1.fillStyle = probes[k] > 0.75 ? '#B45309' : '#1E4D8C';
     g1.fill();
   }
 
@@ -472,9 +472,9 @@ function render() {
     g1.fillRect(px - 1.5, py - 1.5, 3, 3);
   }
 
-  g1.fillStyle = '#a7f3d0'; g1.font = 'bold 10.5px sans-serif'; g1.textAlign = 'left';
+  g1.fillStyle = '#0F5132'; g1.font = 'bold 10.5px sans-serif'; g1.textAlign = 'left';
   g1.fillText('Green = θ_pin (' + params.pinDeg + '°)', 8, 16);
-  g1.fillStyle = '#94a3b8'; g1.textAlign = 'right';
+  g1.fillStyle = '#5C6778'; g1.textAlign = 'right';
   g1.fillText('t = ' + simT.toFixed(1) + ' s', w1 - 8, 16);
 
   // --- 2. 64-Channel ADC Bar Scope ---
@@ -484,11 +484,11 @@ function render() {
   const pad = { l: 38, r: 10, t: 22, b: 34 };
   const pw = w2 - pad.l - pad.r, ph = h2 - pad.t - pad.b;
 
-  g2.strokeStyle = '#1e293b'; g2.lineWidth = 1;
+  g2.strokeStyle = '#E8E5DD'; g2.lineWidth = 1;
   for (const v of [0, 0.25, 0.5, 0.75, 1.0]) {
     const yp = pad.t + ph * (1 - v / 1.12);
     g2.beginPath(); g2.moveTo(pad.l, yp); g2.lineTo(pad.l + pw, yp); g2.stroke();
-    g2.fillStyle = '#94a3b8'; g2.font = '9.5px monospace'; g2.textAlign = 'right';
+    g2.fillStyle = '#5C6778'; g2.font = '9.5px monospace'; g2.textAlign = 'right';
     g2.fillText(v.toFixed(2), pad.l - 4, yp + 3);
   }
 
@@ -510,43 +510,43 @@ function render() {
     const bh = (v / 1.12) * ph;
     const x = pad.l + (k / N_PROBES) * pw;
     const y = pad.t + ph - bh;
-    g2.fillStyle = v > 0.78 ? '#fbbf24' : (v > 0.45 ? '#38bdf8' : '#334155');
+    g2.fillStyle = v > 0.78 ? '#B45309' : (v > 0.45 ? '#1E4D8C' : '#C9C4B8');
     g2.fillRect(x, y, bw, bh);
   }
 
-  g2.strokeStyle = '#334155'; g2.lineWidth = 1.2;
+  g2.strokeStyle = '#C9C4B8'; g2.lineWidth = 1.2;
   g2.strokeRect(pad.l, pad.t, pw, ph);
-  g2.fillStyle = '#94a3b8'; g2.font = '10px monospace'; g2.textAlign = 'center';
+  g2.fillStyle = '#5C6778'; g2.font = '10px monospace'; g2.textAlign = 'center';
   for (const ch of [0, 16, 32, 48, 63]) {
     g2.fillText('#' + ch, pad.l + (ch / 63) * pw, pad.t + ph + 13);
   }
   g2.font = '10.5px sans-serif';
   g2.fillText('64 Die ADC Probes (#0..#63 around 360°)', pad.l + pw / 2, h2 - 5);
-  g2.fillStyle = '#cbd5e1'; g2.textAlign = 'left';
+  g2.fillStyle = '#364152'; g2.textAlign = 'left';
   g2.fillText('Live Probe Envelope |ADC_k| (µm)', pad.l + 4, pad.t - 6);
 
   // --- 3. Live Running 4-Subplot Scope: DX / DY / SX / SY (µm) ---
   drawSubplotStack('scopeDxyCanvas', [
     {
-      name: 'DX', desc: 'Drive I', unit: 'µm', color: '#38bdf8', fill: 'rgba(56,189,248,0.13)',
+      name: 'DX', desc: 'Drive I', unit: 'µm', color: '#1E4D8C', fill: 'rgba(56,189,248,0.13)',
       data: hist.dx, yMin: -1.15, yMax: 1.15, ref: 0,
       fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + ' µm',
       yTicks: [-1.0, 0, 1.0], fmtTick: (v) => v.toFixed(0),
     },
     {
-      name: 'DY', desc: 'Drive Q', unit: 'µm', color: '#c084fc', fill: 'rgba(192,132,252,0.13)',
+      name: 'DY', desc: 'Drive Q', unit: 'µm', color: '#7A4B94', fill: 'rgba(192,132,252,0.13)',
       data: hist.dy, yMin: -1.15, yMax: 1.15, ref: 0,
       fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + ' µm',
       yTicks: [-1.0, 0, 1.0], fmtTick: (v) => v.toFixed(0),
     },
     {
-      name: 'SX', desc: 'Sense I', unit: 'µm', color: '#34d399', fill: 'rgba(52,211,153,0.13)',
+      name: 'SX', desc: 'Sense I', unit: 'µm', color: '#157F5B', fill: 'rgba(52,211,153,0.13)',
       data: hist.sx, yMin: -1.15, yMax: 1.15, ref: 0,
       fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + ' µm',
       yTicks: [-1.0, 0, 1.0], fmtTick: (v) => v.toFixed(0),
     },
     {
-      name: 'SY', desc: 'Sense Q', unit: 'µm', color: '#f87171', fill: 'rgba(248,113,113,0.13)',
+      name: 'SY', desc: 'Sense Q', unit: 'µm', color: '#C84B28', fill: 'rgba(248,113,113,0.13)',
       data: hist.sy, yMin: -1.15, yMax: 1.15, ref: 0,
       fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + ' µm',
       yTicks: [-1.0, 0, 1.0], fmtTick: (v) => v.toFixed(0),
@@ -560,25 +560,25 @@ function render() {
 
   drawSubplotStack('scopeAdjCanvas', [
     {
-      name: 'AGCAdj', desc: 'Sustain Gain', unit: 'rad/s', color: '#fbbf24', fill: 'rgba(251,191,36,0.13)',
+      name: 'AGCAdj', desc: 'Sustain Gain', unit: 'rad/s', color: '#B45309', fill: 'rgba(251,191,36,0.13)',
       data: hist.agc, yMin: 0, yMax: agcTop, ref: 0.5 * gamma0, refLabel: '½γ₀',
       fmt: (v) => v.toFixed(2) + ' rad/s',
       yTicks: [0, agcTop * 0.5, agcTop], fmtTick: (v) => v.toFixed(1),
     },
     {
-      name: 'PLLAdj', desc: 'Freq Pull', unit: 'mHz', color: '#c084fc', fill: 'rgba(192,132,252,0.13)',
+      name: 'PLLAdj', desc: 'Freq Pull', unit: 'mHz', color: '#7A4B94', fill: 'rgba(192,132,252,0.13)',
       data: hist.pll, yMin: -pllSpan, yMax: pllSpan, ref: 0,
       fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(1) + ' mHz',
       yTicks: [-pllSpan, 0, pllSpan], fmtTick: (v) => v.toFixed(0),
     },
     {
-      name: 'CLQAdj', desc: 'Quad Ellip.', unit: '%', color: '#f87171', fill: 'rgba(248,113,113,0.13)',
+      name: 'CLQAdj', desc: 'Quad Ellip.', unit: '%', color: '#C84B28', fill: 'rgba(248,113,113,0.13)',
       data: hist.clq, yMin: -105, yMax: 105, ref: 0,
       fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(1) + '%',
       yTicks: [-100, 0, 100], fmtTick: (v) => v.toFixed(0) + '%',
     },
     {
-      name: 'FTRAdj', desc: 'Net Rate', unit: '°/s', color: '#34d399', fill: 'rgba(52,211,153,0.13)',
+      name: 'FTRAdj', desc: 'Net Rate', unit: '°/s', color: '#157F5B', fill: 'rgba(52,211,153,0.13)',
       data: hist.ftr, yMin: -ftrSpan, yMax: ftrSpan, ref: params.omDps, refLabel: 'Ωz',
       fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(1) + ' °/s',
       yTicks: [-ftrSpan, 0, ftrSpan], fmtTick: (v) => v.toFixed(0),
@@ -606,7 +606,7 @@ function drawSubplotStack(canvasId, subplots) {
     const pH = rowH - hdrH;
 
     // Subplot panel background
-    ctx.fillStyle = '#0d131f';
+    ctx.fillStyle = '#EFF6FF';
     ctx.fillRect(padL, pTop, pw, pH);
 
     // Header strip: signal name + description on left, live numeric value + unit on right
@@ -617,13 +617,13 @@ function drawSubplotStack(canvasId, subplots) {
     const nameW = ctx.measureText(sp.name).width;
 
     ctx.font = '10px sans-serif';
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#5C6778';
     ctx.fillText(' · ' + sp.desc + ' [' + sp.unit + ']', padL + 4 + nameW, yTop + 12);
 
     const arr = sp.data;
     const latest = arr.length > 0 ? arr[arr.length - 1] : 0;
     ctx.font = 'bold 10.5px "SFMono-Regular", Menlo, Consolas, monospace';
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#161B22';
     ctx.textAlign = 'right';
     ctx.fillText(sp.fmt(latest), padL + pw - 2, yTop + 12);
 
@@ -633,7 +633,7 @@ function drawSubplotStack(canvasId, subplots) {
     };
 
     // Vertical time gridlines (aligned across all 4 subplots)
-    ctx.strokeStyle = '#192334';
+    ctx.strokeStyle = '#EFF6FF';
     ctx.lineWidth = 1;
     for (let k = 1; k <= 3; k++) {
       const xg = padL + (k / 4) * pw;
@@ -644,7 +644,7 @@ function drawSubplotStack(canvasId, subplots) {
     for (const tv of sp.yTicks) {
       const yp = yOf(tv);
       ctx.beginPath(); ctx.moveTo(padL, yp); ctx.lineTo(padL + pw, yp);
-      ctx.strokeStyle = tv === 0 ? '#334155' : '#1b2638';
+      ctx.strokeStyle = tv === 0 ? '#C9C4B8' : '#EFF6FF';
       ctx.lineWidth = tv === 0 ? 1.1 : 0.9;
       ctx.stroke();
 
@@ -706,7 +706,7 @@ function drawSubplotStack(canvasId, subplots) {
     }
 
     // Crisp subplot frame
-    ctx.strokeStyle = '#293548';
+    ctx.strokeStyle = '#C9C4B8';
     ctx.lineWidth = 1;
     ctx.strokeRect(padL, pTop, pw, pH);
   }
@@ -783,10 +783,10 @@ function buildCloverPlotly() {
   }
   const sp = simRef(false), st = simRef(true);
   const darkBase = {
-    paper_bgcolor: '#090d14', plot_bgcolor: '#111827',
-    font: { color: '#e2e8f0', size: 11 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#161B22', size: 11 },
     margin: { l: 46, r: 16, t: 36, b: 40 },
-    legend: { bgcolor: 'rgba(11,15,23,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 10 } }
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 10 } }
   };
   const cfg = { responsive: true, displaylogo: false };
 
@@ -794,15 +794,15 @@ function buildCloverPlotly() {
   const phiDeg = Array.from({length: 65}, (_, k) => (k % 64) * 360 / 64);
   const snapR = (idx) => Array.from({length: 65}, (_, k) => sp.envMat[k % 64][idx]);
   Plotly.newPlot('pltCloverA', [
-    { type: 'scatterpolar', mode: 'lines', r: snapR(6), theta: phiDeg, name: 't=0.4s (4°)', line: { color: '#94a3b8', dash: 'dot', width: 1.5 } },
-    { type: 'scatterpolar', mode: 'lines', r: snapR(26), theta: phiDeg, name: 't=1.6s (rotating)', line: { color: '#fbbf24', dash: 'dash', width: 2 } },
-    { type: 'scatterpolar', mode: 'lines+markers', r: snapR(152), theta: phiDeg, name: 't=9.5s (Pinned 28°)', line: { color: '#38bdf8', width: 2.2 }, marker: { size: 4, color: '#7dd3fc' } },
-    { type: 'scatterpolar', mode: 'lines', r: [0,1.1,0,1.1,0,1.1,0,1.1], theta: [28,28,118,118,208,208,298,298], name: 'θ_pin=28°', line: { color: '#34d399', dash: 'dashdot', width: 1.4 } }
+    { type: 'scatterpolar', mode: 'lines', r: snapR(6), theta: phiDeg, name: 't=0.4s (4°)', line: { color: '#5C6778', dash: 'dot', width: 1.5 } },
+    { type: 'scatterpolar', mode: 'lines', r: snapR(26), theta: phiDeg, name: 't=1.6s (rotating)', line: { color: '#B45309', dash: 'dash', width: 2 } },
+    { type: 'scatterpolar', mode: 'lines+markers', r: snapR(152), theta: phiDeg, name: 't=9.5s (Pinned 28°)', line: { color: '#1E4D8C', width: 2.2 }, marker: { size: 4, color: '#1E4D8C' } },
+    { type: 'scatterpolar', mode: 'lines', r: [0,1.1,0,1.1,0,1.1,0,1.1], theta: [28,28,118,118,208,208,298,298], name: 'θ_pin=28°', line: { color: '#157F5B', dash: 'dashdot', width: 1.4 } }
   ], {
     ...darkBase, margin: { l: 28, r: 28, t: 36, b: 24 },
     title: { text: 'A. 64-Probe Polar Cloverleaf Snapshots', font: { size: 12.5 } },
-    polar: { bgcolor: '#111827', radialaxis: { range: [0, 1.15], gridcolor: '#1e293b', tickfont: { size: 9 } }, angularaxis: { gridcolor: '#1e293b', tickfont: { size: 9 } } },
-    legend: { x: 0.01, y: -0.05, orientation: 'h', font: { size: 9.5 }, bgcolor: 'rgba(9,13,20,0.8)' }
+    polar: { bgcolor: '#FFFFFF', radialaxis: { range: [0, 1.15], gridcolor: '#E8E5DD', tickfont: { size: 9 } }, angularaxis: { gridcolor: '#E8E5DD', tickfont: { size: 9 } } },
+    legend: { x: 0.01, y: -0.05, orientation: 'h', font: { size: 9.5 }, bgcolor: 'rgba(255,255,255,0.92)' }
   }, cfg);
 
   // Panel B: 64-channel ADC Heatmap
@@ -814,37 +814,37 @@ function buildCloverPlotly() {
   }], {
     ...darkBase,
     title: { text: 'B. 64-Channel Die ADC Waterfall', font: { size: 12.5 } },
-    xaxis: { title: 'Time t (s)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Probe # (0..63)', gridcolor: '#1e293b' }
+    xaxis: { title: 'Time t (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Probe # (0..63)', gridcolor: '#E8E5DD' }
   }, cfg);
 
   // Panel C: Pattern Angle theta(t)
   Plotly.newPlot('pltCloverC', [
-    { x: sp.t, y: sp.th, name: 'Untrimmed (Pins → 28°)', line: { color: '#f87171', width: 2.5 } },
-    { x: st.t, y: st.th, name: 'Trimmed (Holds 4°)', line: { color: '#38bdf8', width: 2.3 } },
-    { x: [0, 10], y: [28, 28], name: 'θ_pin = 28°', line: { color: '#34d399', dash: 'dash', width: 1.5 } }
+    { x: sp.t, y: sp.th, name: 'Untrimmed (Pins → 28°)', line: { color: '#C84B28', width: 2.5 } },
+    { x: st.t, y: st.th, name: 'Trimmed (Holds 4°)', line: { color: '#1E4D8C', width: 2.3 } },
+    { x: [0, 10], y: [28, 28], name: 'θ_pin = 28°', line: { color: '#157F5B', dash: 'dash', width: 1.5 } }
   ], {
     ...darkBase,
     title: { text: 'C. Pattern Angle θ(t): Pinned vs. Trimmed', font: { size: 12.5 } },
-    xaxis: { title: 'Time t (s)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Pattern Angle θ (°)', range: [-2, 38], gridcolor: '#1e293b' },
-    legend: { x: 0.45, y: 0.06, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 9.5 } }
+    xaxis: { title: 'Time t (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Pattern Angle θ (°)', range: [-2, 38], gridcolor: '#E8E5DD' },
+    legend: { x: 0.45, y: 0.06, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 9.5 } }
   }, cfg);
 
   // Panel D: Whole-Angle Adler Dead-Band
   const om = Array.from({length: 121}, (_, i) => i * 20 / 120);
   const prec = (lock) => om.map(w => w <= lock ? 0 : +(AG * Math.sqrt(w*w - lock*lock)).toFixed(3));
   Plotly.newPlot('pltCloverD', [
-    { x: om, y: prec(0), name: 'Ideal / Trimmed (Ω_lock=0)', line: { color: '#34d399', width: 2.4 } },
-    { x: om, y: prec(3.5), name: 'Modest Pin (Ω_lock=3.5 °/s)', line: { color: '#38bdf8', width: 2.2 } },
-    { x: om, y: prec(8.0), name: 'Strong Pin (Ω_lock=8.0 °/s)', line: { color: '#f87171', width: 2.4 } }
+    { x: om, y: prec(0), name: 'Ideal / Trimmed (Ω_lock=0)', line: { color: '#157F5B', width: 2.4 } },
+    { x: om, y: prec(3.5), name: 'Modest Pin (Ω_lock=3.5 °/s)', line: { color: '#1E4D8C', width: 2.2 } },
+    { x: om, y: prec(8.0), name: 'Strong Pin (Ω_lock=8.0 °/s)', line: { color: '#C84B28', width: 2.4 } }
   ], {
     ...darkBase,
     title: { text: 'D. Whole-Angle Lock-In Dead-Band', font: { size: 12.5 } },
-    xaxis: { title: 'Input Spin Rate Ω_z (°/s)', gridcolor: '#1e293b' },
-    yaxis: { title: 'Mean |dθ/dt| (°/s)', gridcolor: '#1e293b' },
+    xaxis: { title: 'Input Spin Rate Ω_z (°/s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Mean |dθ/dt| (°/s)', gridcolor: '#E8E5DD' },
     shapes: [{ type: 'rect', x0: 0, x1: 8, y0: 0, y1: 8.5, fillcolor: 'rgba(248,113,113,0.12)', line: { width: 0 } }],
-    legend: { x: 0.03, y: 0.97, bgcolor: 'rgba(11,15,23,0.85)', font: { size: 9.5 } }
+    legend: { x: 0.03, y: 0.97, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 9.5 } }
   }, cfg);
 }
 buildCloverPlotly();

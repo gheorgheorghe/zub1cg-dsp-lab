@@ -1,22 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Bring-Up Bug #03: 36-Bit Split-Register Zero-Crossing Tear (0x94 / 0x98)</title>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -39,8 +39,8 @@
   }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #2b1322 0%, #141c2f 100%);
-    border: 1px solid #592543;
+    background: linear-gradient(135deg, #F5F3FF 0%, #FFFFFF 100%);
+    border: 1px solid #D2BEE8;
     border-radius: 16px;
     margin-bottom: 16px;
   }
@@ -90,7 +90,7 @@
   h2 {
     margin: 0 0 10px;
     font-size: 19px;
-    color: #fff;
+    color: #161B22;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -99,7 +99,7 @@
   h3 {
     margin: 14px 0 6px;
     font-size: 15.5px;
-    color: #dbeafe;
+    color: #1E4D8C;
   }
   p { margin: 0 0 10px; }
   ul { margin: 6px 0 10px; padding-left: 20px; }
@@ -121,14 +121,14 @@
   .badge.purple { background: rgba(167,139,250,0.16); color: var(--purple); border-color: rgba(167,139,250,0.38); }
   code {
     background: rgba(56,189,248,0.12);
-    color: #bae6fd;
+    color: #1E4D8C;
     padding: 1px 5px;
     border-radius: 5px;
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     font-size: 0.89em;
   }
   pre {
-    background: #090d14;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-left: 3px solid var(--blue);
     border-radius: 10px;
@@ -137,14 +137,14 @@
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     font-size: 12.4px;
     line-height: 1.46;
-    color: #dbeafe;
+    color: #1E4D8C;
     margin: 10px 0;
   }
-  pre.red { border-left-color: var(--red); color: #fecaca; }
-  pre.green { border-left-color: var(--green); color: #d1fae5; }
+  pre.red { border-left-color: var(--red); color: #991B1B; }
+  pre.green { border-left-color: var(--green); color: #0F5132; }
   pre.purple { border-left-color: var(--purple); color: #ede9fe; }
   .fig {
-    background: #090d14;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 12px;
@@ -178,23 +178,23 @@
     transition: border-color 0.12s ease, background 0.12s ease;
   }
   button.chip:hover { border-color: var(--blue); }
-  button.chip.active-red { background: rgba(248,113,113,0.18); border-color: var(--red); color: #fecaca; }
-  button.chip.active-green { background: rgba(52,211,153,0.18); border-color: var(--green); color: #a7f3d0; }
-  button.chip.active-blue { background: rgba(56,189,248,0.18); border-color: var(--blue); color: #bae6fd; }
+  button.chip.active-red { background: rgba(248,113,113,0.18); border-color: var(--red); color: #991B1B; }
+  button.chip.active-green { background: rgba(52,211,153,0.18); border-color: var(--green); color: #0F5132; }
+  button.chip.active-blue { background: rgba(56,189,248,0.18); border-color: var(--blue); color: #1E4D8C; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
   @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
   .steps { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
   .step {
-    background: #0d1320;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 10px 12px;
     font-size: 13.8px;
   }
-  .step strong { color: #fff; }
-  .step.boom { border-color: var(--red); background: #1e1014; }
-  .step.ok { border-color: var(--green); background: #0d211b; }
-  .step.warn { border-color: var(--amber); background: #1d180c; }
+  .step strong { color: #161B22; }
+  .step.boom { border-color: var(--red); background: #FEF2F2; }
+  .step.ok { border-color: var(--green); background: #ECFDF5; }
+  .step.warn { border-color: var(--amber); background: #FEF3C7; }
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13.2px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
@@ -305,77 +305,77 @@ Write 0x98:   hi = 0xF, lo = 0xFFFF_F7C5  ->  0xF_FFFF_F7C5  =       -0.069 dps 
 
     <div class="fig">
       <svg id="tearSvg" viewBox="0 0 800 355" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="36-Bit Split-Register Tear Timing and Bitfield Diagram">
-        <rect width="800" height="355" fill="#090d14" rx="10"/>
+        <rect width="800" height="355" fill="#FFFFFF" rx="10"/>
 
         <!-- Top title -->
-        <text id="svgTitle" x="400" y="24" text-anchor="middle" fill="#fecaca" font-family="sans-serif" font-size="14" font-weight="700">UNPROTECTED 2-WRITE SEQUENCE — TORN 36-BIT WORD LIVE ON PL FABRIC</text>
+        <text id="svgTitle" x="400" y="24" text-anchor="middle" fill="#991B1B" font-family="sans-serif" font-size="14" font-weight="700">UNPROTECTED 2-WRITE SEQUENCE — TORN 36-BIT WORD LIVE ON PL FABRIC</text>
 
         <!-- Register Bitfield Row (3 states: T0, T1, T2) -->
         <!-- T0 Box -->
-        <rect x="20" y="38" width="236" height="92" rx="8" fill="#111827" stroke="#334155" stroke-width="1.5"/>
-        <text x="138" y="56" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="11.5" font-weight="700">T0: BEFORE WRITE</text>
-        <rect x="32" y="64" width="54" height="28" rx="5" fill="#16324f" stroke="#38bdf8" stroke-width="1.5"/>
-        <text id="t0Hi" x="59" y="83" text-anchor="middle" fill="#bae6fd" font-family="monospace" font-size="13" font-weight="700">0x0</text>
-        <rect x="92" y="64" width="152" height="28" rx="5" fill="#16324f" stroke="#38bdf8" stroke-width="1.5"/>
-        <text id="t0Lo" x="168" y="83" text-anchor="middle" fill="#bae6fd" font-family="monospace" font-size="12.5" font-weight="700">0x0000_09BA</text>
-        <text x="59" y="105" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="9.5">0x98 [35:32]</text>
-        <text x="168" y="105" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="9.5">0x94 [31:0]</text>
-        <text id="t0Val" x="138" y="122" text-anchor="middle" fill="#38bdf8" font-family="monospace" font-size="11.5" font-weight="700">+0.081 dps</text>
+        <rect x="20" y="38" width="236" height="92" rx="8" fill="#FFFFFF" stroke="#C9C4B8" stroke-width="1.5"/>
+        <text x="138" y="56" text-anchor="middle" fill="#5C6778" font-family="sans-serif" font-size="11.5" font-weight="700">T0: BEFORE WRITE</text>
+        <rect x="32" y="64" width="54" height="28" rx="5" fill="#E8F0FA" stroke="#1E4D8C" stroke-width="1.5"/>
+        <text id="t0Hi" x="59" y="83" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="13" font-weight="700">0x0</text>
+        <rect x="92" y="64" width="152" height="28" rx="5" fill="#E8F0FA" stroke="#1E4D8C" stroke-width="1.5"/>
+        <text id="t0Lo" x="168" y="83" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="12.5" font-weight="700">0x0000_09BA</text>
+        <text x="59" y="105" text-anchor="middle" fill="#5C6778" font-family="monospace" font-size="9.5">0x98 [35:32]</text>
+        <text x="168" y="105" text-anchor="middle" fill="#5C6778" font-family="monospace" font-size="9.5">0x94 [31:0]</text>
+        <text id="t0Val" x="138" y="122" text-anchor="middle" fill="#1E4D8C" font-family="monospace" font-size="11.5" font-weight="700">+0.081 dps</text>
 
         <!-- Arrow 1 -->
-        <line x1="258" y1="84" x2="278" y2="84" stroke="#64748b" stroke-width="2.5"/>
-        <polygon points="282,84 273,79 273,89" fill="#64748b"/>
+        <line x1="258" y1="84" x2="278" y2="84" stroke="#5C6778" stroke-width="2.5"/>
+        <polygon points="282,84 273,79 273,89" fill="#5C6778"/>
 
         <!-- T1 Box (Intermediate) -->
-        <rect id="t1Box" x="282" y="38" width="236" height="92" rx="8" fill="#2a1116" stroke="#f87171" stroke-width="2.2"/>
-        <text id="t1Hdr" x="400" y="56" text-anchor="middle" fill="#fca5a5" font-family="sans-serif" font-size="11.5" font-weight="800">T1: AFTER 0x94 WRITE (TORN!)</text>
-        <rect id="t1HiBox" x="294" y="64" width="54" height="28" rx="5" fill="#16324f" stroke="#fbbf24" stroke-width="1.8"/>
-        <text id="t1Hi" x="321" y="83" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="13" font-weight="700">0x0</text>
-        <rect id="t1LoBox" x="354" y="64" width="152" height="28" rx="5" fill="#45121a" stroke="#f87171" stroke-width="1.8"/>
-        <text id="t1Lo" x="430" y="83" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="12.5" font-weight="700">0xFFFF_F7C5</text>
-        <text x="321" y="105" text-anchor="middle" fill="#fbbf24" font-family="monospace" font-size="9.5">OLD HI</text>
-        <text x="430" y="105" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="9.5">NEW LO</text>
-        <text id="t1Val" x="400" y="122" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="12" font-weight="800">+139,882.2 dps (!)</text>
+        <rect id="t1Box" x="282" y="38" width="236" height="92" rx="8" fill="#FEF2F2" stroke="#C84B28" stroke-width="2.2"/>
+        <text id="t1Hdr" x="400" y="56" text-anchor="middle" fill="#B91C1C" font-family="sans-serif" font-size="11.5" font-weight="800">T1: AFTER 0x94 WRITE (TORN!)</text>
+        <rect id="t1HiBox" x="294" y="64" width="54" height="28" rx="5" fill="#E8F0FA" stroke="#B45309" stroke-width="1.8"/>
+        <text id="t1Hi" x="321" y="83" text-anchor="middle" fill="#92400E" font-family="monospace" font-size="13" font-weight="700">0x0</text>
+        <rect id="t1LoBox" x="354" y="64" width="152" height="28" rx="5" fill="#FEF2F2" stroke="#C84B28" stroke-width="1.8"/>
+        <text id="t1Lo" x="430" y="83" text-anchor="middle" fill="#991B1B" font-family="monospace" font-size="12.5" font-weight="700">0xFFFF_F7C5</text>
+        <text x="321" y="105" text-anchor="middle" fill="#B45309" font-family="monospace" font-size="9.5">OLD HI</text>
+        <text x="430" y="105" text-anchor="middle" fill="#B91C1C" font-family="monospace" font-size="9.5">NEW LO</text>
+        <text id="t1Val" x="400" y="122" text-anchor="middle" fill="#C84B28" font-family="monospace" font-size="12" font-weight="800">+139,882.2 dps (!)</text>
 
         <!-- Arrow 2 -->
-        <line x1="520" y1="84" x2="540" y2="84" stroke="#64748b" stroke-width="2.5"/>
-        <polygon points="544,84 535,79 535,89" fill="#64748b"/>
+        <line x1="520" y1="84" x2="540" y2="84" stroke="#5C6778" stroke-width="2.5"/>
+        <polygon points="544,84 535,79 535,89" fill="#5C6778"/>
 
         <!-- T2 Box -->
-        <rect x="544" y="38" width="236" height="92" rx="8" fill="#0d211b" stroke="#34d399" stroke-width="1.6"/>
-        <text id="t2Hdr" x="662" y="56" text-anchor="middle" fill="#6ee7b7" font-family="sans-serif" font-size="11.5" font-weight="700">T2: AFTER 0x98 WRITE</text>
-        <rect x="556" y="64" width="54" height="28" rx="5" fill="#133529" stroke="#34d399" stroke-width="1.5"/>
-        <text id="t2Hi" x="583" y="83" text-anchor="middle" fill="#a7f3d0" font-family="monospace" font-size="13" font-weight="700">0xF</text>
-        <rect x="616" y="64" width="152" height="28" rx="5" fill="#133529" stroke="#34d399" stroke-width="1.5"/>
-        <text id="t2Lo" x="692" y="83" text-anchor="middle" fill="#a7f3d0" font-family="monospace" font-size="12.5" font-weight="700">0xFFFF_F7C5</text>
-        <text x="583" y="105" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5">NEW HI</text>
-        <text x="692" y="105" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5">NEW LO</text>
-        <text id="t2Val" x="662" y="122" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="11.5" font-weight="700">-0.069 dps</text>
+        <rect x="544" y="38" width="236" height="92" rx="8" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.6"/>
+        <text id="t2Hdr" x="662" y="56" text-anchor="middle" fill="#157F5B" font-family="sans-serif" font-size="11.5" font-weight="700">T2: AFTER 0x98 WRITE</text>
+        <rect x="556" y="64" width="54" height="28" rx="5" fill="#A7D7C5" stroke="#157F5B" stroke-width="1.5"/>
+        <text id="t2Hi" x="583" y="83" text-anchor="middle" fill="#0F5132" font-family="monospace" font-size="13" font-weight="700">0xF</text>
+        <rect x="616" y="64" width="152" height="28" rx="5" fill="#A7D7C5" stroke="#157F5B" stroke-width="1.5"/>
+        <text id="t2Lo" x="692" y="83" text-anchor="middle" fill="#0F5132" font-family="monospace" font-size="12.5" font-weight="700">0xFFFF_F7C5</text>
+        <text x="583" y="105" text-anchor="middle" fill="#157F5B" font-family="monospace" font-size="9.5">NEW HI</text>
+        <text x="692" y="105" text-anchor="middle" fill="#157F5B" font-family="monospace" font-size="9.5">NEW LO</text>
+        <text id="t2Val" x="662" y="122" text-anchor="middle" fill="#157F5B" font-family="monospace" font-size="11.5" font-weight="700">-0.069 dps</text>
 
         <!-- Timing Diagram Section -->
-        <line x1="20" y1="146" x2="780" y2="146" stroke="#1e293b" stroke-width="1.2"/>
-        <text x="24" y="166" fill="#94a3b8" font-family="monospace" font-size="11.5" font-weight="700">AXI-Lite Writes</text>
-        <text x="24" y="218" fill="#94a3b8" font-family="monospace" font-size="11.5" font-weight="700">CTRL[0] run_en</text>
-        <text x="24" y="268" fill="#94a3b8" font-family="monospace" font-size="11.5" font-weight="700">PL Physics Ticks</text>
-        <text x="24" y="282" fill="#64748b" font-family="monospace" font-size="9.5">(1.724 MHz Turbo)</text>
+        <line x1="20" y1="146" x2="780" y2="146" stroke="#E8E5DD" stroke-width="1.2"/>
+        <text x="24" y="166" fill="#5C6778" font-family="monospace" font-size="11.5" font-weight="700">AXI-Lite Writes</text>
+        <text x="24" y="218" fill="#5C6778" font-family="monospace" font-size="11.5" font-weight="700">CTRL[0] run_en</text>
+        <text x="24" y="268" fill="#5C6778" font-family="monospace" font-size="11.5" font-weight="700">PL Physics Ticks</text>
+        <text x="24" y="282" fill="#5C6778" font-family="monospace" font-size="9.5">(1.724 MHz Turbo)</text>
 
         <!-- Highlight window -->
-        <rect id="winShade" x="260" y="152" width="280" height="142" rx="6" fill="rgba(248,113,113,0.14)" stroke="#f87171" stroke-dasharray="5,4"/>
-        <text id="winLbl" x="400" y="168" text-anchor="middle" fill="#fca5a5" font-family="monospace" font-size="11" font-weight="700">~0.34 ms UDP RTT Window</text>
+        <rect id="winShade" x="260" y="152" width="280" height="142" rx="6" fill="rgba(248,113,113,0.14)" stroke="#C84B28" stroke-dasharray="5,4"/>
+        <text id="winLbl" x="400" y="168" text-anchor="middle" fill="#B91C1C" font-family="monospace" font-size="11" font-weight="700">~0.34 ms UDP RTT Window</text>
 
         <!-- AXI Write Pulses (dynamic) -->
         <g id="axiPulses"></g>
 
         <!-- CTRL[0] waveform (dynamic) -->
-        <polyline id="ctrlWave" fill="none" stroke="#38bdf8" stroke-width="2.5" points="155,204 770,204"/>
-        <text id="ctrlLbl" x="400" y="222" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="10.5" font-weight="700">CTRL[0] = 1 (PL RUNNING UNPROTECTED!)</text>
+        <polyline id="ctrlWave" fill="none" stroke="#1E4D8C" stroke-width="2.5" points="155,204 770,204"/>
+        <text id="ctrlLbl" x="400" y="222" text-anchor="middle" fill="#C84B28" font-family="monospace" font-size="10.5" font-weight="700">CTRL[0] = 1 (PL RUNNING UNPROTECTED!)</text>
 
         <!-- PL Tick Comb (dynamic) -->
         <g id="tickComb"></g>
 
         <!-- Bottom Status Banner -->
-        <rect id="bannerBox" x="20" y="308" width="760" height="36" rx="8" fill="rgba(248,113,113,0.16)" stroke="#f87171"/>
-        <text id="bannerTxt" x="400" y="331" text-anchor="middle" fill="#fecaca" font-family="sans-serif" font-size="13" font-weight="700">
+        <rect id="bannerBox" x="20" y="308" width="760" height="36" rx="8" fill="rgba(248,113,113,0.16)" stroke="#C84B28"/>
+        <text id="bannerTxt" x="400" y="331" text-anchor="middle" fill="#991B1B" font-family="sans-serif" font-size="13" font-weight="700">
           586 Turbo ticks run at +139,882 dps &rarr; 1.145 rad Coriolis kick dumps 114% drive energy into sense mode!
         </text>
       </svg>
@@ -644,69 +644,69 @@ function render() {
 
   if (broken) {
     title.textContent = "BEFORE (NAIVE set_rate_dps): TORN 36-BIT WORD LIVE ON PL FABRIC";
-    title.setAttribute("fill", "#fecaca");
-    t1Box.setAttribute("fill", "#2a1116"); t1Box.setAttribute("stroke", "#f87171");
-    t1Hdr.textContent = "T1: AFTER 0x94 WRITE (TORN!)"; t1Hdr.setAttribute("fill", "#fca5a5");
-    t1LoBox.setAttribute("fill", "#45121a"); t1LoBox.setAttribute("stroke", "#f87171");
-    t1Val.setAttribute("fill", "#f87171");
+    title.setAttribute("fill", "#991B1B");
+    t1Box.setAttribute("fill", "#FEF2F2"); t1Box.setAttribute("stroke", "#C84B28");
+    t1Hdr.textContent = "T1: AFTER 0x94 WRITE (TORN!)"; t1Hdr.setAttribute("fill", "#B91C1C");
+    t1LoBox.setAttribute("fill", "#FEF2F2"); t1LoBox.setAttribute("stroke", "#C84B28");
+    t1Val.setAttribute("fill", "#C84B28");
     t2Hdr.textContent = "T2: AFTER 0x98 WRITE (TOO LATE)";
 
     winShade.setAttribute("x", "260"); winShade.setAttribute("width", "280");
-    winShade.setAttribute("fill", "rgba(248,113,113,0.14)"); winShade.setAttribute("stroke", "#f87171");
+    winShade.setAttribute("fill", "rgba(248,113,113,0.14)"); winShade.setAttribute("stroke", "#C84B28");
     winLbl.setAttribute("x", "400"); winLbl.textContent = "~0.34 ms UDP RTT — 586 CORRUPTED TICKS!";
-    winLbl.setAttribute("fill", "#fca5a5");
+    winLbl.setAttribute("fill", "#B91C1C");
 
     ctrlWave.setAttribute("points", "155,204 770,204");
-    ctrlWave.setAttribute("stroke", "#f87171");
+    ctrlWave.setAttribute("stroke", "#C84B28");
     ctrlLbl.textContent = "CTRL[0] = 1 (PL RUNNING UNPROTECTED DURING TORN WINDOW!)";
-    ctrlLbl.setAttribute("fill", "#f87171");
+    ctrlLbl.setAttribute("fill", "#C84B28");
 
-    bannerBox.setAttribute("fill", "rgba(248,113,113,0.16)"); bannerBox.setAttribute("stroke", "#f87171");
-    bannerTxt.setAttribute("fill", "#fecaca");
+    bannerBox.setAttribute("fill", "rgba(248,113,113,0.16)"); bannerBox.setAttribute("stroke", "#C84B28");
+    bannerTxt.setAttribute("fill", "#991B1B");
     bannerTxt.textContent = c.kickNote;
   } else if (fixedCross) {
     title.textContent = "AFTER (set_rate_dps_atomic): CTRL[0] PAUSES TICKS ACROSS SIGN TRANSITION";
-    title.setAttribute("fill", "#a7f3d0");
-    t1Box.setAttribute("fill", "#1d180c"); t1Box.setAttribute("stroke", "#fbbf24");
-    t1Hdr.textContent = "T1: AFTER 0x94 WRITE (PL IDLE!)"; t1Hdr.setAttribute("fill", "#fde68a");
-    t1LoBox.setAttribute("fill", "#2b2210"); t1LoBox.setAttribute("stroke", "#fbbf24");
-    t1Val.setAttribute("fill", "#fbbf24");
+    title.setAttribute("fill", "#0F5132");
+    t1Box.setAttribute("fill", "#FEF3C7"); t1Box.setAttribute("stroke", "#B45309");
+    t1Hdr.textContent = "T1: AFTER 0x94 WRITE (PL IDLE!)"; t1Hdr.setAttribute("fill", "#92400E");
+    t1LoBox.setAttribute("fill", "#FEF3C7"); t1LoBox.setAttribute("stroke", "#B45309");
+    t1Val.setAttribute("fill", "#B45309");
     t2Hdr.textContent = "T2: AFTER 0x98 + CTRL[0]=1";
 
     winShade.setAttribute("x", "210"); winShade.setAttribute("width", "390");
-    winShade.setAttribute("fill", "rgba(52,211,153,0.12)"); winShade.setAttribute("stroke", "#34d399");
+    winShade.setAttribute("fill", "rgba(52,211,153,0.12)"); winShade.setAttribute("stroke", "#157F5B");
     winLbl.setAttribute("x", "405"); winLbl.textContent = "~0.6 ms Wall Pause (0 Simulated Physics Ticks!)";
-    winLbl.setAttribute("fill", "#6ee7b7");
+    winLbl.setAttribute("fill", "#157F5B");
 
     ctrlWave.setAttribute("points", "155,204 210,204 210,232 600,232 600,204 770,204");
-    ctrlWave.setAttribute("stroke", "#34d399");
+    ctrlWave.setAttribute("stroke", "#157F5B");
     ctrlLbl.textContent = "CTRL[0] = 0 (tick_pulse FROZEN; 48-bit state preserved bit-exact)";
-    ctrlLbl.setAttribute("fill", "#34d399");
+    ctrlLbl.setAttribute("fill", "#157F5B");
 
-    bannerBox.setAttribute("fill", "rgba(52,211,153,0.16)"); bannerBox.setAttribute("stroke", "#34d399");
-    bannerTxt.setAttribute("fill", "#a7f3d0");
+    bannerBox.setAttribute("fill", "rgba(52,211,153,0.16)"); bannerBox.setAttribute("stroke", "#157F5B");
+    bannerTxt.setAttribute("fill", "#0F5132");
     bannerTxt.textContent = "0 corrupted ticks! PL resumes cleanly at " + c.r1 + " → live st_vib RMS drops from 49,037 to 0.229 dps!";
   } else {
     title.textContent = "SAME-SIGN FAST PATH (hi = 0x0 UNCHANGED — SINGLE ATOMIC 32-BIT WRITE)";
-    title.setAttribute("fill", "#bae6fd");
-    t1Box.setAttribute("fill", "#0d211b"); t1Box.setAttribute("stroke", "#34d399");
-    t1Hdr.textContent = "T1: SINGLE 0x94 WRITE (VALID!)"; t1Hdr.setAttribute("fill", "#6ee7b7");
-    t1LoBox.setAttribute("fill", "#133529"); t1LoBox.setAttribute("stroke", "#34d399");
-    t1Val.setAttribute("fill", "#34d399");
+    title.setAttribute("fill", "#1E4D8C");
+    t1Box.setAttribute("fill", "#ECFDF5"); t1Box.setAttribute("stroke", "#157F5B");
+    t1Hdr.textContent = "T1: SINGLE 0x94 WRITE (VALID!)"; t1Hdr.setAttribute("fill", "#157F5B");
+    t1LoBox.setAttribute("fill", "#A7D7C5"); t1LoBox.setAttribute("stroke", "#157F5B");
+    t1Val.setAttribute("fill", "#157F5B");
     t2Hdr.textContent = "T2: 0x98 WRITE SKIPPED";
 
     winShade.setAttribute("x", "360"); winShade.setAttribute("width", "80");
-    winShade.setAttribute("fill", "rgba(56,189,248,0.14)"); winShade.setAttribute("stroke", "#38bdf8");
+    winShade.setAttribute("fill", "rgba(56,189,248,0.14)"); winShade.setAttribute("stroke", "#1E4D8C");
     winLbl.setAttribute("x", "400"); winLbl.textContent = "1 AXI Write";
-    winLbl.setAttribute("fill", "#bae6fd");
+    winLbl.setAttribute("fill", "#1E4D8C");
 
     ctrlWave.setAttribute("points", "155,204 770,204");
-    ctrlWave.setAttribute("stroke", "#38bdf8");
+    ctrlWave.setAttribute("stroke", "#1E4D8C");
     ctrlLbl.textContent = "CTRL[0] = 1 (No pause needed — 94% of st_vib updates take this fast path!)";
-    ctrlLbl.setAttribute("fill", "#38bdf8");
+    ctrlLbl.setAttribute("fill", "#1E4D8C");
 
-    bannerBox.setAttribute("fill", "rgba(56,189,248,0.16)"); bannerBox.setAttribute("stroke", "#38bdf8");
-    bannerTxt.setAttribute("fill", "#bae6fd");
+    bannerBox.setAttribute("fill", "rgba(56,189,248,0.16)"); bannerBox.setAttribute("stroke", "#1E4D8C");
+    bannerTxt.setAttribute("fill", "#1E4D8C");
     bannerTxt.textContent = c.kickNote;
   }
 
@@ -715,24 +715,24 @@ function render() {
   let pulses = [];
   if (broken) {
     pulses = [
-      { x: 260, lbl: "WR 0x94", col: "#f87171" },
-      { x: 540, lbl: "WR 0x98", col: "#34d399" }
+      { x: 260, lbl: "WR 0x94", col: "#C84B28" },
+      { x: 540, lbl: "WR 0x98", col: "#157F5B" }
     ];
   } else if (fixedCross) {
     pulses = [
-      { x: 210, lbl: "CTRL=0",  col: "#fbbf24" },
-      { x: 340, lbl: "WR 0x94", col: "#38bdf8" },
-      { x: 470, lbl: "WR 0x98", col: "#38bdf8" },
-      { x: 600, lbl: "CTRL=1",  col: "#34d399" }
+      { x: 210, lbl: "CTRL=0",  col: "#B45309" },
+      { x: 340, lbl: "WR 0x94", col: "#1E4D8C" },
+      { x: 470, lbl: "WR 0x98", col: "#1E4D8C" },
+      { x: 600, lbl: "CTRL=1",  col: "#157F5B" }
     ];
   } else {
     pulses = [
-      { x: 400, lbl: "WR 0x94", col: "#38bdf8" }
+      { x: 400, lbl: "WR 0x94", col: "#1E4D8C" }
     ];
   }
   axiG.innerHTML = pulses.map(p => `
     <line x1="${p.x}" y1="176" x2="${p.x}" y2="294" stroke="${p.col}" stroke-width="1.6" stroke-dasharray="3,3" opacity="0.8"/>
-    <rect x="${p.x - 28}" y="176" width="56" height="19" rx="4" fill="#0b0f17" stroke="${p.col}" stroke-width="1.4"/>
+    <rect x="${p.x - 28}" y="176" width="56" height="19" rx="4" fill="#FAF9F6" stroke="${p.col}" stroke-width="1.4"/>
     <text x="${p.x}" y="189" text-anchor="middle" fill="${p.col}" font-family="monospace" font-size="10" font-weight="700">${p.lbl}</text>
   `).join("");
 
@@ -743,13 +743,13 @@ function render() {
     const inBrokenWin = broken && x >= 260 && x <= 540;
     const inPausedWin = fixedCross && x >= 215 && x <= 595;
     if (inPausedWin) continue;
-    const col = inBrokenWin ? "#f87171" : "#34d399";
+    const col = inBrokenWin ? "#C84B28" : "#157F5B";
     const h = inBrokenWin ? 32 : 20;
     ticks.push(`<line x1="${x}" y1="286" x2="${x}" y2="${286 - h}" stroke="${col}" stroke-width="${inBrokenWin ? 2.2 : 1.5}"/>`);
   }
   if (fixedCross) {
-    ticks.push(`<line x1="210" y1="286" x2="600" y2="286" stroke="#34d399" stroke-width="2" stroke-dasharray="4,4"/>`);
-    ticks.push(`<text x="405" y="274" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="11" font-weight="700">ZERO TICKS (busy == 0)</text>`);
+    ticks.push(`<line x1="210" y1="286" x2="600" y2="286" stroke="#157F5B" stroke-width="2" stroke-dasharray="4,4"/>`);
+    ticks.push(`<text x="405" y="274" text-anchor="middle" fill="#157F5B" font-family="monospace" font-size="11" font-weight="700">ZERO TICKS (busy == 0)</text>`);
   }
   combG.innerHTML = ticks.join("");
 

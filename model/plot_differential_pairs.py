@@ -53,14 +53,14 @@ def harmonic_dbc(sig: np.ndarray, n_cycles: int) -> dict[int, float]:
 
 def main() -> None:
     plt.rcParams.update({
-        "figure.facecolor": "#0b0f17",
-        "axes.facecolor": "#111827",
-        "axes.edgecolor": "#334155",
-        "axes.labelcolor": "#e2e8f0",
-        "xtick.color": "#94a3b8",
-        "ytick.color": "#94a3b8",
-        "text.color": "#f1f5f9",
-        "grid.color": "#1e293b",
+        "figure.facecolor": "#FFFFFF",
+        "axes.facecolor": "#FAF9F6",
+        "axes.edgecolor": "#C9C4B8",
+        "axes.labelcolor": "#161B22",
+        "xtick.color": "#5C6778",
+        "ytick.color": "#5C6778",
+        "text.color": "#161B22",
+        "grid.color": "#E8E5DD",
         "grid.linestyle": "--",
         "grid.linewidth": 0.7,
         "font.size": 9.4,
@@ -69,7 +69,7 @@ def main() -> None:
     fig, axes = plt.subplots(2, 2, figsize=(13.5, 9.4), dpi=160)
     fig.suptitle(
         "Differential Push-Pull Electrode Pairs vs. Single-Ended Transduction (MEMS DRG / HRG)",
-        fontsize=13.5, fontweight="bold", color="#f8fafc", y=0.975,
+        fontsize=13.5, fontweight="bold", color="#161B22", y=0.975,
     )
 
     # -----------------------------------------------------------------------
@@ -86,10 +86,10 @@ def main() -> None:
     y_diff_mis = 0.5 * ((c_p_mis - c_m_mis) - (c_p_mis[200] - c_m_mis[200]))
     y_diff_ideal = 0.5 * (c_p_ideal - c_m_ideal)  # slope 1 at u=0: u + u^3 (ZERO u^2!)
 
-    ax.plot(u * 100, y_linear, "--", color="#94a3b8", lw=1.4, label="Ideal Linear (Current Modal Sim)")
-    ax.plot(u * 100, y_se, color="#f87171", lw=2.3, label="Single-Ended C+(x): Strong +x² Asymmetry")
-    ax.plot(u * 100, y_diff_mis, color="#fbbf24", lw=2.0, ls="-.", label="Differential (δ = 2% gap mismatch)")
-    ax.plot(u * 100, y_diff_ideal, color="#34d399", lw=2.5, label="Ideal Differential (C+ − C−)/2: Zero x²!")
+    ax.plot(u * 100, y_linear, "--", color="#5C6778", lw=1.4, label="Ideal Linear (Current Modal Sim)")
+    ax.plot(u * 100, y_se, color="#C84B28", lw=2.3, label="Single-Ended C+(x): Strong +x² Asymmetry")
+    ax.plot(u * 100, y_diff_mis, color="#B45309", lw=2.0, ls="-.", label="Differential (δ = 2% gap mismatch)")
+    ax.plot(u * 100, y_diff_ideal, color="#157F5B", lw=2.5, label="Ideal Differential (C+ − C−)/2: Zero x²!")
 
     # Annotate asymmetry at +30% vs -30%
     err_se_pos = (y_se[-1] - y_linear[-1]) / y_linear[-1] * 100
@@ -97,9 +97,9 @@ def main() -> None:
     ax.annotate(
         f"At +35% gap:\nSingle-Ended: +{err_se_pos:.0f}% error!\nDifferential: +{err_diff_pos:.0f}% (only x³)",
         xy=(35.0, float(y_se[-1])), xytext=(1.0, 0.36),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.4),
-        fontsize=8.2, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.4),
+        fontsize=8.2, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.35", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("A. Normalized Pickoff Linearity: Single-Ended vs. Push-Pull", fontweight="bold", pad=8)
@@ -108,7 +108,7 @@ def main() -> None:
     ax.set_xlim(-36, 36)
     ax.set_ylim(-0.45, 0.58)
     ax.grid(True)
-    ax.legend(loc="lower right", fontsize=7.6, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower right", fontsize=7.6, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel B: Harmonic Distortion Spectrum at x_max / d0 = 0.20 (20% gap)
@@ -134,17 +134,17 @@ def main() -> None:
     h_mis_bar = [max(h_mis[k], floor_db) - floor_db for k in range(5)]
     h_id_bar = [max(h_id[k], floor_db) - floor_db for k in range(5)]
 
-    ax.bar(x_pos - w_bar, h_se_bar, bottom=floor_db, width=w_bar, color="#f87171", edgecolor="#0b0f17", label="Single-Ended")
-    ax.bar(x_pos, h_mis_bar, bottom=floor_db, width=w_bar, color="#fbbf24", edgecolor="#0b0f17", label="Diff. (δ = 2% mismatch)")
-    ax.bar(x_pos + w_bar, h_id_bar, bottom=floor_db, width=w_bar, color="#34d399", edgecolor="#0b0f17", label="Ideal Diff. (δ = 0%)")
+    ax.bar(x_pos - w_bar, h_se_bar, bottom=floor_db, width=w_bar, color="#C84B28", edgecolor="#FFFFFF", label="Single-Ended")
+    ax.bar(x_pos, h_mis_bar, bottom=floor_db, width=w_bar, color="#B45309", edgecolor="#FFFFFF", label="Diff. (δ = 2% mismatch)")
+    ax.bar(x_pos + w_bar, h_id_bar, bottom=floor_db, width=w_bar, color="#157F5B", edgecolor="#FFFFFF", label="Ideal Diff. (δ = 0%)")
 
     # Annotate 2f0 suppression cleanly above the 2f0/3f0 bars without touching legend
     ax.annotate(
         f"2f₀ crushed!\nSE: {h_se[2]:.1f} dBc\nδ=2%: {h_mis[2]:.1f} dBc\nIdeal: < −110 dBc",
         xy=(2.0, h_mis[2]), xytext=(2.82, -26),
-        arrowprops=dict(arrowstyle="->", color="#fbbf24", lw=1.3),
-        fontsize=8.0, color="#fde68a",
-        bbox=dict(boxstyle="round,pad=0.32", fc="#241c0d", ec="#fbbf24", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#B45309", lw=1.3),
+        fontsize=8.0, color="#92400E",
+        bbox=dict(boxstyle="round,pad=0.32", fc="#FEF3C7", ec="#B45309", lw=0.9),
     )
 
     ax.set_title("B. Pickoff Harmonics at x_max = 20% of Gap (Spectrum, dBc)", fontweight="bold", pad=8)
@@ -153,7 +153,7 @@ def main() -> None:
     ax.set_ylabel("Harmonic Level (dBc rel. to f₀)")
     ax.set_ylim(-110, 20)
     ax.grid(True, axis="y")
-    ax.legend(loc="upper center", ncol=3, fontsize=7.2, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="upper center", ncol=3, fontsize=7.2, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel C: Common-Mode & Aggressor Rejection vs. Gap Mismatch delta (%)
@@ -171,16 +171,16 @@ def main() -> None:
     # 4. 4-quadrant (0/180 vs 90/270) n=1 linear shock rejection (~2*delta from opposing gap error)
     rej_n1 = -20.0 * np.log10(np.maximum(1.5 * delta, 1e-6))
 
-    ax.semilogx(delta_pct, rej_cm, color="#34d399", lw=2.4, label="Common-Mode C_ft / n=0 Rejection (−20 log δ)")
-    ax.semilogx(delta_pct, rej_n1, color="#38bdf8", lw=2.2, label="4-Quad n=1 Linear Shock Rejection")
-    ax.semilogx(delta_pct, rej_v2, color="#fbbf24", lw=2.2, ls="--", label="Actuation v_d² (FTR Ω² error) Rejection")
-    ax.semilogx(delta_pct, rej_vp, color="#c084fc", lw=2.0, ls=":", label="V_p Supply-Ripple Force Rejection")
+    ax.semilogx(delta_pct, rej_cm, color="#157F5B", lw=2.4, label="Common-Mode C_ft / n=0 Rejection (−20 log δ)")
+    ax.semilogx(delta_pct, rej_n1, color="#1E4D8C", lw=2.2, label="4-Quad n=1 Linear Shock Rejection")
+    ax.semilogx(delta_pct, rej_v2, color="#B45309", lw=2.2, ls="--", label="Actuation v_d² (FTR Ω² error) Rejection")
+    ax.semilogx(delta_pct, rej_vp, color="#7A4B94", lw=2.0, ls=":", label="V_p Supply-Ripple Force Rejection")
 
     # Shade typical DRIE MEMS fabrication window (0.5% - 2.5%)
-    ax.axvspan(0.5, 2.5, color="#38bdf8", alpha=0.14)
+    ax.axvspan(0.5, 2.5, color="#1E4D8C", alpha=0.14)
     ax.text(1.12, 11.5, "Typical DRIE\nMEMS Etch\nMismatch\n(0.5–2.5%)", ha="center",
-            fontsize=7.8, fontweight="bold", color="#bae6fd",
-            bbox=dict(boxstyle="round,pad=0.25", fc="#0c1c2e", ec="#38bdf8", lw=0.8))
+            fontsize=7.8, fontweight="bold", color="#1E4D8C",
+            bbox=dict(boxstyle="round,pad=0.25", fc="#EFF6FF", ec="#1E4D8C", lw=0.8))
 
     ax.set_title("C. Differential Rejection vs. Fabrication Gap Mismatch δ", fontweight="bold", pad=8)
     ax.set_xlabel("Fractional Gap Mismatch δ = Δd₀ / (2 d₀)  (%, log)")
@@ -188,7 +188,7 @@ def main() -> None:
     ax.set_xlim(0.01, 10.0)
     ax.set_ylim(5, 85)
     ax.grid(True, which="both")
-    ax.legend(loc="upper right", fontsize=7.5, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="upper right", fontsize=7.5, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel D: Closed-Loop FTR Scale-Factor & Feedthrough Error Across ±500 °/s
@@ -209,16 +209,16 @@ def main() -> None:
     # Ideal differential (delta = 0%, current modal sim): 0 quadratic error, 0 CM feedthrough!
     err_id = np.zeros_like(omega_dps)
 
-    ax.plot(omega_dps, err_se, color="#f87171", lw=2.4, label="Single-Ended: +6 °/s FT Bias + 20 °/s Ω² Bow!")
-    ax.plot(omega_dps, err_mis, color="#fbbf24", lw=2.2, label="Diff. (δ = 2% mismatch): 0.12 °/s Bias, 0.8 °/s Ω²")
-    ax.plot(omega_dps, err_id, color="#34d399", lw=2.5, ls="--", label="Ideal Diff. (Current Modal Sim): 0.00 °/s Error")
+    ax.plot(omega_dps, err_se, color="#C84B28", lw=2.4, label="Single-Ended: +6 °/s FT Bias + 20 °/s Ω² Bow!")
+    ax.plot(omega_dps, err_mis, color="#B45309", lw=2.2, label="Diff. (δ = 2% mismatch): 0.12 °/s Bias, 0.8 °/s Ω²")
+    ax.plot(omega_dps, err_id, color="#157F5B", lw=2.5, ls="--", label="Ideal Diff. (Current Modal Sim): 0.00 °/s Error")
 
     ax.annotate(
         "v_FTR² term in Single-Ended\ncreates a huge parabolic Ω²\nscale-factor error!",
         xy=(420, float(err_se[-33])), xytext=(-450, 14.5),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.4),
-        fontsize=8.2, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.4),
+        fontsize=8.2, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.35", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("D. Closed-Loop FTR Rate Error (±500 °/s + Feedthrough)", fontweight="bold", pad=8)
@@ -227,7 +227,7 @@ def main() -> None:
     ax.set_xlim(-500, 500)
     ax.set_ylim(-4, 30)
     ax.grid(True)
-    ax.legend(loc="lower left", fontsize=7.5, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower left", fontsize=7.5, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     plt.tight_layout(rect=(0.0, 0.0, 1.0, 0.945))
     out_path = Path(__file__).resolve().parent.parent / "studies" / "differential_electrode_pairs.png"

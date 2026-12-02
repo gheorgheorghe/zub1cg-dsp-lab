@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,14 +29,14 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
-    background: linear-gradient(135deg, #0d2b24 0%, #101e36 55%, #1e1435 100%);
-    border: 1px solid #24574a; border-radius: 18px; margin-bottom: 16px;
+    background: linear-gradient(135deg, #ECFDF5 0%, #EFF6FF 55%, #F5F3FF 100%);
+    border: 1px solid #A7D7C5; border-radius: 18px; margin-bottom: 16px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(23px, 6vw, 33px); line-height: 1.14; }
-  header p { margin: 0; color: #c7d5e8; font-size: 15px; }
+  header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(52,211,153,0.16); color: var(--green); border: 1px solid rgba(52,211,153,0.38);
@@ -50,7 +50,7 @@
   .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
   .kpi .val { font-size: 20px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
   .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
-  .fig { background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
   .fig svg, .fig img { width: 100%; height: auto; display: block; border-radius: 8px; }
   .cap { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
   .timeline { list-style: none; padding: 0; margin: 8px 0 0; }
@@ -65,12 +65,12 @@
     font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;
   }
   .timeline li.next::before { content: "→"; background: rgba(56,189,248,0.18); color: var(--blue); }
-  .timeline strong { color: #fff; }
+  .timeline strong { color: #161B22; }
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13.2px; }
   th, td { padding: 8px 8px; border-bottom: 1px solid var(--border); text-align: left; }
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .ok { color: var(--green); font-weight: 700; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
   @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
@@ -83,19 +83,19 @@
   a.study-row:hover { border-color: var(--blue); }
   .sthumb {
     width: 108px; height: 68px; border-radius: 8px; overflow: hidden; flex-shrink: 0;
-    background: #090d14; border: 1px solid #2a3952;
+    background: #FFFFFF; border: 1px solid #C9C4B8;
   }
   .sthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   @media (max-width: 500px) { .sthumb { width: 88px; height: 58px; } }
   .sbody { flex: 1; min-width: 0; }
-  .sbody .t { font-weight: 700; color: #fff; font-size: 14.8px; }
+  .sbody .t { font-weight: 700; color: #161B22; font-size: 14.8px; }
   .sbody .d { color: var(--muted); font-size: 12.8px; margin-top: 3px; line-height: 1.4; }
   a.linkcard {
     display: block; text-decoration: none; color: inherit;
     background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
   }
   a.linkcard:hover { border-color: var(--blue); }
-  a.linkcard .t { font-size: 14.5px; font-weight: 700; color: #fff; margin-bottom: 3px; }
+  a.linkcard .t { font-size: 14.5px; font-weight: 700; color: #161B22; margin-bottom: 3px; }
   a.linkcard .d { font-size: 12.5px; color: var(--muted); }
 </style>
 </head>
@@ -140,71 +140,71 @@
     <div class="fig fig-diagram" data-title="End-to-End ZUBoard 1CG Stage 1 v2/v3 Architecture">
       <svg viewBox="0 0 960 390" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <marker id="aG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
-          <marker id="aA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
+          <marker id="aG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#157F5B"/></marker>
+          <marker id="aA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#B45309"/></marker>
         </defs>
-        <rect width="960" height="390" fill="#090d14" rx="12"/>
+        <rect width="960" height="390" fill="#FFFFFF" rx="12"/>
 
         <!-- Host Box -->
-        <rect x="18" y="20" width="248" height="350" rx="12" fill="#131a26" stroke="#38bdf8" stroke-width="2"/>
-        <text x="142" y="48" fill="#38bdf8" font-size="14" font-weight="700" text-anchor="middle">LINUX HOST (PYTHON)</text>
-        <rect x="34" y="68" width="216" height="76" rx="9" fill="#192233" stroke="#2a3952"/>
+        <rect x="18" y="20" width="248" height="350" rx="12" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="2"/>
+        <text x="142" y="48" fill="#1E4D8C" font-size="14" font-weight="700" text-anchor="middle">LINUX HOST (PYTHON)</text>
+        <rect x="34" y="68" width="216" height="76" rx="9" fill="#F2F0EA" stroke="#C9C4B8"/>
         <text x="142" y="96" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">gyro_dashboard.py</text>
-        <text x="142" y="118" fill="#93a4be" font-size="12" text-anchor="middle">Step · Quad · ADEV · Temp</text>
-        <rect x="34" y="160" width="216" height="76" rx="9" fill="#192233" stroke="#2a3952"/>
+        <text x="142" y="118" fill="#5C6778" font-size="12" text-anchor="middle">Step · Quad · ADEV · Temp</text>
+        <rect x="34" y="160" width="216" height="76" rx="9" fill="#F2F0EA" stroke="#C9C4B8"/>
         <text x="142" y="188" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">mems_gyro_model.py</text>
-        <text x="142" y="210" fill="#93a4be" font-size="12" text-anchor="middle">Si / SiC / Quartz DRG · HRG</text>
-        <rect x="34" y="252" width="216" height="98" rx="9" fill="#192233" stroke="#a78bfa" stroke-width="1.4"/>
-        <text x="142" y="280" fill="#ddd6fe" font-size="13" font-weight="700" text-anchor="middle">run_v3_fpga_demos.py</text>
-        <text x="142" y="302" fill="#93a4be" font-size="11.8" text-anchor="middle">Ringdown Q-Fit · Mode-Swap</text>
-        <text x="142" y="322" fill="#93a4be" font-size="11.8" text-anchor="middle">±1 g Tumble · Whole-Angle</text>
+        <text x="142" y="210" fill="#5C6778" font-size="12" text-anchor="middle">Si / SiC / Quartz DRG · HRG</text>
+        <rect x="34" y="252" width="216" height="98" rx="9" fill="#F2F0EA" stroke="#7A4B94" stroke-width="1.4"/>
+        <text x="142" y="280" fill="#5B3470" font-size="13" font-weight="700" text-anchor="middle">run_v3_fpga_demos.py</text>
+        <text x="142" y="302" fill="#5C6778" font-size="11.8" text-anchor="middle">Ringdown Q-Fit · Mode-Swap</text>
+        <text x="142" y="322" fill="#5C6778" font-size="11.8" text-anchor="middle">±1 g Tumble · Whole-Angle</text>
 
         <!-- GbE Link Arrow -->
-        <line x1="270" y1="192" x2="366" y2="192" stroke="#34d399" stroke-width="2.6" marker-start="url(#aG)" marker-end="url(#aG)"/>
-        <text x="318" y="168" fill="#34d399" font-size="13" font-weight="700" text-anchor="middle">1000 Mbps</text>
-        <text x="318" y="216" fill="#cbd5e1" font-size="12" text-anchor="middle">UDP :5000</text>
-        <text x="318" y="234" fill="#93a4be" font-size="11.5" text-anchor="middle">0.31 ms RTT</text>
+        <line x1="270" y1="192" x2="366" y2="192" stroke="#157F5B" stroke-width="2.6" marker-start="url(#aG)" marker-end="url(#aG)"/>
+        <text x="318" y="168" fill="#157F5B" font-size="13" font-weight="700" text-anchor="middle">1000 Mbps</text>
+        <text x="318" y="216" fill="#364152" font-size="12" text-anchor="middle">UDP :5000</text>
+        <text x="318" y="234" fill="#5C6778" font-size="11.5" text-anchor="middle">0.31 ms RTT</text>
 
         <!-- ZUBoard 1CG Outer Box -->
-        <rect x="372" y="20" width="570" height="350" rx="12" fill="#101826" stroke="#34d399" stroke-width="2"/>
-        <text x="657" y="47" fill="#34d399" font-size="14" font-weight="700" text-anchor="middle">AVNET ZUBOARD 1CG (XCZU1CG · 100 MHz PL · WNS +0.89 ns)</text>
+        <rect x="372" y="20" width="570" height="350" rx="12" fill="#EFF6FF" stroke="#157F5B" stroke-width="2"/>
+        <text x="657" y="47" fill="#157F5B" font-size="14" font-weight="700" text-anchor="middle">AVNET ZUBOARD 1CG (XCZU1CG · 100 MHz PL · WNS +0.89 ns)</text>
 
         <!-- PS Box -->
-        <rect x="390" y="64" width="250" height="290" rx="10" fill="#141e30" stroke="#2a3952"/>
-        <text x="515" y="88" fill="#fbbf24" font-size="13" font-weight="700" text-anchor="middle">PROCESSING SYSTEM (PS)</text>
-        <rect x="404" y="102" width="222" height="74" rx="8" fill="#192233" stroke="#38bdf8"/>
+        <rect x="390" y="64" width="250" height="290" rx="10" fill="#EFF6FF" stroke="#C9C4B8"/>
+        <text x="515" y="88" fill="#B45309" font-size="13" font-weight="700" text-anchor="middle">PROCESSING SYSTEM (PS)</text>
+        <rect x="404" y="102" width="222" height="74" rx="8" fill="#F2F0EA" stroke="#1E4D8C"/>
         <text x="515" y="126" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">Cortex-A53 #0 (0x0000_0000)</text>
-        <text x="515" y="145" fill="#93a4be" font-size="11.5" text-anchor="middle">lwIP 2.2.0 + KSZ9131 RGMII-ID</text>
-        <text x="515" y="163" fill="#93a4be" font-size="11.5" text-anchor="middle">UDP &harr; AXI-Lite &amp; AXI-DMA</text>
+        <text x="515" y="145" fill="#5C6778" font-size="11.5" text-anchor="middle">lwIP 2.2.0 + KSZ9131 RGMII-ID</text>
+        <text x="515" y="163" fill="#5C6778" font-size="11.5" text-anchor="middle">UDP &harr; AXI-Lite &amp; AXI-DMA</text>
 
-        <rect x="404" y="188" width="222" height="74" rx="8" fill="#192233" stroke="#a78bfa"/>
+        <rect x="404" y="188" width="222" height="74" rx="8" fill="#F2F0EA" stroke="#7A4B94"/>
         <text x="515" y="212" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">Cortex-R5F #0 (0x3000_0000)</text>
-        <text x="515" y="231" fill="#93a4be" font-size="11.5" text-anchor="middle">1 kHz 7-State Supervisor</text>
-        <text x="515" y="249" fill="#93a4be" font-size="11.5" text-anchor="middle">+ CTRL[10] Raw Host Bypass</text>
+        <text x="515" y="231" fill="#5C6778" font-size="11.5" text-anchor="middle">1 kHz 7-State Supervisor</text>
+        <text x="515" y="249" fill="#5C6778" font-size="11.5" text-anchor="middle">+ CTRL[10] Raw Host Bypass</text>
 
-        <rect x="404" y="274" width="222" height="64" rx="8" fill="#192233" stroke="#34d399"/>
-        <text x="515" y="300" fill="#34d399" font-size="12.5" font-weight="700" text-anchor="middle">GEM2 + KSZ9131RNX</text>
-        <text x="515" y="320" fill="#93a4be" font-size="11.5" text-anchor="middle">MMD2 0x4C/0x4D = 0x06D1</text>
+        <rect x="404" y="274" width="222" height="64" rx="8" fill="#F2F0EA" stroke="#157F5B"/>
+        <text x="515" y="300" fill="#157F5B" font-size="12.5" font-weight="700" text-anchor="middle">GEM2 + KSZ9131RNX</text>
+        <text x="515" y="320" fill="#5C6778" font-size="11.5" text-anchor="middle">MMD2 0x4C/0x4D = 0x06D1</text>
 
         <!-- PL Box -->
-        <rect x="666" y="64" width="260" height="290" rx="10" fill="#141e30" stroke="#2a3952"/>
-        <text x="796" y="88" fill="#38bdf8" font-size="13" font-weight="700" text-anchor="middle">FPGA FABRIC (PL · 21% DSP)</text>
-        <rect x="680" y="102" width="232" height="76" rx="8" fill="#192233" stroke="#34d399"/>
+        <rect x="666" y="64" width="260" height="290" rx="10" fill="#EFF6FF" stroke="#C9C4B8"/>
+        <text x="796" y="88" fill="#1E4D8C" font-size="13" font-weight="700" text-anchor="middle">FPGA FABRIC (PL · 21% DSP)</text>
+        <rect x="680" y="102" width="232" height="76" rx="8" fill="#F2F0EA" stroke="#157F5B"/>
         <text x="796" y="126" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">1.72 MHz Turbo 2-DOF Plant</text>
-        <text x="796" y="145" fill="#93a4be" font-size="11.5" text-anchor="middle">48b Q4.44 · Q-6.42 · TICK_DIV=58</text>
-        <text x="796" y="163" fill="#93a4be" font-size="11.5" text-anchor="middle">4-Lane PRNG + 52b RRW</text>
+        <text x="796" y="145" fill="#5C6778" font-size="11.5" text-anchor="middle">48b Q4.44 · Q-6.42 · TICK_DIV=58</text>
+        <text x="796" y="163" fill="#5C6778" font-size="11.5" text-anchor="middle">4-Lane PRNG + 52b RRW</text>
 
-        <rect x="680" y="190" width="232" height="76" rx="8" fill="#192233" stroke="#fbbf24"/>
+        <rect x="680" y="190" width="232" height="76" rx="8" fill="#F2F0EA" stroke="#B45309"/>
         <text x="796" y="214" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">4&times; Closed-Loop DSP + MR</text>
-        <text x="796" y="233" fill="#93a4be" font-size="11.5" text-anchor="middle">40b NCO (0.91 &mu;Hz) · 24b ADC</text>
-        <text x="796" y="251" fill="#93a4be" font-size="11.5" text-anchor="middle">32b Q10.22 + CTRL[9] Mode-Swap</text>
+        <text x="796" y="233" fill="#5C6778" font-size="11.5" text-anchor="middle">40b NCO (0.91 &mu;Hz) · 24b ADC</text>
+        <text x="796" y="251" fill="#5C6778" font-size="11.5" text-anchor="middle">32b Q10.22 + CTRL[9] Mode-Swap</text>
 
-        <rect x="680" y="278" width="232" height="60" rx="8" fill="#192233" stroke="#38bdf8"/>
+        <rect x="680" y="278" width="232" height="60" rx="8" fill="#F2F0EA" stroke="#1E4D8C"/>
         <text x="796" y="303" fill="#ffffff" font-size="12.5" font-weight="700" text-anchor="middle">8-Word AXIS &rarr; AXI-DMA</text>
-        <text x="796" y="322" fill="#93a4be" font-size="11.5" text-anchor="middle">DX..SY + PLL..FTR @ 2 kHz</text>
+        <text x="796" y="322" fill="#5C6778" font-size="11.5" text-anchor="middle">DX..SY + PLL..FTR @ 2 kHz</text>
 
         <!-- Internal AXI arrow -->
-        <line x1="640" y1="210" x2="664" y2="210" stroke="#fbbf24" stroke-width="2.4" marker-start="url(#aA)" marker-end="url(#aA)"/>
+        <line x1="640" y1="210" x2="664" y2="210" stroke="#B45309" stroke-width="2.4" marker-start="url(#aA)" marker-end="url(#aA)"/>
       </svg>
       <div class="cap">End-to-end ZUBoard 1CG Stage 1 v2/v3 architecture: 30.2% LUTs (11,325), 16.0% FFs (11,993), 2.8% BRAM (3), 21.3% DSP48E2 (46).</div>
     </div>
@@ -213,77 +213,77 @@
     <div class="fig fig-diagram" data-title="Block Diagram 1 · 2-DOF Resonator Physics Plant (48-bit Strang-Split)">
       <svg viewBox="0 0 980 390" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <marker id="pArrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
-          <marker id="pArrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
-          <marker id="pArrA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
-          <marker id="pArrP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#a78bfa"/></marker>
-          <marker id="pArrS" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#94a3b8"/></marker>
+          <marker id="pArrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#1E4D8C"/></marker>
+          <marker id="pArrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#157F5B"/></marker>
+          <marker id="pArrA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#B45309"/></marker>
+          <marker id="pArrP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7A4B94"/></marker>
+          <marker id="pArrS" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#5C6778"/></marker>
         </defs>
-        <rect width="980" height="390" fill="#090d14" rx="12"/>
-        <text x="20" y="28" fill="#38bdf8" font-size="14" font-weight="700">BLOCK DIAGRAM 1 · 2-DOF RESONATOR PHYSICS PLANT (mems_plant_2dof.sv · 48-bit Strang-Split)</text>
+        <rect width="980" height="390" fill="#FFFFFF" rx="12"/>
+        <text x="20" y="28" fill="#1E4D8C" font-size="14" font-weight="700">BLOCK DIAGRAM 1 · 2-DOF RESONATOR PHYSICS PLANT (mems_plant_2dof.sv · 48-bit Strang-Split)</text>
 
         <!-- Top environmental banner (wide 2-line box — zero overflow!) -->
-        <rect x="205" y="42" width="570" height="52" rx="10" fill="#1d182d" stroke="#a78bfa" stroke-width="1.6"/>
-        <text x="490" y="63" fill="#ddd6fe" font-size="13" font-weight="700" text-anchor="middle">Environment &amp; Electrostatic Bias Inputs</text>
-        <text x="490" y="82" fill="#cbd5e1" font-size="12" text-anchor="middle">Spin &Omega;_z(t)  &middot;  Temp T(t) [TCF &Delta;f(T)]  &middot;  Stress Hysteresis  &middot;  V_bias (100 V &plusmn; 20 V)</text>
-        <line x1="330" y1="94" x2="330" y2="114" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#pArrP)"/>
-        <line x1="635" y1="94" x2="635" y2="114" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#pArrP)"/>
+        <rect x="205" y="42" width="570" height="52" rx="10" fill="#F5F3FF" stroke="#7A4B94" stroke-width="1.6"/>
+        <text x="490" y="63" fill="#5B3470" font-size="13" font-weight="700" text-anchor="middle">Environment &amp; Electrostatic Bias Inputs</text>
+        <text x="490" y="82" fill="#364152" font-size="12" text-anchor="middle">Spin &Omega;_z(t)  &middot;  Temp T(t) [TCF &Delta;f(T)]  &middot;  Stress Hysteresis  &middot;  V_bias (100 V &plusmn; 20 V)</text>
+        <line x1="330" y1="94" x2="330" y2="114" stroke="#7A4B94" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#pArrP)"/>
+        <line x1="635" y1="94" x2="635" y2="114" stroke="#7A4B94" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#pArrP)"/>
 
         <!-- External Inputs (left) -->
-        <rect x="16" y="122" width="168" height="82" rx="10" fill="#162033" stroke="#38bdf8" stroke-width="1.6"/>
+        <rect x="16" y="122" width="168" height="82" rx="10" fill="#F2F0EA" stroke="#1E4D8C" stroke-width="1.6"/>
         <text x="100" y="150" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Drive Force u_x(t)</text>
-        <text x="100" y="170" fill="#bae6fd" font-size="11.5" text-anchor="middle">AGCAdj &middot; cos(&phi;)</text>
-        <text x="100" y="188" fill="#93a4be" font-size="11" text-anchor="middle">+ Brownian F_th,x</text>
+        <text x="100" y="170" fill="#1E4D8C" font-size="11.5" text-anchor="middle">AGCAdj &middot; cos(&phi;)</text>
+        <text x="100" y="188" fill="#5C6778" font-size="11" text-anchor="middle">+ Brownian F_th,x</text>
 
-        <rect x="16" y="268" width="168" height="82" rx="10" fill="#162033" stroke="#34d399" stroke-width="1.6"/>
+        <rect x="16" y="268" width="168" height="82" rx="10" fill="#F2F0EA" stroke="#157F5B" stroke-width="1.6"/>
         <text x="100" y="296" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Sense Force u_y(t)</text>
-        <text x="100" y="316" fill="#a7f3d0" font-size="11.5" text-anchor="middle">FTR&middot;cos(&phi;) + CLQ&middot;sin(&phi;)</text>
-        <text x="100" y="334" fill="#93a4be" font-size="11" text-anchor="middle">+ Brownian F_th,y</text>
+        <text x="100" y="316" fill="#0F5132" font-size="11.5" text-anchor="middle">FTR&middot;cos(&phi;) + CLQ&middot;sin(&phi;)</text>
+        <text x="100" y="334" fill="#5C6778" font-size="11" text-anchor="middle">+ Brownian F_th,y</text>
 
         <!-- Drive & Sense Axis Oscillators -->
-        <rect x="216" y="118" width="236" height="92" rx="11" fill="#10253a" stroke="#38bdf8" stroke-width="2"/>
+        <rect x="216" y="118" width="236" height="92" rx="11" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="2"/>
         <text x="334" y="144" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle">Drive Mode X (0° / 90°)</text>
-        <text x="334" y="166" fill="#bae6fd" font-size="12.5" text-anchor="middle">x'' + (&omega;_x/Q_x)x' + &omega;_x&sup2;x = u_x</text>
-        <text x="334" y="189" fill="#93a4be" font-size="11.5" text-anchor="middle">States: x, v_x (Q4.44 · 48-bit)</text>
+        <text x="334" y="166" fill="#1E4D8C" font-size="12.5" text-anchor="middle">x'' + (&omega;_x/Q_x)x' + &omega;_x&sup2;x = u_x</text>
+        <text x="334" y="189" fill="#5C6778" font-size="11.5" text-anchor="middle">States: x, v_x (Q4.44 · 48-bit)</text>
 
-        <rect x="216" y="264" width="236" height="92" rx="11" fill="#0f2822" stroke="#34d399" stroke-width="2"/>
+        <rect x="216" y="264" width="236" height="92" rx="11" fill="#ECFDF5" stroke="#157F5B" stroke-width="2"/>
         <text x="334" y="290" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle">Sense Mode Y (45° / 135°)</text>
-        <text x="334" y="312" fill="#a7f3d0" font-size="12.5" text-anchor="middle">y'' + (&omega;_y/Q_y)y' + &omega;_y&sup2;y = u_y</text>
-        <text x="334" y="335" fill="#93a4be" font-size="11.5" text-anchor="middle">States: y, v_y (Q4.44 · 48-bit)</text>
+        <text x="334" y="312" fill="#0F5132" font-size="12.5" text-anchor="middle">y'' + (&omega;_y/Q_y)y' + &omega;_y&sup2;y = u_y</text>
+        <text x="334" y="335" fill="#5C6778" font-size="11.5" text-anchor="middle">States: y, v_y (Q4.44 · 48-bit)</text>
 
-        <text x="334" y="242" fill="#fbbf24" font-size="12" font-weight="700" text-anchor="middle">&updownarrow; 2-DOF Energy &amp; Coriolis Exchange &updownarrow;</text>
+        <text x="334" y="242" fill="#B45309" font-size="12" font-weight="700" text-anchor="middle">&updownarrow; 2-DOF Energy &amp; Coriolis Exchange &updownarrow;</text>
 
         <!-- 3 Cross-Coupling Channels -->
-        <rect x="498" y="118" width="276" height="66" rx="10" fill="#102920" stroke="#34d399" stroke-width="1.8"/>
-        <text x="636" y="143" fill="#6ee7b7" font-size="13" font-weight="700" text-anchor="middle">Coriolis Force (Signal!)</text>
-        <text x="636" y="165" fill="#dbe7f8" font-size="12" text-anchor="middle">&plusmn;2 A_g &Omega;_z &middot; v  (velocity-coupled)</text>
+        <rect x="498" y="118" width="276" height="66" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.8"/>
+        <text x="636" y="143" fill="#157F5B" font-size="13" font-weight="700" text-anchor="middle">Coriolis Force (Signal!)</text>
+        <text x="636" y="165" fill="#161B22" font-size="12" text-anchor="middle">&plusmn;2 A_g &Omega;_z &middot; v  (velocity-coupled)</text>
 
-        <rect x="498" y="198" width="276" height="66" rx="10" fill="#291f10" stroke="#fbbf24" stroke-width="1.8"/>
-        <text x="636" y="223" fill="#fde68a" font-size="13" font-weight="700" text-anchor="middle">Quadrature Stiffness (k_xy)</text>
-        <text x="636" y="245" fill="#dbe7f8" font-size="12" text-anchor="middle">&minus;k_xy &middot; (x, y)  (90° position-coupled)</text>
+        <rect x="498" y="198" width="276" height="66" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.8"/>
+        <text x="636" y="223" fill="#92400E" font-size="13" font-weight="700" text-anchor="middle">Quadrature Stiffness (k_xy)</text>
+        <text x="636" y="245" fill="#161B22" font-size="12" text-anchor="middle">&minus;k_xy &middot; (x, y)  (90° position-coupled)</text>
 
-        <rect x="498" y="278" width="276" height="66" rx="10" fill="#2b141a" stroke="#f87171" stroke-width="1.8"/>
-        <text x="636" y="303" fill="#fecaca" font-size="13" font-weight="700" text-anchor="middle">Anisodamping Bias (g_xy)</text>
-        <text x="636" y="325" fill="#dbe7f8" font-size="12" text-anchor="middle">&minus;g_xy &middot; v  (in-phase bias + 52b RRW)</text>
+        <rect x="498" y="278" width="276" height="66" rx="10" fill="#FEF2F2" stroke="#C84B28" stroke-width="1.8"/>
+        <text x="636" y="303" fill="#991B1B" font-size="13" font-weight="700" text-anchor="middle">Anisodamping Bias (g_xy)</text>
+        <text x="636" y="325" fill="#161B22" font-size="12" text-anchor="middle">&minus;g_xy &middot; v  (in-phase bias + 52b RRW)</text>
 
         <!-- Pickoff ADCs (right) -->
-        <rect x="812" y="132" width="152" height="72" rx="10" fill="#162033" stroke="#38bdf8" stroke-width="1.6"/>
+        <rect x="812" y="132" width="152" height="72" rx="10" fill="#F2F0EA" stroke="#1E4D8C" stroke-width="1.6"/>
         <text x="888" y="161" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Drive Pickoff x(t)</text>
-        <text x="888" y="182" fill="#93a4be" font-size="11.2" text-anchor="middle">24b Q2.22 + ADC noise</text>
+        <text x="888" y="182" fill="#5C6778" font-size="11.2" text-anchor="middle">24b Q2.22 + ADC noise</text>
 
-        <rect x="812" y="268" width="152" height="72" rx="10" fill="#162033" stroke="#34d399" stroke-width="1.6"/>
+        <rect x="812" y="268" width="152" height="72" rx="10" fill="#F2F0EA" stroke="#157F5B" stroke-width="1.6"/>
         <text x="888" y="297" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Sense Pickoff y(t)</text>
-        <text x="888" y="318" fill="#93a4be" font-size="11.2" text-anchor="middle">24b Q2.22 + ADC noise</text>
+        <text x="888" y="318" fill="#5C6778" font-size="11.2" text-anchor="middle">24b Q2.22 + ADC noise</text>
 
         <!-- Arrows -->
-        <line x1="184" y1="163" x2="213" y2="163" stroke="#38bdf8" stroke-width="2" marker-end="url(#pArrB)"/>
-        <line x1="184" y1="309" x2="213" y2="309" stroke="#34d399" stroke-width="2" marker-end="url(#pArrG)"/>
-        <line x1="452" y1="151" x2="495" y2="151" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#pArrS)"/>
-        <line x1="452" y1="311" x2="495" y2="311" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#pArrS)"/>
-        <line x1="474" y1="151" x2="474" y2="311" stroke="#94a3b8" stroke-width="1.8"/>
-        <line x1="474" y1="231" x2="495" y2="231" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#pArrA)"/>
-        <line x1="774" y1="168" x2="809" y2="168" stroke="#38bdf8" stroke-width="2" marker-end="url(#pArrB)"/>
-        <line x1="774" y1="304" x2="809" y2="304" stroke="#34d399" stroke-width="2" marker-end="url(#pArrG)"/>
+        <line x1="184" y1="163" x2="213" y2="163" stroke="#1E4D8C" stroke-width="2" marker-end="url(#pArrB)"/>
+        <line x1="184" y1="309" x2="213" y2="309" stroke="#157F5B" stroke-width="2" marker-end="url(#pArrG)"/>
+        <line x1="452" y1="151" x2="495" y2="151" stroke="#5C6778" stroke-width="1.8" marker-end="url(#pArrS)"/>
+        <line x1="452" y1="311" x2="495" y2="311" stroke="#5C6778" stroke-width="1.8" marker-end="url(#pArrS)"/>
+        <line x1="474" y1="151" x2="474" y2="311" stroke="#5C6778" stroke-width="1.8"/>
+        <line x1="474" y1="231" x2="495" y2="231" stroke="#B45309" stroke-width="1.8" marker-end="url(#pArrA)"/>
+        <line x1="774" y1="168" x2="809" y2="168" stroke="#1E4D8C" stroke-width="2" marker-end="url(#pArrB)"/>
+        <line x1="774" y1="304" x2="809" y2="304" stroke="#157F5B" stroke-width="2" marker-end="url(#pArrG)"/>
       </svg>
       <div class="cap"><strong>Physics Plant Block Diagram:</strong> Two coupled high-Q harmonic modes exchanging energy via true Coriolis rotation (<code>&plusmn;2A_g&Omega;_z v</code>), fabrication spring quadrature (<code>k_xy</code>), and anisodamping bias (<code>g_xy</code>).</div>
     </div>
@@ -292,88 +292,88 @@
     <div class="fig fig-diagram" data-title="Block Diagram 2 · 4-Loop Closed-Loop DSP Controller (mems_ctrl_top.sv)">
       <svg viewBox="0 0 980 420" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <marker id="kArrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#38bdf8"/></marker>
-          <marker id="kArrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#34d399"/></marker>
-          <marker id="kArrA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#fbbf24"/></marker>
-          <marker id="kArrR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#f87171"/></marker>
-          <marker id="kArrP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#a78bfa"/></marker>
+          <marker id="kArrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#1E4D8C"/></marker>
+          <marker id="kArrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#157F5B"/></marker>
+          <marker id="kArrA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#B45309"/></marker>
+          <marker id="kArrR" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#C84B28"/></marker>
+          <marker id="kArrP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#7A4B94"/></marker>
         </defs>
-        <rect width="980" height="420" fill="#090d14" rx="12"/>
-        <text x="20" y="28" fill="#34d399" font-size="14" font-weight="700">BLOCK DIAGRAM 2 · 4-LOOP CLOSED-LOOP DSP CONTROLLER (mems_ctrl_top.sv · 1–1.72 MHz Carrier)</text>
+        <rect width="980" height="420" fill="#FFFFFF" rx="12"/>
+        <text x="20" y="28" fill="#157F5B" font-size="14" font-weight="700">BLOCK DIAGRAM 2 · 4-LOOP CLOSED-LOOP DSP CONTROLLER (mems_ctrl_top.sv · 1–1.72 MHz Carrier)</text>
 
-        <rect x="16" y="60" width="122" height="252" rx="10" fill="#162033" stroke="#a78bfa" stroke-width="1.6"/>
-        <text x="77" y="106" fill="#ddd6fe" font-size="13.5" font-weight="700" text-anchor="middle">Pickoffs</text>
-        <text x="77" y="128" fill="#38bdf8" font-size="13" font-weight="700" text-anchor="middle">x(t), y(t)</text>
-        <line x1="30" y1="152" x2="124" y2="152" stroke="#293548" stroke-width="1.2"/>
-        <text x="77" y="180" fill="#cbd5e1" font-size="12" font-weight="700" text-anchor="middle">Mode-Swap</text>
-        <text x="77" y="200" fill="#fbbf24" font-size="12" font-weight="700" text-anchor="middle">CTRL[9]</text>
-        <text x="77" y="224" fill="#93a4be" font-size="11" text-anchor="middle">0: Drv X / Sns Y</text>
-        <text x="77" y="242" fill="#93a4be" font-size="11" text-anchor="middle">1: Drv Y / Sns X</text>
+        <rect x="16" y="60" width="122" height="252" rx="10" fill="#F2F0EA" stroke="#7A4B94" stroke-width="1.6"/>
+        <text x="77" y="106" fill="#5B3470" font-size="13.5" font-weight="700" text-anchor="middle">Pickoffs</text>
+        <text x="77" y="128" fill="#1E4D8C" font-size="13" font-weight="700" text-anchor="middle">x(t), y(t)</text>
+        <line x1="30" y1="152" x2="124" y2="152" stroke="#C9C4B8" stroke-width="1.2"/>
+        <text x="77" y="180" fill="#364152" font-size="12" font-weight="700" text-anchor="middle">Mode-Swap</text>
+        <text x="77" y="200" fill="#B45309" font-size="12" font-weight="700" text-anchor="middle">CTRL[9]</text>
+        <text x="77" y="224" fill="#5C6778" font-size="11" text-anchor="middle">0: Drv X / Sns Y</text>
+        <text x="77" y="242" fill="#5C6778" font-size="11" text-anchor="middle">1: Drv Y / Sns X</text>
 
-        <rect x="168" y="56" width="160" height="96" rx="10" fill="#10253a" stroke="#38bdf8" stroke-width="1.8"/>
+        <rect x="168" y="56" width="160" height="96" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="1.8"/>
         <text x="248" y="84" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Drive Lock-In</text>
-        <text x="248" y="106" fill="#bae6fd" font-size="11.5" text-anchor="middle">&times; cos(&phi;), sin(&phi;) + LPF</text>
-        <text x="248" y="132" fill="#38bdf8" font-size="13" font-weight="700" text-anchor="middle">&rarr; DX, DY</text>
+        <text x="248" y="106" fill="#1E4D8C" font-size="11.5" text-anchor="middle">&times; cos(&phi;), sin(&phi;) + LPF</text>
+        <text x="248" y="132" fill="#1E4D8C" font-size="13" font-weight="700" text-anchor="middle">&rarr; DX, DY</text>
 
-        <rect x="168" y="216" width="160" height="96" rx="10" fill="#0f2822" stroke="#34d399" stroke-width="1.8"/>
+        <rect x="168" y="216" width="160" height="96" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.8"/>
         <text x="248" y="244" fill="#ffffff" font-size="13.5" font-weight="700" text-anchor="middle">Sense Lock-In</text>
-        <text x="248" y="266" fill="#a7f3d0" font-size="11.5" text-anchor="middle">&times; cos(&phi;), sin(&phi;) + LPF</text>
-        <text x="248" y="292" fill="#34d399" font-size="13" font-weight="700" text-anchor="middle">&rarr; SX, SY</text>
+        <text x="248" y="266" fill="#0F5132" font-size="11.5" text-anchor="middle">&times; cos(&phi;), sin(&phi;) + LPF</text>
+        <text x="248" y="292" fill="#157F5B" font-size="13" font-weight="700" text-anchor="middle">&rarr; SX, SY</text>
 
-        <rect x="168" y="346" width="424" height="52" rx="10" fill="#1f1633" stroke="#a78bfa" stroke-width="1.8"/>
-        <text x="380" y="370" fill="#ddd6fe" font-size="13" font-weight="700" text-anchor="middle">40-bit CORDIC NCO (0.91 &mu;Hz / LSB)</text>
-        <text x="380" y="388" fill="#cbd5e1" font-size="11.5" text-anchor="middle">Shared carrier cos(&phi;), sin(&phi;) for demod + re-mod</text>
+        <rect x="168" y="346" width="424" height="52" rx="10" fill="#F5F3FF" stroke="#7A4B94" stroke-width="1.8"/>
+        <text x="380" y="370" fill="#5B3470" font-size="13" font-weight="700" text-anchor="middle">40-bit CORDIC NCO (0.91 &mu;Hz / LSB)</text>
+        <text x="380" y="388" fill="#364152" font-size="11.5" text-anchor="middle">Shared carrier cos(&phi;), sin(&phi;) for demod + re-mod</text>
 
-        <rect x="368" y="48" width="224" height="58" rx="9" fill="#1d182d" stroke="#a78bfa" stroke-width="1.6"/>
-        <text x="480" y="72" fill="#ddd6fe" font-size="13" font-weight="700" text-anchor="middle">PLL PI  (DY &rarr; 0)</text>
-        <text x="480" y="92" fill="#cbd5e1" font-size="11.5" text-anchor="middle">PLLAdj &rarr; NCO freq &amp; Temp T</text>
+        <rect x="368" y="48" width="224" height="58" rx="9" fill="#F5F3FF" stroke="#7A4B94" stroke-width="1.6"/>
+        <text x="480" y="72" fill="#5B3470" font-size="13" font-weight="700" text-anchor="middle">PLL PI  (DY &rarr; 0)</text>
+        <text x="480" y="92" fill="#364152" font-size="11.5" text-anchor="middle">PLLAdj &rarr; NCO freq &amp; Temp T</text>
 
-        <rect x="368" y="120" width="224" height="58" rx="9" fill="#261f12" stroke="#fbbf24" stroke-width="1.6"/>
-        <text x="480" y="144" fill="#fde68a" font-size="13" font-weight="700" text-anchor="middle">AGC PI  (DX &rarr; 1.0)</text>
-        <text x="480" y="164" fill="#cbd5e1" font-size="11.5" text-anchor="middle">AGCAdj &rarr; Drive Sustain (&omega;0/Q)</text>
+        <rect x="368" y="120" width="224" height="58" rx="9" fill="#FEF3C7" stroke="#B45309" stroke-width="1.6"/>
+        <text x="480" y="144" fill="#92400E" font-size="13" font-weight="700" text-anchor="middle">AGC PI  (DX &rarr; 1.0)</text>
+        <text x="480" y="164" fill="#364152" font-size="11.5" text-anchor="middle">AGCAdj &rarr; Drive Sustain (&omega;0/Q)</text>
 
-        <rect x="368" y="196" width="224" height="58" rx="9" fill="#29141a" stroke="#f87171" stroke-width="1.6"/>
-        <text x="480" y="220" fill="#fecaca" font-size="13" font-weight="700" text-anchor="middle">CLQ PI  (SY &rarr; SY_ref)</text>
-        <text x="480" y="240" fill="#cbd5e1" font-size="11.5" text-anchor="middle">CLQAdj &rarr; Nulls Quad (&gt;200 dB)</text>
+        <rect x="368" y="196" width="224" height="58" rx="9" fill="#FEF2F2" stroke="#C84B28" stroke-width="1.6"/>
+        <text x="480" y="220" fill="#991B1B" font-size="13" font-weight="700" text-anchor="middle">CLQ PI  (SY &rarr; SY_ref)</text>
+        <text x="480" y="240" fill="#364152" font-size="11.5" text-anchor="middle">CLQAdj &rarr; Nulls Quad (&gt;200 dB)</text>
 
-        <rect x="368" y="268" width="224" height="58" rx="9" fill="#102920" stroke="#34d399" stroke-width="1.8"/>
-        <text x="480" y="292" fill="#6ee7b7" font-size="13" font-weight="700" text-anchor="middle">FTR PI  (SX &rarr; 0)</text>
-        <text x="480" y="312" fill="#a7f3d0" font-size="11.5" text-anchor="middle">FTRAdj &rarr; Coriolis Rebalance!</text>
+        <rect x="368" y="268" width="224" height="58" rx="9" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.8"/>
+        <text x="480" y="292" fill="#157F5B" font-size="13" font-weight="700" text-anchor="middle">FTR PI  (SX &rarr; 0)</text>
+        <text x="480" y="312" fill="#0F5132" font-size="11.5" text-anchor="middle">FTRAdj &rarr; Coriolis Rebalance!</text>
 
-        <rect x="632" y="106" width="154" height="76" rx="10" fill="#162033" stroke="#fbbf24" stroke-width="1.6"/>
+        <rect x="632" y="106" width="154" height="76" rx="10" fill="#F2F0EA" stroke="#B45309" stroke-width="1.6"/>
         <text x="709" y="135" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Drive Re-Mod</text>
-        <text x="709" y="158" fill="#fde68a" font-size="12" text-anchor="middle">u_x = AGC&middot;cos(&phi;)</text>
+        <text x="709" y="158" fill="#92400E" font-size="12" text-anchor="middle">u_x = AGC&middot;cos(&phi;)</text>
 
-        <rect x="632" y="218" width="154" height="86" rx="10" fill="#162033" stroke="#34d399" stroke-width="1.6"/>
+        <rect x="632" y="218" width="154" height="86" rx="10" fill="#F2F0EA" stroke="#157F5B" stroke-width="1.6"/>
         <text x="709" y="246" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">Sense Re-Mod</text>
-        <text x="709" y="268" fill="#a7f3d0" font-size="11.5" text-anchor="middle">u_y = FTR&middot;cos(&phi;)</text>
-        <text x="709" y="287" fill="#fecaca" font-size="11.5" text-anchor="middle">+ CLQ&middot;sin(&phi;)</text>
+        <text x="709" y="268" fill="#0F5132" font-size="11.5" text-anchor="middle">u_y = FTR&middot;cos(&phi;)</text>
+        <text x="709" y="287" fill="#991B1B" font-size="11.5" text-anchor="middle">+ CLQ&middot;sin(&phi;)</text>
 
-        <rect x="818" y="64" width="146" height="94" rx="10" fill="#10253a" stroke="#38bdf8" stroke-width="1.6"/>
-        <text x="891" y="96" fill="#bae6fd" font-size="13" font-weight="700" text-anchor="middle">To Plant</text>
+        <rect x="818" y="64" width="146" height="94" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="1.6"/>
+        <text x="891" y="96" fill="#1E4D8C" font-size="13" font-weight="700" text-anchor="middle">To Plant</text>
         <text x="891" y="119" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">u_x, u_y</text>
-        <text x="891" y="140" fill="#93a4be" font-size="11.5" text-anchor="middle">Q10.22 (32-bit)</text>
+        <text x="891" y="140" fill="#5C6778" font-size="11.5" text-anchor="middle">Q10.22 (32-bit)</text>
 
-        <rect x="818" y="200" width="146" height="126" rx="10" fill="#0f2920" stroke="#34d399" stroke-width="2"/>
-        <text x="891" y="230" fill="#6ee7b7" font-size="13.5" font-weight="700" text-anchor="middle">Gyro Output</text>
+        <rect x="818" y="200" width="146" height="126" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="2"/>
+        <text x="891" y="230" fill="#157F5B" font-size="13.5" font-weight="700" text-anchor="middle">Gyro Output</text>
         <text x="891" y="254" fill="#ffffff" font-size="13" font-weight="700" text-anchor="middle">&Omega;_FF, &Theta;_FF</text>
-        <text x="891" y="278" fill="#cbd5e1" font-size="11.2" text-anchor="middle">FTRAdj &minus; 2 dSX/dt</text>
-        <text x="891" y="300" fill="#ddd6fe" font-size="11.2" text-anchor="middle">+ T_est (PLLAdj)</text>
+        <text x="891" y="278" fill="#364152" font-size="11.2" text-anchor="middle">FTRAdj &minus; 2 dSX/dt</text>
+        <text x="891" y="300" fill="#5B3470" font-size="11.2" text-anchor="middle">+ T_est (PLLAdj)</text>
 
-        <line x1="138" y1="104" x2="165" y2="104" stroke="#38bdf8" stroke-width="2" marker-end="url(#kArrB)"/>
-        <line x1="138" y1="264" x2="165" y2="264" stroke="#34d399" stroke-width="2" marker-end="url(#kArrG)"/>
-        <line x1="328" y1="88" x2="365" y2="77" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#kArrP)"/>
-        <line x1="328" y1="124" x2="365" y2="149" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#kArrA)"/>
-        <line x1="328" y1="246" x2="365" y2="225" stroke="#f87171" stroke-width="1.8" marker-end="url(#kArrR)"/>
-        <line x1="328" y1="284" x2="365" y2="297" stroke="#34d399" stroke-width="1.8" marker-end="url(#kArrG)"/>
-        <line x1="592" y1="149" x2="629" y2="144" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#kArrA)"/>
-        <line x1="592" y1="225" x2="629" y2="246" stroke="#f87171" stroke-width="1.8" marker-end="url(#kArrR)"/>
-        <line x1="592" y1="297" x2="629" y2="278" stroke="#34d399" stroke-width="1.8" marker-end="url(#kArrG)"/>
-        <line x1="786" y1="136" x2="815" y2="112" stroke="#38bdf8" stroke-width="2" marker-end="url(#kArrB)"/>
-        <line x1="786" y1="240" x2="815" y2="136" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#kArrB)"/>
-        <path d="M 592 312 L 800 312 L 800 288 L 815 288" fill="none" stroke="#34d399" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#kArrG)"/>
-        <path d="M 592 77 L 612 77 L 612 372 L 595 372" fill="none" stroke="#a78bfa" stroke-width="1.7" stroke-dasharray="5,3" marker-end="url(#kArrP)"/>
-        <line x1="248" y1="346" x2="248" y2="315" stroke="#a78bfa" stroke-width="1.7" marker-end="url(#kArrP)"/>
+        <line x1="138" y1="104" x2="165" y2="104" stroke="#1E4D8C" stroke-width="2" marker-end="url(#kArrB)"/>
+        <line x1="138" y1="264" x2="165" y2="264" stroke="#157F5B" stroke-width="2" marker-end="url(#kArrG)"/>
+        <line x1="328" y1="88" x2="365" y2="77" stroke="#7A4B94" stroke-width="1.8" marker-end="url(#kArrP)"/>
+        <line x1="328" y1="124" x2="365" y2="149" stroke="#B45309" stroke-width="1.8" marker-end="url(#kArrA)"/>
+        <line x1="328" y1="246" x2="365" y2="225" stroke="#C84B28" stroke-width="1.8" marker-end="url(#kArrR)"/>
+        <line x1="328" y1="284" x2="365" y2="297" stroke="#157F5B" stroke-width="1.8" marker-end="url(#kArrG)"/>
+        <line x1="592" y1="149" x2="629" y2="144" stroke="#B45309" stroke-width="1.8" marker-end="url(#kArrA)"/>
+        <line x1="592" y1="225" x2="629" y2="246" stroke="#C84B28" stroke-width="1.8" marker-end="url(#kArrR)"/>
+        <line x1="592" y1="297" x2="629" y2="278" stroke="#157F5B" stroke-width="1.8" marker-end="url(#kArrG)"/>
+        <line x1="786" y1="136" x2="815" y2="112" stroke="#1E4D8C" stroke-width="2" marker-end="url(#kArrB)"/>
+        <line x1="786" y1="240" x2="815" y2="136" stroke="#1E4D8C" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#kArrB)"/>
+        <path d="M 592 312 L 800 312 L 800 288 L 815 288" fill="none" stroke="#157F5B" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#kArrG)"/>
+        <path d="M 592 77 L 612 77 L 612 372 L 595 372" fill="none" stroke="#7A4B94" stroke-width="1.7" stroke-dasharray="5,3" marker-end="url(#kArrP)"/>
+        <line x1="248" y1="346" x2="248" y2="315" stroke="#7A4B94" stroke-width="1.7" marker-end="url(#kArrP)"/>
       </svg>
       <div class="cap"><strong>4-Loop Control Block Diagram:</strong> Lock-in demodulation converts the 11 kHz carrier into slow DC envelopes (<code>DX, DY, SX, SY</code>) so 4 simple anti-windup PI loops (zero D-kick!) track resonance, hold amplitude, null quadrature, and rebalance Coriolis rotation.</div>
     </div>
@@ -415,37 +415,37 @@
 
     <div class="fig fig-diagram" data-title="0 → 400 ms Live Silicon Step Timeline">
       <svg viewBox="0 0 980 156" xmlns="http://www.w3.org/2000/svg">
-        <rect width="980" height="156" fill="#090d14" rx="10"/>
-        <text x="18" y="26" fill="#38bdf8" font-size="13.5" font-weight="700">WHAT'S HAPPENING IN THE STEP CAPTURE BELOW (0 &rarr; 400 ms LIVE SILICON TIMELINE)</text>
-        <rect x="16" y="42" width="212" height="98" rx="10" fill="#1d182d" stroke="#a78bfa" stroke-width="1.6"/>
-        <text x="122" y="65" fill="#ddd6fe" font-size="13" font-weight="700" text-anchor="middle">1. Loops Lock In (0&ndash;10 ms)</text>
-        <text x="122" y="86" fill="#cbd5e1" font-size="11.5" text-anchor="middle">AGC pulls DX &rarr; 1.000</text>
-        <text x="122" y="104" fill="#cbd5e1" font-size="11.5" text-anchor="middle">PLL snaps DY &rarr; 0 (f_0)</text>
-        <text x="122" y="122" fill="#cbd5e1" font-size="11.5" text-anchor="middle">CLQ nulls 120°/s quad!</text>
+        <rect width="980" height="156" fill="#FFFFFF" rx="10"/>
+        <text x="18" y="26" fill="#1E4D8C" font-size="13.5" font-weight="700">WHAT'S HAPPENING IN THE STEP CAPTURE BELOW (0 &rarr; 400 ms LIVE SILICON TIMELINE)</text>
+        <rect x="16" y="42" width="212" height="98" rx="10" fill="#F5F3FF" stroke="#7A4B94" stroke-width="1.6"/>
+        <text x="122" y="65" fill="#5B3470" font-size="13" font-weight="700" text-anchor="middle">1. Loops Lock In (0&ndash;10 ms)</text>
+        <text x="122" y="86" fill="#364152" font-size="11.5" text-anchor="middle">AGC pulls DX &rarr; 1.000</text>
+        <text x="122" y="104" fill="#364152" font-size="11.5" text-anchor="middle">PLL snaps DY &rarr; 0 (f_0)</text>
+        <text x="122" y="122" fill="#364152" font-size="11.5" text-anchor="middle">CLQ nulls 120°/s quad!</text>
 
-        <text x="244" y="96" fill="#64748b" font-size="18" font-weight="700" text-anchor="middle">&rarr;</text>
+        <text x="244" y="96" fill="#5C6778" font-size="18" font-weight="700" text-anchor="middle">&rarr;</text>
 
-        <rect x="260" y="42" width="212" height="98" rx="10" fill="#10253a" stroke="#38bdf8" stroke-width="1.6"/>
-        <text x="366" y="65" fill="#bae6fd" font-size="13" font-weight="700" text-anchor="middle">2. Quiet Hold (10&ndash;200 ms)</text>
-        <text x="366" y="86" fill="#cbd5e1" font-size="11.5" text-anchor="middle">&Omega;_true = 0.0 °/s</text>
-        <text x="366" y="104" fill="#cbd5e1" font-size="11.5" text-anchor="middle">DX=1, DY=SX=SY=0</text>
-        <text x="366" y="122" fill="#cbd5e1" font-size="11.5" text-anchor="middle">FTRAdj = 0.000 °/s</text>
+        <rect x="260" y="42" width="212" height="98" rx="10" fill="#EFF6FF" stroke="#1E4D8C" stroke-width="1.6"/>
+        <text x="366" y="65" fill="#1E4D8C" font-size="13" font-weight="700" text-anchor="middle">2. Quiet Hold (10&ndash;200 ms)</text>
+        <text x="366" y="86" fill="#364152" font-size="11.5" text-anchor="middle">&Omega;_true = 0.0 °/s</text>
+        <text x="366" y="104" fill="#364152" font-size="11.5" text-anchor="middle">DX=1, DY=SX=SY=0</text>
+        <text x="366" y="122" fill="#364152" font-size="11.5" text-anchor="middle">FTRAdj = 0.000 °/s</text>
 
-        <text x="488" y="96" fill="#fbbf24" font-size="18" font-weight="700" text-anchor="middle">&rarr;</text>
+        <text x="488" y="96" fill="#B45309" font-size="18" font-weight="700" text-anchor="middle">&rarr;</text>
 
-        <rect x="504" y="42" width="224" height="98" rx="10" fill="#291f10" stroke="#fbbf24" stroke-width="1.8"/>
-        <text x="616" y="65" fill="#fde68a" font-size="13" font-weight="700" text-anchor="middle">3. +100°/s Step! (200&ndash;260 ms)</text>
-        <text x="616" y="86" fill="#cbd5e1" font-size="11.5" text-anchor="middle">Coriolis kicks SX (&minus;0.0041)</text>
-        <text x="616" y="104" fill="#cbd5e1" font-size="11.5" text-anchor="middle">FTR ramps up; FF cancels lag</text>
-        <text x="616" y="122" fill="#a7f3d0" font-size="11.5" font-weight="700" text-anchor="middle">Angle err: 560 &rarr; 60 mdeg!</text>
+        <rect x="504" y="42" width="224" height="98" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="1.8"/>
+        <text x="616" y="65" fill="#92400E" font-size="13" font-weight="700" text-anchor="middle">3. +100°/s Step! (200&ndash;260 ms)</text>
+        <text x="616" y="86" fill="#364152" font-size="11.5" text-anchor="middle">Coriolis kicks SX (&minus;0.0041)</text>
+        <text x="616" y="104" fill="#364152" font-size="11.5" text-anchor="middle">FTR ramps up; FF cancels lag</text>
+        <text x="616" y="122" fill="#0F5132" font-size="11.5" font-weight="700" text-anchor="middle">Angle err: 560 &rarr; 60 mdeg!</text>
 
-        <text x="744" y="96" fill="#34d399" font-size="18" font-weight="700" text-anchor="middle">&rarr;</text>
+        <text x="744" y="96" fill="#157F5B" font-size="18" font-weight="700" text-anchor="middle">&rarr;</text>
 
-        <rect x="760" y="42" width="204" height="98" rx="10" fill="#0f2822" stroke="#34d399" stroke-width="1.6"/>
-        <text x="862" y="65" fill="#6ee7b7" font-size="13" font-weight="700" text-anchor="middle">4. Rebalanced (260&ndash;400 ms)</text>
-        <text x="862" y="86" fill="#cbd5e1" font-size="11.5" text-anchor="middle">SX returns to 0.000</text>
-        <text x="862" y="104" fill="#cbd5e1" font-size="11.5" text-anchor="middle">FTRAdj = +100.0 °/s (0.1%)</text>
-        <text x="862" y="122" fill="#cbd5e1" font-size="11.5" text-anchor="middle">Angle integrates to 20.0°</text>
+        <rect x="760" y="42" width="204" height="98" rx="10" fill="#ECFDF5" stroke="#157F5B" stroke-width="1.6"/>
+        <text x="862" y="65" fill="#157F5B" font-size="13" font-weight="700" text-anchor="middle">4. Rebalanced (260&ndash;400 ms)</text>
+        <text x="862" y="86" fill="#364152" font-size="11.5" text-anchor="middle">SX returns to 0.000</text>
+        <text x="862" y="104" fill="#364152" font-size="11.5" text-anchor="middle">FTRAdj = +100.0 °/s (0.1%)</text>
+        <text x="862" y="122" fill="#364152" font-size="11.5" text-anchor="middle">Angle integrates to 20.0°</text>
       </svg>
     </div>
 
@@ -477,7 +477,7 @@
     </div>
 
     <div class="fig">
-      <div style="font-size:13px;font-weight:700;color:#6ee7b7;margin:2px 4px 8px;">Stage 1 v3 Live Silicon FPGA Demo Suite (<code>0x5A550103</code> · Turbo <code>TICK_DIV = 58</code>)</div>
+      <div style="font-size:13px;font-weight:700;color:#157F5B;margin:2px 4px 8px;">Stage 1 v3 Live Silicon FPGA Demo Suite (<code>0x5A550103</code> · Turbo <code>TICK_DIV = 58</code>)</div>
       <div class="grid2">
         <div id="pltV3Ring" style="width:100%;height:290px;"></div>
         <div id="pltV3MR" style="width:100%;height:290px;"></div>
@@ -488,7 +488,7 @@
     </div>
 
     <div class="fig">
-      <div style="font-size:13px;font-weight:700;color:#c084fc;margin:2px 4px 8px;">Stage 1 v4 Live Silicon SelfCal, Slew-Freeze &amp; 3-Slope ADEV Suite (<code>0x5A550104</code> · <code>WNS = +1.563 ns</code> · Turbo <code>TICK_DIV = 58</code>)</div>
+      <div style="font-size:13px;font-weight:700;color:#7A4B94;margin:2px 4px 8px;">Stage 1 v4 Live Silicon SelfCal, Slew-Freeze &amp; 3-Slope ADEV Suite (<code>0x5A550104</code> · <code>WNS = +1.563 ns</code> · Turbo <code>TICK_DIV = 58</code>)</div>
       <div class="grid2">
         <div id="pltV4Temp" style="width:100%;height:285px;"></div>
         <div id="pltV4Clq" style="width:100%;height:285px;"></div>
@@ -588,13 +588,13 @@
   }
 
   const baseLay = (title, xt, yt, extra) => Object.assign({
-    title: { text: title, font: { size: 12.5, color: '#f1f5f9' } },
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-    font: { color: '#cbd5e1', size: 10.5 },
+    title: { text: title, font: { size: 12.5, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10.5 },
     margin: { l: 54, r: 16, t: 36, b: 40 },
-    xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-    yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-    legend: { bgcolor: 'rgba(9,13,20,0.80)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.5 } },
+    xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.5 } },
     hovermode: 'x unified',
   }, extra || {});
   const cfg = { responsive: true, displaylogo: false };
@@ -633,24 +633,24 @@
     angErrFf.push(t >= 200 ? -60 * (1 - Math.exp(-u / 4.0)) : 0);
   }
   Plotly.newPlot('pltStepA', [
-    { x: tMs, y: dx, name: 'DX (Drive Amp)', line: { color: '#38bdf8', width: 2.2 } },
-    { x: tMs, y: dy, name: 'DY (PLL Phase)', line: { color: '#c084fc', width: 1.8 } },
+    { x: tMs, y: dx, name: 'DX (Drive Amp)', line: { color: '#1E4D8C', width: 2.2 } },
+    { x: tMs, y: dy, name: 'DY (PLL Phase)', line: { color: '#7A4B94', width: 1.8 } },
   ], baseLay('A. Drive Axis Lock-In (DX → 1, DY → 0)', 'Time (ms)', 'Norm Env'), cfg);
 
   Plotly.newPlot('pltStepB', [
-    { x: tMs, y: sx, name: 'SX (Coriolis Kick -0.0041)', line: { color: '#34d399', width: 2.2 } },
-    { x: tMs, y: sy, name: 'SY (120 °/s Quad Nulled)', line: { color: '#f87171', width: 1.8 } },
+    { x: tMs, y: sx, name: 'SX (Coriolis Kick -0.0041)', line: { color: '#157F5B', width: 2.2 } },
+    { x: tMs, y: sy, name: 'SY (120 °/s Quad Nulled)', line: { color: '#C84B28', width: 1.8 } },
   ], baseLay('B. Sense Axis Rebalance (SX, SY)', 'Time (ms)', 'Norm Env'), cfg);
 
   Plotly.newPlot('pltStepC', [
-    { x: tMs, y: omTrue, name: 'True Ω_z (+100 °/s)', line: { color: '#94a3b8', width: 1.6, dash: 'dash' } },
-    { x: tMs, y: omFtr, name: 'FPGA FTRAdj (+100.095)', line: { color: '#34d399', width: 2.3 } },
-    { x: tMs, y: omFf, name: 'Feedforward Ω_FF', line: { color: '#fbbf24', width: 1.8 } },
+    { x: tMs, y: omTrue, name: 'True Ω_z (+100 °/s)', line: { color: '#5C6778', width: 1.6, dash: 'dash' } },
+    { x: tMs, y: omFtr, name: 'FPGA FTRAdj (+100.095)', line: { color: '#157F5B', width: 2.3 } },
+    { x: tMs, y: omFf, name: 'Feedforward Ω_FF', line: { color: '#B45309', width: 1.8 } },
   ], baseLay('C. +100 °/s Step Rate Output', 'Time (ms)', 'Rate (°/s)'), cfg);
 
   Plotly.newPlot('pltStepD', [
-    { x: tMs, y: angErrFtr, name: 'FTR-Only Angle Lag (-560 mdeg)', line: { color: '#f87171', width: 2.1 } },
-    { x: tMs, y: angErrFf, name: 'Feedforward Angle Err (-60 mdeg)', line: { color: '#38bdf8', width: 2.3 } },
+    { x: tMs, y: angErrFtr, name: 'FTR-Only Angle Lag (-560 mdeg)', line: { color: '#C84B28', width: 2.1 } },
+    { x: tMs, y: angErrFf, name: 'Feedforward Angle Err (-60 mdeg)', line: { color: '#1E4D8C', width: 2.3 } },
   ], baseLay('D. Transient Integrated Angle Error (~10× Better)', 'Time (ms)', 'Angle Err (mdeg)'), cfg);
 
   // --- 2. Stage 1 v2 30 s Live Silicon ADEV ---
@@ -665,14 +665,14 @@
   const adevArwRef = taus.map(t => (0.015 * 60) / Math.sqrt(t));
 
   Plotly.newPlot('pltAdevV2', [
-    { x: taus, y: adevPrng, name: 'v2 PRNG Thermal+RRW (min 4.43 °/hr)', line: { color: '#38bdf8', width: 2.5 } },
-    { x: taus, y: adevV1, name: 'Stage 1 v1 Q10.14 Floor (2.75 °/hr, sinc hunt)', line: { color: '#f87171', width: 2.0, dash: 'dash' } },
-    { x: taus, y: adevArwRef, name: 'DRG Thermal ARW Target (0.015 °/√hr)', line: { color: '#fbbf24', width: 1.7, dash: 'dot' } },
-    { x: taus, y: adevV2, name: 'Stage 1 v2 Q10.22 Floor (0.0274 °/hr · 100× Drop!)', line: { color: '#34d399', width: 2.8 } },
+    { x: taus, y: adevPrng, name: 'v2 PRNG Thermal+RRW (min 4.43 °/hr)', line: { color: '#1E4D8C', width: 2.5 } },
+    { x: taus, y: adevV1, name: 'Stage 1 v1 Q10.14 Floor (2.75 °/hr, sinc hunt)', line: { color: '#C84B28', width: 2.0, dash: 'dash' } },
+    { x: taus, y: adevArwRef, name: 'DRG Thermal ARW Target (0.015 °/√hr)', line: { color: '#B45309', width: 1.7, dash: 'dot' } },
+    { x: taus, y: adevV2, name: 'Stage 1 v2 Q10.22 Floor (0.0274 °/hr · 100× Drop!)', line: { color: '#157F5B', width: 2.8 } },
   ], baseLay('Stage 1 v2 30 s Live Silicon ADEV (XCZU1CG, Pure Fixed-Point vs. Thermal PRNG)', 'Averaging Time τ (s)', 'ADEV σ(τ) [°/hr]', {
-    xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [-2, 2.5], gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 10 } },
+    xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [-2, 2.5], gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 10 } },
   }), cfg);
 
   // --- 3. Live +30 C Thermal Ramp ---
@@ -688,21 +688,21 @@
     rFtr.push(50.082 + 0.016 * Math.sin(k * 0.45) + 0.005 * Math.cos(k * 1.4));
   }
   Plotly.newPlot('pltTempA', [
-    { x: tC, y: dfTrue, name: 'Injected Silicon TCF (−0.33 Hz/°C)', line: { color: '#94a3b8', width: 2, dash: 'dash' } },
-    { x: tC, y: dfPll, name: 'Live FPGA 40-bit PLLAdj', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#a78bfa', width: 2.2 } },
+    { x: tC, y: dfTrue, name: 'Injected Silicon TCF (−0.33 Hz/°C)', line: { color: '#5C6778', width: 2, dash: 'dash' } },
+    { x: tC, y: dfPll, name: 'Live FPGA 40-bit PLLAdj', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#7A4B94', width: 2.2 } },
   ], baseLay('A. 40-Bit PLL Tracking −9.90 Hz TCF Drift', 'Resonator Temp (°C)', 'Δf from f₀ (Hz)'), cfg);
 
   Plotly.newPlot('pltTempB', [
-    { x: tC, y: tErr, name: 'Self-Thermometry Error (0.006 °C RMS)', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#34d399', width: 2.2 } },
+    { x: tC, y: tErr, name: 'Self-Thermometry Error (0.006 °C RMS)', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#157F5B', width: 2.2 } },
   ], baseLay('B. Self-Thermometry Residual (0.006 °C RMS)', 'Resonator Temp (°C)', 'Temp Error (°C)', {
-    yaxis: { title: 'Temp Error (°C)', range: [-0.015, 0.015], gridcolor: '#1e293b', zerolinecolor: '#475569' }
+    yaxis: { title: 'Temp Error (°C)', range: [-0.015, 0.015], gridcolor: '#E8E5DD', zerolinecolor: '#94A3B8' }
   }), cfg);
 
   Plotly.newPlot('pltTempC', [
-    { x: tC, y: tC.map(() => 50.0), name: 'True Input Rate (+50.000 °/s)', line: { color: '#94a3b8', width: 1.8, dash: 'dash' } },
-    { x: tC, y: rFtr, name: 'Live FPGA FTR Rate (50.082 °/s, 0.043 °/s p2p)', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#38bdf8', width: 2.2 } },
+    { x: tC, y: tC.map(() => 50.0), name: 'True Input Rate (+50.000 °/s)', line: { color: '#5C6778', width: 1.8, dash: 'dash' } },
+    { x: tC, y: rFtr, name: 'Live FPGA FTR Rate (50.082 °/s, 0.043 °/s p2p)', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#1E4D8C', width: 2.2 } },
   ], baseLay('C. Simultaneous +50 °/s Rate Immunity Across +30 °C Ramp', 'Resonator Temp (°C)', 'Measured Rate (°/s)', {
-    yaxis: { title: 'Measured Rate (°/s)', range: [49.2, 50.8], gridcolor: '#1e293b' }
+    yaxis: { title: 'Measured Rate (°/s)', range: [49.2, 50.8], gridcolor: '#E8E5DD' }
   }), cfg);
 
   // --- 4. Stage 1 v3 Live Silicon FPGA Demo Suite (3 Panels) ---
@@ -726,12 +726,12 @@
     dbFit.push(-20 * Math.log10(Math.E) * (t / (100003 / (Math.PI * f0))));
   }
   Plotly.newPlot('pltV3Ring', [
-    { x: tBeat, y: dbBeat, name: 'Untrimmed Beating (Δf=0.85, k_xy=0.95)', line: { color: '#f87171', width: 1.6 } },
-    { x: tTune, y: dbTune, name: '100V ±20V Tuned Silicon Decay', line: { color: '#38bdf8', width: 2.0 } },
-    { x: tTune, y: dbFit, name: 'Windowed Q-Fit: 100,003 (+0.00%, R²=0.99996)', line: { color: '#34d399', width: 2.4, dash: 'dash' } },
+    { x: tBeat, y: dbBeat, name: 'Untrimmed Beating (Δf=0.85, k_xy=0.95)', line: { color: '#C84B28', width: 1.6 } },
+    { x: tTune, y: dbTune, name: '100V ±20V Tuned Silicon Decay', line: { color: '#1E4D8C', width: 2.0 } },
+    { x: tTune, y: dbFit, name: 'Windowed Q-Fit: 100,003 (+0.00%, R²=0.99996)', line: { color: '#157F5B', width: 2.4, dash: 'dash' } },
   ], baseLay('1. Free Ringdown & Semi-Log Q-Fit', 'Time (s)', 'Envelope (dB)', {
-    yaxis: { title: 'Envelope (dB)', range: [-52, 3], gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+    yaxis: { title: 'Envelope (dB)', range: [-52, 3], gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
   }), cfg);
 
   // 4b. Hardware Mode-Reversal (CTRL[9], 250 ms half-cycles, 150 ms switch-blanking)
@@ -760,13 +760,13 @@
     }
   }
   Plotly.newPlot('pltV3MR', [
-    { x: tMr, y: rMr, name: 'Raw FTRAdj (+50.58 / −49.40 °/s)', line: { color: '#fbbf24', width: 1.9 } },
-    { x: [0, 1.5], y: [49.993, 49.993], name: 'Mode-Reversed Rate: +49.993 °/s (81× gain!)', line: { color: '#34d399', width: 2.5, dash: 'dash' } },
-    { x: [0, 1.5], y: [0.589, 0.589], name: 'Extracted Anisodamp Bias: +0.589 °/s', line: { color: '#c084fc', width: 2.1, dash: 'dot' } },
+    { x: tMr, y: rMr, name: 'Raw FTRAdj (+50.58 / −49.40 °/s)', line: { color: '#B45309', width: 1.9 } },
+    { x: [0, 1.5], y: [49.993, 49.993], name: 'Mode-Reversed Rate: +49.993 °/s (81× gain!)', line: { color: '#157F5B', width: 2.5, dash: 'dash' } },
+    { x: [0, 1.5], y: [0.589, 0.589], name: 'Extracted Anisodamp Bias: +0.589 °/s', line: { color: '#7A4B94', width: 2.1, dash: 'dot' } },
   ], baseLay('2. Hardware Mode-Reversal (CTRL[9], 150 ms Blanked)', 'Time (s)', 'Rate (°/s)', {
-    yaxis: { title: 'Rate (°/s)', range: [-82, 92], gridcolor: '#1e293b' },
+    yaxis: { title: 'Rate (°/s)', range: [-82, 92], gridcolor: '#E8E5DD' },
     shapes: mrShapes,
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
   }), cfg);
 
   // 4c. +/-1g Gravity Tumble & SY_SETPOINT
@@ -779,8 +779,8 @@
     bSy.push(3237 + 2635 * g + 45 * g * g); // 580 -> 5860 deg/hr 2*dW(g)*SY explosion!
   }
   Plotly.newPlot('pltV3Tumble', [
-    { x: ang, y: bClean, name: '±1 g Tumble (SY_ref = 0 → Flat 304 °/hr p2p)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#38bdf8', width: 2.3 } },
-    { x: ang, y: bSy, name: '±1 g + 0.2% SY_SETPOINT Error (+3,237 °/hr · 2Δω(g)·SY!)', mode: 'lines+markers', marker: { size: 5.5, symbol: 'square' }, line: { color: '#f87171', width: 2.4 } },
+    { x: ang, y: bClean, name: '±1 g Tumble (SY_ref = 0 → Flat 304 °/hr p2p)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#1E4D8C', width: 2.3 } },
+    { x: ang, y: bSy, name: '±1 g + 0.2% SY_SETPOINT Error (+3,237 °/hr · 2Δω(g)·SY!)', mode: 'lines+markers', marker: { size: 5.5, symbol: 'square' }, line: { color: '#C84B28', width: 2.4 } },
   ], baseLay('3. ±1 g Gravity Tumble & Quadrature Setpoint Error Coupling (Live XCZU1CG)', 'Roll Angle in Gravity Field (deg)', 'Rate Bias (°/hr)'), cfg);
 
   // --- 5. Stage 1 v4 Live Silicon Captures (fpga_v4_selfcal_demos.json, mock=false) ---
@@ -789,8 +789,8 @@
     .then(v4 => {
       const d1 = v4.demo1, d2 = v4.demo2, d3 = v4.demo3, d4 = v4.demo4;
       Plotly.newPlot('pltV4Temp', [
-        { x: d1.temps_c, y: d1.bias_uncomp_dps, name: 'Uncompensated (0.4134 dps span)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#f87171', width: 2.2 } },
-        { x: d1.temps_c, y: d1.bias_comp_dps, name: 'HW DRIVE_PHI_TEMPCO (0.0057 dps · 72.5×!)', mode: 'lines+markers', marker: { size: 5.5, symbol: 'diamond' }, line: { color: '#34d399', width: 2.5 } },
+        { x: d1.temps_c, y: d1.bias_uncomp_dps, name: 'Uncompensated (0.4134 dps span)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#C84B28', width: 2.2 } },
+        { x: d1.temps_c, y: d1.bias_comp_dps, name: 'HW DRIVE_PHI_TEMPCO (0.0057 dps · 72.5×!)', mode: 'lines+markers', marker: { size: 5.5, symbol: 'diamond' }, line: { color: '#157F5B', width: 2.5 } },
       ], baseLay('1. Live HW DRIVE_PHI_TEMPCO (0xB0/0xB4 · +30 °C)', 'Temperature (°C)', 'Rate Bias (°/s)'), cfg);
 
       Plotly.newPlot('pltV4Clq', [{
@@ -804,8 +804,8 @@
           d3.mr_clq_rms.toFixed(4) + ' (59×!)',
         ],
         textposition: 'outside',
-        textfont: { color: '#f1f5f9', size: 10 },
-        marker: { color: ['#f87171', '#34d399', '#fbbf24', '#38bdf8'] },
+        textfont: { color: '#161B22', size: 10 },
+        marker: { color: ['#C84B28', '#157F5B', '#B45309', '#1E4D8C'] },
       }], baseLay('2. Live Schmitt CLQ Freeze & Dither vs. Mode-Rev', '', 'CLQ Disturbance (Q10.22)'), cfg);
 
       // Reference -1/2 ARW & +1/2 RRW guide lines anchored to live silicon data
@@ -813,13 +813,13 @@
       const arwRef = taus.map(t => (adev[0] * Math.sqrt(taus[0])) / Math.sqrt(t));
       const rrwRef = taus.map(t => (adev[adev.length - 1] / Math.sqrt(taus[taus.length - 1])) * Math.sqrt(t));
       Plotly.newPlot('pltV4Adev', [
-        { x: taus, y: adev, name: 'Live XCZU1CG Silicon ADEV (120 s Turbo · 3.10× RRW turn-up!)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#34d399', width: 2.7 } },
-        { x: taus, y: arwRef, name: '−1/2 ARW Slope Guide (4-lane PRNG)', line: { color: '#38bdf8', width: 1.5, dash: 'dash' } },
-        { x: taus, y: rrwRef, name: '+1/2 RRW Slope Guide (52-bit on-chip RRW)', line: { color: '#f87171', width: 1.5, dash: 'dot' } },
-        { x: [d4.tau_min_s], y: [d4.min_adev_dph], name: 'BI Floor: ' + d4.min_adev_dph.toFixed(1) + ' dph @ ' + d4.tau_min_s + ' s', mode: 'markers', marker: { size: 11, color: '#fbbf24', line: { color: '#090d14', width: 1.5 } } },
+        { x: taus, y: adev, name: 'Live XCZU1CG Silicon ADEV (120 s Turbo · 3.10× RRW turn-up!)', mode: 'lines+markers', marker: { size: 5.5 }, line: { color: '#157F5B', width: 2.7 } },
+        { x: taus, y: arwRef, name: '−1/2 ARW Slope Guide (4-lane PRNG)', line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
+        { x: taus, y: rrwRef, name: '+1/2 RRW Slope Guide (52-bit on-chip RRW)', line: { color: '#C84B28', width: 1.5, dash: 'dot' } },
+        { x: [d4.tau_min_s], y: [d4.min_adev_dph], name: 'BI Floor: ' + d4.min_adev_dph.toFixed(1) + ' dph @ ' + d4.tau_min_s + ' s', mode: 'markers', marker: { size: 11, color: '#B45309', line: { color: '#FFFFFF', width: 1.5 } } },
       ], baseLay('3. Live XCZU1CG 3-Slope Allan Deviation Bathtub (ARW −1/2 → BI 0 → RRW +1/2)', 'Averaging Time τ (s)', 'ADEV (°/hr)', {
-        xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#1e293b' },
-        yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: '#1e293b' },
+        xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#E8E5DD' },
+        yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: '#E8E5DD' },
       }), cfg);
     })
     .catch(() => {});

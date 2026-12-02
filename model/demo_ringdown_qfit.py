@@ -101,14 +101,14 @@ def fit_q_semilog(t: np.ndarray, env: np.ndarray, f0_hz: float, t_min: float, t_
 
 def main() -> None:
     plt.rcParams.update({
-        "figure.facecolor": "#0b0f17",
-        "axes.facecolor": "#111827",
-        "axes.edgecolor": "#334155",
-        "axes.labelcolor": "#e2e8f0",
-        "xtick.color": "#94a3b8",
-        "ytick.color": "#94a3b8",
-        "text.color": "#f1f5f9",
-        "grid.color": "#1e293b",
+        "figure.facecolor": "#FFFFFF",
+        "axes.facecolor": "#FAF9F6",
+        "axes.edgecolor": "#C9C4B8",
+        "axes.labelcolor": "#161B22",
+        "xtick.color": "#5C6778",
+        "ytick.color": "#5C6778",
+        "text.color": "#161B22",
+        "grid.color": "#E8E5DD",
         "grid.linestyle": "--",
         "grid.linewidth": 0.7,
         "font.size": 9.3,
@@ -117,7 +117,7 @@ def main() -> None:
     fig, axes = plt.subplots(2, 2, figsize=(13.6, 9.5), dpi=160)
     fig.suptitle(
         "DRG Bench Physics: 100 V ± 20 V Electrostatic Tuning, Free Ringdown & Semi-Log Q-Fit",
-        fontsize=13.5, fontweight="bold", color="#f8fafc", y=0.975,
+        fontsize=13.5, fontweight="bold", color="#161B22", y=0.975,
     )
 
     f0_nom = 11_000.0
@@ -142,26 +142,26 @@ def main() -> None:
     v_eff_req = math.sqrt((f_mech_y ** 2 - f_x_nom ** 2) / (2.0 * f_mech_y * alpha_t))
     v_match = v_bias - v_eff_req  # negative V_tune increases (V_bias - V_t)^2 -> softens Y down to X!
 
-    ax.plot(v_tune, np.full_like(v_tune, f_x_nom) - 11_000.0, "--", color="#38bdf8", lw=2.0,
+    ax.plot(v_tune, np.full_like(v_tune, f_x_nom) - 11_000.0, "--", color="#1E4D8C", lw=2.0,
             label="Drive Mode f_x (V_tx = 0 V, fixed)")
-    ax.plot(v_tune, f_y_vt - 11_000.0, color="#34d399", lw=2.6,
+    ax.plot(v_tune, f_y_vt - 11_000.0, color="#157F5B", lw=2.6,
             label="Sense Mode f_y (V_bias = 100 V, V_ty ∈ [−20, +20] V)")
-    ax.axvline(v_match, color="#fbbf24", ls=":", lw=1.6)
-    ax.scatter([v_match], [f_x_nom - 11_000.0], color="#fbbf24", edgecolor="#fff", s=75, zorder=6)
+    ax.axvline(v_match, color="#B45309", ls=":", lw=1.6)
+    ax.scatter([v_match], [f_x_nom - 11_000.0], color="#B45309", edgecolor="#161B22", s=75, zorder=6)
 
     ax.annotate(
         f"Mode-Matched (Δf = 0 Hz)!\nV_tune = {v_match:.2f} V\n(V_eff = {v_eff_req:.1f} V)",
         xy=(v_match, f_x_nom - 11_000.0), xytext=(-19.0, -9.5),
-        arrowprops=dict(arrowstyle="->", color="#fbbf24", lw=1.4),
-        fontsize=8.1, fontweight="bold", color="#fde68a",
-        bbox=dict(boxstyle="round,pad=0.32", fc="#241c0d", ec="#fbbf24", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#B45309", lw=1.4),
+        fontsize=8.1, fontweight="bold", color="#92400E",
+        bbox=dict(boxstyle="round,pad=0.32", fc="#FEF3C7", ec="#B45309", lw=0.9),
     )
     ax.annotate(
         "Bipolar ±20 V on 100 V bias:\n(100−Vt)² spans 6.4k–14.4k V²\n→ pulls f_y BOTH up & down!",
         xy=(14.0, float(f_y_vt[-61] - 11_000.0)), xytext=(-4.5, 11.2),
-        arrowprops=dict(arrowstyle="->", color="#34d399", lw=1.2),
-        fontsize=7.7, color="#d1fae5",
-        bbox=dict(boxstyle="round,pad=0.28", fc="#0f241f", ec="#34d399", lw=0.85),
+        arrowprops=dict(arrowstyle="->", color="#157F5B", lw=1.2),
+        fontsize=7.7, color="#0F5132",
+        bbox=dict(boxstyle="round,pad=0.28", fc="#ECFDF5", ec="#157F5B", lw=0.85),
     )
 
     ax.set_title("A. 100 V Bias + ±20 V Bipolar Electrostatic Tuning", fontweight="bold", pad=8)
@@ -170,7 +170,7 @@ def main() -> None:
     ax.set_xlim(-20.5, 20.5)
     ax.set_ylim(-15.5, 22.0)
     ax.grid(True)
-    ax.legend(loc="lower right", fontsize=7.4, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower right", fontsize=7.4, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel B: Untrimmed (Beating!) vs. Trimmed Free Ringdown (Linear Scale)
@@ -183,19 +183,19 @@ def main() -> None:
         f0_nom, q_true, q_true, df_hz=0.0, k_xy_hz=0.0, duration_s=12.0, noise_rms=1.5e-3, seed=7
     )
 
-    ax.plot(rd_untrim["t"], rd_untrim["env_x_meas"], color="#f87171", lw=1.8, alpha=0.92,
+    ax.plot(rd_untrim["t"], rd_untrim["env_x_meas"], color="#C84B28", lw=1.8, alpha=0.92,
             label="Untrimmed (Δf=0.85 Hz, k_xy=0.95 Hz): Energy Beating!")
-    ax.plot(rd_untrim["t"], rd_untrim["env_y_meas"], color="#fbbf24", lw=1.4, ls="--", alpha=0.82,
+    ax.plot(rd_untrim["t"], rd_untrim["env_y_meas"], color="#B45309", lw=1.4, ls="--", alpha=0.82,
             label="Untrimmed Sense Axis Y (sloshing out of phase)")
-    ax.plot(rd_trim["t"], rd_trim["env_x_meas"], color="#34d399", lw=2.3,
+    ax.plot(rd_trim["t"], rd_trim["env_x_meas"], color="#157F5B", lw=2.3,
             label=f"Trimmed Mode-Matched (Δf=0): Pure exp(−t/{tau_true:.2f} s)")
 
     ax.annotate(
         "Coupled eigenmodes beat at\nf_beat = √(Δf² + f_quad²) = 1.27 Hz\n→ corrupts naive Q-fit!",
         xy=(1.55, float(rd_untrim["env_x_meas"][int(1.55 * 500)])), xytext=(4.2, 0.56),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.3),
-        fontsize=8.0, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.3),
+        fontsize=8.0, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("B. Free Ringdown Envelope: Untrimmed Beating vs. Tuned Decay", fontweight="bold", pad=8)
@@ -204,7 +204,7 @@ def main() -> None:
     ax.set_xlim(0, 12.0)
     ax.set_ylim(-0.02, 1.08)
     ax.grid(True)
-    ax.legend(loc="upper right", fontsize=7.4, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="upper right", fontsize=7.4, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel C: Semi-Log Q-Fit & The Rician Noise-Floor Inflation Trap!
@@ -221,24 +221,24 @@ def main() -> None:
     # Bad naive full-window fit: 0 s to 22 s (includes Rician noise floor!)
     fit_bad = fit_q_semilog(t, rd_q["env_x_meas"], f0_nom, t_min=0.0, t_max=22.0)
 
-    ax.axvspan(0.8, 8.2, color="#34d399", alpha=0.12, label="Clean Fit Window (−3 to −25 dB)")
-    ax.axhline(20.0 * math.log10(4.0e-3 * 0.886), color="#94a3b8", ls=":", lw=1.3,
+    ax.axvspan(0.8, 8.2, color="#157F5B", alpha=0.12, label="Clean Fit Window (−3 to −25 dB)")
+    ax.axhline(20.0 * math.log10(4.0e-3 * 0.886), color="#5C6778", ls=":", lw=1.3,
                label="Electronic Noise Floor (~ −49 dB)")
 
-    ax.plot(t, env_db, color="#38bdf8", lw=1.5, alpha=0.9, label="Measured Ringdown 20 log₁₀|a(t)|")
+    ax.plot(t, env_db, color="#1E4D8C", lw=1.5, alpha=0.9, label="Measured Ringdown 20 log₁₀|a(t)|")
     ax.plot(t, 20.0 / math.log(10.0) * (fit_good["intercept"] + fit_good["slope"] * t),
-            color="#34d399", lw=2.3, ls="--",
+            color="#157F5B", lw=2.3, ls="--",
             label=f"Windowed Q-Fit: Q = {fit_good['q']:,.0f} ({(fit_good['q']/q_true-1)*100:+.2f}%, R²={fit_good['r2']:.5f})")
     ax.plot(t, 20.0 / math.log(10.0) * (fit_bad["intercept"] + fit_bad["slope"] * t),
-            color="#f87171", lw=2.1, ls="-.",
+            color="#C84B28", lw=2.1, ls="-.",
             label=f"Full-Window Fit (Trap!): Q = {fit_bad['q']:,.0f} ({(fit_bad['q']/q_true-1)*100:+.1f}%!)")
 
     ax.annotate(
         "Rician noise-floor bend!\nFitting into the floor inflates\nmeasured Q by +18–50%!",
         xy=(16.5, -48.5), xytext=(9.8, -22.0),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.3),
-        fontsize=8.0, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.3),
+        fontsize=8.0, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("C. Semi-Log Q-Fit: Clean Window vs. Noise-Floor Bias Trap", fontweight="bold", pad=8)
@@ -247,7 +247,7 @@ def main() -> None:
     ax.set_xlim(0, 22.0)
     ax.set_ylim(-60, 4)
     ax.grid(True)
-    ax.legend(loc="lower left", fontsize=7.2, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower left", fontsize=7.2, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     # -----------------------------------------------------------------------
     # Panel D: Hidden 100 V Trap — Ohmic Tuning-Resistor Q-Loading vs. R_series
@@ -263,9 +263,9 @@ def main() -> None:
     q_mech_100k = 100_000.0
     q_mech_800k = 800_000.0
 
-    for v_eff, col, lbl_v in [(120.0, "#f87171", "V_eff = 120 V (V_t = −20 V)"),
-                              (100.0, "#fbbf24", "V_eff = 100 V (V_t = 0 V)"),
-                              (80.0,  "#38bdf8", "V_eff = 80 V  (V_t = +20 V)")]:
+    for v_eff, col, lbl_v in [(120.0, "#C84B28", "V_eff = 120 V (V_t = −20 V)"),
+                              (100.0, "#B45309", "V_eff = 100 V (V_t = 0 V)"),
+                              (80.0,  "#1E4D8C", "V_eff = 80 V  (V_t = +20 V)")]:
         eta = v_eff * c0_t / d0_t
         q_elec_inv = (r_ser * (eta ** 2)) / (m_eff * w0)
         q_net_800 = 1.0 / (1.0 / q_mech_800k + q_elec_inv)
@@ -274,7 +274,7 @@ def main() -> None:
     # Also show Q_mech = 100k at V_eff = 120V
     eta120 = 120.0 * c0_t / d0_t
     q_net_100 = 1.0 / (1.0 / q_mech_100k + (r_ser * eta120 ** 2) / (m_eff * w0))
-    ax.loglog(r_ser / 1e3, q_net_100 / 1e3, color="#34d399", lw=2.1, ls="--",
+    ax.loglog(r_ser / 1e3, q_net_100 / 1e3, color="#157F5B", lw=2.1, ls="--",
               label="Q_mech=100k, V_eff = 120 V")
 
     r_mark = 100e3
@@ -282,9 +282,9 @@ def main() -> None:
     ax.annotate(
         "Unbypassed 100 kΩ–1 MΩ\nHV protection resistor at 100 V\nkills Q AND creates asymmetric\nΔ(1/τ) anisodamping bias!",
         xy=(100.0, q_mark), xytext=(0.45, 195.0),
-        arrowprops=dict(arrowstyle="->", color="#f87171", lw=1.4),
-        fontsize=7.9, color="#fecaca",
-        bbox=dict(boxstyle="round,pad=0.3", fc="#281218", ec="#f87171", lw=0.9),
+        arrowprops=dict(arrowstyle="->", color="#C84B28", lw=1.4),
+        fontsize=7.9, color="#991B1B",
+        bbox=dict(boxstyle="round,pad=0.3", fc="#FEF2F2", ec="#C84B28", lw=0.9),
     )
 
     ax.set_title("D. Hidden 100 V Trap: Tuning-Resistor Ohmic Q-Loading", fontweight="bold", pad=8)
@@ -293,7 +293,7 @@ def main() -> None:
     ax.set_xlim(0.1, 2000)
     ax.set_ylim(20, 1100)
     ax.grid(True, which="both")
-    ax.legend(loc="lower left", fontsize=7.2, framealpha=0.92, facecolor="#0b0f17", edgecolor="#334155")
+    ax.legend(loc="lower left", fontsize=7.2, framealpha=0.92, facecolor="#FFFFFF", edgecolor="#C9C4B8")
 
     plt.tight_layout(rect=(0.0, 0.0, 1.0, 0.945))
     out_path = Path(__file__).resolve().parent.parent / "studies" / "ringdown_qfit_and_tuning.png"

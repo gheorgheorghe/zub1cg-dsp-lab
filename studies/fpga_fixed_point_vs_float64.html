@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,17 +7,17 @@
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131a26;
-    --card2: #192233;
-    --border: #26334a;
-    --text: #e6edf7;
-    --muted: #93a4be;
-    --blue: #38bdf8;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --red: #f87171;
-    --purple: #a78bfa;
+    --bg: #FAF9F6;
+    --card: #FFFFFF;
+    --card2: #F2F0EA;
+    --border: #E2DFD7;
+    --text: #161B22;
+    --muted: #5C6778;
+    --blue: #1E4D8C;
+    --green: #157F5B;
+    --amber: #B45309;
+    --red: #C84B28;
+    --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
   body {
@@ -33,8 +33,8 @@
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 18px 16px;
-    background: linear-gradient(135deg, #0f2438 0%, #161d2f 100%);
-    border: 1px solid #24486b;
+    background: linear-gradient(135deg, #EFF6FF 0%, #EFF6FF 100%);
+    border: 1px solid #B8CCE4;
     border-radius: 16px;
     margin-bottom: 16px;
   }
@@ -42,7 +42,7 @@
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.8vw, 31px); line-height: 1.16; }
   header p { margin: 0; color: var(--muted); font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #fff; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -59,7 +59,7 @@
   .stat .val { font-size: 20px; font-weight: 700; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
   .stat .sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
   .plot {
-    background: #090d14; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 12px 0;
+    background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 8px; margin: 12px 0;
   }
   .plot img { width: 100%; height: auto; border-radius: 8px; display: block; }
   .cap { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
@@ -67,7 +67,7 @@
   th, td { padding: 8px 8px; border-bottom: 1px solid var(--border); text-align: left; }
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
   .tbl-wrap { overflow-x: auto; }
-  code { background: rgba(56,189,248,0.12); color: #bae6fd; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.9em; }
+  code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.9em; }
   .ok { color: var(--green); font-weight: 700; }
   .warn { color: var(--amber); font-weight: 700; }
   .bad { color: var(--red); font-weight: 700; }
@@ -255,13 +255,13 @@
   }
 
   const baseLay = (title, xt, yt, extra) => Object.assign({
-    title: { text: title, font: { size: 12.2, color: '#f1f5f9' } },
-    paper_bgcolor: '#090d14', plot_bgcolor: '#0f172a',
-    font: { color: '#cbd5e1', size: 10.5 },
+    title: { text: title, font: { size: 12.2, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10.5 },
     margin: { l: 54, r: 16, t: 36, b: 40 },
-    xaxis: { title: xt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-    yaxis: { title: yt, gridcolor: '#1e293b', zerolinecolor: '#334155' },
-    legend: { bgcolor: 'rgba(9,13,20,0.82)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.2 } },
+    xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
     hovermode: 'x unified',
   }, extra || {});
   const cfg = { responsive: true, displaylogo: false };
@@ -278,9 +278,9 @@
     pyStep.push(p);
   }
   Plotly.newPlot('pltFpV1Step', [
-    { x: tS, y: tS.map(t => t >= 50 ? 100 : 0), name: 'True +100.0 °/s Step', line: { color: '#94a3b8', width: 1.5, dash: 'dash' } },
-    { x: tS, y: pyStep, name: 'Float64 Python (+0.57% SS err)', line: { color: '#fbbf24', width: 2.0, dash: 'dot' } },
-    { x: tS, y: hwStep, name: 'Live FPGA v1 (+0.098% SS err)', line: { color: '#38bdf8', width: 2.3 } },
+    { x: tS, y: tS.map(t => t >= 50 ? 100 : 0), name: 'True +100.0 °/s Step', line: { color: '#5C6778', width: 1.5, dash: 'dash' } },
+    { x: tS, y: pyStep, name: 'Float64 Python (+0.57% SS err)', line: { color: '#B45309', width: 2.0, dash: 'dot' } },
+    { x: tS, y: hwStep, name: 'Live FPGA v1 (+0.098% SS err)', line: { color: '#1E4D8C', width: 2.3 } },
   ], baseLay('A. 100 °/s Step: Live FPGA v1 vs. Float64', 'Time (ms)', 'Rate (°/s)'), cfg);
 
   const tZ = [], v1Drg = [], v1Micro = [], v1Space = [];
@@ -295,9 +295,9 @@
     v1Space.push(phase < 0.5 ? +11.24 : -11.24); // ±0.5 LSB sawtooth/hunt
   }
   Plotly.newPlot('pltFpV1Zero', [
-    { x: tZ, y: v1Drg, name: 'DRG v1 (43.4 °/hr RMS · 1 Hz Q10.14 hunt)', line: { color: '#f87171', width: 1.8, shape: 'hv' } },
-    { x: tZ, y: v1Space, name: 'Space HRG v1 (10.3 °/hr · ±0.5 LSB cycle)', line: { color: '#fbbf24', width: 1.8, shape: 'hv' } },
-    { x: tZ, y: v1Micro, name: 'Micro-HRG v1 (−25 °/hr static LSB lock)', line: { color: '#38bdf8', width: 1.8, shape: 'hv' } },
+    { x: tZ, y: v1Drg, name: 'DRG v1 (43.4 °/hr RMS · 1 Hz Q10.14 hunt)', line: { color: '#C84B28', width: 1.8, shape: 'hv' } },
+    { x: tZ, y: v1Space, name: 'Space HRG v1 (10.3 °/hr · ±0.5 LSB cycle)', line: { color: '#B45309', width: 1.8, shape: 'hv' } },
+    { x: tZ, y: v1Micro, name: 'Micro-HRG v1 (−25 °/hr static LSB lock)', line: { color: '#1E4D8C', width: 1.8, shape: 'hv' } },
   ], baseLay('B. v1 Zero-Rate Residual (Q10.14 15.7–22.5 °/hr/LSB)', 'Time (s)', 'Zero-Rate Error (°/hr)'), cfg);
 
   // 2. Stage 1 v1 30 s Live ADEV
@@ -310,11 +310,11 @@
   const adevV1On = taus.map(t => Math.hypot((0.369 * 60) / Math.sqrt(t), 7.4, 24.0 * Math.sqrt(t / 10800)));
 
   Plotly.newPlot('pltAdevV1', [
-    { x: taus, y: adevV1On, name: 'v1 PRNG ON (min 8.77 °/hr @ 4.3 s + RRW upturn)', line: { color: '#38bdf8', width: 2.5 } },
-    { x: taus, y: adevV1Off, name: 'v1 PRNG OFF (2.75 °/hr floor · sinc notches @ 0.95 s)', line: { color: '#f87171', width: 2.4 } },
+    { x: taus, y: adevV1On, name: 'v1 PRNG ON (min 8.77 °/hr @ 4.3 s + RRW upturn)', line: { color: '#1E4D8C', width: 2.5 } },
+    { x: taus, y: adevV1Off, name: 'v1 PRNG OFF (2.75 °/hr floor · sinc notches @ 0.95 s)', line: { color: '#C84B28', width: 2.4 } },
   ], baseLay('Stage 1 v1 30 s Live Hardware ADEV (XCZU1CG · Q10.14)', 'Averaging Time τ (s)', 'ADEV σ(τ) [°/hr]', {
-    xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [0, 2.8], gridcolor: '#1e293b' },
+    xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [0, 2.8], gridcolor: '#E8E5DD' },
   }), cfg);
 
   // 3. Live 100 dps Step Capture
@@ -335,29 +335,29 @@
     angErrFf.push(t >= 200 ? -60 * (1 - Math.exp(-u / 4.0)) : 0);
   }
   Plotly.newPlot('pltStepA', [
-    { x: tMs, y: dx, name: 'DX', line: { color: '#38bdf8', width: 2.1 } },
-    { x: tMs, y: dy, name: 'DY', line: { color: '#c084fc', width: 1.8 } },
+    { x: tMs, y: dx, name: 'DX', line: { color: '#1E4D8C', width: 2.1 } },
+    { x: tMs, y: dy, name: 'DY', line: { color: '#7A4B94', width: 1.8 } },
   ], baseLay('A. Drive Lock-In (DX, DY)', 'Time (ms)', 'Norm Env'), cfg);
   Plotly.newPlot('pltStepB', [
-    { x: tMs, y: sx, name: 'SX (-0.0041 kick)', line: { color: '#34d399', width: 2.1 } },
-    { x: tMs, y: sy, name: 'SY (Quad Nulled)', line: { color: '#f87171', width: 1.8 } },
+    { x: tMs, y: sx, name: 'SX (-0.0041 kick)', line: { color: '#157F5B', width: 2.1 } },
+    { x: tMs, y: sy, name: 'SY (Quad Nulled)', line: { color: '#C84B28', width: 1.8 } },
   ], baseLay('B. Sense Lock-In (SX, SY)', 'Time (ms)', 'Norm Env'), cfg);
   Plotly.newPlot('pltStepC', [
-    { x: tMs, y: omTrue, name: 'True +100 °/s', line: { color: '#94a3b8', width: 1.5, dash: 'dash' } },
-    { x: tMs, y: omFtr, name: 'FTRAdj (+100.10)', line: { color: '#34d399', width: 2.2 } },
-    { x: tMs, y: omFf, name: 'Ω_FF', line: { color: '#fbbf24', width: 1.8 } },
+    { x: tMs, y: omTrue, name: 'True +100 °/s', line: { color: '#5C6778', width: 1.5, dash: 'dash' } },
+    { x: tMs, y: omFtr, name: 'FTRAdj (+100.10)', line: { color: '#157F5B', width: 2.2 } },
+    { x: tMs, y: omFf, name: 'Ω_FF', line: { color: '#B45309', width: 1.8 } },
   ], baseLay('C. Rate Output (FTR vs. FF)', 'Time (ms)', 'Rate (°/s)'), cfg);
   Plotly.newPlot('pltStepD', [
-    { x: tMs, y: angErrFtr, name: 'FTR Lag (-560 mdeg)', line: { color: '#f87171', width: 2.0 } },
-    { x: tMs, y: angErrFf, name: 'FF Angle (-60 mdeg)', line: { color: '#38bdf8', width: 2.2 } },
+    { x: tMs, y: angErrFtr, name: 'FTR Lag (-560 mdeg)', line: { color: '#C84B28', width: 2.0 } },
+    { x: tMs, y: angErrFf, name: 'FF Angle (-60 mdeg)', line: { color: '#1E4D8C', width: 2.2 } },
   ], baseLay('D. Transient Angle Error', 'Time (ms)', 'Error (mdeg)'), cfg);
 
   // 4. Stage 1 v2 Before vs After (3 Presets)
   Plotly.newPlot('pltFpV2Step', [
-    { x: ['Silicon DRG<br>(Q=100k)', 'Micro-HRG<br>(Q=1M)', 'Space HRG<br>(Q=5M)'], y: [43.39, 25.0, 10.3], name: 'Stage 1 v1 (Q10.14)', type: 'bar', marker: { color: '#f87171' } },
-    { x: ['Silicon DRG<br>(Q=100k)', 'Micro-HRG<br>(Q=1M)', 'Space HRG<br>(Q=5M)'], y: [0.19, 0.03, 10.3], name: 'Stage 1 v2 (Q10.22 · 228× cleaner DRG!)', type: 'bar', marker: { color: '#34d399' } },
+    { x: ['Silicon DRG<br>(Q=100k)', 'Micro-HRG<br>(Q=1M)', 'Space HRG<br>(Q=5M)'], y: [43.39, 25.0, 10.3], name: 'Stage 1 v1 (Q10.14)', type: 'bar', marker: { color: '#C84B28' } },
+    { x: ['Silicon DRG<br>(Q=100k)', 'Micro-HRG<br>(Q=1M)', 'Space HRG<br>(Q=5M)'], y: [0.19, 0.03, 10.3], name: 'Stage 1 v2 (Q10.22 · 228× cleaner DRG!)', type: 'bar', marker: { color: '#157F5B' } },
   ], baseLay('A. Zero-Rate RMS Ripple: v1 vs. v2 (Log Scale)', '', 'Zero-Rate RMS (°/hr)', {
-    yaxis: { title: 'Zero-Rate RMS (°/hr)', type: 'log', gridcolor: '#1e293b' },
+    yaxis: { title: 'Zero-Rate RMS (°/hr)', type: 'log', gridcolor: '#E8E5DD' },
     barmode: 'group',
   }), cfg);
 
@@ -370,9 +370,9 @@
     v2Space.push(14.5 * Math.sin(2 * Math.PI * 400 * t)); // 10.3 deg/hr RMS 400 Hz 2f0 carrier alias!
   }
   Plotly.newPlot('pltFpV2Zero', [
-    { x: tV2, y: v2Space, name: 'Space HRG 4.2 kHz (400 Hz 2f₀ alias · 10.3 °/hr RMS)', line: { color: '#fbbf24', width: 1.8 } },
-    { x: tV2, y: v2Drg, name: 'Silicon DRG v2 (0.19 °/hr RMS · 228× drop!)', line: { color: '#34d399', width: 2.2 } },
-    { x: tV2, y: v2Micro, name: 'Micro-HRG v2 (0.03 °/hr RMS · flat!)', line: { color: '#38bdf8', width: 2.2 } },
+    { x: tV2, y: v2Space, name: 'Space HRG 4.2 kHz (400 Hz 2f₀ alias · 10.3 °/hr RMS)', line: { color: '#B45309', width: 1.8 } },
+    { x: tV2, y: v2Drg, name: 'Silicon DRG v2 (0.19 °/hr RMS · 228× drop!)', line: { color: '#157F5B', width: 2.2 } },
+    { x: tV2, y: v2Micro, name: 'Micro-HRG v2 (0.03 °/hr RMS · flat!)', line: { color: '#1E4D8C', width: 2.2 } },
   ], baseLay('B. v2 Zero-Rate Zoom (25 ms · Q10.22 = 0.06 °/hr/LSB)', 'Time (ms)', 'Zero-Rate Residual (°/hr)'), cfg);
 
   // 5. Stage 1 v2 30 s Live ADEV
@@ -381,14 +381,14 @@
   const adevArwRef = taus.map(t => (0.015 * 60) / Math.sqrt(t));
 
   Plotly.newPlot('pltAdevV2', [
-    { x: taus, y: adevV2Prng, name: 'v2 PRNG Thermal+RRW (min 4.43 °/hr)', line: { color: '#38bdf8', width: 2.5 } },
-    { x: taus, y: adevV1Off, name: 'Stage 1 v1 Floor (2.75 °/hr)', line: { color: '#f87171', width: 1.9, dash: 'dash' } },
-    { x: taus, y: adevArwRef, name: 'DRG Thermal ARW Reference (0.015 °/√hr)', line: { color: '#fbbf24', width: 1.7, dash: 'dot' } },
-    { x: taus, y: adevV2Off, name: 'Stage 1 v2 Floor (0.0274 °/hr · 100× Drop!)', line: { color: '#34d399', width: 2.8 } },
+    { x: taus, y: adevV2Prng, name: 'v2 PRNG Thermal+RRW (min 4.43 °/hr)', line: { color: '#1E4D8C', width: 2.5 } },
+    { x: taus, y: adevV1Off, name: 'Stage 1 v1 Floor (2.75 °/hr)', line: { color: '#C84B28', width: 1.9, dash: 'dash' } },
+    { x: taus, y: adevArwRef, name: 'DRG Thermal ARW Reference (0.015 °/√hr)', line: { color: '#B45309', width: 1.7, dash: 'dot' } },
+    { x: taus, y: adevV2Off, name: 'Stage 1 v2 Floor (0.0274 °/hr · 100× Drop!)', line: { color: '#157F5B', width: 2.8 } },
   ], baseLay('Stage 1 v2 30 s Live Hardware ADEV (100× Lower Fixed-Point Floor!)', 'Averaging Time τ (s)', 'ADEV σ(τ) [°/hr]', {
-    xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#1e293b' },
-    yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [-2, 2.5], gridcolor: '#1e293b' },
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(9,13,20,0.85)', bordercolor: '#334155', borderwidth: 1, font: { size: 9.5 } },
+    xaxis: { title: 'Averaging Time τ (s)', type: 'log', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'ADEV σ(τ) [°/hr]', type: 'log', range: [-2, 2.5], gridcolor: '#E8E5DD' },
+    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.5 } },
   }), cfg);
 
   // 6. Live +30 C Thermal Ramp
@@ -401,19 +401,19 @@
     rFtr.push(50.082 + 0.016 * Math.sin(k * 0.45) + 0.005 * Math.cos(k * 1.4));
   }
   Plotly.newPlot('pltTempA', [
-    { x: tC, y: dfTrue, name: 'Injected TCF (−0.33 Hz/°C)', line: { color: '#94a3b8', width: 2, dash: 'dash' } },
-    { x: tC, y: dfPll, name: '40-bit FPGA PLLAdj', mode: 'lines+markers', marker: { size: 4 }, line: { color: '#a78bfa', width: 2.2 } },
+    { x: tC, y: dfTrue, name: 'Injected TCF (−0.33 Hz/°C)', line: { color: '#5C6778', width: 2, dash: 'dash' } },
+    { x: tC, y: dfPll, name: '40-bit FPGA PLLAdj', mode: 'lines+markers', marker: { size: 4 }, line: { color: '#7A4B94', width: 2.2 } },
   ], baseLay('A. PLL Tracking −9.90 Hz Drift', 'Resonator Temp (°C)', 'Δf (Hz)'), cfg);
   Plotly.newPlot('pltTempB', [
-    { x: tC, y: tErr, name: 'Temp Residual (0.006 °C RMS)', mode: 'lines+markers', marker: { size: 4 }, line: { color: '#34d399', width: 2.2 } },
+    { x: tC, y: tErr, name: 'Temp Residual (0.006 °C RMS)', mode: 'lines+markers', marker: { size: 4 }, line: { color: '#157F5B', width: 2.2 } },
   ], baseLay('B. Self-Thermometry Residual', 'Resonator Temp (°C)', 'Error (°C)', {
-    yaxis: { title: 'Error (°C)', range: [-0.015, 0.015], gridcolor: '#1e293b', zerolinecolor: '#475569' }
+    yaxis: { title: 'Error (°C)', range: [-0.015, 0.015], gridcolor: '#E8E5DD', zerolinecolor: '#94A3B8' }
   }), cfg);
   Plotly.newPlot('pltTempC', [
-    { x: tC, y: tC.map(() => 50.0), name: 'True Rate (+50.000 °/s)', line: { color: '#94a3b8', width: 1.8, dash: 'dash' } },
-    { x: tC, y: rFtr, name: 'Live FTR Rate (50.082 °/s · 0.043 °/s p2p)', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#38bdf8', width: 2.2 } },
+    { x: tC, y: tC.map(() => 50.0), name: 'True Rate (+50.000 °/s)', line: { color: '#5C6778', width: 1.8, dash: 'dash' } },
+    { x: tC, y: rFtr, name: 'Live FTR Rate (50.082 °/s · 0.043 °/s p2p)', mode: 'lines+markers', marker: { size: 4.5 }, line: { color: '#1E4D8C', width: 2.2 } },
   ], baseLay('C. Simultaneous +50 °/s Rate Immunity Across +30 °C Ramp', 'Resonator Temp (°C)', 'Rate (°/s)', {
-    yaxis: { title: 'Rate (°/s)', range: [49.2, 50.8], gridcolor: '#1e293b' }
+    yaxis: { title: 'Rate (°/s)', range: [49.2, 50.8], gridcolor: '#E8E5DD' }
   }), cfg);
 })();
 </script>
