@@ -686,7 +686,7 @@
         </button>
         <button data-preset="tile2x2" class="preset-row preset-btn">
           <span class="preset-row-title"><i class="preset-radio"></i>2&times;2-Tile Ground (Ku)</span>
-          <span class="preset-row-desc">Hypothetical compact 80&times;80 ground Ku-band AESA (4 tiles / 8 subarrays / 6.4k el) for ~50&ndash;100 km tactical links against a &minus;10 dBsm target at 52.5 km.</span>
+          <span class="preset-row-desc">Hypothetical compact 80&times;80 ground Ku-band AESA (4 tiles / 8 subarrays / 6.4k el) for ~50&ndash;100 km tactical links (5&ndash;300 km sweep) tracking a T-38 Talon (&minus;2 dBsm nose) at 72.5 km.</span>
           <span class="preset-row-meta mono">13.6 GHz &middot; 69.0 dBW &middot; kTB -126 / 3 dB NF</span>
         </button>
         <button data-preset="xband" class="preset-row preset-btn">
@@ -712,6 +712,7 @@
           <button data-rcskey="stealth" class="btn rcs-btn">Stealth (-30)</button>
           <button data-rcskey="quaddrone" class="btn rcs-btn">Quad Drone (-17)</button>
           <button data-rcskey="smalluav" class="btn rcs-btn">Small UAV (-10)</button>
+          <button data-rcskey="t38" class="btn rcs-btn">T-38 (-2)</button>
           <button data-rcskey="fighter" class="btn rcs-btn">Fighter (+7)</button>
           <button data-rcskey="b737" class="btn rcs-btn">737 / Airliner (+10)</button>
           <button data-rcskey="ship" class="btn rcs-btn">Ship (+30)</button>
@@ -1111,6 +1112,7 @@
           <button data-rcskey="stealth" class="btn rcs-btn">Stealth (-30)</button>
           <button data-rcskey="quaddrone" class="btn rcs-btn">Quad Drone (-17)</button>
           <button data-rcskey="smalluav" class="btn rcs-btn">Small UAV (-10)</button>
+          <button data-rcskey="t38" class="btn rcs-btn">T-38 (-2)</button>
           <button data-rcskey="fighter" class="btn rcs-btn">Fighter (+7)</button>
           <button data-rcskey="b737" class="btn rcs-btn">737 / Airliner (+10)</button>
           <button data-rcskey="ship" class="btn rcs-btn">Ship (+30)</button>
@@ -1521,6 +1523,7 @@
         stealth:   { label: 'Stealth (-30)',        rcsDbsm: -30.0, rcsShape: 'stealth' },
         quaddrone: { label: 'Quad Drone (-17)',     rcsDbsm: -17.0, rcsShape: 'drone' },
         smalluav:  { label: 'Small UAV (-10)',      rcsDbsm: -10.0, rcsShape: 'drone' },
+        t38:       { label: 'T-38 (-2)',            rcsDbsm: -2.0,  rcsShape: 't38' },
         fighter:   { label: 'Fighter (+7)',         rcsDbsm: 7.0,   rcsShape: 'fighter' },
         b737:      { label: '737 / Airliner (+10)', rcsDbsm: 10.0,  rcsShape: 'airliner' },
         ship:      { label: 'Ship (+30)',           rcsDbsm: 30.0,  rcsShape: 'ship' }
@@ -1562,14 +1565,14 @@
         },
         tile2x2: {
           name: '2×2-Tile Ground (Ku)',
-          txArrKey: 'tile2x2', rxArrKey: 'tile2x2', defaultRcsKey: 'smalluav',
+          txArrKey: 'tile2x2', rxArrKey: 'tile2x2', defaultRcsKey: 't38',
           ptW: 705, gt: 40.52, ltx: 0.0,
-          freqGHz: 13.6, rangeKm: 52.5,
+          freqGHz: 13.6, rangeKm: 72.5,
           scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
           rainMmH: 0, elevDeg: 3,
           ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
           prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
-          rcsDbsm: -10.0, rcsShape: 'drone', aspectDeg: 0,
+          rcsDbsm: -2.0, rcsShape: 't38', aspectDeg: 0,
           gr: 40.52, coupleGr: true,
           bwMHz: 62.74, tempK: 290,
           lfe: 1.0, flna: 1.93, glna: 25, fback: 10.0,
@@ -1674,6 +1677,7 @@
 
       function aspectModDb(shape, aspectDeg) {
         const rad = aspectDeg * Math.PI / 180;
+        if (shape === 't38') return t38TrueP50(aspectDeg) - (-2.0);
         if (shape === 'drone') return 2.5 * Math.sin(rad) + 1.2 * Math.cos(4 * rad) - 1.2;
         if (shape === 'stealth') {
           return 18 * Math.exp(-Math.pow((aspectDeg - 90) / 5.5, 2))
@@ -2591,8 +2595,9 @@
 
       function syncInputsFromState() {
         const useSpaceSweep = activePreset === 'tile6x8' || state.txArrKey === 'tile6x8';
-        const rMinLog = useSpaceSweep ? Math.log10(350) : -1.3;
-        const rMaxLog = Math.log10(1200);
+        const useGroundTileSweep = activePreset === 'tile2x2' || activePreset === 'tile3x2' || state.txArrKey === 'tile2x2' || state.txArrKey === 'tile3x2';
+        const rMinLog = useSpaceSweep ? Math.log10(350) : (useGroundTileSweep ? Math.log10(5) : -1.3);
+        const rMaxLog = useSpaceSweep ? Math.log10(1200) : (useGroundTileSweep ? Math.log10(300) : Math.log10(1200));
         ['top-range', 'in-range3'].forEach(id => {
           const el = document.getElementById(id);
           el.min = rMinLog.toFixed(4);
@@ -3082,14 +3087,14 @@
             bx = 0; by = 0.996; bz = 0.087;
             vx = 196; vy = 24 * s; vz = 1.8;
           } else if (key === 'tile2x2') {
-            title = '2×2-Tile Ground Ku AESA Tracking Crossing Low-RCS Target';
+            title = '2×2-Tile Ground Ku AESA Tracking Crossing T-38 Talon (-2 dBsm Nose)';
             radarLabel = 'Ground 2×2-Tile AESA';
-            targetLabel = 'Crossing UAV (-10 dBsm)';
-            t = u * 600;
+            targetLabel = 'T-38 Talon (-2 dBsm nose)';
+            t = u * 900;
             rx = 0; ry = 0; rz = 0.1;
-            tx = s * 78; ty = 46 + 10 * s * s; tz = 1.2 + 1.5 * u;
+            tx = s * 135; ty = 62 + 16 * s * s; tz = 3.2 + 1.8 * u;
             bx = 0; by = 0.996; bz = 0.087;
-            vx = 156; vy = 20 * s; vz = 1.5;
+            vx = 270; vy = 32 * s; vz = 1.8;
           } else if (key === 'xband') {
             title = 'X-Band Airborne AESA Fighter Intercept & Egress';
             radarLabel = 'Ownship Fighter Radar';
