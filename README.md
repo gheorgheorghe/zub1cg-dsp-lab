@@ -2,7 +2,7 @@
 
 A modular, post-MATLAB FPGA SoC engineering platform for the **Avnet ZUBoard 1CG** (AMD Zynq UltraScale+ `XCZU1CG`) built on **Linux + Vivado/Vitis 2024.2 + SystemVerilog + `cocotb`/Verilator + Python**.
 
-See [docs/PLAN.md](docs/PLAN.md) for the complete Stage 0 → Stage 3 roadmap (Reusable Shell → MEMS Vibratory Gyroscope HIL → Radar/RF DSP + Tracking → Real IMU Sensor Fusion & Gimbal Control).
+See [docs/PLAN.md](docs/PLAN.md) for the complete Stage 0 → Stage 3 roadmap (Reusable Shell → MEMS Vibratory Gyroscope HIL → Radar/RF DSP + Tracking → Real IMU Sensor Fusion & Gimbal Control), [docs/FPGA_GETTING_STARTED.md](docs/FPGA_GETTING_STARTED.md) for the primary-source-verified ZUBoard 1CG architecture & build handbook, [docs/COCOTB_REPORT.md](docs/COCOTB_REPORT.md) for our `cocotb` + Verilator verification architecture & benchmarks, and [docs/STAGE1_HANDOFF.md](docs/STAGE1_HANDOFF.md) for Stage 1 silicon sign-off.
 
 ---
 
