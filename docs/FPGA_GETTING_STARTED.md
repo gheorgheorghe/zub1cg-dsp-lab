@@ -72,17 +72,202 @@ flowchart LR
 
 ### Stage 5 — XSDB JTAG Boot & Live GbE UDP Verification (`~8 s` boot, `0.34 ms` RTT)
 - **Offline host sanity check first (`0.06 s`, no board needed):** `make mock-host`
-- **Live silicon boot & probe:**
-  ```bash
-  make boot PROJECT=stage1_mems        # Runs sw/boot_jtag.tcl (PL .bit BEFORE isolation removal, then R5F + A53)
-  # Wait ~2 s for KSZ9131 1000BASE-T autonegotiation, then verify link:
-  ping -c 2 192.168.1.10
-  .venv/bin/python host/zuboard_client.py --host 192.168.1.10 --freq-hz 16000 --samples 2048
-  ```
+- **Live silicon boot & probe:** Follow the complete copy-paste JTAG boot runbook in **Section 3** below (`make boot` → wait `~2 s` for KSZ9131 1000BASE-T autonegotiation → `ping 192.168.1.10` → live Python host scripts).
 
 ---
 
-### Minimal 5-File Recipe: Dropping a Brand-New DSP or Control System Into Our Shell
+## 3. Complete JTAG Boot Runbook (Hookup, Commands, Manual XSDB & Forensics)
+
+JTAG boot loads `psu_init`, the PL `.bit` bitstream, and both bare-metal ARM ELFs (`r5f_realtime.elf` + `a53_net_bridge.elf`) directly into volatile RAM/PL in **~8 seconds**—ideal for rapid edit/build/test cycles (power-cycling clears the board cleanly).
+
+### 3.1 Physical Board Hookup & `SW2` Boot-Mode Switches
+
+Connect **3 cables** and verify the **4-position `SW2` DIP switch** (top-right of the heatsink) before powering on:
+
+1. **Power (`J15` or `J14`):** 15 V USB-C PD supply into `J15` (or 12 V DC barrel jack `J14`); confirm power LEDs illuminate.
+2. **JTAG + UART1 (`J16`):** Micro-USB cable from Linux host PC to `J16` (onboard FTDI `FT2232H`: Channel A = JTAG, Channel B = PS UART1 `/dev/ttyUSB1`).
+3. **Gigabit Ethernet (`RJ45`):** Cat5e/Cat6 cable from host PC Ethernet port (or GbE switch) to ZUBoard `RJ45`.
+
+| `SW2[1:4]` Boot Mode | SW2-1 | SW2-2 | SW2-3 | SW2-4 | When to Use |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **JTAG (Lab Default)** | `ON` | `ON` | `ON` | `ON` | Interactive `make boot` / `xsdb` flashing (volatile RAM + PL) |
+| **SD1 (2.0) MicroSD** | `OFF` | `ON` | `OFF` | `ON` | Standalone persistent `BOOT.BIN` from FAT32 MicroSD (`J12`) |
+| **QSPI32 Flash** | `ON` | `OFF` | `ON` | `ON` | Standalone persistent boot from onboard QSPI NOR flash |
+| **QSPI24 Flash** | `OFF` | `ON` | `ON` | `ON` | 24-bit QSPI addressing mode (rarely needed) |
+
+### 3.2 One-Time Linux Host Setup (JTAG Cable Drivers & USB Permissions)
+
+Run once on a fresh Linux host so `xsdb` and `screen` can access the FTDI `FT2232H` without `sudo`:
+
+```bash
+# 1. Install AMD/Xilinx JTAG cable udev rules
+cd /tools/Xilinx/Vivado/2024.2/data/xicom/cable_drivers/lin64/install_script/install_drivers
+sudo ./install_drivers
+
+# 2. Grant non-root serial & USB access (log out and back in once after this)
+sudo usermod -aG dialout,plugdev "$USER"
+
+# 3. Verify the ZUBoard FT2232H enumerates cleanly over USB
+lsusb | grep -i ftdi
+ls -l /dev/ttyUSB*        # Expect /dev/ttyUSB0 (JTAG) and /dev/ttyUSB1 (UART1)
+```
+
+### 3.3 Configure Host Static Ethernet & Open UART1 Console
+
+The Cortex-A53 firmware assigns the ZUBoard static IP **`192.168.1.10/24`** (UDP port **`5000`**). Put your host PC's wired Ethernet interface on `192.168.1.100/24`:
+
+```bash
+# 1. Identify your wired Ethernet interface (e.g., enp4s0, eth0, enx0050b6272d04)
+ip -br link
+
+# 2. Assign static IP 192.168.1.100/24 (replace <IFACE> with your interface name)
+IFACE=enp4s0
+sudo ip addr flush dev "$IFACE"
+sudo ip addr add 192.168.1.100/24 dev "$IFACE"
+sudo ip link set "$IFACE" up
+
+# 3. (Recommended) Open UART1 console in a second terminal at 115200 8N1
+screen /dev/ttyUSB1 115200
+# Alternative: picocom -b 115200 /dev/ttyUSB1
+# Exit screen: Ctrl-A, then K, then Y
+```
+
+### 3.4 One-Command JTAG Boot (`make boot`)
+
+Ensure `hw/build/zub1cg_<project>/.../zub1cg_bd_wrapper.bit` and `sw/build/ws_<project>/*/build/*.elf` exist (from `make bit && make sw`), then run:
+
+```bash
+# 1. Load Vivado / Vitis / XSDB into PATH (once per shell)
+source /tools/Xilinx/Vitis/2024.2/settings64.sh
+
+# 2. Boot Stage 1 v4 (200 MHz 3-Axis Triad MEMS HIL + R5F SelfCal/TCN + A53 UDP bridge)
+make boot
+
+# Equivalent explicit xsdb invocation:
+PROJECT=stage1_mems xsdb sw/boot_jtag.tcl
+
+# To boot Stage 0 (100 MHz NCO + AXI-DMA loopback shell) instead:
+make boot PROJECT=stage0
+```
+
+**Expected UART1 output (`/dev/ttyUSB1 @ 115200`) within ~2–3 seconds of `make boot`:**
+
+```text
+=== ZUBoard 1CG A53 UDP-DMA Bridge (Stage 1) ===
+DSP Slot Version: 0x5A550104
+KSZ9131 PHY @ addr 7: RGMII-ID DLL enabled, starting autonegotiation...
+KSZ9131 link speed: 1000 Mbps
+UDP server listening on 192.168.1.10:5000
+```
+
+### 3.5 Under the Hood: Exact Manual Interactive `xsdb` Sequence
+
+If you ever need to step through JTAG bring-up interactively (e.g., bringing up a brand-new custom bitstream or debugging a hang), here is the exact sequence automated by [sw/boot_jtag.tcl](../sw/boot_jtag.tcl):
+
+```tcl
+# Start interactive XSDB after sourcing settings64.sh:
+#   xsdb
+connect
+after 500
+
+# 1. System reset & PS init (brings up LPDDR4, PLLs, MIO, GEM2/GbE, UART1)
+targets -set -nocase -filter {name =~ "*PSU*"}
+rst -system
+after 1000
+source sw/build/ws_stage1_mems/zub1cg_stage1_mems_plat/hw/sdt/psu_init.tcl
+psu_init
+after 500
+psu_post_config
+after 200
+
+# 2. CRITICAL: Program PL bitstream BEFORE removing PS-PL isolation!
+fpga -file hw/build/zub1cg_stage1_mems/zub1cg_stage1_mems.runs/impl_1/zub1cg_bd_wrapper.bit
+after 500
+
+# 3. Unlock PS <-> PL AXI bridges & release PL clocks/resets
+targets -set -nocase -filter {name =~ "*PSU*"}
+psu_ps_pl_isolation_removal
+after 200
+psu_ps_pl_reset_config
+after 200
+
+# 4. Load & launch Cortex-R5F #0 (DDR: 0x3000_0000, 1 kHz deterministic supervisor)
+targets -set -nocase -filter {name =~ "*R5*#0"}
+rst -processor
+after 200
+dow sw/build/ws_stage1_mems/r5f_realtime/build/r5f_realtime.elf
+con
+
+# 5. Load & launch Cortex-A53 #0 (DDR: 0x0000_0000, lwIP GbE UDP <-> AXI-DMA bridge)
+targets -set -nocase -filter {name =~ "*A53*#0"}
+rst -processor
+after 200
+dow sw/build/ws_stage1_mems/a53_net_bridge/build/a53_net_bridge.elf
+con
+
+disconnect
+```
+
+> [!IMPORTANT]
+> **Why Step 2 MUST precede Step 3:** Removing PS-PL isolation (`psu_ps_pl_isolation_removal`) before `fpga -file` leaves unconfigured PL AXI inputs floating and can lock up `M_AXI_HPM0_LPD` (`0x8001_0000`) on the first CPU read. Always flash the `.bit` first.
+
+### 3.6 Post-Boot Verification & Live Silicon Smoke Tests
+
+Wait `~2 s` after `make boot` for KSZ9131 1000BASE-T autonegotiation, then verify the network link, PL `VERSION` register, and live telemetry:
+
+```bash
+# 1. Verify Gigabit Ethernet reachability (~0.34 ms RTT)
+ping -c 3 192.168.1.10
+
+# 2. Read PL VERSION register over UDP -> AXI-Lite (Stage 1 = 0x5a550104, Stage 0 = 0x5a550001)
+PYTHONPATH=. .venv/bin/python -c \
+  "from host.zuboard_client import ZUBoardClient; c = ZUBoardClient('192.168.1.10'); print('VERSION =', hex(c.reg_read(0xEC)))"
+
+# 3. Check overall board/build/link health
+make status
+
+# 4. Run live silicon experiments
+# Stage 0 NCO capture:
+.venv/bin/python host/zuboard_client.py --host 192.168.1.10 --freq-hz 16000 --samples 2048
+# Stage 1 closed-loop DRG step response:
+PYTHONPATH=. .venv/bin/python host/gyro_dashboard.py --host 192.168.1.10 --preset drg_11khz_q100k --mode step
+# Stage 1 v4 SelfCal / Slew-Freeze / Mode-Reversal / ADEV live demo suite:
+PYTHONPATH=. .venv/bin/python host/run_v4_selfcal_fpga_demo.py --host 192.168.1.10
+```
+
+### 3.7 JTAG Forensics & Troubleshooting Commands
+
+If `make boot` succeeds but `ping` fails, or if an AXI read hangs, run our built-in XSDB diagnostic scripts before guessing:
+
+```bash
+# List visible JTAG targets & verify hw_server sees the XCZU1CG chain
+xsdb -eval "connect; after 300; puts [targets]; disconnect"
+
+# Dump A53 & R5F PC/registers/backtrace, PL VERSION/STATUS (0x8001_00EC/E4),
+# GEM2 TX/RX frame counters, FCS errors, and RX/TX BD rings (non-destructive; resumes CPUs):
+xsdb sw/diag_jtag.tcl
+
+# Inspect Microchip KSZ9131RNX PHY @ MDIO addr 7 (BMCR/BMSR + MMD2 0x4C/0x4D RGMII DLL):
+xsdb sw/mdio_ksz9131.tcl
+
+# Debug-toggle KSZ9131 TXC 2 ns DLL live over MDIO (diagnostic for Bug #02):
+FIX_TXC=1 xsdb sw/mdio_ksz9131.tcl
+```
+
+| Symptom | Most Likely Cause | Immediate Recovery |
+| :--- | :--- | :--- |
+| `xsdb` lists no targets / cable not found | `SW2` not `ON-ON-ON-ON`, board unpowered, or missing udev rules | Check `lsusb \| grep -i ftdi`, flip `SW2` to all `ON`, re-run `install_drivers` |
+| `Xil_In32(0x800100EC)` hangs CPU | Bitstream not programmed or isolation removed before `fpga -file` | Re-run `make boot` via unmodified [sw/boot_jtag.tcl](../sw/boot_jtag.tcl) |
+| Link LED is up, `ping 192.168.1.10` times out | Host IP not on `192.168.1.x/24`, or KSZ9131 TXC DLL bypassed (Bug #02) | Verify `ip addr`, inspect `xsdb sw/mdio_ksz9131.tcl`, rebuild FW via `make sw` |
+| A53 freezes right after R5F launches | Overlapping LPDDR4 linker scripts (Bug #01) | Rebuild via `make sw` and confirm disjoint `LOAD` segments with `readelf -lW` |
+| `socket.timeout` on DMA capture | Prior burst left S2MM halted or mismatched burst length | Re-run host command or write soft-reset `reg_write(0x00, 0x20)` |
+
+> [!TIP]
+> **Standalone Power-On Boot (No JTAG Cable):** Once a design is finalized, package `fsbl.elf`, `pmufw.elf`, `zub1cg_bd_wrapper.bit`, `r5f_realtime.elf`, and `a53_net_bridge.elf` into `BOOT.BIN` with `bootgen -arch zynqmp -image boot.bif -o BOOT.BIN -w`, copy `BOOT.BIN` to a FAT32 MicroSD card (`J12`), and set `SW2` to **SD1 (`OFF-ON-OFF-ON`)**.
+
+---
+
+## 4. Minimal 5-File Recipe: Dropping a Brand-New DSP or Control System Into Our Shell
 
 Our Stage 0 shell (`axi_dma_0` + `smc_ctrl` + `smc_dma` + `zynq_ps` + `lwIP` UDP + JTAG boot) consumes a fixed overhead of only **`~4,189` LUTs (`11.2%`), `~6,756` FFs (`9.0%`), `3.0` BRAM36K (`2.8%`), and `0` DSP48E2** (verified verbatim from `hw/build/zub1cg_stage0_hier_utilization.rpt`), leaving **`33,250` LUTs, `68,120` FFs, `105` BRAM36K, and all `216` DSP48E2** for your custom core.
 
@@ -102,7 +287,7 @@ To build and test a completely new DSP/control system (e.g., Stage 2 Radar slot,
 
 ---
 
-## 3. System Partitioning & Architecture Decisions (With Reasoning)
+## 5. System Partitioning & Architecture Decisions (With Reasoning)
 
 ### Where Does Each Workload Belong on `XCZU1CG`?
 
@@ -130,7 +315,7 @@ To build and test a completely new DSP/control system (e.g., Stage 2 Radar slot,
 
 ---
 
-## 4. Non-Negotiable ZUBoard 1CG Traps & Guardrails
+## 6. Non-Negotiable ZUBoard 1CG Traps & Guardrails
 
 Every rule below was paid for by a real hardware or toolchain failure in this repo. Treat these as hard invariants:
 
@@ -147,7 +332,7 @@ Every rule below was paid for by a real hardware or toolchain failure in this re
 
 ---
 
-## 5. Live External Verification Scorecard
+## 7. Live External Verification Scorecard
 
 Every offline onboarding command and cross-file hardware invariant quoted in this handbook was independently executed and cross-checked against raw source files and post-route Vivado `.rpt` reports:
 
