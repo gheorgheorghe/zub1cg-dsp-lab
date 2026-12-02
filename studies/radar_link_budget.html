@@ -2679,7 +2679,8 @@
           rIso.push(isoLevel);
           const u = deg / halfSpread;
           const main = Math.exp(-0.693 * u * u);
-          const side = 0.08 * Math.pow(Math.sin(u * 3.14) / (u * 3.14 || 1), 2);
+          const sU = Math.abs(u) < 1e-9 ? 1.0 : Math.sin(Math.PI * u) / (Math.PI * u);
+          const side = 0.08 * sU * sU;
           const relDb = 10 * Math.log10(Math.max(1e-4, main + side * (1 - main)));
           rBeam.push(Math.max(rFloor, b.eirpDbw + relDb));
         }
@@ -3876,7 +3877,8 @@
           const row = new Array(rBinsD.length);
           for (let ri = 0; ri < rBinsD.length; ri++) {
             const u = rBinsD[ri] / 4.2;
-            const rEnv = Math.pow(Math.sin(Math.PI * u) / (Math.PI * u || 1), 2);
+            const rSinc = Math.abs(u) < 1e-9 ? 1.0 : Math.sin(Math.PI * u) / (Math.PI * u);
+            const rEnv = rSinc * rSinc;
             const nPow = 0.0003 * (rngD.nextGauss() ** 2 + rngD.nextGauss() ** 2);
             row[ri] = 10 * Math.log10(Math.max(1e-7, doppPowZoom[di] * rEnv + nPow));
           }
