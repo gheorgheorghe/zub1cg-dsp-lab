@@ -593,6 +593,8 @@ def overlapping_adev(rate_dps: np.ndarray, fs_hz: float) -> tuple[np.ndarray, np
 #            Directly modeled after ST_Update_062625.pptx (Slides 1-10 & 65-73)!
 # ============================================================================
 IMG_N = 96
+SENSOR_PAD = 48  # Full 192x192 CMOS detector around the 96x96 ROI -> zero border clamping under +/-3.5 dps vib!
+SENSOR_N = IMG_N + 2 * SENSOR_PAD
 N_FRAMES = 64
 PLATE_SCALE_ARCSEC = 52.0  # 130 dph * 2.0 s = 260 arcsec = 5.00 pixels (Slide 10 match!)
 FOCAL_PX = ARCSEC_PER_RAD / PLATE_SCALE_ARCSEC
@@ -624,19 +626,19 @@ def simulate_64frame_star_stack(R_imu_true: np.ndarray, R_ic_true: np.ndarray, s
     rng = np.random.default_rng(seed)
     n_imu = len(R_imu_true)
     frame_idx = np.linspace(0, n_imu - 1, N_FRAMES).astype(int)
-    yy, xx = np.mgrid[0:IMG_N, 0:IMG_N].astype(np.float64)
-    stack = np.zeros((N_FRAMES, IMG_N, IMG_N), dtype=np.float64)
+    yy, xx = np.mgrid[0:SENSOR_N, 0:SENSOR_N].astype(np.float64) - SENSOR_PAD
+    stack = np.zeros((N_FRAMES, SENSOR_N, SENSOR_N), dtype=np.float64)
 
     for fi, k in enumerate(frame_idx):
         R_cam_rel = R_ic_true @ (R_imu_true[k].T @ R_imu_true[frame_idx[0]]) @ R_ic_true.T
-        img = np.full((IMG_N, IMG_N), 120.0, dtype=np.float64)
+        img = np.full((SENSOR_N, SENSOR_N), 120.0, dtype=np.float64)
         for x0, y0, flux in STARS:
             px, py = project_star_shift_px(R_cam_rel, x0, y0)
             g = np.exp(-0.5 * (((xx - px) ** 2 + (yy - py) ** 2) / (PSF_SIGMA_PX ** 2)))
             img += (flux / (2.0 * math.pi * PSF_SIGMA_PX ** 2)) * g
-        noisy = rng.poisson(np.maximum(img, 1.0)).astype(np.float64) + rng.normal(0.0, 14.0, (IMG_N, IMG_N))
+        noisy = rng.poisson(np.maximum(img, 1.0)).astype(np.float64) + rng.normal(0.0, 14.0, (SENSOR_N, SENSOR_N))
         for dx, dy in DEAD_PIXELS:
-            noisy[dy, dx] = 5.0
+            noisy[dy + SENSOR_PAD, dx + SENSOR_PAD] = 5.0
         stack[fi] = noisy
     return stack
 
@@ -656,8 +658,8 @@ def mci_shift_and_add(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_est: np.nd
         rx = R_cam_fwd[0, 0] * vx + R_cam_fwd[0, 1] * vy + R_cam_fwd[0, 2] * vz
         ry = R_cam_fwd[1, 0] * vx + R_cam_fwd[1, 1] * vy + R_cam_fwd[1, 2] * vz
         rz = R_cam_fwd[2, 0] * vx + R_cam_fwd[2, 1] * vy + R_cam_fwd[2, 2] * vz
-        src_x = cx + FOCAL_PX * (rx / rz)
-        src_y = cy + FOCAL_PX * (ry / rz)
+        src_x = cx + FOCAL_PX * (rx / rz) + SENSOR_PAD
+        src_y = cy + FOCAL_PX * (ry / rz) + SENSOR_PAD
         warped = map_coordinates(stack[fi], [src_y, src_x], order=1, mode="nearest")
         acc += warped
     return acc / float(N_FRAMES)
@@ -719,7 +721,7 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
 
     for sigma_blur, n_ev in [(5.0, 20), (1.8, 20), (0.0, 25)]:
         sub_stack = np.array([gaussian_filter(stack[fi], sigma=sigma_blur) if sigma_blur > 0 else stack[fi] for fi in sub_idx])
-        ref0 = sub_stack[0]
+        ref0 = sub_stack[0, SENSOR_PAD:SENSOR_PAD + IMG_N, SENSOR_PAD:SENSOR_PAD + IMG_N]
         R_stage0 = R_cur.copy()
 
         def eval_res(phi):
@@ -731,7 +733,12 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
                 rx = R_cam[0, 0] * vx + R_cam[0, 1] * vy + R_cam[0, 2] * vz
                 ry = R_cam[1, 0] * vx + R_cam[1, 1] * vy + R_cam[1, 2] * vz
                 rz = R_cam[2, 0] * vx + R_cam[2, 1] * vy + R_cam[2, 2] * vz
-                warped = map_coordinates(sub_stack[si], [cy + FOCAL_PX * (ry / rz), cx + FOCAL_PX * (rx / rz)], order=1, mode="nearest")
+                warped = map_coordinates(
+                    sub_stack[si],
+                    [cy + FOCAL_PX * (ry / rz) + SENSOR_PAD, cx + FOCAL_PX * (rx / rz) + SENSOR_PAD],
+                    order=1,
+                    mode="nearest",
+                )
                 errs.append((warped[mask] - ref0[mask]) * 0.01)
             eul = Rotation.from_matrix(R_ic).as_euler("xyz", degrees=True)
             ang_err_deg = float(Rotation.from_matrix(R_ic.T @ R_ic_true).magnitude() * RAD2DEG)
@@ -1099,8 +1106,9 @@ def main() -> None:
     for mode in ["vib", "quiet"]:
         tr_st = np.load(ds_dir / f"st_{mode}_truth.npz")
         stack = simulate_64frame_star_stack(tr_st["R_wb"], R_ic_true, seed=101 if mode == "vib" else 202)
-        single = stack[0]
-        raw_avg = np.mean(stack, axis=0)
+        roi = slice(SENSOR_PAD, SENSOR_PAD + IMG_N)
+        single = stack[0, roi, roi]
+        raw_avg = np.mean(stack[:, roi, roi], axis=0)
 
         if mode == "vib":
             d_sc = load_euroc_csv(ds_dir / "st_vib_stage1_v4_selfcal.csv")
