@@ -3534,29 +3534,39 @@
         const mfDb  = toDbSlice(mfR, mfI, rStart);
         const mfwDb = toDbSlice(mfwR, mfwI, rStart);
 
+        const transposeMat = (mat) => {
+          const nR = mat.length, nC = mat[0].length;
+          const out = Array.from({ length: nC }, () => new Array(nR));
+          for (let r = 0; r < nR; r++) {
+            for (let col = 0; col < nC; col++) out[col][r] = mat[r][col];
+          }
+          return out;
+        };
+
         const plotHeat = (divId, zMat, xArr, yArr, title, xLbl, yLbl, extraTraces = []) => {
           const { zmin, zmax } = heatmapDynamicRange(zMat, dspNoiseOn);
           const tr = {
             type: 'heatmap', z: zMat, x: xArr, y: yArr,
             colorscale: PARULA, zmin, zmax,
             colorbar: { title: { text: 'dB', side: 'right', font: { size: 10, color: c.muted } }, thickness: 10, tickfont: { size: 9.5, color: c.muted } },
-            hovertemplate: `${xLbl}: %{x:.3f}<br>${yLbl}: %{y:.2f}<br>Power: %{z:.1f} dB<extra></extra>`
+            hovertemplate: `${xLbl}: %{x:.2f}<br>${yLbl}: %{y:.3f}<br>Power: %{z:.1f} dB<extra></extra>`
           };
-          const lay = baseLayout(title, xLbl, yLbl, { margin: { l: 50, r: 54, t: 32, b: 36 } });
+          const lay = baseLayout(title, xLbl, yLbl, { margin: { l: 56, r: 54, t: 32, b: 36 } });
           Plotly.react(divId, [tr, ...extraTraces], lay, PLT_CFG);
         };
 
-        plotHeat('plt-13-ph',  phDb,  rAxisKm, pulseAxis, '1. Raw Phase History (PH · Uncompressed)', 'Range (km)', 'Pulse #');
-        plotHeat('plt-13-mf',  mfDb,  rAxisKm, pulseAxis, '2. Matched-Filtered PH (Pulse Compressed)', 'Range (km)', 'Pulse #');
-        plotHeat('plt-13-mfw', mfwDb, rAxisKm, pulseAxis, `3. MF Windowed PH (${winMeta.name} Taper)`, 'Range (km)', 'Pulse #');
+        // Keep Range consistently on Y-axis (increasing bottom -> top) across PH & RDM stages
+        plotHeat('plt-13-ph',  transposeMat(phDb),  pulseAxis, rAxisKm, '1. Raw Phase History (PH · Uncompressed)', 'Pulse #', 'Range (km)');
+        plotHeat('plt-13-mf',  transposeMat(mfDb),  pulseAxis, rAxisKm, '2. Matched-Filtered PH (Pulse Compressed)', 'Pulse #', 'Range (km)');
+        plotHeat('plt-13-mfw', transposeMat(mfwDb), pulseAxis, rAxisKm, `3. MF Windowed PH (${winMeta.name} Taper)`, 'Pulse #', 'Range (km)');
 
         const detOverlay = {
           type: 'scatter', mode: 'markers', name: 'CA-CFAR Detections',
-          x: detR, y: detD,
+          x: detD, y: detR,
           marker: { size: 12, color: 'rgba(0,0,0,0)', symbol: 'circle', line: { color: '#FFFFFF', width: 2.2 } },
-          hovertemplate: '<b>CA-CFAR HIT</b><br>Range: %{x:.3f} km<br>Doppler: %{y:+.2f} kHz<extra></extra>'
+          hovertemplate: '<b>CA-CFAR HIT</b><br>Doppler: %{x:+.2f} kHz<br>Range: %{y:.3f} km<extra></extra>'
         };
-        plotHeat('plt-13-rdm', rdmDb, rAxisKm, doppAxisKHz, `4. Final RDM + 2D CA-CFAR (${detR.length} hits)`, 'Range (km)', 'Doppler (kHz)', [detOverlay]);
+        plotHeat('plt-13-rdm', transposeMat(rdmDb), doppAxisKHz, rAxisKm, `4. Final RDM + 2D CA-CFAR (${detR.length} hits)`, 'Doppler (kHz)', 'Range (km)', [detOverlay]);
 
         // 1D Range Cut at Target Doppler bin (peakD)
         const rCutSig = rdmDb[peakD];
@@ -3738,7 +3748,8 @@
         const nPR = 32, prfR = state.prfKHz * 1e3;
         const winR = makeWindow('hann', nPR);
         const doppR = Array.from({ length: nPR }, (_, d) => ((d - nPR / 2) / nPR) * (prfR / 1e3));
-        const rdmR = Array.from({ length: nPR }, () => new Array(rSliceX.length));
+        // Build RDM as [range_idx][doppler_idx] so Y = Range Offset (bottom->top) and X = Doppler (kHz)
+        const rdmR = Array.from({ length: rSliceX.length }, () => new Array(nPR));
         const rngR = makeRng(777);
         // Compute Doppler response of a single tone at +0.18 PRF + light noise (-28 dB)
         const sR0 = new Float64Array(nPR), sI0 = new Float64Array(nPR);
@@ -3755,21 +3766,21 @@
           doppEnv[sh] = sR0[d] * sR0[d] + sI0[d] * sI0[d];
           if (doppEnv[sh] > dMax) dMax = doppEnv[sh];
         }
-        for (let d = 0; d < nPR; d++) {
-          const de = doppEnv[d] / Math.max(1e-12, dMax);
-          for (let ri = 0; ri < rSliceX.length; ri++) {
-            const rLin = Math.pow(10, rSliceY[ri] / 10);
+        for (let ri = 0; ri < rSliceX.length; ri++) {
+          const rLin = Math.pow(10, rSliceY[ri] / 10);
+          for (let d = 0; d < nPR; d++) {
+            const de = doppEnv[d] / Math.max(1e-12, dMax);
             const nPow = 0.0005 * (rngR.nextGauss() ** 2 + rngR.nextGauss() ** 2);
-            rdmR[d][ri] = 10 * Math.log10(Math.max(1e-7, rLin * de + nPow));
+            rdmR[ri][d] = 10 * Math.log10(Math.max(1e-7, rLin * de + nPow));
           }
         }
         const drRange = heatmapDynamicRange(rdmR, true);
         Plotly.react('plt-res-rdm-r', [{
-          type: 'heatmap', z: rdmR, x: rSliceX, y: doppR,
+          type: 'heatmap', z: rdmR, x: doppR, y: rSliceX,
           colorscale: PARULA, zmin: drRange.zmin, zmax: drRange.zmax,
           colorbar: { thickness: 8, tickfont: { size: 9, color: c.muted } },
-          hovertemplate: 'Range: %{x:+.1f} m<br>Doppler: %{y:+.1f} kHz<br>Power: %{z:.1f} dB<extra></extra>'
-        }], smLay('6. 2-Target Range-Res RDM', 'Range Offset (m)', 'Doppler (kHz)', { margin: { l: 42, r: 42, t: 28, b: 32 } }), PLT_CFG);
+          hovertemplate: 'Doppler: %{x:+.1f} kHz<br>Range: %{y:+.1f} m<br>Power: %{z:.1f} dB<extra></extra>'
+        }], smLay('6. 2-Target Range-Res RDM', 'Doppler (kHz)', 'Range Offset (m)', { margin: { l: 46, r: 42, t: 28, b: 32 } }), PLT_CFG);
 
         // ---------- PART B: SLOW-TIME DOPPLER RESOLUTION & ZERO-PADDING ----------
         const nPd = Math.pow(2, resDnpPow);
@@ -3870,27 +3881,28 @@
         const doppZoom = specZp.fAxis.slice(loD, hiD + 1);
         const doppPowZoom = specZp.dbArr.slice(loD, hiD + 1).map(v => Math.pow(10, v / 10));
 
+        // Build RDM as [range_idx][doppler_idx] so Y = Range Offset (bottom->top) and X = Doppler (kHz)
         const rBinsD = Array.from({ length: 41 }, (_, i) => (i - 20) * 2.22);
         const rdmD = [];
         const rngD = makeRng(888);
-        for (let di = 0; di < doppZoom.length; di++) {
-          const row = new Array(rBinsD.length);
-          for (let ri = 0; ri < rBinsD.length; ri++) {
-            const u = rBinsD[ri] / 4.2;
-            const rSinc = Math.abs(u) < 1e-9 ? 1.0 : Math.sin(Math.PI * u) / (Math.PI * u);
-            const rEnv = rSinc * rSinc;
+        for (let ri = 0; ri < rBinsD.length; ri++) {
+          const u = rBinsD[ri] / 4.2;
+          const rSinc = Math.abs(u) < 1e-9 ? 1.0 : Math.sin(Math.PI * u) / (Math.PI * u);
+          const rEnv = rSinc * rSinc;
+          const row = new Array(doppZoom.length);
+          for (let di = 0; di < doppZoom.length; di++) {
             const nPow = 0.0003 * (rngD.nextGauss() ** 2 + rngD.nextGauss() ** 2);
-            row[ri] = 10 * Math.log10(Math.max(1e-7, doppPowZoom[di] * rEnv + nPow));
+            row[di] = 10 * Math.log10(Math.max(1e-7, doppPowZoom[di] * rEnv + nPow));
           }
           rdmD.push(row);
         }
         const ddRange = heatmapDynamicRange(rdmD, true);
         Plotly.react('plt-res-rdm-d', [{
-          type: 'heatmap', z: rdmD, x: rBinsD, y: doppZoom,
+          type: 'heatmap', z: rdmD, x: doppZoom, y: rBinsD,
           colorscale: PARULA, zmin: ddRange.zmin, zmax: ddRange.zmax,
           colorbar: { title: { text: 'dB', side: 'right', font: { size: 10, color: c.muted } }, thickness: 10, tickfont: { size: 9.5, color: c.muted } },
-          hovertemplate: 'Range: %{x:+.1f} m<br>Doppler: %{y:+.3f} kHz<br>Power: %{z:.1f} dB<extra></extra>'
-        }], baseLayout(`2-Target Doppler-Res RDM (${resZpFactor}× ZP · ${WIN_META[resDwinKind].name})`, 'Range Offset (m)', 'Doppler (kHz)', {
+          hovertemplate: 'Doppler: %{x:+.3f} kHz<br>Range: %{y:+.1f} m<br>Power: %{z:.1f} dB<extra></extra>'
+        }], baseLayout(`2-Target Doppler-Res RDM (${resZpFactor}× ZP · ${WIN_META[resDwinKind].name})`, 'Doppler (kHz)', 'Range Offset (m)', {
           margin: { l: 54, r: 54, t: 32, b: 36 }
         }), PLT_CFG);
       }

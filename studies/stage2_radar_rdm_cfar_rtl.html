@@ -412,15 +412,24 @@ function populateDetectionTable() {
   });
 }
 
+function transpose2d(mat) {
+  const nR = mat.length, nC = mat[0].length;
+  const out = Array.from({ length: nC }, () => new Array(nR));
+  for (let r = 0; r < nR; r++) {
+    for (let c = 0; c < nC; c++) out[c][r] = mat[r][c];
+  }
+  return out;
+}
+
 function renderRdmRtl() {
   const c = getThemeColors();
   const rAxis = BENCH.axes.range_km;
   const dAxis = BENCH.axes.doppler_khz;
   const heat = {
     type: "heatmap",
-    x: rAxis,
-    y: dAxis,
-    z: BENCH.rdm_rtl_db,
+    x: dAxis,
+    y: rAxis,
+    z: transpose2d(BENCH.rdm_rtl_db),
     colorscale: PARULA,
     zmin: -62,
     zmax: -8,
@@ -429,29 +438,29 @@ function renderRdmRtl() {
       tickfont: { color: c.muted, size: 11 },
       thickness: 14
     },
-    hovertemplate: "Range: %{x:.3f} km<br>Doppler: %{y:+.3f} kHz<br>RTL Power: %{z:.2f} dB FS<extra></extra>"
+    hovertemplate: "Doppler: %{x:+.3f} kHz<br>Range: %{y:.3f} km<br>RTL Power: %{z:.2f} dB FS<extra></extra>"
   };
   const trueTrace = {
     type: "scatter",
     mode: "markers",
     name: "True Targets",
-    x: BENCH.targets.map(t => t.range_km),
-    y: BENCH.targets.map(t => t.doppler_khz),
+    x: BENCH.targets.map(t => t.doppler_khz),
+    y: BENCH.targets.map(t => t.range_km),
     text: BENCH.targets.map(t => t.name + "<br>v_r = " + t.velocity_mps + " m/s"),
     marker: { symbol: "diamond-open", size: 15, color: "#FFFFFF", line: { color: "#C84B28", width: 2.5 } },
-    hovertemplate: "%{text}<br>Range: %{x:.3f} km<br>Doppler: %{y:+.3f} kHz<extra>Truth</extra>"
+    hovertemplate: "%{text}<br>Doppler: %{x:+.3f} kHz<br>Range: %{y:.3f} km<extra>Truth</extra>"
   };
   const detTrace = {
     type: "scatter",
     mode: "markers",
     name: "RTL 2D CA-CFAR Detections",
-    x: BENCH.detections.map(d => d.range_km),
-    y: BENCH.detections.map(d => d.doppler_khz),
+    x: BENCH.detections.map(d => d.doppler_khz),
+    y: BENCH.detections.map(d => d.range_km),
     text: BENCH.detections.map(d => "CUT=" + d.cut_power.toLocaleString() + " · Noise=" + d.noise_est.toLocaleString() + " · SNR=" + d.snr_est_db + " dB"),
     marker: { symbol: "circle-open", size: 22, color: "#FFFFFF", line: { color: "#157F5B", width: 2.8 } },
-    hovertemplate: "RTL CA-CFAR Detection<br>Range: %{x:.3f} km<br>Doppler: %{y:+.3f} kHz<br>%{text}<extra>RTL CFAR</extra>"
+    hovertemplate: "RTL CA-CFAR Detection<br>Doppler: %{x:+.3f} kHz<br>Range: %{y:.3f} km<br>%{text}<extra>RTL CFAR</extra>"
   };
-  const lay = baseLayout("RTL Fixed-Point Range-Doppler Map (32×64 Ku-Band CPI)", "Range (km)", "Doppler Frequency (kHz)");
+  const lay = baseLayout("RTL Fixed-Point Range-Doppler Map (32×64 Ku-Band CPI)", "Doppler Frequency (kHz)", "Range (km)");
   lay.margin.r = 78;
   Plotly.react("pltRdmRtl", [heat, trueTrace, detTrace], lay, { responsive: true, displaylogo: false });
 }
@@ -460,9 +469,9 @@ function renderRdmError() {
   const c = getThemeColors();
   const heat = {
     type: "heatmap",
-    x: BENCH.axes.range_km,
-    y: BENCH.axes.doppler_khz,
-    z: BENCH.rdm_error_db,
+    x: BENCH.axes.doppler_khz,
+    y: BENCH.axes.range_km,
+    z: transpose2d(BENCH.rdm_error_db),
     colorscale: PARULA,
     zmin: -88,
     zmax: -60,
@@ -471,9 +480,9 @@ function renderRdmError() {
       tickfont: { color: c.muted, size: 10.5 },
       thickness: 12
     },
-    hovertemplate: "Range: %{x:.3f} km<br>Doppler: %{y:+.3f} kHz<br>Residual Err: %{z:.2f} dB FS<extra></extra>"
+    hovertemplate: "Doppler: %{x:+.3f} kHz<br>Range: %{y:.3f} km<br>Residual Err: %{z:.2f} dB FS<extra></extra>"
   };
-  const lay = baseLayout("RTL vs. Float64 Residual Error (SQNR = " + BENCH.metrics.rdm_complex_sqnr_db + " dB)", "Range (km)", "Doppler Frequency (kHz)");
+  const lay = baseLayout("RTL vs. Float64 Residual Error (SQNR = " + BENCH.metrics.rdm_complex_sqnr_db + " dB)", "Doppler Frequency (kHz)", "Range (km)");
   lay.margin.r = 74;
   Plotly.react("pltRdmErr", [heat], lay, { responsive: true, displaylogo: false });
 }
