@@ -24,9 +24,11 @@ REG_STATUS     = 0x30
 REG_SAMPLE_CNT = 0x34
 REG_VERSION    = 0x38
 
-CMD_REG_READ  = 0x01
-CMD_REG_WRITE = 0x02
-CMD_DMA_CAP   = 0x03
+CMD_REG_READ    = 0x01
+CMD_REG_WRITE   = 0x02
+CMD_DMA_CAP     = 0x03
+CMD_DMA_TX_LOAD = 0x04
+CMD_DMA_STREAM  = 0x05
 
 
 class ZUBoardClient:
@@ -95,6 +97,63 @@ class ZUBoardClient:
         raw = b"".join(chunks[i] for i in range(expected_pkts))
         words = np.frombuffer(raw[: n_samples * 4], dtype="<i2").reshape(-1, 2)
         return words[:, 0].astype(np.float64) + 1j * words[:, 1].astype(np.float64)
+
+    def capture_words(self, n_words: int) -> np.ndarray:
+        """Capture `n_words` signed 32-bit telemetry words from AXI-DMA S2MM (8- or 24-word frames)."""
+        if self.mock:
+            return np.zeros(n_words, dtype=np.int32)
+
+        assert self.sock is not None
+        self.sock.sendto(struct.pack("<II", CMD_DMA_CAP, n_words), (self.host, self.port))
+        expected_pkts = math.ceil(n_words / SAMPLES_PER_PKT)
+        chunks: dict[int, bytes] = {}
+        for _ in range(expected_pkts):
+            data, _ = self.sock.recvfrom(2048)
+            rsp, seq = struct.unpack("<II", data[:8])
+            assert rsp == 0x83, f"Unexpected DMA_CAP response: 0x{rsp:02x}"
+            chunks[seq] = data[8:]
+
+        raw = b"".join(chunks[i] for i in range(expected_pkts))
+        return np.frombuffer(raw[: n_words * 4], dtype="<i4").copy()
+
+    def dma_tx_load(self, words: np.ndarray) -> int:
+        """Upload `uint32`/`int32` MM2S stimulus words into ZUBoard DDR4 `dma_tx_buf`."""
+        arr = np.asarray(words, dtype="<u4").ravel()
+        if self.mock:
+            return int(arr.size)
+
+        assert self.sock is not None
+        total = int(arr.size)
+        offset = 0
+        while offset < total:
+            chunk = arr[offset : offset + SAMPLES_PER_PKT]
+            hdr = struct.pack("<III", CMD_DMA_TX_LOAD, offset, int(chunk.size))
+            self.sock.sendto(hdr + chunk.tobytes(), (self.host, self.port))
+            data, _ = self.sock.recvfrom(64)
+            rsp, next_off = struct.unpack("<II", data[:8])
+            assert rsp == 0x84, f"Unexpected DMA_TX_LOAD response: 0x{rsp:02x}"
+            offset = next_off
+        return offset
+
+    def dma_stream(self, tx_words: np.ndarray, rx_words: int) -> np.ndarray:
+        """Bidirectional MM2S stimulus + S2MM capture (supports 3-axis Triad mode)."""
+        arr = np.asarray(tx_words, dtype="<u4").ravel()
+        if self.mock:
+            return np.zeros(rx_words, dtype=np.int32)
+
+        n_tx = self.dma_tx_load(arr) if arr.size > 0 else 0
+        assert self.sock is not None
+        self.sock.sendto(struct.pack("<III", CMD_DMA_STREAM, n_tx, rx_words), (self.host, self.port))
+        expected_pkts = math.ceil(rx_words / SAMPLES_PER_PKT)
+        chunks: dict[int, bytes] = {}
+        for _ in range(expected_pkts):
+            data, _ = self.sock.recvfrom(2048)
+            rsp, seq = struct.unpack("<II", data[:8])
+            assert rsp == 0x85, f"Unexpected DMA_STREAM response: 0x{rsp:02x}"
+            chunks[seq] = data[8:]
+
+        raw = b"".join(chunks[i] for i in range(expected_pkts))
+        return np.frombuffer(raw[: rx_words * 4], dtype="<i4").copy()
 
 
 def main() -> None:

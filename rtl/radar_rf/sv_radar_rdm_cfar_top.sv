@@ -3,17 +3,14 @@
 // Description:
 //   ZUBoard 1CG Stage 2 Pulse-Doppler Radar RDM + 2D CA-CFAR RTL Top-Level.
 //
-//   End-to-end streaming pipeline:
+//   End-to-end streaming II = 1 pipeline:
 //     AXI4-Stream Baseband I/Q (Q1.15)
-//       -> Range FFT (sv_fft_radix2, N_FFT = N_RANGE)
-//       -> BRAM Corner-Turn Transpose (sv_bram_corner_turn, M_PULSES x N_RANGE)
-//       -> Doppler FFT (sv_fft_radix2, N_FFT = M_PULSES)
-//       -> Registered Mag^2 Power Stage (I^2 + Q^2, unsigned 32-bit, 2x DSP48E2)
-//       -> Streaming 2D CA-CFAR + 3x3 NMS (sv_ca_cfar_2d)
+//       -> Streaming R2SDF Range FFT (sv_fft_radix2, N_FFT = N_RANGE)
+//       -> Ping-Pong BRAM Corner-Turn (sv_bram_corner_turn, 2 x M x N)
+//       -> Streaming R2SDF Doppler FFT (sv_fft_radix2, N_FFT = M_PULSES)
+//       -> 2-Stage Pipelined Mag^2 Power Stage (I^2 + Q^2, 2x DSP48E2 MREG+PREG)
+//       -> BRAM Line-Buffered O(1) 2D CA-CFAR + 3x3 NMS (sv_ca_cfar_2d)
 //       -> Detection Stream (ready for ZU1CG INT8 Hybrid-KalmanNet tracker)
-//
-//   Exposes RDM tap outputs for DMA / cocotb verification and status counters
-//   (cpi_count, det_count, cpi_done, busy).
 // ============================================================================
 `timescale 1ns / 1ps
 
@@ -74,7 +71,7 @@ module sv_radar_rdm_cfar_top #(
     assign s_in_q = signed'(s_axis_tdata[2*DATA_W-1:DATA_W]);
 
     // ------------------------------------------------------------------------
-    // Stage 1: Range FFT (fast-time axis, N_RANGE points)
+    // Stage 1: Range FFT (fast-time axis, N_RANGE points, II = 1 R2SDF)
     // ------------------------------------------------------------------------
     logic                     rfft_out_valid;
     logic                     rfft_out_ready;
@@ -107,7 +104,7 @@ module sv_radar_rdm_cfar_top #(
     );
 
     // ------------------------------------------------------------------------
-    // Stage 2: BRAM Corner-Turn (M_PULSES x N_RANGE row-major -> col-major)
+    // Stage 2: Ping-Pong BRAM Corner-Turn (2 x M_PULSES x N_RANGE)
     // ------------------------------------------------------------------------
     logic                     ct_out_valid;
     logic                     ct_out_ready;
@@ -143,7 +140,7 @@ module sv_radar_rdm_cfar_top #(
     );
 
     // ------------------------------------------------------------------------
-    // Stage 3: Doppler FFT (slow-time axis, M_PULSES points per range bin)
+    // Stage 3: Doppler FFT (slow-time axis, M_PULSES points, II = 1 R2SDF)
     // ------------------------------------------------------------------------
     logic                     dfft_out_valid;
     logic                     dfft_out_ready;
@@ -176,47 +173,56 @@ module sv_radar_rdm_cfar_top #(
     );
 
     // ------------------------------------------------------------------------
-    // Stage 4: Registered Mag^2 Power Stage (I^2 + Q^2, 32-bit unsigned)
+    // Stage 4: 2-Stage Pipelined Mag^2 Power Stage (2x DSP48E2: MREG + PREG)
+    //   Stage 4a (MREG): sq_i_r <= dfft_i^2, sq_q_r <= dfft_q^2
+    //   Stage 4b (PREG): mag_pow_reg <= sq_i_r + sq_q_r
     // ------------------------------------------------------------------------
     logic                     cfar_in_ready;
-    logic                     mag_valid;
+    logic                     mag_pipe_en;
     logic [R_W-1:0]           dopp_range_cnt;
+
+    logic                     m1_valid;
+    logic [R_W-1:0]           m1_range;
+    logic [D_W-1:0]           m1_doppler;
+    logic signed [DATA_W-1:0] m1_i, m1_q;
+    logic signed [31:0]       m1_sq_i, m1_sq_q;
+
+    logic                     mag_valid;
     logic [R_W-1:0]           mag_range_reg;
     logic [D_W-1:0]           mag_doppler_reg;
     logic signed [DATA_W-1:0] mag_i_reg;
     logic signed [DATA_W-1:0] mag_q_reg;
     logic [31:0]              mag_pow_reg;
 
-    logic signed [31:0]       dfft_i_s32;
-    logic signed [31:0]       dfft_q_s32;
-    logic signed [31:0]       sq_i_comb;
-    logic signed [31:0]       sq_q_comb;
-    logic [31:0]              pow_comb;
-
-    assign dfft_i_s32     = $signed({{(32-DATA_W){dfft_out_i[DATA_W-1]}}, dfft_out_i});
-    assign dfft_q_s32     = $signed({{(32-DATA_W){dfft_out_q[DATA_W-1]}}, dfft_out_q});
-    assign sq_i_comb      = dfft_i_s32 * dfft_i_s32;
-    assign sq_q_comb      = dfft_q_s32 * dfft_q_s32;
-    assign pow_comb       = unsigned'(sq_i_comb) + unsigned'(sq_q_comb);
-    assign dfft_out_ready = !mag_valid || cfar_in_ready;
+    assign mag_pipe_en    = !mag_valid || cfar_in_ready;
+    assign dfft_out_ready = mag_pipe_en;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             dopp_range_cnt  <= '0;
+            m1_valid        <= 1'b0;
+            m1_range        <= '0;
+            m1_doppler      <= '0;
+            m1_i            <= '0;
+            m1_q            <= '0;
+            m1_sq_i         <= '0;
+            m1_sq_q         <= '0;
             mag_valid       <= 1'b0;
             mag_range_reg   <= '0;
             mag_doppler_reg <= '0;
             mag_i_reg       <= '0;
             mag_q_reg       <= '0;
             mag_pow_reg     <= '0;
-        end else if (dfft_out_ready) begin
-            mag_valid <= dfft_out_valid;
+        end else if (mag_pipe_en) begin
+            // Stage 4a: MREG squaring
+            m1_valid <= dfft_out_valid;
             if (dfft_out_valid) begin
-                mag_range_reg   <= dopp_range_cnt;
-                mag_doppler_reg <= dfft_out_idx;
-                mag_i_reg       <= dfft_out_i;
-                mag_q_reg       <= dfft_out_q;
-                mag_pow_reg     <= pow_comb;
+                m1_range   <= dopp_range_cnt;
+                m1_doppler <= dfft_out_idx;
+                m1_i       <= dfft_out_i;
+                m1_q       <= dfft_out_q;
+                m1_sq_i    <= $signed(dfft_out_i) * $signed(dfft_out_i);
+                m1_sq_q    <= $signed(dfft_out_q) * $signed(dfft_out_q);
                 if (dfft_out_last) begin
                     if (dopp_range_cnt == R_W'(N_RANGE - 1)) begin
                         dopp_range_cnt <= '0;
@@ -224,6 +230,16 @@ module sv_radar_rdm_cfar_top #(
                         dopp_range_cnt <= dopp_range_cnt + R_W'(1);
                     end
                 end
+            end
+
+            // Stage 4b: PREG accumulate I^2 + Q^2
+            mag_valid <= m1_valid;
+            if (m1_valid) begin
+                mag_range_reg   <= m1_range;
+                mag_doppler_reg <= m1_doppler;
+                mag_i_reg       <= m1_i;
+                mag_q_reg       <= m1_q;
+                mag_pow_reg     <= unsigned'(m1_sq_i) + unsigned'(m1_sq_q);
             end
         end
     end
@@ -237,7 +253,7 @@ module sv_radar_rdm_cfar_top #(
     assign rdm_power       = mag_pow_reg;
 
     // ------------------------------------------------------------------------
-    // Stage 5: Streaming 2D CA-CFAR Detector
+    // Stage 5: BRAM Line-Buffered O(1) Streaming 2D CA-CFAR Detector
     // ------------------------------------------------------------------------
     logic cfar_frame_done;
     logic cfar_busy;
@@ -292,7 +308,7 @@ module sv_radar_rdm_cfar_top #(
         end
     end
 
-    assign busy = rfft_busy || ct_busy || dfft_busy || mag_valid || cfar_busy;
+    assign busy = rfft_busy || ct_busy || dfft_busy || m1_valid || mag_valid || cfar_busy;
 
     // Tie off unused diagnostic taps cleanly for -Wall lint
     logic unused_ok;

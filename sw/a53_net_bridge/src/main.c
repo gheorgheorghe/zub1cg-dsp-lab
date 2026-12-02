@@ -1,12 +1,17 @@
 /*
- * ZUBoard 1CG Stage 0 — Cortex-A53 lwIP UDP <-> AXI-Lite & AXI-DMA Bridge
+ * ZUBoard 1CG — Cortex-A53 lwIP UDP <-> AXI-Lite & AXI-DMA Bridge
  * Build in Vitis 2024.2 Unified IDE (standalone + lwip220 on psu_cortexa53_0).
  *
  * UDP Protocol (Port 5000, little-endian uint32 words):
- *   CMD_REG_READ  (0x01): req = [cmd, byte_offset]          -> rsp = [0x81, value]
- *   CMD_REG_WRITE (0x02): req = [cmd, byte_offset, value]   -> rsp = [0x82, value]
- *   CMD_DMA_CAP   (0x03): req = [cmd, n_samples]            -> rsp = chunked UDP packets
- *                         each packet = [0x83, seq_idx, sample_0, ..., sample_K]
+ *   CMD_REG_READ    (0x01): req = [cmd, byte_offset]          -> rsp = [0x81, value]
+ *   CMD_REG_WRITE   (0x02): req = [cmd, byte_offset, value]   -> rsp = [0x82, value]
+ *   CMD_DMA_CAP     (0x03): req = [cmd, n_words]              -> rsp = chunked UDP packets
+ *                           each packet = [0x83, seq_idx, word_0, ..., word_K]
+ *                           (Triad-aware: 24 words/frame when CTRL[12]=1, else 8 words/frame)
+ *   CMD_DMA_TX_LOAD (0x04): req = [cmd, word_off, n_words, w0, ...] -> rsp = [0x84, next_off]
+ *                           loads MM2S stimulus words into DDR4 dma_tx_buf
+ *   CMD_DMA_STREAM  (0x05): req = [cmd, tx_words, rx_words]   -> rsp = chunked UDP packets
+ *                           simultaneous MM2S stimulus + S2MM capture; packets = [0x85, seq, ...]
  */
 
 #include <stdint.h>
@@ -27,18 +32,22 @@
 /* Must match hw/scripts/create_bd.tcl address assignment */
 #define DSP_SLOT_BASEADDR   0x80010000U
 #define UDP_PORT            5000U
-#define MAX_CAPTURE_SAMPLES 16384U
-#define SAMPLES_PER_UDP_PKT 256U /* 1024 bytes payload + 8 byte header (< 1500 MTU) */
+#define MAX_CAPTURE_SAMPLES 65536U /* 256 KB DDR4: up to 2,730 24-word Triad frames */
+#define MAX_TX_WORDS        16384U /* 64 KB DDR4: up to 5,461 3-axis Triad rate triples */
+#define SAMPLES_PER_UDP_PKT 256U   /* 1024 bytes payload + 8 byte header (< 1500 MTU) */
 
 #define CMD_REG_READ        0x01U
 #define CMD_REG_WRITE       0x02U
 #define CMD_DMA_CAP         0x03U
+#define CMD_DMA_TX_LOAD     0x04U
+#define CMD_DMA_STREAM      0x05U
 
 static XAxiDma axi_dma;
 static struct netif server_netif;
 
-/* Cache-line aligned (64-byte) DDR4 DMA capture buffer */
+/* Cache-line aligned (64-byte) DDR4 DMA buffers */
 static uint32_t dma_rx_buf[MAX_CAPTURE_SAMPLES] __attribute__((aligned(64)));
+static uint32_t dma_tx_buf[MAX_TX_WORDS]        __attribute__((aligned(64)));
 
 static int init_dma(void) {
     XAxiDma_Config *cfg = XAxiDma_LookupConfig(XPAR_AXI_DMA_0_BASEADDR);
@@ -77,20 +86,59 @@ static void send_udp_words(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t por
     pbuf_free(p);
 }
 
+static void stream_rx_udp(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port,
+                          uint32_t rsp_code, uint32_t n_words) {
+    uint32_t pkt[2 + SAMPLES_PER_UDP_PKT];
+    uint32_t sent = 0;
+    uint32_t seq  = 0;
+    while (sent < n_words) {
+        uint32_t chunk = n_words - sent;
+        if (chunk > SAMPLES_PER_UDP_PKT) chunk = SAMPLES_PER_UDP_PKT;
+        pkt[0] = rsp_code;
+        pkt[1] = seq++;
+        memcpy(&pkt[2], &dma_rx_buf[sent], chunk * sizeof(uint32_t));
+        send_udp_words(pcb, addr, port, pkt, 2 + chunk);
+        sent += chunk;
+    }
+}
+
 static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                         const ip_addr_t *addr, u16_t port) {
     (void)arg;
-    if (!p || p->len < 8) {
+    if (!p || p->tot_len < 8) {
         if (p) pbuf_free(p);
         return;
     }
 
     uint32_t req[4] = {0};
-    u16_t copy_len = (p->len < sizeof(req)) ? p->len : sizeof(req);
+    u16_t copy_len = (p->tot_len < sizeof(req)) ? p->tot_len : sizeof(req);
     pbuf_copy_partial(p, req, copy_len, 0);
-    pbuf_free(p);
 
     uint32_t cmd = req[0];
+
+    if (cmd == CMD_DMA_TX_LOAD && p->tot_len >= 12) {
+        uint32_t word_off = req[1];
+        uint32_t n_words  = req[2];
+        u16_t avail_words = (u16_t)((p->tot_len - 12U) / sizeof(uint32_t));
+        if (n_words > avail_words) n_words = avail_words;
+        if (word_off < MAX_TX_WORDS) {
+            if (word_off + n_words > MAX_TX_WORDS) {
+                n_words = MAX_TX_WORDS - word_off;
+            }
+            if (n_words > 0U) {
+                pbuf_copy_partial(p, &dma_tx_buf[word_off],
+                                  (u16_t)(n_words * sizeof(uint32_t)), 12U);
+            }
+        } else {
+            n_words = 0U;
+        }
+        pbuf_free(p);
+        uint32_t rsp[2] = {0x84U, word_off + n_words};
+        send_udp_words(pcb, addr, port, rsp, 2);
+        return;
+    }
+
+    pbuf_free(p);
 
     if (cmd == CMD_REG_READ) {
         uint32_t offset = req[1] & 0xFCU;
@@ -101,7 +149,7 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         uint32_t offset = req[1] & 0xFCU;
         uint32_t val    = req[2];
         Xil_Out32(DSP_SLOT_BASEADDR + offset, val);
-        /* Keep AXI-DMA S2MM FIFO aligned whenever host asserts PL soft_rst */
+        /* Keep AXI-DMA FIFOs aligned whenever host asserts PL soft_rst */
         if (offset == 0x00U && (val & 0x20U)) {
             reset_dma_s2mm();
         }
@@ -122,10 +170,14 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         uint32_t ver_stage = (Xil_In32(DSP_SLOT_BASEADDR + 0xECU) >> 8) & 0xFFU;
         uint32_t ctrl = Xil_In32(DSP_SLOT_BASEADDR + 0x00U);
 
-        /* Stage 0: 1 word/sample; Stage 1: 8 words/telemetry frame */
+        /* Stage 0: 1 word/sample; Stage 1: 8 words/frame (single-axis) or 24 words/frame (Triad CTRL[12]=1) */
         if (ver_stage == 0x01U) {
-            uint32_t n_frames = (n_words + 7U) / 8U;
-            n_words = n_frames * 8U;
+            uint32_t wpf = (ctrl & (1U << 12)) ? 24U : 8U;
+            uint32_t n_frames = (n_words + wpf - 1U) / wpf;
+            if (n_frames * wpf > MAX_CAPTURE_SAMPLES) {
+                n_frames = MAX_CAPTURE_SAMPLES / wpf;
+            }
+            n_words = n_frames * wpf;
             Xil_Out32(DSP_SLOT_BASEADDR + 0x08U, n_frames);
         } else {
             Xil_Out32(DSP_SLOT_BASEADDR + 0x08U, n_words);
@@ -166,20 +218,75 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                 return;
             }
             Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, nbytes);
+            stream_rx_udp(pcb, addr, port, 0x83U, n_words);
+        }
 
-            /* Stream captured buffer back over UDP in MTU-safe chunks */
-            uint32_t pkt[2 + SAMPLES_PER_UDP_PKT];
-            uint32_t sent = 0;
-            uint32_t seq  = 0;
-            while (sent < n_words) {
-                uint32_t chunk = n_words - sent;
-                if (chunk > SAMPLES_PER_UDP_PKT) chunk = SAMPLES_PER_UDP_PKT;
-                pkt[0] = 0x83U;
-                pkt[1] = seq++;
-                memcpy(&pkt[2], &dma_rx_buf[sent], chunk * sizeof(uint32_t));
-                send_udp_words(pcb, addr, port, pkt, 2 + chunk);
-                sent += chunk;
+    } else if (cmd == CMD_DMA_STREAM && copy_len >= 12) {
+        uint32_t tx_words = req[1];
+        uint32_t rx_words = req[2];
+        if (tx_words > MAX_TX_WORDS) tx_words = MAX_TX_WORDS;
+        if (rx_words == 0U) rx_words = 1024U;
+        if (rx_words > MAX_CAPTURE_SAMPLES) rx_words = MAX_CAPTURE_SAMPLES;
+
+        uint32_t s2mm_sr = XAxiDma_ReadReg(axi_dma.RegBase + XAXIDMA_RX_OFFSET, XAXIDMA_SR_OFFSET);
+        uint32_t mm2s_sr = XAxiDma_ReadReg(axi_dma.RegBase + XAXIDMA_TX_OFFSET, XAXIDMA_SR_OFFSET);
+        if ((s2mm_sr & XAXIDMA_ERR_ALL_MASK) || (mm2s_sr & XAXIDMA_ERR_ALL_MASK)) {
+            reset_dma_s2mm();
+        }
+
+        uint32_t ctrl = Xil_In32(DSP_SLOT_BASEADDR + 0x00U);
+        uint32_t wpf = (ctrl & (1U << 12)) ? 24U : 8U;
+        uint32_t n_frames = (rx_words + wpf - 1U) / wpf;
+        if (n_frames * wpf > MAX_CAPTURE_SAMPLES) {
+            n_frames = MAX_CAPTURE_SAMPLES / wpf;
+        }
+        rx_words = n_frames * wpf;
+        Xil_Out32(DSP_SLOT_BASEADDR + 0x08U, n_frames);
+
+        uint32_t tx_bytes = tx_words * sizeof(uint32_t);
+        uint32_t rx_bytes = rx_words * sizeof(uint32_t);
+        if (tx_bytes > 0U) {
+            Xil_DCacheFlushRange((INTPTR)dma_tx_buf, tx_bytes);
+        }
+        Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, rx_bytes);
+
+        int st_rx = XAxiDma_SimpleTransfer(&axi_dma, (UINTPTR)dma_rx_buf, rx_bytes,
+                                           XAXIDMA_DEVICE_TO_DMA);
+        int st_tx = XST_SUCCESS;
+        if (st_rx == XST_SUCCESS && tx_bytes > 0U) {
+            st_tx = XAxiDma_SimpleTransfer(&axi_dma, (UINTPTR)dma_tx_buf, tx_bytes,
+                                           XAXIDMA_DMA_TO_DEVICE);
+        }
+        if (st_rx == XST_SUCCESS && st_tx == XST_SUCCESS) {
+            XTime t0, now;
+            XTime_GetTime(&t0);
+            int dma_ok = 1;
+            while (XAxiDma_Busy(&axi_dma, XAXIDMA_DEVICE_TO_DMA) ||
+                   (tx_bytes > 0U && XAxiDma_Busy(&axi_dma, XAXIDMA_DMA_TO_DEVICE))) {
+                uint32_t rsr = XAxiDma_ReadReg(axi_dma.RegBase + XAXIDMA_RX_OFFSET, XAXIDMA_SR_OFFSET);
+                uint32_t tsr = XAxiDma_ReadReg(axi_dma.RegBase + XAXIDMA_TX_OFFSET, XAXIDMA_SR_OFFSET);
+                if ((rsr & XAXIDMA_ERR_ALL_MASK) || (tsr & XAXIDMA_ERR_ALL_MASK)) {
+                    xil_printf("WARN: AXI-DMA STREAM err RX=0x%08X TX=0x%08X, resetting DMA\r\n", rsr, tsr);
+                    reset_dma_s2mm();
+                    dma_ok = 0;
+                    break;
+                }
+                XTime_GetTime(&now);
+                if ((now - t0) > (XTime)(10ULL * COUNTS_PER_SECOND)) {
+                    xil_printf("WARN: AXI-DMA STREAM timeout, resetting DMA\r\n");
+                    reset_dma_s2mm();
+                    dma_ok = 0;
+                    break;
+                }
             }
+            if (!dma_ok) {
+                return;
+            }
+            Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, rx_bytes);
+            stream_rx_udp(pcb, addr, port, 0x85U, rx_words);
+        } else {
+            xil_printf("WARN: AXI-DMA STREAM start failed (rx=%d, tx=%d)\r\n", st_rx, st_tx);
+            reset_dma_s2mm();
         }
     }
 }

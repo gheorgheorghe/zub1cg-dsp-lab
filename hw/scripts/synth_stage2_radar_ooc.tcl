@@ -92,5 +92,5 @@ puts $summary_fh [format "whs_ns=%.4f" $whs]
 puts $summary_fh [format "fmax_mhz=%.2f" $fmax_mhz]
 close $summary_fh
 
-puts [format "=== RESULT (%s): WNS=%.3f ns | WHS=%.3f ns | Est Fmax=%.1f MHz ===" $run_tag $wns $whs $fmax_mhz]
+puts [format "=== RESULT [%s]: WNS=%.3f ns | WHS=%.3f ns | Est Fmax=%.1f MHz ===" $run_tag $wns $whs $fmax_mhz]
 exit 0

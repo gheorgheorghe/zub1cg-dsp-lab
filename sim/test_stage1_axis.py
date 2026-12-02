@@ -250,6 +250,119 @@ async def tb_stage1_axil_and_axis_telemetry(dut):
     cocotb.log.info(f"Stage 1 v4 SelfCal/Slew-Freeze OK: STATUS=0x{st:08X}, slew_hold_seen={slew_seen}")
     assert slew_seen, "Expected STATUS[4] (clq_slew_hold) to assert under +500 dps kick!"
 
+    # 7. Verify 3-Axis Parallel DRG Triad Mode (CTRL[12]=triad_en, CTRL[14:13]=axis_sel, 24-word/frame S2MM)
+    assert ((st >> 8) & 0xFF) == 3, f"Expected STATUS[15:8]==3 axes, got {(st >> 8) & 0xFF}"
+    # Soft-reset cores, then broadcast-configure all 3 axes (axis_sel=3 -> CTRL[14:13]=2'b11 = 0x6000)
+    await axil_write(dut, 0x00, 0x6020)  # soft_rst=1, axis_sel=3
+    await axil_write(dut, 0x00, 0x601E)  # soft_rst=0, axis_sel=3 (broadcast), PLL/AGC/CLQ/FTR enabled
+    await axil_write(dut, 0x04, (32 << 24) | (6 << 16) | 50)  # Turbo tick_div=32, lpf_shift=6, decim=50
+    await axil_write(dut, 0x08, 2)       # 2 frames (48 words) per TLAST burst
+    await axil_write(dut, 0x0C, int(round((f0 / fs) * (2**32))))
+    for addr_lo, val in [
+        (0x54, math.cos(w0 * dt)),
+        (0x5C, math.sin(w0 * dt)),
+        (0x64, math.cos(2 * math.pi * (f0 + 0.5) * dt)),
+        (0x6C, math.sin(2 * math.pi * (f0 + 0.5) * dt)),
+    ]:
+        lo, hi = to_s36(val, 34)
+        await axil_write(dut, addr_lo, lo)
+        await axil_write(dut, addr_lo + 4, hi)
+    for addr_lo, val in [
+        (0x74, 0.5 * (w0 / 100_000.0) * dt),
+        (0x7C, 0.5 * (w0 / 95_000.0) * dt),
+        (0x84, 0.5 * k_xy * dt),
+        (0x8C, 0.0),
+    ]:
+        lo, hi = to_s36(val, 42)
+        await axil_write(dut, addr_lo, lo)
+        await axil_write(dut, addr_lo + 4, hi)
+    await axil_write(dut, 0xB0, 0)  # clear drive_phi_base across all 3 axes
+
+    # Program independent angular rates per axis: Axis 0 = +120 dps, Axis 1 = -80 dps, Axis 2 = +30 dps
+    for ax_id, rate_dps in [(0, 120.0), (1, -80.0), (2, 30.0)]:
+        await axil_write(dut, 0x00, (ax_id << 13) | 0x001E)
+        lo_c, hi_c = to_s36(0.5 * (2.0 * ag * (rate_dps * math.pi / 180.0)) * dt, 42)
+        await axil_write(dut, 0x94, lo_c)
+        await axil_write(dut, 0x98, hi_c)
+
+    # Preload state & PI on ALL 3 axes (axis_sel=3) then start 3-Axis Triad Turbo (CTRL[12]=1, run=1)
+    await axil_write(dut, 0x00, 0x60DE)  # axis_sel=3, state_load=1, pi_load=1
+    await axil_write(dut, 0x00, 0x101F)  # triad_en=1, run=1, PLL/AGC/CLQ/FTR=1, axis_sel=0
+
+    # Capture 20 triad frames (480 words = 1000 ticks @ Turbo div=32) so all 3 FTR loops separate cleanly
+    triad_words = []
+    triad_tlasts = []
+    while len(triad_words) < 480:
+        await RisingEdge(dut.aclk)
+        if dut.m_axis_tvalid.value and dut.m_axis_tready.value:
+            triad_words.append(from_s32(int(dut.m_axis_tdata.value)))
+            triad_tlasts.append(int(dut.m_axis_tlast.value))
+
+    # TLAST must fire every 48 words (2 frames x 24 words)
+    triad_tlast_idx = [i for i, v in enumerate(triad_tlasts) if v == 1]
+    assert triad_tlast_idx[:4] == [47, 95, 143, 191], f"Bad triad TLAST: {triad_tlast_idx[:4]}"
+
+    # Extract final frame's 3-axis DX and FTR outputs (words 456..479)
+    last_f = triad_words[-24:]
+    dx3 = [last_f[a * 8 + 0] / float(1 << 22) for a in range(3)]
+    ftr3 = [last_f[a * 8 + 7] / float(1 << 22) for a in range(3)]
+    st_triad = await axil_read(dut, 0xE4)
+    cocotb.log.info(
+        f"3-Axis Triad Turbo OK: STATUS=0x{st_triad:08X}, DX={[round(v,3) for v in dx3]}, "
+        f"FTR={[round(v,4) for v in ftr3]}"
+    )
+    assert (st_triad & 0x8) == 0, "Triad stream overflowed!"
+    assert (st_triad & (1 << 5)) != 0, "Expected STATUS[5] (triad_en) set!"
+    assert all(0.5 < d < 1.5 for d in dx3), f"Expected all 3 axes locked DX~1.0, got {dx3}"
+    # Verify independent rate separation: Axis 0 (+120 dps) > Axis 2 (+30 dps) > Axis 1 (-80 dps)
+    assert ftr3[0] > ftr3[2] > ftr3[1], f"Expected FTR ordering X(+120) > Z(+30) > Y(-80), got {ftr3}"
+
+    # 8. Verify Bidirectional 3-Axis Triad MM2S + S2MM Rate Streaming (CTRL[8]=stream_rate_en | CTRL[12]=triad_en)
+    mm2s_rates = [-100.0, 150.0, -40.0]
+    mm2s_words_per_frame = [
+        int(round(0.5 * (2.0 * ag * (r * math.pi / 180.0)) * dt * (1 << 42))) & 0xFFFFFFFF
+        for r in mm2s_rates
+    ]
+    n_mm2s_frames = 45
+    tx_queue = mm2s_words_per_frame * n_mm2s_frames
+    tx_idx = 0
+
+    # Enable stream_rate_en (CTRL[8]) + triad_en (CTRL[12]) + run (CTRL[0])
+    await axil_write(dut, 0x00, 0x111F)
+    mm2s_rx_words = []
+    dut.s_axis_tvalid.value = 1
+    dut.s_axis_tdata.value = tx_queue[0]
+    dut.s_axis_tlast.value = 0
+
+    while len(mm2s_rx_words) < n_mm2s_frames * 24:
+        await RisingEdge(dut.aclk)
+        if dut.s_axis_tvalid.value and dut.s_axis_tready.value:
+            tx_idx += 1
+            if tx_idx < len(tx_queue):
+                dut.s_axis_tdata.value = tx_queue[tx_idx]
+                dut.s_axis_tlast.value = 1 if (tx_idx == len(tx_queue) - 1) else 0
+            else:
+                dut.s_axis_tvalid.value = 0
+                dut.s_axis_tlast.value = 0
+        if dut.m_axis_tvalid.value and dut.m_axis_tready.value:
+            mm2s_rx_words.append(from_s32(int(dut.m_axis_tdata.value)))
+
+    dut.s_axis_tvalid.value = 0
+    dut.s_axis_tlast.value = 0
+    last_mm2s = mm2s_rx_words[-24:]
+    ftr_mm2s = [last_mm2s[a * 8 + 7] / float(1 << 22) for a in range(3)]
+    st_mm2s = await axil_read(dut, 0xE4)
+    cocotb.log.info(
+        f"3-Axis Triad MM2S+S2MM OK: tx_consumed={tx_idx}/{len(tx_queue)}, "
+        f"STATUS=0x{st_mm2s:08X}, FTR={[round(v,4) for v in ftr_mm2s]}"
+    )
+    assert tx_idx >= (n_mm2s_frames - 1) * 3, f"MM2S rate words not consumed: {tx_idx}/{len(tx_queue)}"
+    assert (st_mm2s & 0x8) == 0, "Triad MM2S stream overflowed!"
+    # Verify reversed MM2S rate separation: Y (+150) > Z (-40) > X (-100)
+    assert ftr_mm2s[1] > ftr_mm2s[2] > ftr_mm2s[0], (
+        f"Expected MM2S FTR ordering Y(+150) > Z(-40) > X(-100), got {ftr_mm2s}"
+    )
+
 
 def test_runner():
     root = Path(__file__).resolve().parents[1]

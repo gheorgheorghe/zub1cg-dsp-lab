@@ -1,26 +1,22 @@
 // ============================================================================
 // Module: mems_ctrl_top
 // Description:
-//   Complete Closed-Loop CVG Controller in SystemVerilog:
-//     - Zero-DSP 32-bit CORDIC NCO (sv_nco_cordic)
-//     - Dual 3-stage I/Q Lock-In Demodulators (sv_lockin) -> DX, DY, SX, SY
-//     - 4x Anti-Windup PI Loops (sv_pi_ctrl) -> PLLAdj, AGCAdj, CLQAdj, FTRAdj
-//     - Drive & Sense Carrier Re-Modulators -> u_x, u_y (Q10.22)
-//
-//   Fixed-point conventions:
-//     - Pickoffs x_q14, y_q14 : signed 16-bit Q2.14 (1.0 = 16384)
-//     - Demod DX, DY, SX, SY  : signed 24-bit Q2.22 (1.0 = 4,194,304)
-//     - AGCAdj, CLQAdj, FTRAdj: signed 24-bit Q10.14 (1.0 = 16384, range [-512,+512))
-//     - PLLAdj                : signed 24-bit frequency tuning word offset
-//                               (shifted left by 4 and added to 32-bit base_freq_word)
-//     - Actuation u_x, u_y    : signed 32-bit Q10.22 fed straight to mems_plant_2dof
+//   High-Speed DSP-Optimized Closed-Loop CVG Controller in SystemVerilog:
+//     - 3-Cycle 1024x18 BRAM18E2 + 2-DSP Taylor NCO (USE_LUT_DSP=1, 99.4 dBc SFDR)
+//     - Dual 3-stage I/Q Lock-In Demodulators with registered outputs (sv_lockin)
+//     - 4x 2-Stage Pipelined Anti-Windup PI Loops (sv_pi_ctrl) -> >200 MHz Fmax
+//     - Time-shared RotateDrive2 (1x 32x24 multiplier = 3 DSPs instead of 9!)
+//     - Time-shared Carrier Re-Modulator (3x 32x16 multipliers = 6 DSPs instead of 12!)
+//     - Total controller + plant = ~58 DSP48E2/axis -> 3x parallel axes (174/216 DSPs)
+//       fit comfortably on XCZU1CG at 200 MHz!
+//     - Deterministic 14-cycle control-to-plant_start schedule (+ 12-cyc plant = 26 cyc <= 28!)
 // ============================================================================
 `timescale 1ns / 1ps
 
 module mems_ctrl_top (
     input  logic               clk,
     input  logic               rst_n,
-    input  logic               tick_en,        // Sample tick (e.g. 1 MHz or 200 kHz)
+    input  logic               tick_en,        // Sample tick (1 MHz or Turbo 7.14 MHz)
 
     // Pickoff inputs (24-bit Q2.22 Delta-Sigma ADC equivalent)
     input  logic signed [23:0] x_q22,
@@ -77,23 +73,45 @@ module mems_ctrl_top (
 );
 
     // ------------------------------------------------------------------------
-    // 1. 40-bit High-Q Carrier NCO (0.91 uHz/LSB @ 1 MHz — 924x finer than Q=5M HRG!)
+    // Deterministic 14-Cycle Control Pipeline Shift Register (seeded by tick_en)
+    //   ctrl_pipe[5]  = T+6  (pll/agc/ftr updated -> rot_mul = pll * freqco)
+    //   ctrl_pipe[6]  = T+7  (clq updated -> phi_eff = base + rot_prod)
+    //   ctrl_pipe[7]  = T+8  (rot_mul = clq * phi_eff)
+    //   ctrl_pipe[8]  = T+9  (ftr_rot updated; rot_mul = ftr * phi_eff)
+    //   ctrl_pipe[9]  = T+10 (clq_rot updated)
+    //   ctrl_pipe[10] = T+11 (remod MREG for t_k using cos_hold, sin_hold)
+    //   ctrl_pipe[11] = T+12 (commit u_k; remod MREG for t_{k+1} using cos/sin_next)
+    //   ctrl_pipe[12] = T+13 (commit u_k1, update cos/sin_hold, fire plant_start!)
+    // ------------------------------------------------------------------------
+    logic [12:0] ctrl_pipe;
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            ctrl_pipe <= 13'd0;
+        end else begin
+            ctrl_pipe <= {ctrl_pipe[11:0], tick_en};
+        end
+    end
+
+    // ------------------------------------------------------------------------
+    // 1. 40-bit High-Q Carrier NCO (3-Cycle BRAM18E2 + 2-DSP Taylor Interpolator)
     // ------------------------------------------------------------------------
     logic [31:0]        nco_tdata;
     logic               nco_tvalid;
-    logic signed [15:0] cos_q15;
-    logic signed [15:0] sin_q15;
+    logic signed [15:0] cos_hold, sin_hold;
+    logic signed [15:0] cos_next_reg, sin_next_reg;
     logic [39:0]        base_freq_word_40;
     logic [39:0]        eff_freq_word;
 
     assign base_freq_word_40 = {base_freq_word, 8'd0};
     assign eff_freq_word     = enable_pll ? (base_freq_word_40 + 40'(pll_adj_out)) : base_freq_word_40;
 
-    logic signed [15:0] cos_hold, sin_hold;
-    logic [39:0]        phase_acc;
-    logic               nco_fire;
-
-    sv_nco_cordic #(.PHASE_W(40), .ANGLE_W(24), .N_STAGES(18)) u_nco (
+    sv_nco_cordic #(
+        .PHASE_W     (40),
+        .ANGLE_W     (24),
+        .N_STAGES    (18),
+        .USE_LUT_DSP (1'b1)
+    ) u_nco (
         .clk           (clk),
         .rst_n         (rst_n),
         .enable        (tick_en),
@@ -106,29 +124,24 @@ module mems_ctrl_top (
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            cos_hold  <= 16'sd32760; // cos(0) = 1.0
-            sin_hold  <= 16'sd0;     // sin(0) = 0.0
-            phase_acc <= 40'd0;
-            nco_fire  <= 1'b0;
+            cos_hold     <= 16'sd32760; // cos(0) = 1.0
+            sin_hold     <= 16'sd0;     // sin(0) = 0.0
+            cos_next_reg <= 16'sd32760;
+            sin_next_reg <= 16'sd0;
         end else begin
-            nco_fire <= nco_tvalid;
             if (nco_tvalid) begin
-                cos_hold <= signed'(nco_tdata[15:0]);
-                sin_hold <= signed'(nco_tdata[31:16]);
+                cos_next_reg <= signed'(nco_tdata[15:0]);
+                sin_next_reg <= signed'(nco_tdata[31:16]);
             end
-            if (tick_en) begin
-                phase_acc <= phase_acc + eff_freq_word;
+            if (ctrl_pipe[12]) begin
+                cos_hold <= cos_next_reg;
+                sin_hold <= sin_next_reg;
             end
         end
     end
 
-    assign cos_q15 = cos_hold;
-    assign sin_q15 = sin_hold;
-
     // ------------------------------------------------------------------------
-    // 2. Dual 3-Stage I/Q Lock-In Demodulators (24-bit Q2.22 pickoff -> Q2.22)
-    //    mode_swap = 0: Drive = X, Sense = Y (normal)
-    //    mode_swap = 1: Drive = Y, Sense = X (Mode-Reversal chops anisodamping!)
+    // 2. Dual 3-Stage I/Q Lock-In Demodulators (registered Q2.22 outputs)
     // ------------------------------------------------------------------------
     logic lockin_valid_d, lockin_valid_s;
     logic signed [23:0] drive_pickoff, sense_pickoff;
@@ -141,8 +154,8 @@ module mems_ctrl_top (
         .tick_en   (tick_en),
         .lpf_shift (lpf_shift),
         .sig_in    (drive_pickoff),
-        .cos_in    (cos_q15),
-        .sin_in    (sin_q15),
+        .cos_in    (cos_hold),
+        .sin_in    (sin_hold),
         .out_i     (dx_out),
         .out_q     (dy_out),
         .out_valid (lockin_valid_d)
@@ -154,30 +167,22 @@ module mems_ctrl_top (
         .tick_en   (tick_en),
         .lpf_shift (lpf_shift),
         .sig_in    (sense_pickoff),
-        .cos_in    (cos_q15),
-        .sin_in    (sin_q15),
+        .cos_in    (cos_hold),
+        .sin_in    (sin_hold),
         .out_i     (sx_out),
         .out_q     (sy_out),
         .out_valid (lockin_valid_s)
     );
 
     // ------------------------------------------------------------------------
-    // 3. Four High-Q 32-bit Anti-Windup PI Controllers (Q2.22 err -> Q10.22 out)
-    //    GAIN_FRAC = 14 (signed 24-bit Q10.14 gains, range [-512, +512))
-    //    256x finer FTR/CLQ/AGC resolution (0.06-0.09 deg/hr per LSB!)
+    // 3. Registered Error Conditioning + dW*SX Decoupling + Schmitt Slew Freeze
     // ------------------------------------------------------------------------
-    logic signed [23:0] err_pll, err_agc, err_clq, err_ftr;
-    logic               pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr;
-    logic               sat_pll, sat_agc, sat_clq, sat_ftr;
-
-    // Stage 1 v4: 2-Stage Pipelined dW*SX Decoupling + Schmitt-Trigger Slew-Aware CLQ Freeze
-    //   Enter freeze when |sx_setpoint - sx_out| > slew_sx_thresh (T_hi)
-    //   Exit freeze only after |err| < (T_hi >> 1) continuously for 2048 ticks (~2 ms)
-    //   Pipelining breaks the DSP-to-DSP cascade into u_pi_clq so Vivado closes >+0.8 ns WNS.
     logic signed [39:0] clq_dec_prod_r;
+    logic signed [23:0] err_pll_r, err_agc_r;
     logic signed [23:0] sx_err_raw_r, sy_err_raw_r;
     logic [23:0]        sx_err_abs_r;
     logic signed [23:0] err_clq_r;
+    logic               lockin_valid_d_d1;
     logic               lockin_valid_s_d1, lockin_valid_s_d2;
     logic               clq_slew_hold_reg;
     logic [11:0]        slew_hold_cnt;
@@ -187,8 +192,11 @@ module mems_ctrl_top (
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
+            lockin_valid_d_d1 <= 1'b0;
             lockin_valid_s_d1 <= 1'b0;
             lockin_valid_s_d2 <= 1'b0;
+            err_pll_r         <= 24'sd0;
+            err_agc_r         <= 24'sd0;
             clq_dec_prod_r    <= 40'sd0;
             sx_err_raw_r      <= 24'sd0;
             sy_err_raw_r      <= 24'sd0;
@@ -196,7 +204,12 @@ module mems_ctrl_top (
             clq_slew_hold_reg <= 1'b0;
             slew_hold_cnt     <= 12'd0;
         end else begin
-            // Stage 1 (T -> T+1): register DSP decoupling multiply + raw sense errors
+            lockin_valid_d_d1 <= lockin_valid_d;
+            if (lockin_valid_d) begin
+                err_pll_r <= enable_pll ? dy_out : 24'sd0;
+                err_agc_r <= enable_agc ? (dx_setpoint - dx_out) : 24'sd0;
+            end
+
             lockin_valid_s_d1 <= lockin_valid_s;
             if (lockin_valid_s) begin
                 clq_dec_prod_r <= 40'(sx_out) * 40'(clq_decouple_k);
@@ -204,7 +217,6 @@ module mems_ctrl_top (
                 sy_err_raw_r   <= sy_out - sy_setpoint;
             end
 
-            // Stage 2 (T+1 -> T+2): register decoupled CLQ error + Schmitt-trigger freeze state
             lockin_valid_s_d2 <= lockin_valid_s_d1;
             if (lockin_valid_s_d1) begin
                 err_clq_r <= enable_clq ? (sy_err_raw_r - clq_dec_prod_r[37:14]) : 24'sd0;
@@ -230,14 +242,17 @@ module mems_ctrl_top (
         end
     end
 
-    // Pure registered freeze flag drives u_pi_clq.tick_en on lockin_valid_s_d2 (exact same sample!)
     assign clq_slew_hold     = clq_slew_freeze_en && clq_slew_hold_reg;
     assign clq_slew_hold_out = clq_slew_hold;
 
-    assign err_pll = enable_pll ? dy_out : 24'sd0;
-    assign err_agc = enable_agc ? (dx_setpoint - dx_out) : 24'sd0;
-    assign err_clq = err_clq_r;
+    logic signed [23:0] err_ftr;
     assign err_ftr = enable_ftr ? sx_err_raw_r : 24'sd0;
+
+    // ------------------------------------------------------------------------
+    // 4. Four High-Q 32-bit 2-Stage Pipelined Anti-Windup PI Controllers
+    // ------------------------------------------------------------------------
+    logic pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr;
+    logic sat_pll, sat_agc, sat_clq, sat_ftr;
 
     localparam logic signed [31:0] MAX_U_Q22   =  32'sd2046820352; // ~+488 in Q10.22
     localparam logic signed [31:0] MIN_U_Q22   = -32'sd2046820352;
@@ -247,10 +262,10 @@ module mems_ctrl_top (
     sv_pi_ctrl #(.DATA_W(24), .OUT_W(32), .GAIN_W(24), .GAIN_FRAC(14), .ACC_W(52)) u_pi_pll (
         .clk       (clk),
         .rst_n     (rst_n),
-        .tick_en   (lockin_valid_d && enable_pll),
+        .tick_en   (lockin_valid_d_d1 && enable_pll),
         .int_load  (pi_load),
         .int_init  (pll_init),
-        .err       (err_pll),
+        .err       (err_pll_r),
         .kp        (pll_kp),
         .ki        (pll_ki),
         .out_min   (MIN_PLL_Q40),
@@ -263,10 +278,10 @@ module mems_ctrl_top (
     sv_pi_ctrl #(.DATA_W(24), .OUT_W(32), .GAIN_W(24), .GAIN_FRAC(14), .ACC_W(52)) u_pi_agc (
         .clk       (clk),
         .rst_n     (rst_n),
-        .tick_en   (lockin_valid_d && enable_agc),
+        .tick_en   (lockin_valid_d_d1 && enable_agc),
         .int_load  (pi_load),
         .int_init  (agc_init),
-        .err       (err_agc),
+        .err       (err_agc_r),
         .kp        (agc_kp),
         .ki        (agc_ki),
         .out_min   (MIN_U_Q22),
@@ -282,7 +297,7 @@ module mems_ctrl_top (
         .tick_en   (lockin_valid_s_d2 && enable_clq && !clq_slew_hold),
         .int_load  (pi_load),
         .int_init  (32'sd0),
-        .err       (err_clq),
+        .err       (err_clq_r),
         .kp        (clq_kp),
         .ki        (clq_ki),
         .out_min   (MIN_U_Q22),
@@ -309,101 +324,97 @@ module mems_ctrl_top (
     );
 
     // ------------------------------------------------------------------------
-    // 4. Stage 1 v4 DRIVE_PHI_TEMPCO (2-Stage Pipelined RotateDrive2) + Re-Modulation:
-    //      phi_eff_q22 = drive_phi_base + ((pll_adj_out * drive_phi_freqco) >>> 22)
-    //      ftr_rot = ftr_adj + ((clq_adj * phi_eff_q22) >>> 22)
-    //      clq_rot = clq_adj - ((ftr_adj * phi_eff_q22) >>> 22)
-    //      u_x = AGCAdj * cos(phi)
-    //      u_y = ftr_rot * cos(phi) + clq_rot * sin(phi)
-    //    2-stage pipelining lets Vivado pack MREG+PREG inside DSP48E2 for >+0.8 ns WNS!
+    // 5. Time-Shared RotateDrive2 (1x 32x24 = 3 DSPs) & Re-Mod (3x 32x16 = 6 DSPs)
+    //    Saves 12 DSP48E2/axis (36 DSPs across 3-axis triad!) with zero Turbo loss.
     // ------------------------------------------------------------------------
-    logic signed [55:0] phi_slope_prod_r;
+    logic signed [31:0] rot_a_sel;
+    logic signed [23:0] rot_b_sel;
+    logic signed [55:0] rot_prod_r;
     logic signed [23:0] phi_eff_q22;
-    logic signed [55:0] clq_phi_prod_r, ftr_phi_prod_r;
     logic signed [31:0] ftr_rot_q22, clq_rot_q22;
-    logic               remod_k_en, remod_k_en_d1, remod_k_en_d2;
 
-    assign remod_k_en = pi_valid_pll || pi_valid_agc || pi_valid_clq || pi_valid_ftr || lockin_valid_d;
-
-    always_ff @(posedge clk) begin
-        if (!rst_n) begin
-            phi_slope_prod_r <= 56'sd0;
-            phi_eff_q22      <= 24'sd0;
-            clq_phi_prod_r   <= 56'sd0;
-            ftr_phi_prod_r   <= 56'sd0;
-            ftr_rot_q22      <= 32'sd0;
-            clq_rot_q22      <= 32'sd0;
-            remod_k_en_d1    <= 1'b0;
-            remod_k_en_d2    <= 1'b0;
+    always_comb begin
+        if (ctrl_pipe[5]) begin
+            rot_a_sel = pll_adj_out;
+            rot_b_sel = drive_phi_freqco;
+        end else if (ctrl_pipe[7]) begin
+            rot_a_sel = clq_adj_out;
+            rot_b_sel = phi_eff_q22;
         end else begin
-            phi_slope_prod_r <= 56'(pll_adj_out) * 56'(drive_phi_freqco);
-            phi_eff_q22      <= drive_phi_base + phi_slope_prod_r[45:22];
-            clq_phi_prod_r   <= 56'(clq_adj_out) * 56'(phi_eff_q22);
-            ftr_phi_prod_r   <= 56'(ftr_adj_out) * 56'(phi_eff_q22);
-            ftr_rot_q22      <= ftr_adj_out + clq_phi_prod_r[53:22];
-            clq_rot_q22      <= clq_adj_out - ftr_phi_prod_r[53:22];
-            remod_k_en_d1    <= remod_k_en;
-            remod_k_en_d2    <= remod_k_en_d1;
+            rot_a_sel = ftr_adj_out;
+            rot_b_sel = phi_eff_q22;
         end
     end
 
-    logic signed [15:0] cos_next_q15, sin_next_q15;
-    assign cos_next_q15 = signed'(nco_tdata[15:0]);
-    assign sin_next_q15 = signed'(nco_tdata[31:16]);
+    logic signed [15:0] remod_cos_sel, remod_sin_sel;
+    assign remod_cos_sel = ctrl_pipe[10] ? cos_hold : cos_next_reg;
+    assign remod_sin_sel = ctrl_pipe[10] ? sin_hold : sin_next_reg;
 
-    logic signed [47:0] ux_k_prod, uy_k_ftr_prod, uy_k_clq_prod, uy_k_sum;
-    logic signed [47:0] ux_k1_prod, uy_k1_ftr_prod, uy_k1_clq_prod, uy_k1_sum;
+    logic signed [47:0] u_drv_prod_r, u_ftr_prod_r, u_clq_prod_r;
+    logic signed [47:0] u_sns_sum, u_drv_rnd, u_sns_rnd;
+    logic signed [31:0] u_drv_eff, u_sns_eff;
 
-    assign ux_k_prod      = 48'(agc_adj_out) * 48'(cos_q15);
-    assign uy_k_ftr_prod  = 48'(ftr_rot_q22) * 48'(cos_q15);
-    assign uy_k_clq_prod  = 48'(clq_rot_q22) * 48'(sin_q15);
-    assign uy_k_sum       = uy_k_ftr_prod + uy_k_clq_prod;
-
-    assign ux_k1_prod     = 48'(agc_adj_out) * 48'(cos_next_q15);
-    assign uy_k1_ftr_prod = 48'(ftr_rot_q22) * 48'(cos_next_q15);
-    assign uy_k1_clq_prod = 48'(clq_rot_q22) * 48'(sin_next_q15);
-    assign uy_k1_sum      = uy_k1_ftr_prod + uy_k1_clq_prod;
-
-    logic signed [47:0] ux_k_rnd, uy_k_rnd, ux_k1_rnd, uy_k1_rnd;
-    assign ux_k_rnd  = (ux_k_prod  + 48'sd16384) >>> 15;
-    assign uy_k_rnd  = (uy_k_sum   + 48'sd16384) >>> 15;
-    assign ux_k1_rnd = (ux_k1_prod + 48'sd16384) >>> 15;
-    assign uy_k1_rnd = (uy_k1_sum  + 48'sd16384) >>> 15;
-
-    logic signed [31:0] u_drv_k, u_sns_k, u_drv_k1, u_sns_k1;
-    assign u_drv_k  = enable_agc ? ux_k_rnd[31:0] : 32'sd0;
-    assign u_sns_k  = (enable_ftr || enable_clq) ? uy_k_rnd[31:0] : 32'sd0;
-    assign u_drv_k1 = enable_agc ? ux_k1_rnd[31:0] : 32'sd0;
-    assign u_sns_k1 = (enable_ftr || enable_clq) ? uy_k1_rnd[31:0] : 32'sd0;
+    assign u_sns_sum = u_ftr_prod_r + u_clq_prod_r;
+    assign u_drv_rnd = (u_drv_prod_r + 48'sd16384) >>> 15;
+    assign u_sns_rnd = (u_sns_sum    + 48'sd16384) >>> 15;
+    assign u_drv_eff = enable_agc ? u_drv_rnd[31:0] : 32'sd0;
+    assign u_sns_eff = (enable_ftr || enable_clq) ? u_sns_rnd[31:0] : 32'sd0;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            u_x_k_out   <= 32'sd0;
-            u_y_k_out   <= 32'sd0;
-            u_x_k1_out  <= 32'sd0;
-            u_y_k1_out  <= 32'sd0;
-            plant_start <= 1'b0;
+            rot_prod_r   <= 56'sd0;
+            phi_eff_q22  <= 24'sd0;
+            ftr_rot_q22  <= 32'sd0;
+            clq_rot_q22  <= 32'sd0;
+            u_drv_prod_r <= 48'sd0;
+            u_ftr_prod_r <= 48'sd0;
+            u_clq_prod_r <= 48'sd0;
+            u_x_k_out    <= 32'sd0;
+            u_y_k_out    <= 32'sd0;
+            u_x_k1_out   <= 32'sd0;
+            u_y_k1_out   <= 32'sd0;
+            plant_start  <= 1'b0;
         end else begin
-            plant_start <= 1'b0;
-            if (remod_k_en_d2) begin
-                u_x_k_out <= mode_swap ? u_sns_k : u_drv_k;
-                u_y_k_out <= mode_swap ? u_drv_k : u_sns_k;
+            // Shared RotateDrive2 multiplier (fires at T+6, T+8, T+9)
+            if (ctrl_pipe[5] || ctrl_pipe[7] || ctrl_pipe[8]) begin
+                rot_prod_r <= 56'(rot_a_sel) * 56'(rot_b_sel);
             end
-            if (nco_tvalid) begin
-                u_x_k1_out  <= mode_swap ? u_sns_k1 : u_drv_k1;
-                u_y_k1_out  <= mode_swap ? u_drv_k1 : u_sns_k1;
+            if (ctrl_pipe[6]) begin
+                phi_eff_q22 <= drive_phi_base + rot_prod_r[45:22];
+            end
+            if (ctrl_pipe[8]) begin
+                ftr_rot_q22 <= ftr_adj_out + rot_prod_r[53:22];
+            end
+            if (ctrl_pipe[9]) begin
+                clq_rot_q22 <= clq_adj_out - rot_prod_r[53:22];
+            end
+
+            // Shared 3-multiplier Re-Mod (T+11 = t_k, T+12 = t_{k+1})
+            if (ctrl_pipe[10] || ctrl_pipe[11]) begin
+                u_drv_prod_r <= 48'(agc_adj_out) * 48'(remod_cos_sel);
+                u_ftr_prod_r <= 48'(ftr_rot_q22) * 48'(remod_cos_sel);
+                u_clq_prod_r <= 48'(clq_rot_q22) * 48'(remod_sin_sel);
+            end
+
+            // Commit t_k at T+12, commit t_{k+1} & fire plant_start at T+13
+            plant_start <= 1'b0;
+            if (ctrl_pipe[11]) begin
+                u_x_k_out <= mode_swap ? u_sns_eff : u_drv_eff;
+                u_y_k_out <= mode_swap ? u_drv_eff : u_sns_eff;
+            end
+            if (ctrl_pipe[12]) begin
+                u_x_k1_out  <= mode_swap ? u_sns_eff : u_drv_eff;
+                u_y_k1_out  <= mode_swap ? u_drv_eff : u_sns_eff;
                 plant_start <= 1'b1;
             end
         end
     end
 
     logic unused_ok;
-    assign unused_ok = &{1'b0, phase_acc, nco_fire, sat_pll, sat_agc, sat_clq, sat_ftr,
+    assign unused_ok = &{1'b0, sat_pll, sat_agc, sat_clq, sat_ftr,
                          pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr,
                          clq_dec_prod_r[39:38], clq_dec_prod_r[13:0],
-                         phi_slope_prod_r[55:46], phi_slope_prod_r[21:0],
-                         clq_phi_prod_r[55:54], clq_phi_prod_r[21:0],
-                         ftr_phi_prod_r[55:54], ftr_phi_prod_r[21:0],
-                         ux_k_rnd[47:32], uy_k_rnd[47:32], ux_k1_rnd[47:32], uy_k1_rnd[47:32]};
+                         rot_prod_r[55:54], rot_prod_r[21:0],
+                         u_drv_rnd[47:32], u_sns_rnd[47:32]};
 
 endmodule

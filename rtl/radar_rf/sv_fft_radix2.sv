@@ -1,20 +1,22 @@
 // ============================================================================
 // Module: sv_fft_radix2
 // Description:
-//   Parameterized Radix-2 Decimation-In-Time (DIT) iterative in-place BRAM FFT
-//   targeting the AMD Zynq UltraScale+ XCZU1CG (Avnet ZUBoard 1CG).
+//   High-Throughput Streaming Radix-2 Decimation-In-Frequency Single-Path Delay
+//   Feedback (R2SDF) Pipelined FFT targeting AMD Zynq UltraScale+ XCZU1CG.
 //
-//   - Power-of-2 N_FFT (supports 8 .. 1024; default N_FFT = 64 for fast cocotb
-//     simulation, parameterized up to 512 / 1024 for silicon deployment).
-//   - Q1.15 signed complex I/Q interface with GUARD_W = 2 internal guard bits
-//     (18-bit signed internal BRAM & DSP48E2 butterfly datapath: fits natively
-//     in 1x BRAM18K / 0.5x BRAM36K and 4x DSP48E2 slices).
-//   - Per-stage >>> 1 scaling with symmetric rounding and saturation to prevent
-//     overflow across all log2(N_FFT) stages (achieves >70 dB SQNR on tones).
-//   - Shared 257-entry quarter-wave Q1.15 cosine ROM synthesizes exact twiddle
-//     factors W_N^k = exp(-j*2*pi*k/N) and optional periodic Hann window
-//     w[n] = 0.5*(1 - cos(2*pi*n/N)) for any N_FFT in {8..1024}.
-//   - Clean valid/ready/last streaming handshake on both input and output.
+//   Upgrades over iterative 3-cycle-per-butterfly baseline:
+//     - II = 1 streaming throughput (1 complex sample per clock cycle, ~15-30x
+//       fewer cycles per frame than iterative 3-cyc/BF + 2-cyc/unload FSM).
+//     - 3-DSP Gauss complex multiplier per non-trivial stage using DSP48E2
+//       pre-adder (D +/- A) + MREG + PREG pipelining for >250-300 MHz Fmax.
+//     - Last two stages (W_4 = {1, -j} and W_2 = {1}) are multiplier-free.
+//     - Clean Simple Dual-Port BRAM18E2 inference for delay lines D >= 64 and
+//       ping-pong output bit-reversal reorder buffer (eliminates 35k-LUT FF
+//       array explosion on N=256).
+//     - 2-stage pipelined Hann window front-end (MREG + PREG) with shared
+//       quarter-wave Q1.15 cosine ROM.
+//     - 4-entry output skid FIFO guarantees 100% backpressure safety under
+//       arbitrary out_ready stalls while maintaining 1 sample/cycle drain.
 // ============================================================================
 `timescale 1ns / 1ps
 
@@ -44,13 +46,10 @@ module sv_fft_radix2 #(
     output logic                     busy
 );
 
-    localparam int LOG2_N   = $clog2(N_FFT);
-    localparam int STAGE_W  = (LOG2_N > 1) ? $clog2(LOG2_N) : 1;
-    localparam int BF_W     = (LOG2_N > 1) ? (LOG2_N - 1) : 1;
-    localparam int HALF_N   = N_FFT / 2;
-    localparam int INT_W    = DATA_W + GUARD_W;
-    localparam int TW_W     = 16;
-    localparam int PROD_W   = INT_W + TW_W;
+    localparam int LOG2_N     = $clog2(N_FFT);
+    localparam int INT_W      = DATA_W + GUARD_W; // 18-bit signed internal datapath
+    localparam int TW_W       = 16;
+    localparam int PROD_W     = (INT_W + 1) + (TW_W + 1); // 19 + 17 = 36-bit signed
     localparam int WIN_PROD_W = DATA_W + TW_W;
     localparam int LUT_STRIDE = 1024 / N_FFT;
 
@@ -59,9 +58,15 @@ module sv_fft_radix2 #(
     localparam logic signed [DATA_W-1:0] DATA_MAX =  (1 <<< (DATA_W - 1)) - 1;
     localparam logic signed [DATA_W-1:0] DATA_MIN = -(1 <<< (DATA_W - 1));
 
+    // Elaboration-time parameter validation
+    initial begin
+        if ((N_FFT < 8) || (N_FFT > 1024) || ((N_FFT & (N_FFT - 1)) != 0)) begin
+            $fatal(1, "sv_fft_radix2: N_FFT (%0d) must be a power of 2 in [8..1024]", N_FFT);
+        end
+    end
+
     // ------------------------------------------------------------------------
     // Quarter-wave cosine ROM: round(32767 * cos(pi/2 * idx / 256)), idx=0..256
-    // Synthesizes to compact LUTROM / 0.5 BRAM18K; powers both twiddles & Hann.
     // ------------------------------------------------------------------------
     localparam logic signed [TW_W-1:0] COS_Q15 [0:256] = '{
         16'sd32767, 16'sd32766, 16'sd32765, 16'sd32761, 16'sd32757, 16'sd32752, 16'sd32745, 16'sd32737,
@@ -99,7 +104,6 @@ module sv_fft_radix2 #(
         16'sd    0
     };
 
-    // Helper: bit-reverse LOG2_N-bit index
     function automatic logic [LOG2_N-1:0] bitrev(input logic [LOG2_N-1:0] x);
         logic [LOG2_N-1:0] r;
         for (int b = 0; b < LOG2_N; b++) begin
@@ -108,7 +112,6 @@ module sv_fft_radix2 #(
         return r;
     endfunction
 
-    // Helper: cos(2*pi*a/1024) in Q1.15 for a in 0..1023
     function automatic logic signed [TW_W-1:0] cos_full_q15(input logic [9:0] a);
         logic [8:0] idx;
         if (a < 10'd256) begin
@@ -126,7 +129,6 @@ module sv_fft_radix2 #(
         end
     endfunction
 
-    // Helper: sin(2*pi*a/1024) in Q1.15 for a in 0..511 (non-negative)
     function automatic logic signed [TW_W-1:0] sin_half_q15(input logic [8:0] a);
         logic [8:0] idx;
         if (a < 9'd256) begin
@@ -138,7 +140,6 @@ module sv_fft_radix2 #(
         end
     endfunction
 
-    // Helper: saturate signed wide value to INT_W
     function automatic logic signed [INT_W-1:0] sat_int(input logic signed [INT_W+1:0] x);
         logic signed [INT_W+1:0] max_ext;
         logic signed [INT_W+1:0] min_ext;
@@ -153,7 +154,6 @@ module sv_fft_radix2 #(
         end
     endfunction
 
-    // Helper: round & saturate INT_W down to DATA_W
     function automatic logic signed [DATA_W-1:0] round_sat_out(input logic signed [INT_W-1:0] x);
         logic signed [INT_W:0] rnd;
         logic signed [INT_W:0] shifted;
@@ -178,339 +178,570 @@ module sv_fft_radix2 #(
     endfunction
 
     // ------------------------------------------------------------------------
-    // Pease Conflict-Free 2-Bank Single-Port Block RAM (packed 36-bit {Q, I})
-    // Bijection: (bank = ^addr, slot = addr[LOG2_N-1:1]).
-    // Because bf_idx1 = bf_idx0 ^ (1 << stage), ^bf_idx0 != ^bf_idx1 ALWAYS!
-    // Each bank is a pure 1-port synchronous BRAM -> 100% guaranteed RAMB18E2
-    // inference in Vivado (2x RAMB18E2 = 1x BRAM36K total) with zero stalls.
+    // Pipeline Flow Control & In-Flight Sample Tracking
+    //   - Mid-frame: step SDF only when in_valid is asserted (zero bubbles inside frame).
+    //   - Between frames (in_cnt == 0): if samples remain in-flight, flush cleanly
+    //     at full speed even when in_valid == 0.
+    //   - Backpressure: freeze entire SDF cleanly whenever output reorder bank is full.
     // ------------------------------------------------------------------------
-    (* ram_style = "block" *) logic [2*INT_W-1:0] bank0 [0:HALF_N-1];
-    (* ram_style = "block" *) logic [2*INT_W-1:0] bank1 [0:HALF_N-1];
+    logic [LOG2_N-1:0] in_cnt;
+    logic [11:0]       inflight_cnt;
+    logic              win_en_latched;
 
-    logic                     b0_en, b0_we, b1_en, b1_we;
-    logic [BF_W-1:0]          b0_addr, b1_addr;
-    logic [2*INT_W-1:0]       b0_din, b1_din;
-    logic [2*INT_W-1:0]       b0_dout, b1_dout;
-    logic                     bf_p0_reg;
-    logic                     unload_p_reg;
+    logic [1:0]        bank_full;
+    logic              wr_bank;
+    logic [LOG2_N-1:0] wr_idx;
 
-    // ------------------------------------------------------------------------
-    // FSM & Datapath State
-    // ------------------------------------------------------------------------
-    typedef enum logic [2:0] {
-        ST_LOAD      = 3'd0,
-        ST_BF_RD     = 3'd1,
-        ST_BF_MUL    = 3'd2,
-        ST_BF_WB     = 3'd3,
-        ST_UNLOAD_RD = 3'd4,
-        ST_UNLOAD_TX = 3'd5
-    } state_t;
+    logic              sdf_out_valid;
+    logic signed [INT_W-1:0] sdf_out_i;
+    logic signed [INT_W-1:0] sdf_out_q;
 
-    state_t                   state;
-    logic [LOG2_N-1:0]        sample_cnt;
-    logic [STAGE_W-1:0]       stage;
-    logic [BF_W-1:0]          bf_idx;
-    logic                     win_en_latched;
+    logic              pipe_can_advance;
+    logic              sdf_step;
+    logic              in_fire;
+    logic              wr_fire;
 
-    // Butterfly address & twiddle generation (pure bit manipulation)
-    logic [LOG2_N-1:0]        bf_idx0;
-    logic [LOG2_N-1:0]        bf_idx1;
-    logic [LOG2_N-1:0]        tw_k;
-    logic [8:0]               tw_ang;
-    logic signed [TW_W-1:0]   tw_r_comb;
-    logic signed [TW_W-1:0]   tw_i_comb;
-
-    always_comb begin
-        logic [LOG2_N-1:0] low_mask;
-        logic [LOG2_N-1:0] bf_ext;
-        logic [LOG2_N-1:0] j_val;
-        logic [LOG2_N-1:0] grp_shifted;
-        logic [LOG2_N-1:0] half_bit;
-
-        bf_ext      = {{(LOG2_N - BF_W){1'b0}}, bf_idx};
-        half_bit    = (LOG2_N'(1)) << stage;
-        low_mask    = half_bit - LOG2_N'(1);
-        j_val       = bf_ext & low_mask;
-        grp_shifted = (bf_ext & ~low_mask) << 1;
-        bf_idx0     = grp_shifted | j_val;
-        bf_idx1     = bf_idx0 | half_bit;
-        tw_k        = j_val << (LOG2_N - 1 - int'(stage));
-        tw_ang      = 9'(int'(tw_k) * LUT_STRIDE);
-        tw_r_comb   = cos_full_q15({1'b0, tw_ang});
-        tw_i_comb   = -sin_half_q15(tw_ang);
-    end
-
-    // Input Hann windowing (combinational multiply before BRAM write)
-    logic [9:0]                    hann_ang;
-    logic signed [TW_W-1:0]        hann_cos;
-    logic signed [TW_W:0]          hann_diff;
-    logic signed [TW_W-1:0]        hann_w_q15;
-    logic signed [WIN_PROD_W-1:0]  win_prod_i;
-    logic signed [WIN_PROD_W-1:0]  win_prod_q;
-    logic signed [DATA_W-1:0]      in_i_win;
-    logic signed [DATA_W-1:0]      in_q_win;
-    logic signed [INT_W-1:0]       in_i_scaled;
-    logic signed [INT_W-1:0]       in_q_scaled;
-    logic [LOG2_N-1:0]             load_wr_addr;
-
-    always_comb begin
-        logic use_win;
-        use_win    = ENABLE_HANN && ((sample_cnt == '0) ? win_en : win_en_latched);
-        hann_ang   = 10'(int'(sample_cnt) * LUT_STRIDE);
-        hann_cos   = cos_full_q15(hann_ang);
-        hann_diff  = 17'sd32767 - $signed({hann_cos[TW_W-1], hann_cos});
-        hann_w_q15 = $signed(hann_diff[TW_W:1]); // (32767 - cos) >>> 1 in [0..32767]
-
-        win_prod_i = ($signed(in_i) * $signed(hann_w_q15)) + $signed((WIN_PROD_W)'(1) <<< 14);
-        win_prod_q = ($signed(in_q) * $signed(hann_w_q15)) + $signed((WIN_PROD_W)'(1) <<< 14);
-
-        in_i_win     = use_win ? $signed(win_prod_i[15 +: DATA_W]) : in_i;
-        in_q_win     = use_win ? $signed(win_prod_q[15 +: DATA_W]) : in_q;
-        in_i_scaled  = $signed({in_i_win, {GUARD_W{1'b0}}});
-        in_q_scaled  = $signed({in_q_win, {GUARD_W{1'b0}}});
-        load_wr_addr = bitrev(sample_cnt);
-    end
-
-    // Registered butterfly pipeline registers (DSP48E2 friendly)
-    logic signed [INT_W-1:0]  a_i_reg, a_q_reg;
-    logic signed [INT_W-1:0]  b_i_reg, b_q_reg;
-    logic signed [TW_W-1:0]   tw_r_reg, tw_i_reg;
-    logic [LOG2_N-1:0]        idx0_reg, idx1_reg;
-
-    logic signed [INT_W-1:0]  a_i_d1, a_q_d1;
-    logic signed [INT_W-1:0]  t_i_reg, t_q_reg;
-
-    logic [2*INT_W-1:0] a_word_comb, b_word_comb;
-    assign a_word_comb = bf_p0_reg ? b1_dout : b0_dout;
-    assign b_word_comb = bf_p0_reg ? b0_dout : b1_dout;
-
-    assign a_i_reg = signed'(a_word_comb[INT_W-1:0]);
-    assign a_q_reg = signed'(a_word_comb[2*INT_W-1:INT_W]);
-    assign b_i_reg = signed'(b_word_comb[INT_W-1:0]);
-    assign b_q_reg = signed'(b_word_comb[2*INT_W-1:INT_W]);
-
-    // Butterfly complex multiply combinational products (registered at ST_BF_MUL)
-    logic signed [PROD_W-1:0] p_br_wr, p_bi_wi, p_br_wi, p_bi_wr;
-    logic signed [PROD_W:0]   t_i_wide, t_q_wide;
-
-    always_comb begin
-        p_br_wr  = b_i_reg * tw_r_reg;
-        p_bi_wi  = b_q_reg * tw_i_reg;
-        p_br_wi  = b_i_reg * tw_i_reg;
-        p_bi_wr  = b_q_reg * tw_r_reg;
-        t_i_wide = $signed({p_br_wr[PROD_W-1], p_br_wr}) - $signed({p_bi_wi[PROD_W-1], p_bi_wi}) + $signed((PROD_W+1)'(1) <<< 14);
-        t_q_wide = $signed({p_br_wi[PROD_W-1], p_br_wi}) + $signed({p_bi_wr[PROD_W-1], p_bi_wr}) + $signed((PROD_W+1)'(1) <<< 14);
-    end
-
-    // Butterfly add/sub + >>> 1 scaling with rounding and saturation
-    logic signed [INT_W+1:0] sum_i_w, sum_q_w, diff_i_w, diff_q_w;
-    logic signed [INT_W-1:0] wb0_i, wb0_q, wb1_i, wb1_q;
-
-    always_comb begin
-        sum_i_w  = ($signed({{2{a_i_d1[INT_W-1]}}, a_i_d1}) + $signed({{2{t_i_reg[INT_W-1]}}, t_i_reg}) + $signed((INT_W+2)'(1))) >>> 1;
-        sum_q_w  = ($signed({{2{a_q_d1[INT_W-1]}}, a_q_d1}) + $signed({{2{t_q_reg[INT_W-1]}}, t_q_reg}) + $signed((INT_W+2)'(1))) >>> 1;
-        diff_i_w = ($signed({{2{a_i_d1[INT_W-1]}}, a_i_d1}) - $signed({{2{t_i_reg[INT_W-1]}}, t_i_reg}) + $signed((INT_W+2)'(1))) >>> 1;
-        diff_q_w = ($signed({{2{a_q_d1[INT_W-1]}}, a_q_d1}) - $signed({{2{t_q_reg[INT_W-1]}}, t_q_reg}) + $signed((INT_W+2)'(1))) >>> 1;
-
-        wb0_i = sat_int(sum_i_w);
-        wb0_q = sat_int(sum_q_w);
-        wb1_i = sat_int(diff_i_w);
-        wb1_q = sat_int(diff_q_w);
-    end
-
-    // Unload registered output directly from parity-selected BRAM bank
-    logic [2*INT_W-1:0]       unload_word_comb;
-    logic signed [INT_W-1:0]  unload_i_reg, unload_q_reg;
-    assign unload_word_comb = unload_p_reg ? b1_dout : b0_dout;
-    assign unload_i_reg     = signed'(unload_word_comb[INT_W-1:0]);
-    assign unload_q_reg     = signed'(unload_word_comb[2*INT_W-1:INT_W]);
-
-    // Parity-banked single-port BRAM address/data crossbar
-    always_comb begin
-        logic p_load, p_bf0, p_ul;
-        b0_en   = 1'b0; b0_we   = 1'b0; b0_addr = '0; b0_din = '0;
-        b1_en   = 1'b0; b1_we   = 1'b0; b1_addr = '0; b1_din = '0;
-
-        p_load  = ^load_wr_addr;
-        p_bf0   = ^bf_idx0;
-        p_ul    = ^sample_cnt;
-
-        unique case (state)
-            ST_LOAD: begin
-                if (in_valid) begin
-                    if (!p_load) begin
-                        b0_en   = 1'b1;
-                        b0_we   = 1'b1;
-                        b0_addr = load_wr_addr[LOG2_N-1:1];
-                        b0_din  = {in_q_scaled, in_i_scaled};
-                    end else begin
-                        b1_en   = 1'b1;
-                        b1_we   = 1'b1;
-                        b1_addr = load_wr_addr[LOG2_N-1:1];
-                        b1_din  = {in_q_scaled, in_i_scaled};
-                    end
-                end
-            end
-            ST_BF_RD: begin
-                b0_en   = 1'b1;
-                b1_en   = 1'b1;
-                b0_addr = p_bf0 ? bf_idx1[LOG2_N-1:1] : bf_idx0[LOG2_N-1:1];
-                b1_addr = p_bf0 ? bf_idx0[LOG2_N-1:1] : bf_idx1[LOG2_N-1:1];
-            end
-            ST_BF_WB: begin
-                b0_en   = 1'b1; b0_we = 1'b1;
-                b1_en   = 1'b1; b1_we = 1'b1;
-                b0_addr = bf_p0_reg ? idx1_reg[LOG2_N-1:1] : idx0_reg[LOG2_N-1:1];
-                b0_din  = bf_p0_reg ? {wb1_q, wb1_i}       : {wb0_q, wb0_i};
-                b1_addr = bf_p0_reg ? idx0_reg[LOG2_N-1:1] : idx1_reg[LOG2_N-1:1];
-                b1_din  = bf_p0_reg ? {wb0_q, wb0_i}       : {wb1_q, wb1_i};
-            end
-            ST_UNLOAD_RD: begin
-                if (!p_ul) begin
-                    b0_en   = 1'b1;
-                    b0_addr = sample_cnt[LOG2_N-1:1];
-                end else begin
-                    b1_en   = 1'b1;
-                    b1_addr = sample_cnt[LOG2_N-1:1];
-                end
-            end
-            default: begin
-                // Idle / ST_BF_MUL / ST_UNLOAD_TX: hold BRAM output regs
-            end
-        endcase
-    end
-
-    // Two clean single-port synchronous BRAMs (guaranteed RAMB18E2 inference)
-    always_ff @(posedge clk) begin
-        if (b0_en) begin
-            if (b0_we) begin
-                bank0[b0_addr] <= b0_din;
-            end
-            b0_dout <= bank0[b0_addr];
-        end
-    end
-
-    always_ff @(posedge clk) begin
-        if (b1_en) begin
-            if (b1_we) begin
-                bank1[b1_addr] <= b1_din;
-            end
-            b1_dout <= bank1[b1_addr];
-        end
-    end
+    assign pipe_can_advance = !(sdf_out_valid && bank_full[wr_bank]);
+    assign in_ready         = pipe_can_advance;
+    assign in_fire          = in_valid && in_ready;
+    assign sdf_step         = pipe_can_advance && (in_valid || ((in_cnt == '0) && (inflight_cnt != 12'd0)));
+    assign wr_fire          = sdf_step && sdf_out_valid;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            state          <= ST_LOAD;
-            sample_cnt     <= '0;
-            stage          <= '0;
-            bf_idx         <= '0;
+            in_cnt         <= '0;
+            inflight_cnt   <= 12'd0;
             win_en_latched <= 1'b0;
-            tw_r_reg       <= '0;
-            tw_i_reg       <= '0;
-            idx0_reg       <= '0;
-            idx1_reg       <= '0;
-            a_i_d1         <= '0;
-            a_q_d1         <= '0;
-            t_i_reg        <= '0;
-            t_q_reg        <= '0;
-            bf_p0_reg      <= 1'b0;
-            unload_p_reg   <= 1'b0;
         end else begin
-            unique case (state)
-                ST_LOAD: begin
-                    if (in_valid) begin
-                        if (sample_cnt == '0) begin
-                            win_en_latched <= win_en;
-                        end
-                        if (sample_cnt == LOG2_N'(N_FFT - 1)) begin
-                            sample_cnt <= '0;
-                            stage      <= '0;
-                            bf_idx     <= '0;
-                            state      <= ST_BF_RD;
-                        end else begin
-                            sample_cnt <= sample_cnt + LOG2_N'(1);
-                        end
-                    end
+            if (in_fire) begin
+                if (in_cnt == '0) begin
+                    win_en_latched <= win_en;
                 end
-
-                ST_BF_RD: begin
-                    tw_r_reg  <= tw_r_comb;
-                    tw_i_reg  <= tw_i_comb;
-                    idx0_reg  <= bf_idx0;
-                    idx1_reg  <= bf_idx1;
-                    bf_p0_reg <= ^bf_idx0;
-                    state     <= ST_BF_MUL;
-                end
-
-                ST_BF_MUL: begin
-                    a_i_d1  <= a_i_reg;
-                    a_q_d1  <= a_q_reg;
-                    t_i_reg <= t_i_wide[15 +: INT_W];
-                    t_q_reg <= t_q_wide[15 +: INT_W];
-                    state   <= ST_BF_WB;
-                end
-
-                ST_BF_WB: begin
-                    if (bf_idx == BF_W'(HALF_N - 1)) begin
-                        bf_idx <= '0;
-                        if (stage == STAGE_W'(LOG2_N - 1)) begin
-                            stage      <= '0;
-                            sample_cnt <= '0;
-                            state      <= ST_UNLOAD_RD;
-                        end else begin
-                            stage <= stage + STAGE_W'(1);
-                            state <= ST_BF_RD;
-                        end
-                    end else begin
-                        bf_idx <= bf_idx + BF_W'(1);
-                        state  <= ST_BF_RD;
-                    end
-                end
-
-                ST_UNLOAD_RD: begin
-                    unload_p_reg <= ^sample_cnt;
-                    state        <= ST_UNLOAD_TX;
-                end
-
-                ST_UNLOAD_TX: begin
-                    if (out_ready) begin
-                        if (sample_cnt == LOG2_N'(N_FFT - 1)) begin
-                            sample_cnt <= '0;
-                            state      <= ST_LOAD;
-                        end else begin
-                            sample_cnt <= sample_cnt + LOG2_N'(1);
-                            state      <= ST_UNLOAD_RD;
-                        end
-                    end
-                end
-
-                default: begin
-                    state <= ST_LOAD;
-                end
+                in_cnt <= in_cnt + LOG2_N'(1);
+            end
+            case ({in_fire, wr_fire})
+                2'b10:   inflight_cnt <= inflight_cnt + 12'd1;
+                2'b01:   inflight_cnt <= inflight_cnt - 12'd1;
+                default: ;
             endcase
         end
     end
 
-    // Outputs
-    assign in_ready  = (state == ST_LOAD);
-    assign out_valid = (state == ST_UNLOAD_TX);
-    assign out_last  = (state == ST_UNLOAD_TX) && (sample_cnt == LOG2_N'(N_FFT - 1));
-    assign out_idx   = sample_cnt;
-    assign out_i     = round_sat_out(unload_i_reg);
-    assign out_q     = round_sat_out(unload_q_reg);
-    assign busy      = (state != ST_LOAD) || (sample_cnt != '0);
+    // ------------------------------------------------------------------------
+    // Front-End: 2-Stage Pipelined Periodic Hann Window (2x DSP48E2, MREG+PREG)
+    // ------------------------------------------------------------------------
+    logic                     stg_vld [0:LOG2_N];
+    logic signed [INT_W-1:0]  stg_i   [0:LOG2_N];
+    logic signed [INT_W-1:0]  stg_q   [0:LOG2_N];
 
-    // Tie off intentionally truncated low/high rounding bits for clean -Wall lint
-    logic unused_ok;
-    assign unused_ok = &{
-        1'b0,
-        idx0_reg[0], idx1_reg[0],
-        hann_diff[0],
-        win_prod_i[WIN_PROD_W-1], win_prod_i[14:0],
-        win_prod_q[WIN_PROD_W-1], win_prod_q[14:0],
-        t_i_wide[PROD_W:15+INT_W], t_i_wide[14:0],
-        t_q_wide[PROD_W:15+INT_W], t_q_wide[14:0]
-    };
+    generate
+        if (ENABLE_HANN) begin : gen_hann
+            logic [9:0]                   hann_ang;
+            logic signed [TW_W-1:0]       hann_cos;
+            logic signed [TW_W:0]         hann_diff;
+            logic signed [TW_W-1:0]       hann_w_comb;
+
+            // Stage H0: register input & ROM weight
+            logic                         h0_vld, h0_use_win;
+            logic signed [DATA_W-1:0]     h0_i, h0_q;
+            logic signed [TW_W-1:0]       h0_w;
+
+            // Stage H1: DSP48E2 MREG multiply
+            logic                         h1_vld, h1_use_win;
+            logic signed [DATA_W-1:0]     h1_i, h1_q;
+            logic signed [WIN_PROD_W-1:0] h1_prod_i, h1_prod_q;
+
+            // Stage H2: DSP48E2 PREG round & select
+            logic                         h2_vld;
+            logic signed [INT_W-1:0]      h2_i, h2_q;
+
+            assign hann_ang    = 10'(int'(in_cnt) * LUT_STRIDE);
+            assign hann_cos    = cos_full_q15(hann_ang);
+            assign hann_diff   = 17'sd32767 - $signed({hann_cos[TW_W-1], hann_cos});
+            assign hann_w_comb = $signed(hann_diff[TW_W:1]);
+
+            logic signed [WIN_PROD_W-1:0] h1_rnd_i, h1_rnd_q;
+            assign h1_rnd_i = h1_prod_i + $signed((WIN_PROD_W)'(1) <<< 14);
+            assign h1_rnd_q = h1_prod_q + $signed((WIN_PROD_W)'(1) <<< 14);
+
+            always_ff @(posedge clk) begin
+                if (!rst_n) begin
+                    h0_vld     <= 1'b0;
+                    h0_use_win <= 1'b0;
+                    h0_i       <= '0;
+                    h0_q       <= '0;
+                    h0_w       <= '0;
+                    h1_vld     <= 1'b0;
+                    h1_use_win <= 1'b0;
+                    h1_i       <= '0;
+                    h1_q       <= '0;
+                    h1_prod_i  <= '0;
+                    h1_prod_q  <= '0;
+                    h2_vld     <= 1'b0;
+                    h2_i       <= '0;
+                    h2_q       <= '0;
+                end else if (sdf_step) begin
+                    h0_vld     <= in_fire;
+                    h0_use_win <= (in_cnt == '0) ? win_en : win_en_latched;
+                    h0_i       <= in_i;
+                    h0_q       <= in_q;
+                    h0_w       <= hann_w_comb;
+
+                    h1_vld     <= h0_vld;
+                    h1_use_win <= h0_use_win;
+                    h1_i       <= h0_i;
+                    h1_q       <= h0_q;
+                    h1_prod_i  <= $signed(h0_i) * $signed(h0_w);
+                    h1_prod_q  <= $signed(h0_q) * $signed(h0_w);
+
+                    h2_vld     <= h1_vld;
+                    h2_i       <= h1_use_win ? $signed({h1_rnd_i[15 +: DATA_W], {GUARD_W{1'b0}}})
+                                             : $signed({h1_i, {GUARD_W{1'b0}}});
+                    h2_q       <= h1_use_win ? $signed({h1_rnd_q[15 +: DATA_W], {GUARD_W{1'b0}}})
+                                             : $signed({h1_q, {GUARD_W{1'b0}}});
+                end
+            end
+
+            assign stg_vld[0] = h2_vld;
+            assign stg_i[0]   = h2_i;
+            assign stg_q[0]   = h2_q;
+
+            logic unused_hann_ok;
+            assign unused_hann_ok = &{
+                1'b0, hann_diff[0],
+                h1_rnd_i[WIN_PROD_W-1], h1_rnd_i[14:0],
+                h1_rnd_q[WIN_PROD_W-1], h1_rnd_q[14:0]
+            };
+        end else begin : gen_no_hann
+            assign stg_vld[0] = in_fire;
+            assign stg_i[0]   = $signed({in_i, {GUARD_W{1'b0}}});
+            assign stg_q[0]   = $signed({in_q, {GUARD_W{1'b0}}});
+        end
+    endgenerate
+
+    // ------------------------------------------------------------------------
+    // LOG2_N Cascaded R2SDF Decimation-In-Frequency Stages
+    //   Stage s (s = 0..LOG2_N-1):
+    //     - Delay line length D = N_FFT >> (s + 1)
+    //     - Bit index b = LOG2_N - 1 - s
+    //     - out_cnt[b] == 0: butterfly active -> emit sum, push diff to delay
+    //     - out_cnt[b] == 1: pass-through     -> emit diff * W, push in_data to delay
+    //     - Stages 0..LOG2_N-3: 3-DSP Gauss complex multiplier (ADREG+MREG+PREG)
+    //     - Stage LOG2_N-2:     trivial W_4 = {1, -j} (0 DSPs)
+    //     - Stage LOG2_N-1:     trivial W_2 = {1}     (0 DSPs)
+    // ------------------------------------------------------------------------
+    genvar s;
+    generate
+        for (s = 0; s < LOG2_N; s++) begin : gen_r2sdf
+            localparam int D      = N_FFT >> (s + 1);
+            localparam int B_BIT  = LOG2_N - 1 - s;
+            localparam int PTR_W  = (D > 1) ? $clog2(D) : 1;
+
+            // Delay line valid tracker (1-bit shift register of length D -> SRL32E)
+            logic vld_d;
+            if (D == 1) begin : gen_vld1
+                logic vld_reg;
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        vld_reg <= 1'b0;
+                    end else if (sdf_step) begin
+                        vld_reg <= stg_vld[s];
+                    end
+                end
+                assign vld_d = vld_reg;
+            end else begin : gen_vldn
+                logic [D-1:0] vld_sr;
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        vld_sr <= '0;
+                    end else if (sdf_step) begin
+                        vld_sr <= {vld_sr[D-2:0], stg_vld[s]};
+                    end
+                end
+                assign vld_d = vld_sr[D-1];
+            end
+
+            // Output sample counter within N_FFT frame
+            logic [LOG2_N-1:0] stg_cnt;
+            always_ff @(posedge clk) begin
+                if (!rst_n) begin
+                    stg_cnt <= '0;
+                end else if (sdf_step && vld_d) begin
+                    stg_cnt <= stg_cnt + LOG2_N'(1);
+                end
+            end
+
+            // Butterfly control
+            logic bf_active;
+            assign bf_active = vld_d && !stg_cnt[B_BIT];
+
+            logic signed [INT_W-1:0] dly_i_out;
+            logic signed [INT_W-1:0] dly_q_out;
+
+            // Butterfly add/sub with per-stage >>> 1 rounding & saturation
+            logic signed [INT_W+1:0] sum_i_w, sum_q_w, diff_i_w, diff_q_w;
+            logic signed [INT_W-1:0] sum_i, sum_q, diff_i, diff_q;
+
+            assign sum_i_w  = ($signed({{2{dly_i_out[INT_W-1]}}, dly_i_out}) + $signed({{2{stg_i[s][INT_W-1]}}, stg_i[s]}) + $signed((INT_W+2)'(1))) >>> 1;
+            assign sum_q_w  = ($signed({{2{dly_q_out[INT_W-1]}}, dly_q_out}) + $signed({{2{stg_q[s][INT_W-1]}}, stg_q[s]}) + $signed((INT_W+2)'(1))) >>> 1;
+            assign diff_i_w = ($signed({{2{dly_i_out[INT_W-1]}}, dly_i_out}) - $signed({{2{stg_i[s][INT_W-1]}}, stg_i[s]}) + $signed((INT_W+2)'(1))) >>> 1;
+            assign diff_q_w = ($signed({{2{dly_q_out[INT_W-1]}}, dly_q_out}) - $signed({{2{stg_q[s][INT_W-1]}}, stg_q[s]}) + $signed((INT_W+2)'(1))) >>> 1;
+
+            assign sum_i  = sat_int(sum_i_w);
+            assign sum_q  = sat_int(sum_q_w);
+            assign diff_i = sat_int(diff_i_w);
+            assign diff_q = sat_int(diff_q_w);
+
+            // Delay line write data: push diff during butterfly, else push incoming sample
+            logic signed [INT_W-1:0] dly_wr_i, dly_wr_q;
+            assign dly_wr_i = bf_active ? diff_i : stg_i[s];
+            assign dly_wr_q = bf_active ? diff_q : stg_q[s];
+
+            // Delay line storage (D=1 reg, D=2..32 LUTRAM/SRL, D>=64 SDP BRAM18E2)
+            if (D == 1) begin : gen_dly1
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        dly_i_out <= '0;
+                        dly_q_out <= '0;
+                    end else if (sdf_step) begin
+                        dly_i_out <= dly_wr_i;
+                        dly_q_out <= dly_wr_q;
+                    end
+                end
+            end else if (D >= 64) begin : gen_dly_bram
+                (* ram_style = "block" *) logic [2*INT_W-1:0] dly_mem [0:D-1];
+                logic [PTR_W-1:0] ptr;
+                logic [PTR_W-1:0] rd_ptr;
+                logic [2*INT_W-1:0] rd_word;
+
+                assign rd_ptr = ptr + PTR_W'(1); // Always != ptr for D >= 2 (hazard-free SDP BRAM!)
+
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        ptr <= '0;
+                    end else if (sdf_step) begin
+                        ptr <= ptr + PTR_W'(1);
+                    end
+                end
+
+                // Dedicated reset-free BRAM process for guaranteed RAMB18E2 inference
+                always_ff @(posedge clk) begin
+                    if (sdf_step) begin
+                        dly_mem[ptr] <= {dly_wr_q, dly_wr_i};
+                        rd_word      <= dly_mem[rd_ptr];
+                    end
+                end
+
+                assign dly_i_out = signed'(rd_word[INT_W-1:0]);
+                assign dly_q_out = signed'(rd_word[2*INT_W-1:INT_W]);
+            end else begin : gen_dly_dist
+                (* ram_style = "distributed" *) logic [2*INT_W-1:0] dly_mem [0:D-1];
+                logic [PTR_W-1:0] ptr;
+                logic [PTR_W-1:0] rd_ptr;
+                logic [2*INT_W-1:0] rd_word;
+
+                assign rd_ptr = ptr + PTR_W'(1);
+
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        ptr <= '0;
+                    end else if (sdf_step) begin
+                        ptr <= ptr + PTR_W'(1);
+                    end
+                end
+
+                always_ff @(posedge clk) begin
+                    if (sdf_step) begin
+                        dly_mem[ptr] <= {dly_wr_q, dly_wr_i};
+                        rd_word      <= dly_mem[rd_ptr];
+                    end
+                end
+
+                assign dly_i_out = signed'(rd_word[INT_W-1:0]);
+                assign dly_q_out = signed'(rd_word[2*INT_W-1:INT_W]);
+            end
+
+            // Twiddle Stage
+            if (s == LOG2_N - 1) begin : gen_tw_trivial1
+                // Last stage (D=1): W_2^0 = 1 -> zero multipliers, 1 pipeline reg
+                logic                    o_vld;
+                logic signed [INT_W-1:0] o_i, o_q;
+
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        o_vld <= 1'b0;
+                        o_i   <= '0;
+                        o_q   <= '0;
+                    end else if (sdf_step) begin
+                        o_vld <= vld_d;
+                        o_i   <= bf_active ? sum_i : dly_i_out;
+                        o_q   <= bf_active ? sum_q : dly_q_out;
+                    end
+                end
+
+                assign stg_vld[s+1] = o_vld;
+                assign stg_i[s+1]   = o_i;
+                assign stg_q[s+1]   = o_q;
+            end else if (s == LOG2_N - 2) begin : gen_tw_trivial4
+                // Penultimate stage (D=2): W_4^0 = 1, W_4^1 = -j -> (i, q)*(-j) = (q, -i)
+                logic                    o_vld;
+                logic signed [INT_W-1:0] o_i, o_q;
+                logic signed [INT_W+1:0] neg_dly_i;
+                assign neg_dly_i = -$signed({{2{dly_i_out[INT_W-1]}}, dly_i_out});
+
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        o_vld <= 1'b0;
+                        o_i   <= '0;
+                        o_q   <= '0;
+                    end else if (sdf_step) begin
+                        o_vld <= vld_d;
+                        if (bf_active) begin
+                            o_i <= sum_i;
+                            o_q <= sum_q;
+                        end else if (stg_cnt[0]) begin
+                            o_i <= dly_q_out;
+                            o_q <= sat_int(neg_dly_i);
+                        end else begin
+                            o_i <= dly_i_out;
+                            o_q <= dly_q_out;
+                        end
+                    end
+                end
+
+                assign stg_vld[s+1] = o_vld;
+                assign stg_i[s+1]   = o_i;
+                assign stg_q[s+1]   = o_q;
+            end else begin : gen_tw_gauss3dsp
+                // Non-trivial stages (s <= LOG2_N - 3):
+                //   3-DSP Gauss complex multiplier (ADREG -> MREG -> PREG, 3 cycles):
+                //     p1 = (d_i + d_q) * w_r
+                //     p2 = d_q * (w_r + w_i)
+                //     p3 = d_i * (w_i - w_r)
+                //     Re = p1 - p2,  Im = p1 + p3
+                localparam int TW_STRIDE = LUT_STRIDE << s;
+
+                logic [B_BIT-1:0]        tw_k_sub;
+                logic [8:0]              tw_ang;
+                logic signed [TW_W-1:0]  tw_r_c, tw_i_c;
+
+                assign tw_k_sub = stg_cnt[B_BIT-1:0];
+                assign tw_ang   = 9'(int'(tw_k_sub) * TW_STRIDE);
+                assign tw_r_c   = cos_full_q15({1'b0, tw_ang});
+                assign tw_i_c   = -sin_half_q15(tw_ang);
+
+                // Stage M0: Pre-adder + ROM register (packs into DSP48E2 ADREG/BREG)
+                logic                    m0_vld, m0_is_diff;
+                logic signed [INT_W-1:0] m0_sum_i, m0_sum_q;
+                logic signed [INT_W:0]   m0_s1;
+                logic signed [INT_W-1:0] m0_di, m0_dq;
+                logic signed [TW_W-1:0]  m0_wr;
+                logic signed [TW_W:0]    m0_s2, m0_s3;
+
+                // Stage M1: 3x DSP48E2 MREG products
+                logic                    m1_vld, m1_is_diff;
+                logic signed [INT_W-1:0] m1_sum_i, m1_sum_q;
+                logic signed [PROD_W-1:0] m1_p1, m1_p2, m1_p3;
+
+                // Stage M2: Post-adder + round + mux (PREG)
+                logic                    m2_vld;
+                logic signed [INT_W-1:0] m2_i, m2_q;
+
+                logic signed [PROD_W:0]  re_wide, im_wide;
+                assign re_wide = $signed({m1_p1[PROD_W-1], m1_p1}) - $signed({m1_p2[PROD_W-1], m1_p2}) + $signed((PROD_W+1)'(1) <<< 14);
+                assign im_wide = $signed({m1_p1[PROD_W-1], m1_p1}) + $signed({m1_p3[PROD_W-1], m1_p3}) + $signed((PROD_W+1)'(1) <<< 14);
+
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        m0_vld     <= 1'b0;
+                        m0_is_diff <= 1'b0;
+                        m0_sum_i   <= '0;
+                        m0_sum_q   <= '0;
+                        m0_s1      <= '0;
+                        m0_di      <= '0;
+                        m0_dq      <= '0;
+                        m0_wr      <= '0;
+                        m0_s2      <= '0;
+                        m0_s3      <= '0;
+                        m1_vld     <= 1'b0;
+                        m1_is_diff <= 1'b0;
+                        m1_sum_i   <= '0;
+                        m1_sum_q   <= '0;
+                        m1_p1      <= '0;
+                        m1_p2      <= '0;
+                        m1_p3      <= '0;
+                        m2_vld     <= 1'b0;
+                        m2_i       <= '0;
+                        m2_q       <= '0;
+                    end else if (sdf_step) begin
+                        // M0
+                        m0_vld     <= vld_d;
+                        m0_is_diff <= !bf_active;
+                        m0_sum_i   <= sum_i;
+                        m0_sum_q   <= sum_q;
+                        m0_s1      <= $signed({dly_i_out[INT_W-1], dly_i_out}) + $signed({dly_q_out[INT_W-1], dly_q_out});
+                        m0_di      <= dly_i_out;
+                        m0_dq      <= dly_q_out;
+                        m0_wr      <= tw_r_c;
+                        m0_s2      <= $signed({tw_r_c[TW_W-1], tw_r_c}) + $signed({tw_i_c[TW_W-1], tw_i_c});
+                        m0_s3      <= $signed({tw_i_c[TW_W-1], tw_i_c}) - $signed({tw_r_c[TW_W-1], tw_r_c});
+
+                        // M1 (3x 19x17 signed multiplies -> 3x DSP48E2!)
+                        m1_vld     <= m0_vld;
+                        m1_is_diff <= m0_is_diff;
+                        m1_sum_i   <= m0_sum_i;
+                        m1_sum_q   <= m0_sum_q;
+                        m1_p1      <= $signed(m0_s1) * $signed({m0_wr[TW_W-1], m0_wr});
+                        m1_p2      <= $signed({m0_dq[INT_W-1], m0_dq}) * $signed(m0_s2);
+                        m1_p3      <= $signed({m0_di[INT_W-1], m0_di}) * $signed(m0_s3);
+
+                        // M2
+                        m2_vld     <= m1_vld;
+                        m2_i       <= m1_is_diff ? re_wide[15 +: INT_W] : m1_sum_i;
+                        m2_q       <= m1_is_diff ? im_wide[15 +: INT_W] : m1_sum_q;
+                    end
+                end
+
+                assign stg_vld[s+1] = m2_vld;
+                assign stg_i[s+1]   = m2_i;
+                assign stg_q[s+1]   = m2_q;
+
+                logic unused_tw_ok;
+                assign unused_tw_ok = &{
+                    1'b0,
+                    re_wide[PROD_W:15+INT_W], re_wide[14:0],
+                    im_wide[PROD_W:15+INT_W], im_wide[14:0]
+                };
+            end
+        end
+    endgenerate
+
+    assign sdf_out_valid = stg_vld[LOG2_N];
+    assign sdf_out_i     = stg_i[LOG2_N];
+    assign sdf_out_q     = stg_q[LOG2_N];
+
+    // ------------------------------------------------------------------------
+    // Ping-Pong Output Bit-Reversal Reorder BRAM + 4-Entry Output Skid FIFO
+    //   - Reorders DIF bit-reversed outputs into natural order out_idx = 0..N-1.
+    //   - 2 x N_FFT x 32b = 1x RAMB18E2 (N<=256) or 1x RAMB36E2 (N=512..1024).
+    //   - Drains at full II = 1 (1 sample/cycle) with zero-loss backpressure.
+    // ------------------------------------------------------------------------
+    localparam int REORD_DEPTH = 2 * N_FFT;
+    localparam int REORD_AW    = LOG2_N + 1;
+
+    (* ram_style = "block" *) logic [2*DATA_W-1:0] reorder_mem [0:REORD_DEPTH-1];
+
+    logic signed [DATA_W-1:0] wr_i_q15, wr_q_q15;
+    assign wr_i_q15 = round_sat_out(sdf_out_i);
+    assign wr_q_q15 = round_sat_out(sdf_out_q);
+
+    logic [REORD_AW-1:0] reord_wr_addr;
+    assign reord_wr_addr = {wr_bank, bitrev(wr_idx)};
+
+    logic                rd_bank;
+    logic [LOG2_N-1:0]   rd_idx;
+    logic [REORD_AW-1:0] reord_rd_addr;
+    assign reord_rd_addr = {rd_bank, rd_idx};
+
+    // 4-entry output FIFO for 1-cycle BRAM read absorption
+    logic [2*DATA_W-1:0] fifo_data [0:3];
+    logic [LOG2_N-1:0]   fifo_idx  [0:3];
+    logic                fifo_last [0:3];
+    logic [1:0]          fifo_wptr, fifo_rptr;
+    logic [2:0]          fifo_cnt;
+
+    logic                rd_vld_d1;
+    logic [LOG2_N-1:0]   rd_idx_d1;
+    logic                rd_last_d1;
+    logic [2*DATA_W-1:0] reord_rd_word;
+
+    logic                rd_issue;
+    logic                fifo_pop;
+    logic [2:0]          fifo_occ_plus_inflight;
+
+    assign fifo_pop               = (fifo_cnt != 3'd0) && out_ready;
+    assign fifo_occ_plus_inflight = fifo_cnt + {2'b00, rd_vld_d1};
+    assign rd_issue               = bank_full[rd_bank] && (fifo_occ_plus_inflight < 3'd3);
+
+    // Reset-free SDP BRAM write & read process
+    always_ff @(posedge clk) begin
+        if (wr_fire) begin
+            reorder_mem[reord_wr_addr] <= {wr_q_q15, wr_i_q15};
+        end
+        if (rd_issue) begin
+            reord_rd_word <= reorder_mem[reord_rd_addr];
+        end
+    end
+
+    // Bank flags, write/read indices, and 4-entry output FIFO control
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            bank_full  <= 2'b00;
+            wr_bank    <= 1'b0;
+            wr_idx     <= '0;
+            rd_bank    <= 1'b0;
+            rd_idx     <= '0;
+            rd_vld_d1  <= 1'b0;
+            rd_idx_d1  <= '0;
+            rd_last_d1 <= 1'b0;
+            fifo_wptr  <= 2'd0;
+            fifo_rptr  <= 2'd0;
+            fifo_cnt   <= 3'd0;
+            for (int k = 0; k < 4; k++) begin
+                fifo_data[k] <= '0;
+                fifo_idx[k]  <= '0;
+                fifo_last[k] <= 1'b0;
+            end
+        end else begin
+            // Write side
+            if (wr_fire) begin
+                if (wr_idx == LOG2_N'(N_FFT - 1)) begin
+                    wr_idx             <= '0;
+                    bank_full[wr_bank] <= 1'b1;
+                    wr_bank            <= ~wr_bank;
+                end else begin
+                    wr_idx <= wr_idx + LOG2_N'(1);
+                end
+            end
+
+            // Read issue side
+            rd_vld_d1  <= rd_issue;
+            rd_idx_d1  <= rd_idx;
+            rd_last_d1 <= (rd_idx == LOG2_N'(N_FFT - 1));
+            if (rd_issue) begin
+                if (rd_idx == LOG2_N'(N_FFT - 1)) begin
+                    rd_idx             <= '0;
+                    bank_full[rd_bank] <= 1'b0;
+                    rd_bank            <= ~rd_bank;
+                end else begin
+                    rd_idx <= rd_idx + LOG2_N'(1);
+                end
+            end
+
+            // Output FIFO push/pop
+            if (rd_vld_d1) begin
+                fifo_data[fifo_wptr] <= reord_rd_word;
+                fifo_idx[fifo_wptr]  <= rd_idx_d1;
+                fifo_last[fifo_wptr] <= rd_last_d1;
+                fifo_wptr            <= fifo_wptr + 2'd1;
+            end
+            if (fifo_pop) begin
+                fifo_rptr <= fifo_rptr + 2'd1;
+            end
+            case ({rd_vld_d1, fifo_pop})
+                2'b10:   fifo_cnt <= fifo_cnt + 3'd1;
+                2'b01:   fifo_cnt <= fifo_cnt - 3'd1;
+                default: ;
+            endcase
+        end
+    end
+
+    assign out_valid = (fifo_cnt != 3'd0);
+    assign out_last  = fifo_last[fifo_rptr];
+    assign out_idx   = fifo_idx[fifo_rptr];
+    assign out_i     = signed'(fifo_data[fifo_rptr][DATA_W-1:0]);
+    assign out_q     = signed'(fifo_data[fifo_rptr][2*DATA_W-1:DATA_W]);
+    assign busy      = (in_cnt != '0) || (inflight_cnt != 12'd0) || (bank_full != 2'b00) ||
+                       rd_vld_d1 || (fifo_cnt != 3'd0);
 
 endmodule

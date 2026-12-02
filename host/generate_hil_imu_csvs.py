@@ -46,7 +46,14 @@ CTRL_PLL             = 1 << 1
 CTRL_AGC             = 1 << 2
 CTRL_CLQ             = 1 << 3
 CTRL_FTR             = 1 << 4
+CTRL_SOFT_RST        = 1 << 5
+CTRL_STATE_LOAD      = 1 << 6
+CTRL_PI_LOAD         = 1 << 7
+CTRL_STREAM_RATE     = 1 << 8
 CTRL_CLQ_SLEW_FREEZE = 1 << 11
+CTRL_TRIAD_EN        = 1 << 12
+CTRL_AXIS_SEL_SHIFT  = 13
+CTRL_AXIS_BCAST      = 3 << CTRL_AXIS_SEL_SHIFT
 
 REG_SY_SETPOINT      = 0x18
 REG_NOISE_AMP        = 0xA4
@@ -876,6 +883,112 @@ def run_axis_on_fpga(
     return w_out, clq_out, hold_out
 
 
+def run_triad_on_fpga(
+    client: ZUBoardClient,
+    tier_cfg: dict,
+    w_true_dps: np.ndarray,
+    f_norm_g: np.ndarray,
+    fs_out_hz: float,
+    turbo_div: int = 32,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Stream all 3 IMU axes (X, Y, Z) simultaneously via 200 MHz Triad + MM2S/S2MM DMA!"""
+    p = PRESETS["drg_11khz_q100k"]
+    decim = int(round(HIL_FS_HZ / fs_out_hz))
+    n = len(w_true_dps)
+
+    # 1. Broadcast base preset + shared parameters to all 3 axes (axis_sel = 3)
+    ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR
+    client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
+    client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
+    program_cvg_preset(client, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
+    # Re-broadcast plant registers to Axes 1 & 2 after program_cvg_preset
+    client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
+    dt = 1.0 / HIL_FS_HZ
+    w0 = p.w0
+    k_xy = 2.0 * p.angular_gain * (p.quad_equiv_dps * DEG2RAD)
+    for addr_lo, val, frac in [
+        (0x54, math.cos(w0 * dt), 34),
+        (0x5C, math.sin(w0 * dt), 34),
+        (0x64, math.cos(2.0 * math.pi * (p.f0_hz + tier_cfg["split_hz"]) * dt), 34),
+        (0x6C, math.sin(2.0 * math.pi * (p.f0_hz + tier_cfg["split_hz"]) * dt), 34),
+        (0x74, 0.5 * (w0 / p.q_x) * dt, SMALL_COEFF_FRAC),
+        (0x7C, 0.5 * (w0 / p.q_y) * dt, SMALL_COEFF_FRAC),
+        (0x84, 0.5 * k_xy * dt, SMALL_COEFF_FRAC),
+    ]:
+        lo, hi = _to_s36(val, frac)
+        client.reg_write(addr_lo, lo)
+        client.reg_write(addr_lo + 4, hi)
+    client.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
+    set_turbo_decim(client, decim=decim, lpf_shift=8, tick_div=turbo_div)
+
+    client.reg_write(REG_NOISE_AMP, ((tier_cfg["adc_noise"] & 0xFFFF) << 16) | (tier_cfg["force_noise"] & 0xFFFF))
+    client.reg_write(REG_RRW_STEP, tier_cfg["rrw_step"] & 0xFFFF)
+    sy_sp = int(round(tier_cfg["sy_setpoint_frac"] * (1 << 22))) & 0xFFFFFF
+    client.reg_write(REG_SY_SETPOINT, sy_sp)
+    client.reg_write(REG_SLEW_SX_THRESH, 8000)
+    client.reg_write(REG_CLQ_DECOUPLE_K, 0)
+    client.reg_write(REG_DRIVE_PHI_BASE, 0)
+    client.reg_write(REG_DRIVE_PHI_FREQCO, 0)
+
+    # 2. Program per-axis independent bias (half_gxy_dt), PRNG seed, and initial rate
+    for ax in range(3):
+        client.reg_write(0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en)
+        client.reg_write(REG_NOISE_SEED, 0xA5A5_1337 + ax * 0x1021 + int(abs(tier_cfg["bias_dph"][ax]) * 17))
+        bias_dps = tier_cfg["bias_dph"][ax] / 3600.0
+        lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
+        client.reg_write(0x8C, lo_gxy)
+        client.reg_write(0x90, hi_gxy)
+        lo_c, hi_c = _to_s36(0.5 * (2.0 * p.angular_gain * float(w_true_dps[0, ax]) * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
+        client.reg_write(0x94, lo_c)
+        client.reg_write(0x98, hi_c)
+
+    # 3. Preload state & PI on all 3 axes, start lockstep Triad and settle before enabling slew-freeze/MM2S
+    client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
+    ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en
+    ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | (CTRL_CLQ_SLEW_FREEZE if tier_cfg["slew_freeze"] else 0)
+    client.reg_write(0x00, ctrl_triad_base)
+    time.sleep(0.05)
+    _ = client.capture_words(16 * 24)
+    client.reg_write(0x00, ctrl_triad_stream)
+
+    # 4. Pre-quantize 3-axis MM2S rate stream (signed 32-bit Q-6.42 half_cor_dt, covers +-69,941 dps!)
+    cor_scale = 0.5 * (2.0 * p.angular_gain * DEG2RAD) / HIL_FS_HZ * float(1 << SMALL_COEFF_FRAC)
+    tx_all = np.round(w_true_dps * cor_scale).astype(np.int64).astype(np.int32).astype("<u4")  # shape (n, 3)
+
+    # Max 2,048 Triad frames per DMA burst (49,152 RX words <= 65,536 DDR4 cap; 6,144 TX words <= 16,384)
+    has_g_sens = (tier_cfg["sy_setpoint_frac"] != 0.0)
+    chunk_frames = 64 if has_g_sens else 2048
+
+    rx_frames_list = []
+    hold_all = np.zeros((n, 3), dtype=int)
+    for i0 in range(0, n, chunk_frames):
+        i1 = min(n, i0 + chunk_frames)
+        cnt = i1 - i0
+        if has_g_sens:
+            mid = (i0 + i1 - 1) // 2
+            dg = float(f_norm_g[mid]) - 1.0
+            if abs(dg) > 0.03:
+                set_plant_g_shift_atomic(
+                    client, p.f0_hz, dg * tier_cfg["g_sens_hz_per_g"],
+                    split_hz=tier_cfg["split_hz"], ctrl_val=CTRL_AXIS_BCAST | ctrl_triad_stream,
+                )
+        tx_chunk = tx_all[i0:i1].ravel()
+        rx_raw = client.dma_stream(tx_chunk, cnt * 24)
+        rx_frames_list.append(rx_raw.reshape(cnt, 3, 8))
+        st_reg = client.reg_read(0xE4)
+        if st_reg & 0x10:
+            hold_all[i0:i1, :] = 1
+
+    rx_all = np.concatenate(rx_frames_list, axis=0)  # shape (n, 3, 8)
+    w_out = np.zeros((n, 3), dtype=np.float64)
+    clq_out = np.zeros((n, 3), dtype=np.float64)
+    for ax in range(3):
+        res_ax = decode_hw_frames(rx_all[:, ax, :], p, decim_hz=fs_out_hz, omega_true=w_true_dps[:, ax])
+        w_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
+        clq_out[:, ax] = res_ax.clq_adj
+    return w_out, clq_out, hold_all
+
+
 def run_axis_drg_offline_model(
     tier_cfg: dict,
     axis_idx: int,
@@ -1005,7 +1118,8 @@ def write_euroc_csv(path: Path, truth: dict, w_meas_rads: np.ndarray, f_meas: np
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="192.168.1.10")
-    ap.add_argument("--turbo-div", type=int, default=58)
+    ap.add_argument("--turbo-div", type=int, default=None, help="Turbo TICK_DIV (auto: 32 on 200 MHz Triad, 58 on 100 MHz legacy)")
+    ap.add_argument("--no-triad", action="store_true", help="Force legacy single-axis mode even on 3-axis Triad bitstream")
     ap.add_argument("--offline-model", action="store_true", help="Use silicon-calibrated closed-loop DRG model when ZUBoard 1CG is offline")
     ap.add_argument("--only", default="all", help="Comma-separated subset of trajectories: walk,auto,st_vib,st_quiet (default: all)")
     args = ap.parse_args()
@@ -1016,20 +1130,29 @@ def main() -> None:
     if manifest_path.is_file():
         manifest = json.loads(manifest_path.read_text())
     else:
-        manifest = {"fpga_version": "0x5A550104", "turbo_div": args.turbo_div, "datasets": {}}
+        manifest = {"fpga_version": "0x5A550104", "turbo_div": args.turbo_div or 32, "datasets": {}}
 
     # Backfill source tag on any pre-existing live silicon captures
     for ds_k, ds_v in manifest.get("datasets", {}).items():
         ds_v.setdefault("source", "live_xczu1cg")
 
     client: ZUBoardClient | None = None
+    use_triad = False
+    turbo_div = args.turbo_div if args.turbo_div is not None else 58
     if not args.offline_model:
         client = ZUBoardClient(host=args.host, port=5000, timeout=15.0, mock=False)
         ver = client.reg_read(0xEC)
-        print(f"Connected to LIVE ZUBoard 1CG: VERSION = 0x{ver:08X} (Turbo TICK_DIV={args.turbo_div})")
+        st = client.reg_read(0xE4)
+        n_cores = (st >> 8) & 0xFF
+        use_triad = (n_cores == 3) and (not args.no_triad)
+        if args.turbo_div is None:
+            turbo_div = 32 if use_triad else 58
+        mode_str = f"3-Axis Triad MM2S+S2MM @ 200 MHz (TICK_DIV={turbo_div})" if use_triad else f"Single-Axis (TICK_DIV={turbo_div})"
+        print(f"Connected to LIVE ZUBoard 1CG: VERSION = 0x{ver:08X} | {mode_str}")
         assert ver == 0x5A550104, f"Expected Stage 1 v4 (0x5A550104), got 0x{ver:08X}"
         manifest["fpga_version"] = f"0x{ver:08X}"
-        manifest["turbo_div"] = args.turbo_div
+        manifest["turbo_div"] = turbo_div
+        manifest["triad_mode"] = use_triad
     else:
         print("Running in OFFLINE SILICON-CALIBRATED DRG MODEL mode (preserving existing live silicon CSVs unless selected)")
 
@@ -1067,17 +1190,23 @@ def main() -> None:
             clq_all = np.zeros((len(tr["t"]), 3))
             hold_all = np.zeros((len(tr["t"]), 3), dtype=int)
 
-            for ax in range(3):
-                if args.offline_model:
-                    wo, co, ho = run_axis_drg_offline_model(
-                        tier_cfg, ax, w_true_dps[:, ax], f_norm_g, fs_hz, seed_salt=seed_salts.get(tr_key, 99)
-                    )
-                else:
-                    assert client is not None
-                    wo, co, ho = run_axis_on_fpga(client, tier_cfg, ax, w_true_dps[:, ax], f_norm_g, fs_hz, args.turbo_div)
-                w_meas_dps[:, ax] = wo
-                clq_all[:, ax] = co
-                hold_all[:, ax] = ho
+            if (not args.offline_model) and use_triad:
+                assert client is not None
+                w_meas_dps, clq_all, hold_all = run_triad_on_fpga(
+                    client, tier_cfg, w_true_dps, f_norm_g, fs_hz, turbo_div=turbo_div
+                )
+            else:
+                for ax in range(3):
+                    if args.offline_model:
+                        wo, co, ho = run_axis_drg_offline_model(
+                            tier_cfg, ax, w_true_dps[:, ax], f_norm_g, fs_hz, seed_salt=seed_salts.get(tr_key, 99)
+                        )
+                    else:
+                        assert client is not None
+                        wo, co, ho = run_axis_on_fpga(client, tier_cfg, ax, w_true_dps[:, ax], f_norm_g, fs_hz, turbo_div)
+                    w_meas_dps[:, ax] = wo
+                    clq_all[:, ax] = co
+                    hold_all[:, ax] = ho
 
             rng = np.random.default_rng(abs(hash((name, tier_key))) % (2**31))
             f_meas = tr["f_b"] + np.array(tier_cfg["accel_bias_mps2"]) + rng.normal(0.0, tier_cfg["accel_noise_mps2"], tr["f_b"].shape)

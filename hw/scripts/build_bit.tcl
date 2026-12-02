@@ -20,6 +20,10 @@ if {[get_property PROGRESS [get_runs synth_1]] ne "100%" || ![string match "*Com
     error "ERROR: Synthesis failed! (STATUS=$synth_status)"
 }
 
+# Enable pre-route and post-route physical optimization for 200 MHz timing closure
+set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+
 # Run Implementation & Bitstream
 launch_runs impl_1 -to_step write_bitstream -jobs $jobs
 wait_on_run impl_1
@@ -32,6 +36,7 @@ if {[get_property PROGRESS [get_runs impl_1]] ne "100%" || ![string match "*Comp
 open_run impl_1
 report_timing_summary -file "$build_dir/${proj_name}_timing_summary.rpt"
 report_utilization    -file "$build_dir/${proj_name}_utilization.rpt"
+report_utilization    -hierarchical -file "$build_dir/${proj_name}_hier_utilization.rpt"
 
 set wns [get_property STATS.WNS [get_runs impl_1]]
 puts "INFO: Final Worst Negative Slack (WNS) = $wns ns"
