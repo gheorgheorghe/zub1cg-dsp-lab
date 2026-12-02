@@ -643,8 +643,6 @@
   .plt-dsp { width: 100%; height: 270px; }
   .plt-3d { width: 100%; height: 420px; }
   .plt-trace { width: 100%; height: 265px; }
-  .plt-t38-polar { width: 100%; height: 395px; }
-  .plt-t38-sub { width: 100%; height: 265px; }
   .plt-rdm { width: 100%; height: 270px; }
   .plt-cut { width: 100%; height: 235px; }
   .plt-mf1d { width: 100%; height: 215px; }
@@ -676,28 +674,6 @@
   .mini-kpi .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); font-weight: 700; }
   .mini-kpi .val { font-size: 14.5px; font-weight: 800; margin-top: 2px; color: var(--ink); }
   .mini-kpi .sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
-
-  .pipeline-row {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    margin-bottom: 14px;
-  }
-  @media (max-width: 820px) { .pipeline-row { grid-template-columns: repeat(2, 1fr); } }
-  .pipe-step {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--purple);
-    border-radius: 9px;
-    padding: 8px 10px;
-    font-size: 12px;
-  }
-  .pipe-step strong { display: block; color: var(--ink); margin-bottom: 2px; font-size: 12.2px; }
-  .pipe-step span { color: var(--ink-secondary); font-size: 11.5px; line-height: 1.38; display: block; }
-  .t38-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; }
-  @media (max-width: 960px) { .t38-grid { grid-template-columns: 1fr; } }
-  .t38-kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
-  @media (max-width: 900px) { .t38-kpi-grid { grid-template-columns: repeat(2, 1fr); } }
 
   .controls-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: center; }
   .controls-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: center; }
@@ -747,6 +723,7 @@
     <div class="sticky-inner">
       <div class="nav-left">
         <a class="back" href="index.html">&larr; All Studies</a>
+        <a href="rcs_modeling_estimation.html" style="font-size:12px;font-weight:700;color:var(--purple);text-decoration:none;padding:3px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--border-strong);white-space:nowrap">RCS Modeling &amp; Estimation &rarr;</a>
         <span id="sticky-preset-name" class="mono" style="font-size:12px;font-weight:700;color:var(--ink-secondary);padding:3px 9px;border-radius:999px;background:var(--surface-alt);border:1px solid var(--border)">2&times;2-Tile Ground (Ku)</span>
       </div>
 
@@ -1491,6 +1468,7 @@
         </div>
         <p class="card-note">
           <strong>Backscatter</strong> is the fraction of incident radar energy scattered straight back (180&deg;) toward the monostatic receiver via specular reflection, edge diffraction, and cavity bounce. RCS (&sigma;) is the equivalent isotropic area needed to produce that same backscattered power flux (P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma;).
+          <a href="rcs_modeling_estimation.html" style="color:var(--purple);font-weight:700;text-decoration:none;white-space:nowrap">Deep-dive: RCS Modeling, T-38 Polar Signatures &amp; Unbiased Estimation &rarr;</a>
         </p>
       </article>
 
@@ -1936,103 +1914,6 @@
           <div class="plot-frame"><div id="plt-traj-terms" class="plt-trace"></div></div>
         </div>
       </div>
-    </section>
-
-    <!-- SECTION 5: T-38 TALON RCS ESTIMATION & SURVIVORSHIP BIAS LAB -->
-    <section class="panel" id="panel-t38">
-      <div class="panel-head">
-        <div>
-          <div class="kicker" style="color:var(--purple);margin-bottom:2px">Flight-Test Radar Metrology &middot; RCS Inversion &amp; Statistical Bias Audit</div>
-          <h2>T-38 Talon RCS Estimation Lab &amp; Avoiding Survivorship Bias</h2>
-          <p class="sub">
-            How to invert calibrated radar SNR + TSPI truth tracks into a 360&deg; T-38 polar RCS model (&minus;2 dBsm nose, +2 dBsm sides, &minus;1 dBsm tail; 3&ndash;4 dB local std; ~6 dB global std) &mdash; and why filtering on <strong>high predicted geometry SNR</strong> removes left-censoring bias.
-          </p>
-        </div>
-        <div class="preset-bar">
-          <button id="btn-t38-naive" class="btn">All Detections (Biased)</button>
-          <button id="btn-t38-highsnr" class="btn rcs-active">High-SNR Filter (+12 dB &middot; Unbiased)</button>
-          <button id="btn-t38-resim" class="btn">Resimulate Pass</button>
-        </div>
-      </div>
-
-      <!-- 4-step RCS Inversion Formula Pipeline -->
-      <div class="pipeline-row">
-        <div class="pipe-step">
-          <strong>1. Measure SNR &amp; TSPI Truth</strong>
-          <span>Record calibrated radar SNR<sub>out</sub>(t) alongside GPS/ADS-B truth: range R(t), array scan &theta;<sub>s</sub>(t), elevation &epsilon;(t), and aircraft aspect &phi;(t).</span>
-        </div>
-        <div class="pipe-step">
-          <strong>2. Invert Link Budget &rarr; &sigma;&#770;</strong>
-          <span class="mono" style="font-size:11px">&sigma;&#770; = SNR + N &minus; G<sub>DSP</sub> &minus; EIRP + 2L<sub>sc</sub> + 2L<sub>pt</sub> + L<sub>atm</sub> + 10log<sub>10</sub>((4&pi;)&sup3;R<sup>4</sup>/G<sub>r</sub>&lambda;&sup2;)</span>
-        </div>
-        <div class="pipe-step">
-          <strong>3. Filter by Geometry SNR</strong>
-          <span>Keep only samples where <em>predicted</em> reference SNR (from R, &theta;<sub>s</sub> alone) exceeds threshold by &ge;10&ndash;12 dB so downward &minus;3&sigma; fades still detect (P<sub>d</sub> &gt; 99%).</span>
-        </div>
-        <div class="pipe-step">
-          <strong>4. Aspect-Bin P50 &amp; Spread</strong>
-          <span>Bin &sigma;&#770;(&phi;) in 10&deg;&ndash;15&deg; aspect sectors to extract unbiased P50 median, local scintillation (~3.5 dB), and global all-aspect variance (~6 dB).</span>
-        </div>
-      </div>
-
-      <!-- Interactive T-38 Controls -->
-      <div class="controls-3" style="margin-bottom:12px">
-        <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Min Geometry SNR Margin Filter</span><strong id="t38-val-margin" class="mono">+12.0 dB</strong></span>
-          <input id="t38-in-margin" type="range" min="-6" max="18" step="1" value="12" />
-        </label>
-        <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Local Scintillation &sigma;<sub>local</sub></span><strong id="t38-val-locstd" class="mono">3.5 dB</strong></span>
-          <input id="t38-in-locstd" type="range" min="2.5" max="4.5" step="0.1" value="3.5" />
-        </label>
-        <label class="ctrl-row">
-          <span class="ctrl-lbl"><span>Campaign Range Mix (Marginal Share)</span><strong id="t38-val-mix" class="mono">65% far / 35% close</strong></span>
-          <input id="t38-in-mix" type="range" min="20" max="85" step="5" value="65" />
-        </label>
-      </div>
-
-      <!-- Live T-38 Statistical Verification KPI Strip -->
-      <div class="t38-kpi-grid">
-        <div class="mini-kpi">
-          <div class="lbl">Front P50 (Target &minus;2)</div>
-          <div id="t38-kpi-front" class="val mono">&minus;2.0 dBsm</div>
-          <div id="t38-kpi-front-sub" class="sub mono">Naive: +2.1 dBsm</div>
-        </div>
-        <div class="mini-kpi">
-          <div class="lbl">Side P50 (Target +2)</div>
-          <div id="t38-kpi-side" class="val mono">+2.0 dBsm</div>
-          <div id="t38-kpi-side-sub" class="sub mono">Naive: +3.8 dBsm</div>
-        </div>
-        <div class="mini-kpi">
-          <div class="lbl">Back P50 (Target &minus;1)</div>
-          <div id="t38-kpi-back" class="val mono">&minus;1.0 dBsm</div>
-          <div id="t38-kpi-back-sub" class="sub mono">Naive: +2.6 dBsm</div>
-        </div>
-        <div class="mini-kpi">
-          <div class="lbl">Local / Global Std</div>
-          <div id="t38-kpi-stds" class="val mono">3.5 / 6.0 dB</div>
-          <div class="sub mono">5&deg; bin / all 360&deg;</div>
-        </div>
-        <div class="mini-kpi">
-          <div class="lbl">Nose Bias (Est &minus; True)</div>
-          <div id="t38-kpi-bias" class="val mono c-dsp">+0.1 dB</div>
-          <div id="t38-kpi-bias-sub" class="sub mono">All-det: +4.1 dB</div>
-        </div>
-      </div>
-
-      <div class="t38-grid">
-        <div class="plot-frame">
-          <div id="plt-t38-polar" class="plt-t38-polar"></div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:12px">
-          <div class="plot-frame"><div id="plt-t38-bias" class="plt-t38-sub"></div></div>
-          <div class="plot-frame"><div id="plt-t38-hist" class="plt-t38-sub"></div></div>
-        </div>
-      </div>
-
-      <p class="card-note" style="margin-top:10px">
-        <strong>Why filtering on <em>predicted</em> geometry SNR works (and filtering on <em>measured</em> SNR fails):</strong> At marginal ranges where median SNR sits only 0&ndash;4 dB above CFAR threshold, downward scintillation fades (&minus;3 to &minus;8 dB) drop below threshold and vanish from the dataset &mdash; biasing naive P50 estimates upward by +3 to +6 dB and artificially compressing measured variance (survivorship / left-censoring bias). Selecting only intervals where <em>geometry alone</em> (short range R, low scan &theta;<sub>s</sub>) guarantees &ge;10&ndash;12 dB margin above threshold keeps P<sub>d</sub> &gt; 99% across the entire fade tail, recovering unbiased medians and true local/global variance.
-      </p>
     </section>
 
   </div>
@@ -4067,7 +3948,6 @@
         plotCard13(b);
         renderResolutionPanel();
         renderTrajectoryPanel(b);
-        renderT38Panel();
       }
 
       function updateAll() {
@@ -4835,19 +4715,11 @@
       document.getElementById('chk-traj-aspect').addEventListener('change', () => { if (lastBudget) renderTrajectoryPanel(lastBudget); });
       document.getElementById('chk-traj-ecl').addEventListener('change', () => { if (lastBudget) renderTrajectoryPanel(lastBudget); });
 
-      // ================================================================
-      // SECTION 5: T-38 TALON RCS ESTIMATION & SURVIVORSHIP BIAS LAB
-      // ================================================================
-      let t38Seed = 1337;
-      let t38MinMargin = 12;
-      let t38LocalStd = 3.5;
-      let t38MarginalMix = 65; // % of flight-test pulses at marginal SNR range
-
+      // T-38 polar P50 helper (used by Card 7 & 2x2 CONOPS trajectory) + deterministic PRNG
       function t38TrueP50(deg) {
         let a = ((deg % 360) + 360) % 360;
         if (a > 180) a = 360 - a;
         const rad = a * Math.PI / 180;
-        // Cardinal P50: Front (0°) = -2.0 dBsm, Sides (75-105°) = +2.0 dBsm, Back (180°) = -1.0 dBsm
         const base = -1.5 + 2.5 * Math.pow(Math.sin(rad), 2) - 0.5 * Math.cos(rad);
         const wingFlash = 9.5 * Math.exp(-Math.pow((a - 58) / 5.5, 2));
         const broadSpike = 10.5 * Math.exp(-Math.pow((a - 90) / 2.1, 2));
@@ -4855,20 +4727,6 @@
         const trough1 = -9.5 * Math.exp(-Math.pow((a - 38) / 7.5, 2));
         const trough2 = -9.5 * Math.exp(-Math.pow((a - 142) / 7.5, 2));
         return base + wingFlash + broadSpike + tailLobe + trough1 + trough2;
-      }
-
-      function medianOf(arr) {
-        if (!arr.length) return NaN;
-        const s = arr.slice().sort((a, b) => a - b);
-        const m = Math.floor(s.length / 2);
-        return s.length % 2 ? s[m] : 0.5 * (s[m - 1] + s[m]);
-      }
-
-      function stdOf(arr) {
-        if (arr.length < 2) return NaN;
-        const mean = arr.reduce((a, b) => a + b, 0) / arr.length;
-        const v = arr.reduce((acc, x) => acc + (x - mean) * (x - mean), 0) / (arr.length - 1);
-        return Math.sqrt(v);
       }
 
       function makeRng(seed) {
@@ -4883,269 +4741,6 @@
         };
         return { nextU, nextGauss };
       }
-
-      function renderT38Panel() {
-        if (typeof Plotly === 'undefined') return;
-        const c = getThemeColors();
-        const rng = makeRng(t38Seed);
-        const thresh = state.threshDb;
-        const nTotal = 1440;
-        const samples = [];
-
-        for (let i = 0; i < nTotal; i++) {
-          const deg = (i / nTotal) * 360 + (rng.nextU() - 0.5) * 0.25;
-          const normDeg = ((deg % 360) + 360) % 360;
-          const p50 = t38TrueP50(normDeg);
-          const trueRcs = p50 + t38LocalStd * rng.nextGauss();
-
-          // Geometry-predicted reference SNR margin (for a 0 dBsm target at this pass's R & scan angle)
-          const isMarginalPass = (rng.nextU() * 100) < t38MarginalMix;
-          const geomMargin = isMarginalPass
-            ? (-2.5 + rng.nextU() * 7.5)   // marginal/far geometry: -2.5 to +5.0 dB ref margin
-            : (11.5 + rng.nextU() * 10.5); // close/high-SNR geometry: +11.5 to +22.0 dB ref margin
-
-          // Actual measured SNR at radar output (includes small 0.4 dB thermal measurement jitter)
-          const measNoise = 0.4 * rng.nextGauss();
-          const measSnr = thresh + geomMargin + trueRcs + measNoise;
-          const detected = measSnr >= thresh;
-          // Inverted RCS estimate from link budget equation
-          const estRcs = measSnr - (thresh + geomMargin);
-
-          samples.push({ deg: normDeg, trueRcs, estRcs, geomMargin, detected });
-        }
-
-        // Compute true statistical verification (5-deg local bins & global 360-deg std)
-        const localBinStds = [];
-        for (let b = 0; b < 360; b += 5) {
-          const vals = samples.filter(s => s.deg >= b && s.deg < b + 5).map(s => s.trueRcs);
-          if (vals.length >= 4) localBinStds.push(stdOf(vals));
-        }
-        const meanLocalStd = localBinStds.reduce((a, x) => a + x, 0) / localBinStds.length;
-        const globalStd = stdOf(samples.map(s => s.trueRcs));
-
-        const inFront = s => (s.deg <= 15 || s.deg >= 345);
-        const inBack = s => (s.deg >= 165 && s.deg <= 195);
-        const inSide = s => ((s.deg >= 75 && s.deg <= 105) || (s.deg >= 255 && s.deg <= 285));
-
-        const detAll = samples.filter(s => s.detected);
-        const detFilt = samples.filter(s => s.detected && s.geomMargin >= t38MinMargin);
-
-        const trueFront = medianOf(samples.filter(inFront).map(s => s.trueRcs));
-        const trueSide  = medianOf(samples.filter(inSide).map(s => s.trueRcs));
-        const trueBack  = medianOf(samples.filter(inBack).map(s => s.trueRcs));
-
-        const naiveFront = medianOf(detAll.filter(inFront).map(s => s.estRcs));
-        const naiveSide  = medianOf(detAll.filter(inSide).map(s => s.estRcs));
-        const naiveBack  = medianOf(detAll.filter(inBack).map(s => s.estRcs));
-
-        const filtFront = medianOf(detFilt.filter(inFront).map(s => s.estRcs));
-        const filtSide  = medianOf(detFilt.filter(inSide).map(s => s.estRcs));
-        const filtBack  = medianOf(detFilt.filter(inBack).map(s => s.estRcs));
-
-        const fmtOpt = (v, u = ' dBsm') => Number.isFinite(v) ? `${fmtSign(v)}${u}` : 'n/a';
-        document.getElementById('t38-kpi-front').textContent = fmtOpt(filtFront);
-        document.getElementById('t38-kpi-front-sub').textContent = `True ${fmtSign(trueFront)} | Naive ${fmtOpt(naiveFront, '')}`;
-        document.getElementById('t38-kpi-side').textContent = fmtOpt(filtSide);
-        document.getElementById('t38-kpi-side-sub').textContent = `True ${fmtSign(trueSide)} | Naive ${fmtOpt(naiveSide, '')}`;
-        document.getElementById('t38-kpi-back').textContent = fmtOpt(filtBack);
-        document.getElementById('t38-kpi-back-sub').textContent = `True ${fmtSign(trueBack)} | Naive ${fmtOpt(naiveBack, '')}`;
-        document.getElementById('t38-kpi-stds').textContent = `${meanLocalStd.toFixed(1)} / ${globalStd.toFixed(1)} dB`;
-
-        const biasFilt = filtFront - trueFront;
-        const biasNaive = naiveFront - trueFront;
-        const biasEl = document.getElementById('t38-kpi-bias');
-        biasEl.textContent = Number.isFinite(biasFilt) ? `${fmtSign(biasFilt)} dB` : 'n/a';
-        biasEl.className = `val mono ${Math.abs(biasFilt) <= 0.8 ? 'c-dsp' : (Math.abs(biasFilt) <= 2.0 ? 'c-warn' : 'c-err')}`;
-        document.getElementById('t38-kpi-bias-sub').textContent = `All-det bias: ${fmtOpt(biasNaive, ' dB')}`;
-
-        // Update UI button highlights
-        document.getElementById('t38-val-margin').textContent = `${fmtSign(t38MinMargin, 0)} dB`;
-        document.getElementById('t38-val-locstd').textContent = `${t38LocalStd.toFixed(1)} dB`;
-        document.getElementById('t38-val-mix').textContent = `${t38MarginalMix}% far / ${100 - t38MarginalMix}% close`;
-        document.getElementById('btn-t38-naive').classList.toggle('rcs-active', t38MinMargin <= -4);
-        document.getElementById('btn-t38-highsnr').classList.toggle('rcs-active', t38MinMargin >= 10);
-
-        // 1. POLAR PLOT (plt-t38-polar)
-        const pDegs = [], pTrue = [];
-        for (let d = 0; d <= 360; d += 2) { pDegs.push(d); pTrue.push(t38TrueP50(d)); }
-
-        // 15-degree binned P50 curves for Naive All-Detections vs High-SNR Filtered
-        const binCenters = [], naiveP50Curve = [], filtP50Curve = [];
-        const stepDeg = 15;
-        for (let d = 0; d < 360; d += stepDeg) {
-          const ctr = d + stepDeg / 2;
-          const inBin = s => s.deg >= d && s.deg < d + stepDeg;
-          const nVals = detAll.filter(inBin).map(s => s.estRcs);
-          const fVals = detFilt.filter(inBin).map(s => s.estRcs);
-          binCenters.push(ctr);
-          naiveP50Curve.push(medianOf(nVals));
-          filtP50Curve.push(medianOf(fVals));
-        }
-        // Close loop
-        binCenters.push(binCenters[0]);
-        naiveP50Curve.push(naiveP50Curve[0]);
-        filtP50Curve.push(filtP50Curve[0]);
-
-        const keptPts = detFilt.filter((_, i) => i % 2 === 0);
-        const margPts = detAll.filter(s => s.geomMargin < t38MinMargin).filter((_, i) => i % 2 === 0);
-        const missPts = samples.filter(s => !s.detected).filter((_, i) => i % 3 === 0);
-
-        const polarTraces = [
-          {
-            type: 'scatterpolar', mode: 'markers', name: `Kept High-SNR Detections (${detFilt.length})`,
-            theta: keptPts.map(s => s.deg), r: keptPts.map(s => s.estRcs),
-            marker: { color: c.ok, size: 4, opacity: 0.42 },
-            hovertemplate: 'Aspect %{theta:.0f}°<br>Est σ: %{r:+.1f} dBsm<extra></extra>'
-          },
-          {
-            type: 'scatterpolar', mode: 'markers', name: 'Rejected Low-SNR Detections',
-            theta: margPts.map(s => s.deg), r: margPts.map(s => s.estRcs),
-            marker: { color: c.accent2, size: 3.5, opacity: 0.28 },
-            hovertemplate: 'Marginal Det @ %{theta:.0f}°<br>Est σ: %{r:+.1f} dBsm<extra></extra>'
-          },
-          {
-            type: 'scatterpolar', mode: 'markers', name: 'Missed Fades (Censored)',
-            theta: missPts.map(s => s.deg), r: missPts.map(s => s.trueRcs),
-            marker: { color: c.err, size: 4.5, symbol: 'x', opacity: 0.4 },
-            hovertemplate: 'MISSED Fade @ %{theta:.0f}°<br>True σ: %{r:+.1f} dBsm<extra></extra>'
-          },
-          {
-            type: 'scatterpolar', mode: 'lines', name: 'True T-38 P50 Model',
-            theta: pDegs, r: pTrue,
-            line: { color: c.ink, width: 2.2 },
-            hovertemplate: 'True T-38 @ %{theta}°: %{r:+.1f} dBsm<extra></extra>'
-          },
-          {
-            type: 'scatterpolar', mode: 'lines', name: 'Naive All-Detections P50 (Biased)',
-            theta: binCenters, r: naiveP50Curve,
-            line: { color: c.accent2, width: 2.2, dash: 'dash' },
-            hovertemplate: 'Naive Est @ %{theta:.0f}°: %{r:+.1f} dBsm<extra></extra>'
-          },
-          {
-            type: 'scatterpolar', mode: 'lines', name: `Filtered Est P50 (≥${fmtSign(t38MinMargin, 0)} dB)`,
-            theta: binCenters, r: filtP50Curve,
-            line: { color: c.ok, width: 2.6 },
-            hovertemplate: 'Filtered Est @ %{theta:.0f}°: %{r:+.1f} dBsm<extra></extra>'
-          }
-        ];
-
-        const polarLay = {
-          paper_bgcolor: c.paper, plot_bgcolor: c.plot,
-          font: { color: c.ink, size: 10.5 },
-          margin: { l: 30, r: 30, t: 32, b: 22 },
-          title: { text: 'T-38 Polar RCS (0°=Nose, 90°=Side, 180°=Tail)', font: { size: 12, color: c.ink }, x: 0.02, y: 0.98 },
-          polar: {
-            bgcolor: c.plot,
-            angularaxis: { direction: 'clockwise', rotation: 90, gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9.5, color: c.muted } },
-            radialaxis: { range: [-18, 18], gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9, color: c.muted }, ticksuffix: ' dBsm' }
-          },
-          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.06, font: { size: 9.5, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
-          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
-        };
-        Plotly.react('plt-t38-polar', polarTraces, polarLay, PLT_CFG);
-
-        // 2. SURVIVORSHIP BIAS vs GEOMETRY SNR MARGIN CURVE (plt-t38-bias)
-        // Analytic + Monte Carlo evaluation for nose sector (-2 dBsm P50, std = t38LocalStd)
-        const margins = [], biasCurve = [], pdCurve = [];
-        const mcRng = makeRng(9001);
-        const mcN = 800;
-        const mcFades = Array.from({ length: mcN }, () => -2.0 + t38LocalStd * mcRng.nextGauss());
-        for (let m = -4; m <= 20; m += 1) {
-          margins.push(m);
-          const surv = mcFades.filter(sig => (m + sig) >= 0);
-          pdCurve.push((surv.length / mcN) * 100);
-          biasCurve.push(surv.length > 5 ? (medianOf(surv) - (-2.0)) : NaN);
-        }
-
-        const biasTraces = [
-          {
-            type: 'scatter', mode: 'lines+markers', name: 'Nose P50 Bias (dB)',
-            x: margins, y: biasCurve, yaxis: 'y',
-            line: { color: c.accent2, width: 2.4 }, marker: { size: 4 },
-            hovertemplate: 'Geom Margin: %{x:+} dB<br><b>Survivorship Bias: %{y:+.2f} dB</b><extra></extra>'
-          },
-          {
-            type: 'scatter', mode: 'lines', name: 'Detection Prob Pd (%)',
-            x: margins, y: pdCurve, yaxis: 'y2',
-            line: { color: c.accent, width: 1.8, dash: 'dot' },
-            hovertemplate: 'Geom Margin: %{x:+} dB<br>Completeness Pd: %{y:.1f}%<extra></extra>'
-          }
-        ];
-
-        const biasLay = baseLayout('Survivorship Bias Collapses to 0 dB at High Geometry SNR Margin', 'Geometry-Predicted Ref Margin (dB)', 'RCS Bias (dB)', {
-          margin: { l: 48, r: 48, t: 32, b: 38 },
-          yaxis: { range: [-0.5, 9.5], gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.accent2 }, title: { text: 'RCS Bias (dB)', font: { size: 10.5, color: c.accent2 } } },
-          yaxis2: { overlaying: 'y', side: 'right', range: [0, 105], showgrid: false, tickfont: { size: 10, color: c.accent }, title: { text: 'Pd (%)', font: { size: 10.5, color: c.accent } } },
-          shapes: [
-            { type: 'line', x0: t38MinMargin, x1: t38MinMargin, y0: 0, y1: 1, yref: 'paper', line: { color: c.ok, width: 1.8, dash: 'dash' } }
-          ],
-          annotations: [
-            { x: t38MinMargin, y: 0.94, yref: 'paper', text: `Cutoff ${fmtSign(t38MinMargin, 0)} dB`, showarrow: false, xanchor: t38MinMargin > 12 ? 'right' : 'left', xshift: t38MinMargin > 12 ? -4 : 4, font: { size: 10, color: c.ok } }
-          ]
-        });
-        Plotly.react('plt-t38-bias', biasTraces, biasLay, PLT_CFG);
-
-        // 3. NOSE-SECTOR DISTRIBUTION HISTOGRAM (plt-t38-hist)
-        const noseTrue = samples.filter(inFront).map(s => s.trueRcs);
-        const noseMargDet = samples.filter(s => inFront(s) && s.detected && s.geomMargin < 6).map(s => s.estRcs);
-        const noseHighDet = detFilt.filter(inFront).map(s => s.estRcs);
-
-        const histTraces = [
-          {
-            type: 'histogram', name: 'True Nose Distribution',
-            x: noseTrue, histnorm: 'probability density', nbinsx: 20,
-            marker: { color: c.muted, opacity: 0.32, line: { color: c.ink, width: 1 } }
-          },
-          {
-            type: 'histogram', name: 'Marginal-SNR Detections (Left-Truncated!)',
-            x: noseMargDet, histnorm: 'probability density', nbinsx: 18,
-            marker: { color: c.accent2, opacity: 0.55 }
-          },
-          {
-            type: 'histogram', name: `Filtered ≥${fmtSign(t38MinMargin, 0)} dB (Unbiased)`,
-            x: noseHighDet, histnorm: 'probability density', nbinsx: 18,
-            marker: { color: c.ok, opacity: 0.55 }
-          }
-        ];
-
-        const histLay = baseLayout('Nose Sector (−15°..+15°): Left-Censoring vs. Unbiased High-SNR Sample', 'Estimated RCS σ (dBsm)', 'Density', {
-          barmode: 'overlay',
-          shapes: [
-            { type: 'line', x0: -2.0, x1: -2.0, y0: 0, y1: 1, yref: 'paper', line: { color: c.ink, width: 1.6, dash: 'dot' } }
-          ],
-          annotations: [
-            { x: -2.0, y: 0.96, yref: 'paper', text: 'True P50 (−2 dBsm)', showarrow: false, xanchor: 'right', xshift: -4, font: { size: 9.8, color: c.ink } }
-          ]
-        });
-        Plotly.react('plt-t38-hist', histTraces, histLay, PLT_CFG);
-      }
-
-      document.getElementById('t38-in-margin').addEventListener('input', ev => {
-        t38MinMargin = parseInt(ev.target.value, 10);
-        renderT38Panel();
-      });
-      document.getElementById('t38-in-locstd').addEventListener('input', ev => {
-        t38LocalStd = parseFloat(ev.target.value);
-        renderT38Panel();
-      });
-      document.getElementById('t38-in-mix').addEventListener('input', ev => {
-        t38MarginalMix = parseInt(ev.target.value, 10);
-        renderT38Panel();
-      });
-      document.getElementById('btn-t38-naive').addEventListener('click', () => {
-        t38MinMargin = -6;
-        document.getElementById('t38-in-margin').value = -6;
-        renderT38Panel();
-      });
-      document.getElementById('btn-t38-highsnr').addEventListener('click', () => {
-        t38MinMargin = 12;
-        document.getElementById('t38-in-margin').value = 12;
-        renderT38Panel();
-      });
-      document.getElementById('btn-t38-resim').addEventListener('click', () => {
-        t38Seed = (t38Seed * 1103515245 + 12345) & 0x7fffffff;
-        renderT38Panel();
-      });
 
       // Step 13 RDM / CFAR / Window / Noise controls
       document.getElementById('btn-dsp-noise').addEventListener('click', () => {

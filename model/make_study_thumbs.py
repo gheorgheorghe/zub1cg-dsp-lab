@@ -320,6 +320,66 @@ def make_radar_link_budget_thumb() -> None:
     plt.close(fig)
 
 
+def make_rcs_modeling_estimation_thumb() -> None:
+    """Observatory Light polar T-38 RCS + survivorship-bias mini-figure."""
+    fig = plt.figure(figsize=(TW / 100.0, TH / 100.0), dpi=100, facecolor="#FFFFFF")
+    ax_p = fig.add_axes([0.03, 0.10, 0.50, 0.80], projection="polar", facecolor="#FFFFFF")
+    ax_b = fig.add_axes([0.60, 0.22, 0.36, 0.62], facecolor="#FFFFFF")
+
+    # T-38 polar P50 pattern (0 deg = nose at top, clockwise)
+    degs = np.linspace(0, 360, 361)
+    a = np.where(degs > 180, 360 - degs, degs)
+    rad = np.deg2rad(a)
+    p50 = (
+        -1.5 + 2.5 * np.sin(rad) ** 2 - 0.5 * np.cos(rad)
+        + 9.5 * np.exp(-((a - 58.0) / 5.5) ** 2)
+        + 10.5 * np.exp(-((a - 90.0) / 2.4) ** 2)
+        + 7.5 * np.exp(-((a - 122.0) / 5.8) ** 2)
+        - 9.5 * np.exp(-((a - 38.0) / 7.5) ** 2)
+        - 9.5 * np.exp(-((a - 142.0) / 7.5) ** 2)
+    )
+    naive = p50 + 3.2 * np.exp(-((a) / 55.0) ** 2) + 2.4 * np.exp(-((a - 180.0) / 55.0) ** 2) + 1.2
+    th = np.deg2rad(degs)
+
+    ax_p.set_theta_zero_location("N")
+    ax_p.set_theta_direction(-1)
+    ax_p.plot(th, naive, color="#C84B28", lw=1.2, ls="--", alpha=0.9)
+    ax_p.plot(th, p50, color="#7A4B94", lw=1.6)
+    ax_p.fill(th, p50, color="#7A4B94", alpha=0.14)
+    ax_p.set_ylim(-16, 16)
+    ax_p.set_xticks(np.deg2rad([0, 90, 180, 270]))
+    ax_p.set_xticklabels(["", "", "", ""])
+    ax_p.set_yticklabels([])
+    ax_p.grid(True, color="#E8E5DD", lw=0.5)
+    ax_p.spines["polar"].set_color("#C9C4B8")
+    ax_p.spines["polar"].set_linewidth(0.7)
+    ax_p.text(0.5, 1.04, "0° Nose", transform=ax_p.transAxes, ha="center", va="bottom", fontsize=5.3, fontweight="bold", color="#5C6778")
+
+    # Right mini panel: Survivorship bias collapsing vs geometry SNR margin
+    m = np.linspace(-2, 18, 80)
+    bias = 5.4 * np.exp(-np.maximum(0, m + 2) / 4.2)
+    ax_b.plot(m, bias, color="#157F5B", lw=1.7)
+    ax_b.fill_between(m, 0, bias, color="#157F5B", alpha=0.12)
+    ax_b.axvline(12, color="#7A4B94", ls="--", lw=1.0)
+    ax_b.axhline(0, color="#C9C4B8", lw=0.6)
+    ax_b.set_title("T-38 RCS & Bias", fontsize=6.4, fontweight="bold", color="#161B22", pad=3)
+    ax_b.text(12.4, 3.8, "+12 dB\n0 bias", fontsize=5.1, fontweight="bold", color="#157F5B")
+    ax_b.set_xlim(-2, 18)
+    ax_b.set_ylim(-0.4, 6.2)
+    ax_b.set_xticks([0, 12])
+    ax_b.set_xticklabels(["0", "+12"], fontsize=5.2, color="#5C6778")
+    ax_b.set_yticks([])
+    ax_b.grid(True, color="#E8E5DD", ls="--", lw=0.45)
+    for sp in ("top", "right"):
+        ax_b.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax_b.spines[sp].set_color("#C9C4B8")
+        ax_b.spines[sp].set_linewidth(0.7)
+
+    fig.savefig(THUMBS_DIR / "rcs_modeling_estimation.png", dpi=100, facecolor="#FFFFFF")
+    plt.close(fig)
+
+
 def main() -> None:
     # 1. Crop flagship panels from the 9 existing high-res PNGs + dedicated Master Summary thumb
     make_summary_thumb()
@@ -345,6 +405,7 @@ def main() -> None:
     make_r5f_selfcal_gn_thumb()
     make_hil_imu_benchmark_thumb()
     make_radar_link_budget_thumb()
+    make_rcs_modeling_estimation_thumb()
 
     # 3. Build a 5x3 contact sheet in /tmp to visually inspect all 15 thumbnails in one read!
     names = [
