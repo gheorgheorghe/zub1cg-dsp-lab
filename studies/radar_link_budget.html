@@ -1,0 +1,2636 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interactive Radar Link Budget Explorer · ZUBoard 1CG Studies</title>
+<style>
+  :root, [data-theme="light"] {
+    --bg: #FAF9F6;
+    --surface: #FFFFFF;
+    --surface-alt: #F2F0EA;
+    --border: #E2DFD7;
+    --border-strong: #C9C4B8;
+    --ink: #161B22;
+    --ink-secondary: #364152;
+    --ink-muted: #5C6778;
+    --accent: #1E4D8C;
+    --accent-2: #C84B28;
+    --ok: #157F5B;
+    --warn: #B45309;
+    --err: #B91C1C;
+    --purple: #7A4B94;
+    --hero-bg: linear-gradient(135deg, #F0F5FB 0%, #FAF9F6 100%);
+    --hero-border: #C4D6EB;
+    --grid-line: rgba(22, 27, 34, 0.08);
+    --sticky-bg: rgba(250, 249, 246, 0.94);
+    --shadow-sm: 0 1px 3px rgba(22, 27, 34, 0.06);
+  }
+  [data-theme="dark"] {
+    --bg: #0E131B;
+    --surface: #151C27;
+    --surface-alt: #1C2533;
+    --border: #2A3547;
+    --border-strong: #3C4B64;
+    --ink: #E6EDF5;
+    --ink-secondary: #C5D1E0;
+    --ink-muted: #8FA0B8;
+    --accent: #5FA4F8;
+    --accent-2: #F07A54;
+    --ok: #34D399;
+    --warn: #FBBF24;
+    --err: #F87171;
+    --purple: #C084FC;
+    --hero-bg: linear-gradient(135deg, #132033 0%, #151C27 100%);
+    --hero-border: #2B4568;
+    --grid-line: rgba(230, 237, 245, 0.09);
+    --sticky-bg: rgba(14, 19, 27, 0.94);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.5;
+    font-size: 14.5px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+
+  /* Sticky Top Bar */
+  .sticky-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--sticky-bg);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .sticky-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 9px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  a.back {
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  a.back:hover { text-decoration: underline; }
+  .preset-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .btn {
+    background: var(--surface);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--ink); }
+  .btn.active {
+    background: var(--accent);
+    color: #FFFFFF;
+    border-color: var(--accent);
+  }
+  [data-theme="dark"] .btn.active { color: #0E131B; }
+  .kpi-strip {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .kpi-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.2;
+  }
+  .kpi-item .lbl { font-size: 11px; color: var(--ink-muted); }
+  .kpi-item .val { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .kpi-item .val.accent { color: var(--accent); font-size: 14px; }
+  .status-pill {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border: 1px solid var(--ok);
+    background: rgba(21, 127, 91, 0.12);
+    color: var(--ok);
+    white-space: nowrap;
+  }
+  .status-pill.warn { border-color: var(--warn); background: rgba(180, 83, 9, 0.12); color: var(--warn); }
+  .status-pill.err { border-color: var(--err); background: rgba(185, 28, 28, 0.12); color: var(--err); }
+  .theme-btn {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .theme-btn:hover { background: var(--surface-alt); }
+
+  /* Layout */
+  .wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px 16px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  header.hero {
+    padding: 20px 22px;
+    background: var(--hero-bg);
+    border: 1px solid var(--hero-border);
+    border-radius: 16px;
+  }
+  .kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 5px;
+  }
+  h1 { margin: 0 0 6px; font-size: clamp(21px, 3.6vw, 29px); line-height: 1.18; color: var(--ink); }
+  header.hero p { margin: 0; color: var(--ink-secondary); font-size: 14.5px; max-width: 880px; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  h2 { margin: 0; font-size: 16.5px; color: var(--ink); }
+  .sub { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-muted); }
+
+  /* Global Controls */
+  .global-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    align-items: center;
+  }
+  @media (max-width: 900px) { .global-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 540px) { .global-grid { grid-template-columns: 1fr; } }
+  .ctrl-row { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .ctrl-lbl { display: flex; justify-content: space-between; gap: 6px; color: var(--ink-muted); }
+  .ctrl-lbl strong { color: var(--ink); font-weight: 700; }
+  .global-readouts {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+  .global-readouts .lbl { color: var(--ink-muted); font-size: 11px; }
+  .global-readouts .val { font-weight: 700; font-size: 13.5px; }
+
+  /* Range Sliders */
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    border: 2px solid var(--surface);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    border: 2px solid var(--surface);
+  }
+  input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Block Diagram */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+  .diagram-scroll { overflow-x: auto; padding-bottom: 4px; }
+  .leg-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+    margin-bottom: 6px;
+    min-width: 860px;
+  }
+  .leg-header .line { height: 1px; flex: 1; background: var(--border); }
+  .diag-row {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 860px;
+  }
+  .turnaround {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 860px;
+    padding: 8px 4px 6px;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+  .turnaround .pscat { color: var(--purple); font-weight: 700; }
+  .block-node {
+    flex: 1;
+    min-width: 104px;
+    text-align: left;
+    padding: 8px 9px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    border-top-width: 3px;
+    background: var(--bg);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 4px;
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .block-node:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .block-node.active-block {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(30, 77, 140, 0.22);
+  }
+  .block-node.cat-tx { border-top-color: var(--accent); }
+  .block-node.cat-loss { border-top-color: var(--accent-2); }
+  .block-node.cat-rcs { border-top-color: var(--purple); }
+  .block-node.cat-dsp { border-top-color: var(--ok); }
+  .block-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .block-num { font-size: 11px; color: var(--ink-muted); }
+  .block-name { font-size: 12px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .block-val { font-size: 12px; font-weight: 700; }
+  .block-arrow { display: flex; align-items: center; color: var(--ink-muted); font-size: 13px; user-select: none; }
+  .out-block {
+    flex: 1;
+    min-width: 118px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 2px solid var(--ok);
+    background: rgba(21, 127, 91, 0.1);
+    color: var(--ok);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .out-block.warn { border-color: var(--warn); background: rgba(180, 83, 9, 0.1); color: var(--warn); }
+  .out-block.err { border-color: var(--err); background: rgba(185, 28, 28, 0.1); color: var(--err); }
+  .out-block .lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+  .out-block .val { font-size: 14px; font-weight: 800; }
+
+  /* Waterfall + Ledger Grid */
+  .wf-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 960px) { .wf-grid { grid-template-columns: 1fr; } }
+  .ledger-box {
+    max-height: 295px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  table.ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.ledger th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-alt);
+    color: var(--ink-muted);
+    font-weight: 700;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  table.ledger th.r, table.ledger td.r { text-align: right; }
+  table.ledger td {
+    padding: 5.5px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  table.ledger tbody tr { cursor: pointer; }
+  table.ledger tbody tr:hover { background: var(--surface-alt); }
+
+  /* Step Cards Grid */
+  .cards-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+  @media (max-width: 900px) { .cards-grid { grid-template-columns: 1fr; } }
+  .step-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    scroll-margin-top: 84px;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .step-card.full-span { grid-column: 1 / -1; }
+  .step-card.hidden { display: none; }
+  .step-card.highlight-pulse {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(30, 77, 140, 0.22);
+  }
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .card-title-row { display: flex; align-items: center; gap: 8px; }
+  .step-num {
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+  .step-num.tx { background: rgba(30, 77, 140, 0.12); color: var(--accent); }
+  .step-num.loss { background: rgba(200, 75, 40, 0.12); color: var(--accent-2); }
+  .step-num.rcs { background: rgba(122, 75, 148, 0.13); color: var(--purple); }
+  .step-num.dsp { background: rgba(21, 127, 91, 0.13); color: var(--ok); }
+  h3 { margin: 0; font-size: 14.5px; color: var(--ink); line-height: 1.25; }
+  .formula { margin: 3px 0 0; font-size: 12px; color: var(--ink-muted); }
+  .delta-badge {
+    padding: 3px 9px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .canvas-frame {
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  canvas { display: block; width: 100%; }
+  .controls-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: center; }
+  .controls-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: center; }
+  .controls-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: center; }
+  @media (max-width: 640px) {
+    .controls-2, .controls-3, .controls-4 { grid-template-columns: 1fr; }
+  }
+  .readout-chip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .check-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-chip input { accent-color: var(--accent); }
+  .rcs-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .card-note { margin: 0; font-size: 12.5px; color: var(--ink-secondary); line-height: 1.48; }
+
+  .c-tx { color: var(--accent); }
+  .c-loss { color: var(--accent-2); }
+  .c-rcs { color: var(--purple); }
+  .c-dsp { color: var(--ok); }
+  .c-err { color: var(--err); }
+  .c-warn { color: var(--warn); }
+</style>
+</head>
+<body>
+
+  <!-- Sticky Navigation, Presets & Live KPI Strip -->
+  <div class="sticky-bar">
+    <div class="sticky-inner">
+      <div class="nav-left">
+        <a class="back" href="index.html">&larr; All Studies</a>
+        <div class="preset-bar" id="preset-bar">
+          <button data-preset="xband" class="btn preset-btn">X-Band AESA</button>
+          <button data-preset="sband" class="btn preset-btn">S-Band Surveillance</button>
+          <button data-preset="kuband" class="btn preset-btn">Ku-Band C-UAS</button>
+          <button data-preset="wband" class="btn preset-btn">77 GHz Auto</button>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-item">
+          <span class="lbl">Rx Power P<sub>r</sub></span>
+          <span id="kpi-pr" class="val mono">-150.6 dBW</span>
+        </div>
+        <div class="kpi-item">
+          <span class="lbl">Pre-DSP SNR</span>
+          <span id="kpi-snr-pre" class="val mono">-20.2 dB</span>
+        </div>
+        <div class="kpi-item">
+          <span class="lbl">Output SNR</span>
+          <span id="kpi-snr-out" class="val accent mono">+18.4 dB</span>
+        </div>
+        <div id="kpi-status" class="status-pill mono">DETECTED +5.4 dB</div>
+        <button id="theme-toggle" class="theme-btn" title="Switch Light / Dark theme">Dark</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <header class="hero">
+      <div class="kicker">Stage 2 Radar DSP &middot; RF Systems &amp; Link Budget</div>
+      <h1>Interactive Radar Link Budget Block Diagram &amp; Physics Explorer</h1>
+      <p>
+        End-to-end 13-stage monostatic radar range equation cascade from <strong>EIRP</strong> through transmit scan/path/atmospheric/pointing/eclipsing losses,
+        <strong>Target RCS (&sigma;)</strong> backscatter, return spreading &amp; capture aperture <strong>A<sub>e</sub></strong>, receive losses,
+        <strong>kT<sub>0</sub>B</strong> thermal noise, Friis <strong>Noise Figure</strong>, and <strong>DSP Processing Gain</strong> (pulse compression + coherent Doppler FFT).
+      </p>
+    </header>
+
+    <!-- Global Coupled Controls -->
+    <section class="panel">
+      <div class="global-grid">
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Target Range R</span><strong id="top-range-val" class="mono">80.0 km</strong></span>
+          <input id="top-range" type="range" min="-1.3" max="2.5" step="0.005" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Carrier Frequency f</span><strong id="top-freq-val" class="mono">10.0 GHz (X)</strong></span>
+          <input id="top-freq" type="range" min="0" max="2" step="0.005" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Array Scan Angle &theta;<sub>s</sub></span><strong id="top-scan-val" class="mono">35&deg;</strong></span>
+          <input id="top-scan" type="range" min="0" max="65" step="1" />
+        </label>
+        <div class="global-readouts mono">
+          <div>
+            <div class="lbl">Wavelength &lambda;</div>
+            <div id="top-lambda-val" class="val">3.00 cm</div>
+          </div>
+          <div style="text-align:right">
+            <div class="lbl">Est. Max Range R<sub>max</sub></div>
+            <div id="top-rmax-val" class="val c-tx">109 km</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: INTERACTIVE BLOCK DIAGRAM -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Radar Link Budget Block Diagram</h2>
+          <p class="sub">Click any block to jump directly to its interactive physics widget below. Every node updates live.</p>
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--accent)"></i>Tx / Power</span>
+          <span><i class="dot" style="background:var(--accent-2)"></i>Loss / Channel</span>
+          <span><i class="dot" style="background:var(--purple)"></i>Target RCS</span>
+          <span><i class="dot" style="background:var(--ok)"></i>Noise &amp; DSP</span>
+        </div>
+      </div>
+
+      <div class="diagram-scroll">
+        <div class="leg-header">
+          <span>Outbound Leg (Transmit &rarr; Propagation &rarr; Target)</span>
+          <span class="line"></span>
+        </div>
+        <div class="diag-row" id="diagram-row-1"></div>
+
+        <div class="turnaround">
+          <span style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;font-size:11px">Return Leg &amp; Receiver Processing (Target &rarr; Rx Aperture &rarr; Noise Floor &rarr; DSP)</span>
+          <span class="pscat mono">Backscatter P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma; = <span id="diag-pscat"></span> &#8628;</span>
+        </div>
+        <div class="diag-row" id="diagram-row-2"></div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: WATERFALL + LEDGER -->
+    <section class="wf-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Cascaded Power &amp; SNR Waterfall</h2>
+            <p class="sub">Signal trajectory from EIRP down to P<sub>r</sub>, compared against Noise Floor N, then lifted by DSP gain</p>
+          </div>
+          <span id="waterfall-summary" class="mono" style="font-size:12px;color:var(--ink-muted)"></span>
+        </div>
+        <canvas id="canvas-waterfall" style="height:295px"></canvas>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Link Budget Ledger</h2>
+          <button id="btn-copy-md" class="btn">Copy Markdown</button>
+        </div>
+        <div class="ledger-box">
+          <table class="ledger">
+            <thead>
+              <tr>
+                <th>Stage</th>
+                <th class="r">Delta</th>
+                <th class="r">Level</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: STEP-BY-STEP INTERACTIVE WIDGETS -->
+    <div class="cards-toolbar">
+      <div>
+        <h2>Step-by-Step Interactive Physics Widgets</h2>
+        <p class="sub">Adjust any parameter inside a stage to visualize its physical mechanism and watch the full link budget react.</p>
+      </div>
+      <div class="preset-bar" id="filter-bar">
+        <button data-filter="all" class="btn filter-btn active">All 13 Steps</button>
+        <button data-filter="tx" class="btn filter-btn">Tx &amp; Outbound (1&ndash;6)</button>
+        <button data-filter="rx" class="btn filter-btn">Target &amp; Return (7&ndash;10)</button>
+        <button data-filter="dsp" class="btn filter-btn">Noise &amp; DSP (11&ndash;13)</button>
+      </div>
+    </div>
+
+    <div class="cards-grid" id="cards-grid">
+
+      <!-- STEP 1: EIRP -->
+      <article id="card-1" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num tx mono">01</span>
+              <h3>EIRP (Effective Isotropic Radiated Power)</h3>
+            </div>
+            <p class="formula mono">EIRP = P<sub>t</sub> + G<sub>t</sub> &minus; L<sub>tx</sub> [dBW]</p>
+          </div>
+          <span id="badge-1" class="delta-badge mono">+72.5 dBW</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-1" style="height:200px"></canvas></div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Peak Power P<sub>t</sub></span><strong id="val-pt" class="mono">10.0 kW</strong></span>
+            <input id="in-pt" type="range" min="-2" max="5.7" step="0.02" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Tx Gain G<sub>t</sub></span><strong id="val-gt" class="mono">34.0 dBi</strong></span>
+            <input id="in-gt" type="range" min="10" max="48" step="0.5" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Tx Feed Loss</span><strong id="val-ltx" class="mono">1.5 dB</strong></span>
+            <input id="in-ltx" type="range" min="0" max="6" step="0.1" />
+          </label>
+        </div>
+        <p class="card-note">
+          Power an isotropic radiator would need to match the radar's boresight peak flux. Higher antenna gain narrows the main beam (&theta;<sub>3dB</sub> &prop; 1/&radic;G<sub>t</sub>), concentrating transmit energy toward the target.
+        </p>
+      </article>
+
+      <!-- STEP 2: TX SCAN LOSS -->
+      <article id="card-2" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">02</span>
+              <h3>Transmit Scan Loss</h3>
+            </div>
+            <p class="formula mono">L<sub>scan,tx</sub> = &minus;10&alpha; log<sub>10</sub>(cos &theta;<sub>s</sub>) [dB]</p>
+          </div>
+          <span id="badge-2" class="delta-badge mono">-1.13 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-2" style="height:200px"></canvas></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Scan Angle &theta;<sub>s</sub></span><strong id="val-scan" class="mono">35&deg;</strong></span>
+            <input id="in-scan" type="range" min="0" max="65" step="1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Scan Exponent &alpha;</span><strong id="val-alpha" class="mono">1.30</strong></span>
+            <input id="in-alpha" type="range" min="1.0" max="1.6" step="0.05" />
+          </label>
+        </div>
+        <p class="card-note">
+          In phased arrays (AESAs), steering off boresight shrinks projected aperture by cos(&theta;<sub>s</sub>), broadens the beam by 1/cos(&theta;<sub>s</sub>), and rolls off with embedded element pattern (&alpha; &approx; 1.2&ndash;1.5).
+        </p>
+      </article>
+
+      <!-- STEP 3: TX SPREADING -->
+      <article id="card-3" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">03</span>
+              <h3>Transmit Path Loss (1-Way Spreading)</h3>
+            </div>
+            <p class="formula mono">L<sub>spread</sub> = &minus;10 log<sub>10</sub>(4&pi;R&sup2;) [dB/m&sup2;]</p>
+          </div>
+          <span id="badge-3" class="delta-badge mono">-109.1 dB/m&sup2;</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-3" style="height:200px"></canvas></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Target Range R</span><strong id="val-range3" class="mono">80.0 km</strong></span>
+            <input id="in-range3" type="range" min="-1.3" max="2.5" step="0.005" />
+          </label>
+          <div class="readout-chip mono">
+            <span style="color:var(--ink-muted)">Incident Flux S<sub>i</sub>:</span>
+            <strong id="val-flux">-38.9 dBW/m&sup2;</strong>
+          </div>
+        </div>
+        <p class="card-note">
+          As the wavefront expands across a sphere of area 4&pi;R&sup2;, power flux density falls by 6 dB per doubling of range. Multiplying EIRP by 1/(4&pi;R&sup2;) produces incident power density S<sub>i</sub> at the target.
+        </p>
+      </article>
+
+      <!-- STEP 4: ATMOSPHERIC LOSS -->
+      <article id="card-4" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">04</span>
+              <h3>Atmospheric Attenuation (2-Way)</h3>
+            </div>
+            <p class="formula mono">L<sub>atm</sub> = 2 &middot; &gamma;(f, rain) &middot; R<sub>eff</sub>(&epsilon;) [dB]</p>
+          </div>
+          <span id="badge-4" class="delta-badge mono">-1.4 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-4" style="height:200px"></canvas></div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Frequency f</span><strong id="val-freq4" class="mono">10.0 GHz</strong></span>
+            <input id="in-freq4" type="range" min="0" max="2" step="0.005" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rain Rate</span><strong id="val-rain" class="mono">0 mm/h</strong></span>
+            <input id="in-rain" type="range" min="0" max="50" step="1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Elevation &epsilon;</span><strong id="val-elev" class="mono">5&deg;</strong></span>
+            <input id="in-elev" type="range" min="0" max="60" step="1" />
+          </label>
+        </div>
+        <p class="card-note">
+          Molecular O<sub>2</sub> (60 GHz) and H<sub>2</sub>O (22.2 GHz) absorption plus rain scattering attenuate both outbound and return legs. Low-elevation beams traverse far more of the dense lower troposphere.
+        </p>
+      </article>
+
+      <!-- STEP 5: TX POINTING LOSS -->
+      <article id="card-5" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">05</span>
+              <h3>Transmit Pointing / Beam-Shape Loss</h3>
+            </div>
+            <p class="formula mono">L<sub>pt,tx</sub> &approx; 12 (&Delta;&theta; / &theta;<sub>3dB</sub>)&sup2; [dB]</p>
+          </div>
+          <span id="badge-5" class="delta-badge mono">-0.48 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-5" style="height:200px"></canvas></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Beam Offset &Delta;&theta;/&theta;<sub>3dB</sub></span><strong id="val-pt-tx" class="mono">0.20 BW</strong></span>
+            <input id="in-pt-tx" type="range" min="0" max="0.65" step="0.01" />
+          </label>
+          <div class="readout-chip mono">
+            <span style="color:var(--ink-muted)">Angular Offset:</span>
+            <strong id="val-pt-tx-deg">0.80&deg;</strong>
+          </div>
+        </div>
+        <p class="card-note">
+          Targets rarely sit dead-center on a search beam grid. Offset by half a beamwidth (0.5 &theta;<sub>3dB</sub>) incurs 3.0 dB one-way loss; typical search lattices budget ~1.5&ndash;2.5 dB one-way beam-shape loss.
+        </p>
+      </article>
+
+      <!-- STEP 6: ECLIPSING LOSS -->
+      <article id="card-6" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">06</span>
+              <h3>Eclipsing Loss (Tx Blanking Overlap)</h3>
+            </div>
+            <p class="formula mono">L<sub>ecl</sub> = &minus;10 log<sub>10</sub>(&eta;<sub>vis</sub>), t<sub>mod</sub> = (2R/c) mod T<sub>r</sub></p>
+          </div>
+          <span id="badge-6" class="delta-badge mono">0.00 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-6" style="height:200px"></canvas></div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>PRF f<sub>r</sub></span><strong id="val-prf" class="mono">10.0 kHz</strong></span>
+            <input id="in-prf" type="range" min="0.3" max="80" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Pulse Width &tau;</span><strong id="val-tau" class="mono">10.0 &mu;s</strong></span>
+            <input id="in-tau" type="range" min="0.5" max="60" step="0.5" />
+          </label>
+          <button id="btn-demo-eclipse" class="btn" style="height:32px;align-self:end">Test Partial Eclipse</button>
+        </div>
+        <p class="card-note">
+          Monostatic radars mute their receiver during transmission and T/R switching guard time. When a target echo wraps into the Tx blanking interval at multiples of R<sub>u</sub> = c/(2&middot;PRF), energy is partially or fully eclipsed.
+        </p>
+      </article>
+
+      <!-- STEP 7: TARGET RCS -->
+      <article id="card-7" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num rcs mono">07</span>
+              <h3>Target RCS (&sigma;)</h3>
+            </div>
+            <p class="formula mono">&sigma;<sub>dBsm</sub> = 10 log<sub>10</sub>(&sigma; / 1 m&sup2;) &rarr; P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma;</p>
+          </div>
+          <span id="badge-7" class="delta-badge mono">+7.0 dBsm</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-7" style="height:200px"></canvas></div>
+        <div class="rcs-presets">
+          <button data-rcs="-30" data-shape="stealth" class="btn rcs-btn">Stealth (-30)</button>
+          <button data-rcs="-17" data-shape="drone" class="btn rcs-btn">Drone (-17)</button>
+          <button data-rcs="7" data-shape="fighter" class="btn rcs-btn">Fighter (+7)</button>
+          <button data-rcs="16" data-shape="airliner" class="btn rcs-btn">Airliner (+16)</button>
+          <button data-rcs="30" data-shape="ship" class="btn rcs-btn">Ship (+30)</button>
+        </div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Nominal RCS &sigma;</span><strong id="val-rcs" class="mono">+7.0 dBsm</strong></span>
+            <input id="in-rcs" type="range" min="-35" max="40" step="0.5" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Aspect Angle</span><strong id="val-aspect" class="mono">0&deg; (Nose)</strong></span>
+            <input id="in-aspect" type="range" min="0" max="180" step="2" />
+          </label>
+        </div>
+        <p class="card-note">
+          Effective isotropic reflecting area converting incident flux S<sub>i</sub> into backscattered power. Real targets scintillate strongly with aspect angle, flashing sharply at broadside (90&deg;) and engine cavities.
+        </p>
+      </article>
+
+      <!-- STEP 8: RX PATH & APERTURE -->
+      <article id="card-8" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">08</span>
+              <h3>Return Path Loss &amp; Rx Aperture Capture</h3>
+            </div>
+            <p class="formula mono">A<sub>e</sub> / (4&pi;R&sup2;) = G<sub>r</sub> &lambda;&sup2; / (4&pi;R)&sup2; = G<sub>r</sub> &minus; FSPL</p>
+          </div>
+          <span id="badge-8" class="delta-badge mono">-116.5 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-8" style="height:200px"></canvas></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Gain G<sub>r</sub></span><strong id="val-gr" class="mono">34.0 dBi</strong></span>
+            <input id="in-gr" type="range" min="10" max="48" step="0.5" />
+          </label>
+          <label class="check-chip">
+            <input id="in-couple-gr" type="checkbox" checked />
+            <span>Monostatic lock (G<sub>r</sub> = G<sub>t</sub>)</span>
+          </label>
+        </div>
+        <p class="card-note">
+          The echo suffers a second 1/(4&pi;R&sup2;) spreading (giving the classic 1/R<sup>4</sup> radar law), then is captured by effective area A<sub>e</sub> = G<sub>r</sub>&lambda;&sup2;/(4&pi;). At fixed gain, higher frequency shrinks A<sub>e</sub> as &lambda;&sup2;.
+        </p>
+      </article>
+
+      <!-- STEP 9: RX SCAN LOSS -->
+      <article id="card-9" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">09</span>
+              <h3>Receive Scan Loss (2-Way Phased Array Penalty)</h3>
+            </div>
+            <p class="formula mono">L<sub>scan,rx</sub> = &minus;10&alpha;<sub>rx</sub> log<sub>10</sub>(cos &theta;<sub>s</sub>) [dB]</p>
+          </div>
+          <span id="badge-9" class="delta-badge mono">-1.13 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-9" style="height:200px"></canvas></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Scan Exponent &alpha;<sub>rx</sub></span><strong id="val-alpha-rx" class="mono">1.30</strong></span>
+            <input id="in-alpha-rx" type="range" min="1.0" max="1.6" step="0.05" />
+          </label>
+          <div class="readout-chip mono">
+            <span style="color:var(--ink-muted)">2-Way Scan Loss:</span>
+            <strong id="val-scan-2way" class="c-warn">-2.26 dB</strong>
+          </div>
+        </div>
+        <p class="card-note">
+          A monostatic phased array pays the aperture-foreshortening penalty twice (once on Tx, once on Rx). At 60&deg; off boresight (&alpha;=1.3), total 2-way scan loss reaches 7.8 dB — cutting detection range by ~36%.
+        </p>
+      </article>
+
+      <!-- STEP 10: RX POINTING LOSS -->
+      <article id="card-10" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">10</span>
+              <h3>Receive Pointing Loss &rarr; Received Power P<sub>r</sub></h3>
+            </div>
+            <p class="formula mono">L<sub>pt,rx</sub> &approx; 12 (&Delta;&theta;<sub>rx</sub> / &theta;<sub>3dB</sub>)&sup2; [dB]</p>
+          </div>
+          <span id="badge-10" class="delta-badge mono">-0.48 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-10" style="height:200px"></canvas></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Offset &Delta;&theta;<sub>rx</sub>/&theta;<sub>3dB</sub></span><strong id="val-pt-rx" class="mono">0.20 BW</strong></span>
+            <input id="in-pt-rx" type="range" min="0" max="0.65" step="0.01" />
+          </label>
+          <label class="check-chip">
+            <input id="in-couple-pt" type="checkbox" checked />
+            <span>Couple Rx to Tx beam offset</span>
+          </label>
+        </div>
+        <p class="card-note">
+          The composite 2-way radar pattern is G<sub>t</sub>(&theta;)&middot;G<sub>r</sub>(&theta;), doubling pointing loss in dB and narrowing the 2-way 3 dB beamwidth by 1/&radic;2. Completing this stage gives antenna-port received power P<sub>r</sub>.
+        </p>
+      </article>
+
+      <!-- STEP 11: THERMAL NOISE POWER -->
+      <article id="card-11" data-group="dsp" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num dsp mono">11</span>
+              <h3>Thermal Noise Power (k T<sub>0</sub> B)</h3>
+            </div>
+            <p class="formula mono">N<sub>th</sub> = &minus;204.0 dBW/Hz + 10 log<sub>10</sub>(B) [dBW]</p>
+          </div>
+          <span id="badge-11" class="delta-badge mono">-134.0 dBW</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-11" style="height:200px"></canvas></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Bandwidth B</span><strong id="val-bw" class="mono">10.0 MHz</strong></span>
+            <input id="in-bw" type="range" min="-0.3" max="2.5" step="0.02" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>System Temp T<sub>0</sub></span><strong id="val-temp" class="mono">290 K</strong></span>
+            <input id="in-temp" type="range" min="100" max="600" step="10" />
+          </label>
+        </div>
+        <p class="card-note">
+          Johnson-Nyquist thermal noise sets the irreducible spectral floor N<sub>0</sub> = kT<sub>0</sub> (&minus;174 dBm/Hz at 290 K). Wider bandwidth sharpens range resolution (&Delta;R = c/2B) while admitting proportionally more pre-DSP noise.
+        </p>
+      </article>
+
+      <!-- STEP 12: RECEIVER NOISE FIGURE -->
+      <article id="card-12" data-group="dsp" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num dsp mono">12</span>
+              <h3>Receiver Noise Figure (Friis Cascade)</h3>
+            </div>
+            <p class="formula mono">F<sub>sys</sub> = L<sub>fe</sub> &middot; [F<sub>LNA</sub> + (F<sub>back</sub> &minus; 1) / G<sub>LNA</sub>]</p>
+          </div>
+          <span id="badge-12" class="delta-badge mono">+3.58 dB</span>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-12" style="height:200px"></canvas></div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Front-End L<sub>fe</sub></span><strong id="val-lfe" class="mono">1.5 dB</strong></span>
+            <input id="in-lfe" type="range" min="0" max="6" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>LNA NF</span><strong id="val-flna" class="mono">2.0 dB</strong></span>
+            <input id="in-flna" type="range" min="0.5" max="8" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>LNA Gain</span><strong id="val-glna" class="mono">25 dB</strong></span>
+            <input id="in-glna" type="range" min="5" max="35" step="1" />
+          </label>
+        </div>
+        <p class="card-note">
+          Every dB of passive loss ahead of the LNA (radome, T/R switch, limiter) adds 1-for-1 to system noise figure. High LNA gain shields SNR from noisier downstream mixers and ADCs.
+        </p>
+      </article>
+
+      <!-- STEP 13: DSP PROCESSING GAIN -->
+      <article id="card-13" data-group="dsp" class="step-card full-span">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num dsp mono">13</span>
+              <h3>DSP Processing Gain (Pulse Compression + Coherent Doppler Integration)</h3>
+            </div>
+            <p class="formula mono">G<sub>DSP</sub> = 10 log<sub>10</sub>(B&middot;&tau;) + 10 log<sub>10</sub>(N<sub>p</sub>) &minus; L<sub>DSP</sub> &nbsp;|&nbsp; SNR<sub>out</sub> = SNR<sub>pre</sub> + G<sub>DSP</sub></p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="badge-13" class="delta-badge mono">+38.6 dB</span>
+            <span id="badge-13-snr" class="status-pill mono">SNR +18.4 dB</span>
+          </div>
+        </div>
+        <div class="canvas-frame"><canvas id="canvas-13" style="height:225px"></canvas></div>
+        <div class="controls-4">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Coherent Pulses N<sub>p</sub></span><strong id="val-np" class="mono">128 pulses</strong></span>
+            <input id="in-np" type="range" min="0" max="10" step="1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>DSP/CFAR/Win Loss</span><strong id="val-ldsp" class="mono">2.5 dB</strong></span>
+            <input id="in-ldsp" type="range" min="0" max="6" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Detection Threshold</span><strong id="val-thresh" class="mono">13.0 dB</strong></span>
+            <input id="in-thresh" type="range" min="6" max="22" step="0.5" />
+          </label>
+          <div class="readout-chip mono" style="flex-direction:column;align-items:stretch;gap:3px">
+            <div style="display:flex;justify-content:space-between"><span style="color:var(--ink-muted)">Pulse Comp (B&tau;):</span><strong id="val-gpc">+20.0 dB</strong></div>
+            <div style="display:flex;justify-content:space-between"><span style="color:var(--ink-muted)">Doppler FFT (N<sub>p</sub>):</span><strong id="val-gcoh">+21.1 dB</strong></div>
+          </div>
+        </div>
+        <p class="card-note">
+          Matched-filter pulse compression integrates the full chirp duration &tau; into a narrow 1/B range bin (+10 log<sub>10</sub>(B&tau;) dB), cancelling receiver bandwidth B out of the final SNR. Coherent Doppler FFT integration across N<sub>p</sub> pulses lifts the target another +10 log<sub>10</sub>(N<sub>p</sub>) dB out of thermal noise, minus windowing, straddling, and CFAR losses.
+        </p>
+      </article>
+
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const C = 2.99792458e8;
+      const K_B = 1.380649e-23;
+
+      const PRESETS = {
+        xband: {
+          name: 'X-Band AESA',
+          ptW: 10000, gt: 34.0, ltx: 1.5,
+          freqGHz: 10.0, rangeKm: 80.0,
+          scanDeg: 35, alphaTx: 1.30, alphaRx: 1.30,
+          rainMmH: 0, elevDeg: 5,
+          ptTxBw: 0.20, ptRxBw: 0.20, couplePt: true,
+          prfKHz: 10.0, tauUs: 10.0, guardUs: 2.0,
+          rcsDbsm: 7.0, rcsShape: 'fighter', aspectDeg: 0,
+          gr: 34.0, coupleGr: true,
+          bwMHz: 10.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 7, ldsp: 2.5, threshDb: 13.0
+        },
+        sband: {
+          name: 'S-Band Surveillance',
+          ptW: 150000, gt: 33.0, ltx: 1.5,
+          freqGHz: 3.0, rangeKm: 180.0,
+          scanDeg: 15, alphaTx: 1.25, alphaRx: 1.25,
+          rainMmH: 4, elevDeg: 2,
+          ptTxBw: 0.18, ptRxBw: 0.18, couplePt: true,
+          prfKHz: 0.7, tauUs: 30.0, guardUs: 5.0,
+          rcsDbsm: 16.0, rcsShape: 'airliner', aspectDeg: 0,
+          gr: 33.0, coupleGr: true,
+          bwMHz: 2.0, tempK: 290,
+          lfe: 1.2, flna: 1.5, glna: 26, fback: 9.0,
+          npPow: 4, ldsp: 2.2, threshDb: 13.0
+        },
+        kuband: {
+          name: 'Ku-Band C-UAS',
+          ptW: 200, gt: 28.0, ltx: 1.0,
+          freqGHz: 16.0, rangeKm: 6.0,
+          scanDeg: 25, alphaTx: 1.30, alphaRx: 1.30,
+          rainMmH: 6, elevDeg: 10,
+          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
+          prfKHz: 20.0, tauUs: 4.0, guardUs: 1.0,
+          rcsDbsm: -17.0, rcsShape: 'drone', aspectDeg: 0,
+          gr: 28.0, coupleGr: true,
+          bwMHz: 20.0, tempK: 290,
+          lfe: 1.5, flna: 2.2, glna: 24, fback: 10.0,
+          npPow: 8, ldsp: 2.5, threshDb: 13.0
+        },
+        wband: {
+          name: '77 GHz Auto',
+          ptW: 0.02, gt: 18.0, ltx: 1.0,
+          freqGHz: 77.0, rangeKm: 0.18,
+          scanDeg: 20, alphaTx: 1.35, alphaRx: 1.35,
+          rainMmH: 10, elevDeg: 0,
+          ptTxBw: 0.12, ptRxBw: 0.12, couplePt: true,
+          prfKHz: 50.0, tauUs: 5.0, guardUs: 0.5,
+          rcsDbsm: 10.0, rcsShape: 'ship', aspectDeg: 0,
+          gr: 18.0, coupleGr: true,
+          bwMHz: 200.0, tempK: 290,
+          lfe: 2.0, flna: 6.0, glna: 18, fback: 12.0,
+          npPow: 7, ldsp: 2.0, threshDb: 13.0
+        }
+      };
+
+      let state = { ...PRESETS.xband };
+      let activePreset = 'xband';
+      let activeBlockId = 1;
+      let lastBudget = null;
+
+      function bandLabel(f) {
+        if (f < 2) return 'L';
+        if (f < 4) return 'S';
+        if (f < 8) return 'C';
+        if (f < 12) return 'X';
+        if (f < 18) return 'Ku';
+        if (f < 27) return 'K';
+        if (f < 40) return 'Ka';
+        if (f < 75) return 'V';
+        return 'W';
+      }
+
+      function specificAtmoAtten(fGHz, rainMmH) {
+        const f = Math.max(0.5, fGHz);
+        const o2NonRes = 0.0065 * Math.pow(f / 10, 1.3) / (1 + Math.pow(f / 35, 1.4));
+        const o2Peak60 = 14.8 * Math.exp(-Math.pow((f - 60.0) / 4.2, 2)) + 1.8 * Math.exp(-Math.pow((f - 58.0) / 8.5, 2));
+        const o2Peak118 = 1.6 * Math.exp(-Math.pow((f - 118.75) / 6.0, 2));
+        const gammaDry = o2NonRes + o2Peak60 + o2Peak118;
+
+        const h2o22 = 0.165 * Math.exp(-Math.pow((f - 22.235) / 2.6, 2));
+        const h2oCont = 0.00018 * Math.pow(f, 1.85);
+        const gammaWet = h2o22 + h2oCont;
+
+        let gammaRain = 0;
+        if (rainMmH > 0) {
+          const lf = Math.log10(f);
+          const kRain = Math.pow(10, -4.1 + 2.65 * lf - 0.36 * lf * lf);
+          const aRain = 0.72 + 0.58 * Math.exp(-Math.pow((lf - 1.0) / 0.62, 2));
+          gammaRain = Math.min(35, kRain * Math.pow(rainMmH, aRain));
+        }
+        return { dry: gammaDry, wet: gammaWet, rain: gammaRain, total: gammaDry + gammaWet + gammaRain };
+      }
+
+      function effectiveAtmoPathKm(rangeKm, elevDeg, scaleHeightKm) {
+        const Re = 8500;
+        const sinE = Math.sin(elevDeg * Math.PI / 180);
+        const slantToTop = Math.sqrt(Re * Re * sinE * sinE + 2 * Re * scaleHeightKm + scaleHeightKm * scaleHeightKm) - Re * sinE;
+        return Math.min(rangeKm, slantToTop);
+      }
+
+      function aspectModDb(shape, aspectDeg) {
+        const rad = aspectDeg * Math.PI / 180;
+        if (shape === 'drone') return 2.5 * Math.sin(rad) + 1.2 * Math.cos(4 * rad) - 1.2;
+        if (shape === 'stealth') {
+          return 18 * Math.exp(-Math.pow((aspectDeg - 90) / 5.5, 2))
+            + 9 * Math.exp(-Math.pow((aspectDeg - 180) / 14, 2))
+            + 7 * Math.exp(-Math.pow((aspectDeg - 42) / 5, 2));
+        }
+        if (shape === 'fighter') {
+          return 11 * Math.exp(-Math.pow((aspectDeg - 90) / 10, 2))
+            + 4 * Math.exp(-Math.pow((aspectDeg - 180) / 18, 2))
+            + 1.8 * Math.sin(6 * rad);
+        }
+        if (shape === 'airliner') {
+          return 13 * Math.exp(-Math.pow((aspectDeg - 90) / 8, 2))
+            + 3 * Math.exp(-Math.pow((aspectDeg - 180) / 20, 2))
+            + 1.2 * Math.sin(8 * rad);
+        }
+        return 10 * Math.exp(-Math.pow((aspectDeg - 90) / 12, 2)) + 1.5 * Math.sin(5 * rad);
+      }
+
+      function computeEclipsing(rangeKm, prfKHz, tauUs, guardUs) {
+        const Tr = 1000 / prfKHz;
+        const effTau = Math.min(tauUs, Tr * 0.45);
+        const blank = Math.min(effTau + guardUs, Tr * 0.85);
+        const td = (2 * rangeKm * 1000 / C) * 1e6;
+        const tMod = ((td % Tr) + Tr) % Tr;
+
+        let eclipsed = 0;
+        const segments = (tMod + effTau <= Tr)
+          ? [[tMod, tMod + effTau]]
+          : [[tMod, Tr], [0, tMod + effTau - Tr]];
+        for (const [a, b] of segments) {
+          const ovStart = Math.max(a, 0);
+          const ovEnd = Math.min(b, blank);
+          if (ovEnd > ovStart) eclipsed += (ovEnd - ovStart);
+        }
+        const eta = Math.max(0, Math.min(1, 1 - eclipsed / effTau));
+        const lossDb = eta <= 0.005 ? 40.0 : -10 * Math.log10(eta);
+        const rUnambKm = (C / (2 * prfKHz * 1000)) / 1000;
+        return { Tr, effTau, blank, td, tMod, eta, lossDb, blind: eta <= 0.005, rUnambKm, duty: effTau / Tr };
+      }
+
+      function computeBudget(s, overrideRangeKm = null) {
+        const Rkm = overrideRangeKm !== null ? overrideRangeKm : s.rangeKm;
+        const Rm = Rkm * 1000;
+        const lambda = C / (s.freqGHz * 1e9);
+
+        const ptDbw = 10 * Math.log10(s.ptW);
+        const eirpDbw = ptDbw + s.gt - s.ltx;
+        const bw3dBDeg = Math.sqrt(27000 / Math.pow(10, s.gt / 10));
+
+        const cosS = Math.cos(s.scanDeg * Math.PI / 180);
+        const lScanTx = -10 * s.alphaTx * Math.log10(Math.max(0.05, cosS));
+        const bwSteeredDeg = bw3dBDeg / Math.max(0.1, cosS);
+
+        const lSpreadTx = -10 * Math.log10(4 * Math.PI * Rm * Rm);
+
+        const att = specificAtmoAtten(s.freqGHz, s.rainMmH);
+        const rEffGas = effectiveAtmoPathKm(Rkm, s.elevDeg, 6.0);
+        const rEffRain = effectiveAtmoPathKm(Rkm, s.elevDeg, 3.5);
+        const lAtm1Way = (att.dry + att.wet) * rEffGas + att.rain * rEffRain;
+        const lAtm2Way = 2 * lAtm1Way;
+
+        const lPtTx = 12 * s.ptTxBw * s.ptTxBw;
+
+        const ecl = computeEclipsing(Rkm, s.prfKHz, s.tauUs, s.guardUs);
+        const lEcl = ecl.lossDb;
+
+        const siDbwM2 = eirpDbw - lScanTx + lSpreadTx - lAtm1Way - lPtTx;
+
+        const rcsEffDbsm = s.rcsDbsm + aspectModDb(s.rcsShape, s.aspectDeg);
+        const pScatDbw = siDbwM2 + rcsEffDbsm;
+
+        const grEff = s.coupleGr ? s.gt : s.gr;
+        const aeM2 = Math.pow(10, grEff / 10) * (lambda * lambda) / (4 * Math.PI);
+        const aeDbsm = 10 * Math.log10(aeM2);
+        const fsplDb = 20 * Math.log10((4 * Math.PI * Rm) / lambda);
+        const rxPathAndAeDb = lSpreadTx + aeDbsm;
+
+        const lScanRx = -10 * s.alphaRx * Math.log10(Math.max(0.05, cosS));
+        const ptRxBwEff = s.couplePt ? s.ptTxBw : s.ptRxBw;
+        const lPtRx = 12 * ptRxBwEff * ptRxBwEff;
+
+        const prDbw = eirpDbw - lScanTx + lSpreadTx - lAtm2Way - lPtTx - lEcl
+          + rcsEffDbsm + rxPathAndAeDb - lScanRx - lPtRx;
+
+        const bwHz = s.bwMHz * 1e6;
+        const nThDbw = 10 * Math.log10(K_B * s.tempK * bwHz);
+
+        const lfeLin = Math.pow(10, s.lfe / 10);
+        const flnaLin = Math.pow(10, s.flna / 10);
+        const glnaLin = Math.pow(10, s.glna / 10);
+        const fbackLin = Math.pow(10, s.fback / 10);
+        const fSysLin = lfeLin * (flnaLin + (fbackLin - 1) / glnaLin);
+        const nfSysDb = 10 * Math.log10(fSysLin);
+
+        const noiseTotalDbw = nThDbw + nfSysDb;
+        const snrPreDb = prDbw - noiseTotalDbw;
+
+        const bt = Math.max(1, bwHz * (ecl.effTau * 1e-6));
+        const gPcDb = 10 * Math.log10(bt);
+        const np = Math.pow(2, s.npPow);
+        const gCohDb = 10 * Math.log10(np);
+        const gDspNetDb = gPcDb + gCohDb - s.ldsp;
+
+        const snrOutDb = snrPreDb + gDspNetDb;
+        const marginDb = snrOutDb - s.threshDb;
+
+        let cur = eirpDbw;
+        const stages = [
+          { id: 1, short: 'EIRP', label: '1. EIRP', cat: 'tx', deltaText: `${fmtSign(eirpDbw)} dBW`, level: cur, unit: 'dBW' },
+          { id: 2, short: 'Tx Scan', label: '2. Tx Scan Loss', cat: 'loss', deltaText: `${fmtNeg(lScanTx)} dB`, level: (cur -= lScanTx), unit: 'dBW' },
+          { id: 3, short: 'Tx Path', label: '3. Tx Spreading', cat: 'loss', deltaText: `${lSpreadTx.toFixed(1)} dB/m²`, level: (cur += lSpreadTx), unit: 'dBW/m²' },
+          { id: 4, short: 'Atmo (2x)', label: '4. Atmo Loss (2-way)', cat: 'loss', deltaText: `${fmtNeg(lAtm2Way)} dB`, level: (cur -= lAtm2Way), unit: 'dBW/m²' },
+          { id: 5, short: 'Tx Point', label: '5. Tx Pointing', cat: 'loss', deltaText: `${fmtNeg(lPtTx)} dB`, level: (cur -= lPtTx), unit: 'dBW/m²' },
+          { id: 6, short: 'Eclipsing', label: '6. Eclipsing Loss', cat: 'loss', deltaText: ecl.blind ? 'BLIND' : `${fmtNeg(lEcl)} dB`, level: (cur -= lEcl), unit: 'dBW/m²' },
+          { id: 7, short: 'Target RCS', label: '7. Target RCS σ', cat: 'rcs', deltaText: `${fmtSign(rcsEffDbsm)} dBsm`, level: (cur += rcsEffDbsm), unit: 'dBW' },
+          { id: 8, short: 'Rx Path+Ae', label: '8. Rx Path & Ae', cat: 'loss', deltaText: `${rxPathAndAeDb.toFixed(1)} dB`, level: (cur += rxPathAndAeDb), unit: 'dBW' },
+          { id: 9, short: 'Rx Scan', label: '9. Rx Scan Loss', cat: 'loss', deltaText: `${fmtNeg(lScanRx)} dB`, level: (cur -= lScanRx), unit: 'dBW' },
+          { id: 10, short: 'Rx Point', label: '10. Rx Pointing', cat: 'loss', deltaText: `${fmtNeg(lPtRx)} dB`, level: (cur -= lPtRx), unit: 'dBW' },
+          { id: 11, short: 'Noise kTB', label: '11. Thermal Noise', cat: 'dsp', deltaText: `${nThDbw.toFixed(1)} dBW`, level: prDbw - nThDbw, unit: 'dB SNR₀' },
+          { id: 12, short: 'Noise Fig', label: '12. Noise Figure F', cat: 'dsp', deltaText: `+${nfSysDb.toFixed(2)} dB NF`, level: snrPreDb, unit: 'dB SNR' },
+          { id: 13, short: 'DSP Gain', label: '13. DSP Gain', cat: 'dsp', deltaText: `+${gDspNetDb.toFixed(1)} dB`, level: snrOutDb, unit: 'dB SNR' }
+        ];
+
+        return {
+          Rkm, Rm, lambda, ptDbw, eirpDbw, bw3dBDeg, bwSteeredDeg,
+          lScanTx, lSpreadTx, att, rEffGas, rEffRain, lAtm1Way, lAtm2Way,
+          lPtTx, ecl, lEcl, siDbwM2, rcsEffDbsm, pScatDbw,
+          grEff, aeM2, aeDbsm, fsplDb, rxPathAndAeDb,
+          lScanRx, ptRxBwEff, lPtRx, prDbw,
+          bwHz, nThDbw, nfSysDb, noiseTotalDbw, snrPreDb,
+          bt, gPcDb, np, gCohDb, gDspNetDb, snrOutDb, marginDb,
+          stages
+        };
+      }
+
+      function solveRmax(s) {
+        const evalSnrNoEcl = (rKm) => {
+          const b = computeBudget(s, rKm);
+          return b.snrOutDb + b.lEcl;
+        };
+        let lo = 0.01, hi = 1200;
+        if (evalSnrNoEcl(lo) < s.threshDb) return 0;
+        for (let i = 0; i < 28; i++) {
+          const mid = (lo + hi) / 2;
+          if (evalSnrNoEcl(mid) >= s.threshDb) lo = mid;
+          else hi = mid;
+        }
+        return lo;
+      }
+
+      function fmtSign(v, d = 1) { return (v >= 0 ? '+' : '') + v.toFixed(d); }
+      function fmtNeg(v, d = 2) { return Math.abs(v) < 0.005 ? '0.00' : '-' + Math.abs(v).toFixed(d); }
+      function fmtPower(w) {
+        if (w >= 1000) return (w / 1000).toFixed(w >= 10000 ? 1 : 2) + ' kW';
+        if (w >= 1) return w.toFixed(w >= 10 ? 0 : 1) + ' W';
+        return (w * 1000).toFixed(1) + ' mW';
+      }
+      function fmtRange(km) {
+        if (km < 1) return (km * 1000).toFixed(0) + ' m';
+        return km.toFixed(km >= 100 ? 0 : 1) + ' km';
+      }
+
+      function getThemeColors() {
+        const cs = getComputedStyle(document.documentElement);
+        const pick = (name) => cs.getPropertyValue(name).trim();
+        return {
+          fg: pick('--ink'),
+          muted: pick('--ink-muted'),
+          border: pick('--border-strong'),
+          card: pick('--surface'),
+          bg: pick('--bg'),
+          primary: pick('--accent'),
+          success: pick('--ok'),
+          warning: pick('--warn'),
+          error: pick('--err'),
+          c1: pick('--accent'),
+          c2: pick('--ok'),
+          c3: pick('--accent-2'),
+          c4: pick('--purple'),
+          grid: pick('--grid-line')
+        };
+      }
+
+      function setupCanvas(id) {
+        const canvas = document.getElementById(id);
+        if (!canvas) return null;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return null;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        return { ctx, w: rect.width, h: rect.height, col: getThemeColors() };
+      }
+
+      function renderBlockDiagram(b) {
+        const row1 = document.getElementById('diagram-row-1');
+        const row2 = document.getElementById('diagram-row-2');
+        document.getElementById('diag-pscat').textContent = `${b.pScatDbw.toFixed(1)} dBW`;
+
+        const makeBlock = (st) => {
+          const isAct = st.id === activeBlockId ? 'active-block' : '';
+          const valCls = (st.id === 6 && b.ecl.blind) ? 'c-err' : `c-${st.cat}`;
+          return `
+            <button onclick="window.__selectStep(${st.id})" class="block-node cat-${st.cat} ${isAct}">
+              <div class="block-top">
+                <span class="block-num mono">${String(st.id).padStart(2, '0')}</span>
+                <span class="block-name">${st.short}</span>
+              </div>
+              <div class="block-val mono ${valCls}">${st.deltaText}</div>
+            </button>
+          `;
+        };
+        const arrow = `<div class="block-arrow">&rarr;</div>`;
+
+        row1.innerHTML = b.stages.slice(0, 7).map(makeBlock).join(arrow);
+
+        const outCls = (b.ecl.blind || b.marginDb < -3) ? 'err' : (b.marginDb >= 0 ? '' : 'warn');
+        const outBlock = `
+          <div class="out-block ${outCls}">
+            <div class="lbl">OUTPUT SNR</div>
+            <div class="val mono">${b.ecl.blind ? 'BLIND' : fmtSign(b.snrOutDb) + ' dB'}</div>
+          </div>
+        `;
+        row2.innerHTML = b.stages.slice(7, 13).map(makeBlock).join(arrow) + arrow + outBlock;
+      }
+
+      function renderLedger(b) {
+        const tbody = document.getElementById('ledger-tbody');
+        tbody.innerHTML = b.stages.map(st => `
+          <tr onclick="window.__selectStep(${st.id})">
+            <td style="font-family:inherit;color:var(--ink)">${st.label}</td>
+            <td class="r c-${st.cat}" style="font-weight:700">${st.deltaText}</td>
+            <td class="r" style="color:var(--ink-muted)">${st.level.toFixed(1)} <span style="font-size:10.5px">${st.unit}</span></td>
+          </tr>
+        `).join('');
+      }
+
+      function drawWaterfall(b) {
+        const s = setupCanvas('canvas-waterfall');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        document.getElementById('waterfall-summary').textContent =
+          `Pr = ${b.prDbw.toFixed(1)} dBW | N = ${b.noiseTotalDbw.toFixed(1)} dBW | SNR = ${fmtSign(b.snrOutDb)} dB`;
+
+        const padL = 54, padR = 16, padT = 24, padB = 46;
+        const pw = w - padL - padR, ph = h - padT - padB;
+
+        const items = [
+          { label: 'EIRP', from: 0, to: b.eirpDbw, color: col.c1 },
+          { label: 'TxScan', from: b.eirpDbw, to: b.eirpDbw - b.lScanTx, color: col.c3 },
+          { label: 'TxPath', from: b.eirpDbw - b.lScanTx, to: b.eirpDbw - b.lScanTx + b.lSpreadTx, color: col.c3 },
+          { label: 'Atmo2x', from: b.eirpDbw - b.lScanTx + b.lSpreadTx, to: b.eirpDbw - b.lScanTx + b.lSpreadTx - b.lAtm2Way, color: col.c3 },
+          { label: 'TxPt+Ecl', from: b.eirpDbw - b.lScanTx + b.lSpreadTx - b.lAtm2Way, to: b.stages[5].level, color: col.c3 },
+          { label: 'RCS σ', from: b.stages[5].level, to: b.stages[6].level, color: col.c4 },
+          { label: 'RxPath+Ae', from: b.stages[6].level, to: b.stages[7].level, color: col.c3 },
+          { label: 'RxSc+Pt', from: b.stages[7].level, to: b.prDbw, color: col.c3 },
+          { label: 'Pr (Ant)', from: b.noiseTotalDbw, to: b.prDbw, color: col.primary },
+          { label: 'Noise N', from: b.noiseTotalDbw - 20, to: b.noiseTotalDbw, color: col.error, kind: 'noise' },
+          { label: '+DSP', from: b.prDbw, to: b.prDbw + b.gDspNetDb, color: col.success }
+        ];
+
+        const allVals = items.flatMap(i => [i.from, i.to]).concat([b.noiseTotalDbw + state.threshDb, 0]);
+        const maxV = Math.ceil(Math.max(...allVals) / 20) * 20 + 10;
+        const minV = Math.floor(Math.min(...allVals) / 20) * 20 - 15;
+        const yOf = (v) => padT + ((maxV - v) / (maxV - minV)) * ph;
+
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        const step = (maxV - minV) > 220 ? 40 : 20;
+        for (let v = Math.ceil(minV / step) * step; v <= maxV; v += step) {
+          const y = yOf(v);
+          ctx.strokeStyle = col.grid;
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+          ctx.fillStyle = col.muted;
+          ctx.fillText(v + ' dB', padL - 6, y);
+        }
+
+        const yNoise = yOf(b.noiseTotalDbw);
+        ctx.save();
+        ctx.strokeStyle = col.error;
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.25;
+        ctx.beginPath(); ctx.moveTo(padL, yNoise); ctx.lineTo(w - padR, yNoise); ctx.stroke();
+        ctx.fillStyle = col.error;
+        ctx.textAlign = 'left';
+        ctx.fillText(`Noise Floor N = ${b.noiseTotalDbw.toFixed(1)} dBW`, padL + 4, yNoise - 8);
+        ctx.restore();
+
+        const yDet = yOf(b.noiseTotalDbw + state.threshDb);
+        ctx.save();
+        ctx.strokeStyle = col.success;
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1.25;
+        ctx.beginPath(); ctx.moveTo(padL + pw * 0.62, yDet); ctx.lineTo(w - padR, yDet); ctx.stroke();
+        ctx.fillStyle = col.success;
+        ctx.textAlign = 'right';
+        ctx.fillText(`Det. Thresh (N+${state.threshDb.toFixed(0)}dB)`, w - padR - 2, yDet - 8);
+        ctx.restore();
+
+        const slot = pw / items.length;
+        const barW = Math.max(14, slot * 0.58);
+
+        items.forEach((it, idx) => {
+          const cx = padL + slot * (idx + 0.5);
+          const x = cx - barW / 2;
+          const y1 = yOf(it.from), y2 = yOf(it.to);
+          const top = Math.min(y1, y2), bh = Math.max(3, Math.abs(y2 - y1));
+
+          ctx.save();
+          ctx.globalAlpha = it.kind === 'noise' ? 0.42 : 0.85;
+          ctx.fillStyle = it.color;
+          ctx.fillRect(x, top, barW, bh);
+          ctx.restore();
+
+          ctx.strokeStyle = it.color;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(x, top, barW, bh);
+
+          if (idx < 7) {
+            const nextCx = padL + slot * (idx + 1.5);
+            ctx.save();
+            ctx.strokeStyle = col.muted;
+            ctx.globalAlpha = 0.4;
+            ctx.beginPath(); ctx.moveTo(x + barW, y2); ctx.lineTo(nextCx - barW / 2, y2); ctx.stroke();
+            ctx.restore();
+          }
+
+          ctx.fillStyle = col.fg;
+          ctx.font = '10px monospace';
+          ctx.textAlign = 'center';
+          if (idx === 0 || idx === 5 || idx === 8 || idx === 10) {
+            const lbl = idx === 10 ? `SNR ${fmtSign(b.snrOutDb)}dB` : it.to.toFixed(0);
+            ctx.fillText(lbl, cx, top - 7);
+          }
+
+          ctx.fillStyle = col.muted;
+          ctx.font = '11px sans-serif';
+          ctx.save();
+          ctx.translate(cx, h - padB + 12);
+          ctx.rotate(-0.35);
+          ctx.textAlign = 'right';
+          ctx.fillText(it.label, 8, 4);
+          ctx.restore();
+        });
+      }
+
+      function drawCard1(b) {
+        const s = setupCanvas('canvas-1');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+        const ox = w * 0.22, oy = h * 0.54;
+        const isoR = Math.min(w * 0.16, h * 0.34);
+
+        ctx.save();
+        ctx.strokeStyle = col.muted;
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(ox, oy, isoR, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = col.muted;
+        ctx.font = '11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Isotropic (0 dBi)', ox, oy - isoR - 8);
+        ctx.restore();
+
+        const lobeLen = Math.min(w * 0.68, isoR * (1.5 + (state.gt - 10) / 14));
+        const halfSpread = Math.max(0.08, Math.min(0.85, (b.bw3dBDeg * Math.PI / 180) * 2.2));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        for (let a = -Math.PI / 2; a <= Math.PI / 2; a += 0.02) {
+          const u = a / halfSpread;
+          const main = Math.exp(-1.4 * u * u);
+          const side = 0.14 * Math.pow(Math.sin(u * 3.1) / (u * 3.1 || 1), 2);
+          const r = lobeLen * Math.max(0.06, main + side * (1 - main));
+          ctx.lineTo(ox + r * Math.cos(a), oy + r * Math.sin(a));
+        }
+        ctx.closePath();
+        ctx.fillStyle = col.c1;
+        ctx.globalAlpha = 0.18;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = col.c1;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.strokeStyle = col.primary;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + lobeLen + 10, oy); ctx.stroke();
+
+        ctx.fillStyle = col.fg;
+        ctx.beginPath(); ctx.arc(ox, oy, 4, 0, Math.PI * 2); ctx.fill();
+
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`EIRP = ${b.eirpDbw.toFixed(1)} dBW`, w - 12, 22);
+        ctx.fillStyle = col.muted;
+        ctx.font = '11px monospace';
+        const eirpW = Math.pow(10, b.eirpDbw / 10);
+        const eirpStr = eirpW >= 1e6 ? (eirpW / 1e6).toFixed(1) + ' MW' : (eirpW >= 1e3 ? (eirpW / 1e3).toFixed(1) + ' kW' : eirpW.toFixed(1) + ' W');
+        ctx.fillText(`(${eirpStr}) | θ₃dB ≈ ${b.bw3dBDeg.toFixed(1)}°`, w - 12, 38);
+        ctx.fillText(`Pt=${b.ptDbw.toFixed(1)} + Gt=${state.gt.toFixed(1)} - Ltx=${state.ltx.toFixed(1)}`, w - 12, h - 12);
+        ctx.restore();
+      }
+
+      function drawCard2(b) {
+        const s = setupCanvas('canvas-2');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const cx = w * 0.24, cy = h * 0.56;
+        const arrH = h * 0.62;
+        const theta = state.scanDeg * Math.PI / 180;
+
+        ctx.strokeStyle = col.fg;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(cx, cy - arrH / 2); ctx.lineTo(cx, cy + arrH / 2); ctx.stroke();
+
+        for (let i = 0; i < 7; i++) {
+          const ey = cy - arrH / 2 + (arrH * i) / 6;
+          ctx.fillStyle = col.c1;
+          ctx.beginPath(); ctx.arc(cx, ey, 3, 0, Math.PI * 2); ctx.fill();
+        }
+
+        ctx.save();
+        ctx.strokeStyle = col.muted;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 85, cy); ctx.stroke();
+        ctx.restore();
+
+        const rayLen = 82;
+        const beamHalf = 0.08 / Math.max(0.25, Math.cos(theta));
+        ctx.save();
+        ctx.fillStyle = col.c3;
+        ctx.globalAlpha = 0.2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + rayLen * Math.cos(-theta - beamHalf), cy + rayLen * Math.sin(-theta - beamHalf));
+        ctx.lineTo(cx + rayLen * Math.cos(-theta + beamHalf), cy + rayLen * Math.sin(-theta + beamHalf));
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + rayLen * Math.cos(-theta), cy + rayLen * Math.sin(-theta)); ctx.stroke();
+
+        const projH = arrH * Math.cos(theta);
+        const px = cx - 16;
+        ctx.strokeStyle = col.primary;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(px, cy - projH / 2); ctx.lineTo(px, cy + projH / 2); ctx.stroke();
+        ctx.fillStyle = col.primary;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`A·cosθ`, px - 4, cy + 3);
+        ctx.fillStyle = col.fg;
+        ctx.textAlign = 'left';
+        ctx.fillText(`θ=${state.scanDeg}°`, cx + 18, cy - 10);
+        ctx.restore();
+
+        const gx = w * 0.54, gy = 22, gw = w * 0.42, gh = h - 48;
+        ctx.strokeStyle = col.grid;
+        ctx.strokeRect(gx, gy, gw, gh);
+
+        const maxLoss = 8;
+        const xOf = (deg) => gx + (deg / 70) * gw;
+        const yOf = (loss) => gy + (Math.min(maxLoss, loss) / maxLoss) * gh;
+
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let d = 0; d <= 70; d++) {
+          const loss = -10 * state.alphaTx * Math.log10(Math.max(0.05, Math.cos(d * Math.PI / 180)));
+          if (d === 0) ctx.moveTo(xOf(d), yOf(loss)); else ctx.lineTo(xOf(d), yOf(loss));
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = col.c3;
+        ctx.beginPath(); ctx.arc(xOf(state.scanDeg), yOf(b.lScanTx), 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`-${b.lScanTx.toFixed(2)} dB`, gx + gw - 4, gy + 14);
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('0°', gx, gy + gh + 14);
+        ctx.fillText('35°', xOf(35), gy + gh + 14);
+        ctx.fillText('70°', gx + gw, gy + gh + 14);
+      }
+
+      function drawCard3(b) {
+        const s = setupCanvas('canvas-3');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const ox = 28, oy = h * 0.54, maxR = w * 0.44;
+        const normR = Math.max(0.18, Math.min(1, (Math.log10(state.rangeKm) + 1.3) / 3.8));
+        const targetX = ox + normR * maxR;
+
+        for (let i = 1; i <= 4; i++) {
+          ctx.strokeStyle = col.grid;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(ox, oy, (maxR * i) / 4, -0.58, 0.58); ctx.stroke();
+        }
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(ox, oy, normR * maxR, -0.52, 0.52); ctx.stroke();
+
+        ctx.save();
+        ctx.strokeStyle = col.c1;
+        ctx.globalAlpha = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy); ctx.lineTo(ox + maxR * Math.cos(-0.45), oy + maxR * Math.sin(-0.45));
+        ctx.moveTo(ox, oy); ctx.lineTo(ox + maxR * Math.cos(0.45), oy + maxR * Math.sin(0.45));
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = col.c4;
+        ctx.beginPath(); ctx.arc(targetX, oy, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`R=${fmtRange(state.rangeKm)}`, Math.max(ox + 34, targetX), oy - 12);
+
+        const gx = w * 0.55, gy = 22, gw = w * 0.41, gh = h - 48;
+        ctx.strokeStyle = col.grid;
+        ctx.strokeRect(gx, gy, gw, gh);
+
+        const xOfLog = (lr) => gx + ((lr + 1.3) / 3.8) * gw;
+        const yOfL = (loss) => gy + ((loss + 40) / -90) * gh;
+
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i <= 38; i++) {
+          const lr = -1.3 + i * 0.1;
+          const rM = Math.pow(10, lr) * 1000;
+          const sp = -10 * Math.log10(4 * Math.PI * rM * rM);
+          const x = xOfLog(lr), y = Math.max(gy, Math.min(gy + gh, yOfL(sp)));
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        const curX = xOfLog(Math.log10(state.rangeKm));
+        const curY = Math.max(gy, Math.min(gy + gh, yOfL(b.lSpreadTx)));
+        ctx.fillStyle = col.c3;
+        ctx.beginPath(); ctx.arc(curX, curY, 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`-20 dB/dec`, gx + gw - 4, gy + 14);
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('50m', gx + 4, gy + gh + 14);
+        ctx.fillText('10km', xOfLog(1), gy + gh + 14);
+        ctx.fillText('300km', gx + gw - 8, gy + gh + 14);
+      }
+
+      function drawCard4(b) {
+        const s = setupCanvas('canvas-4');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const padL = 44, padR = 14, padT = 22, padB = 30;
+        const pw = w - padL - padR, ph = h - padT - padB;
+        const xOfF = (f) => padL + (Math.log10(Math.max(1, f)) / 2) * pw;
+        const yOfG = (g) => {
+          const lg = Math.log10(Math.max(0.003, Math.min(40, g)));
+          return padT + ((Math.log10(40) - lg) / (Math.log10(40) - Math.log10(0.003))) * ph;
+        };
+
+        [0.01, 0.1, 1, 10].forEach(g => {
+          const y = yOfG(g);
+          ctx.strokeStyle = col.grid;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+          ctx.fillStyle = col.muted;
+          ctx.font = '10px monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(g + '', padL - 5, y + 3);
+        });
+        [1, 3, 10, 22, 60, 100].forEach(f => {
+          const x = xOfF(f);
+          ctx.strokeStyle = col.grid;
+          ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+          ctx.fillStyle = col.muted;
+          ctx.font = '10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(f + 'G', x, h - 10);
+        });
+
+        ctx.strokeStyle = col.c1;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let i = 0; i <= 120; i++) {
+          const f = Math.pow(10, (i / 120) * 2);
+          const x = xOfF(f), y = yOfG(specificAtmoAtten(f, 0).total);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        if (state.rainMmH > 0) {
+          ctx.strokeStyle = col.c3;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let i = 0; i <= 120; i++) {
+            const f = Math.pow(10, (i / 120) * 2);
+            const x = xOfF(f), y = yOfG(specificAtmoAtten(f, state.rainMmH).total);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('H₂O', xOfF(22.2), yOfG(0.22) - 6);
+        ctx.fillText('O₂', xOfF(60), yOfG(16) - 4);
+
+        const fx = xOfF(state.freqGHz), fy = yOfG(b.att.total);
+        ctx.save();
+        ctx.strokeStyle = col.error;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(fx, padT); ctx.lineTo(fx, padT + ph); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = col.error;
+        ctx.beginPath(); ctx.arc(fx, fy, 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`γ=${b.att.total.toFixed(3)} dB/km | Reff=${b.rEffGas.toFixed(1)}km`, padL + 4, 14);
+        ctx.textAlign = 'right';
+        ctx.fillText(`1-way: -${b.lAtm1Way.toFixed(2)} dB`, w - padR, 14);
+      }
+
+      function drawCard5(b) {
+        const s = setupCanvas('canvas-5');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const padL = 40, padR = 16, padT = 22, padB = 30;
+        const pw = w - padL - padR, ph = h - padT - padB;
+        const xOfU = (u) => padL + ((u + 0.8) / 1.6) * pw;
+        const yOfDb = (db) => padT + ((0 - db) / 10) * ph;
+
+        const y3 = yOfDb(-3);
+        ctx.save();
+        ctx.strokeStyle = col.muted;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, y3); ctx.lineTo(w - padR, y3); ctx.stroke();
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('-3 dB (half-power)', padL + 4, y3 - 5);
+        ctx.restore();
+
+        ctx.beginPath();
+        for (let i = 0; i <= 100; i++) {
+          const u = -0.8 + (i / 100) * 1.6;
+          const x = xOfU(u), y = Math.min(padT + ph, yOfDb(-12 * u * u));
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = col.c1;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        const tx = xOfU(state.ptTxBw);
+        const ty = Math.min(padT + ph, yOfDb(-b.lPtTx));
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(tx, padT); ctx.lineTo(tx, padT + ph); ctx.stroke();
+        ctx.fillStyle = col.c3;
+        ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`Δθ=${state.ptTxBw.toFixed(2)} BW → -${b.lPtTx.toFixed(2)} dB`, w - padR, 14);
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        [-0.5, 0, 0.5].forEach(u => ctx.fillText(`${u > 0 ? '+' : ''}${u} BW`, xOfU(u), h - 10));
+      }
+
+      function drawCard6(b) {
+        const s = setupCanvas('canvas-6');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+        const e = b.ecl;
+
+        const padL = 16, padR = 16, barY = 58, barH = 38;
+        const bw = w - padL - padR;
+        const xOfT = (t) => padL + (t / e.Tr) * bw;
+
+        ctx.fillStyle = col.grid;
+        ctx.fillRect(padL, barY, bw, barH);
+        ctx.strokeStyle = col.border;
+        ctx.strokeRect(padL, barY, bw, barH);
+
+        const txW = (e.effTau / e.Tr) * bw;
+        ctx.fillStyle = col.error;
+        ctx.globalAlpha = 0.75;
+        ctx.fillRect(padL, barY, txW, barH);
+        ctx.globalAlpha = 1;
+
+        const gW = ((e.blank - e.effTau) / e.Tr) * bw;
+        ctx.fillStyle = col.warning;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(padL + txW, barY, gW, barH);
+        ctx.globalAlpha = 1;
+
+        ctx.fillStyle = col.success;
+        ctx.globalAlpha = 0.14;
+        ctx.fillRect(padL + txW + gW, barY, bw - txW - gW, barH);
+        ctx.globalAlpha = 1;
+
+        const echoY = barY + barH + 16, echoH = 32;
+        const segs = (e.tMod + e.effTau <= e.Tr)
+          ? [[e.tMod, e.tMod + e.effTau]]
+          : [[e.tMod, e.Tr], [0, e.tMod + e.effTau - e.Tr]];
+
+        segs.forEach(([a, end]) => {
+          const sx = xOfT(a), sw = Math.max(3, xOfT(end) - sx);
+          ctx.fillStyle = col.c1;
+          ctx.globalAlpha = 0.85;
+          ctx.fillRect(sx, echoY, sw, echoH);
+          ctx.globalAlpha = 1;
+
+          const ovA = Math.max(a, 0), ovB = Math.min(end, e.blank);
+          if (ovB > ovA) {
+            ctx.fillStyle = col.error;
+            ctx.fillRect(xOfT(ovA), echoY, Math.max(2, xOfT(ovB) - xOfT(ovA)), echoH);
+            ctx.save();
+            ctx.strokeStyle = col.error;
+            ctx.setLineDash([3, 2]);
+            ctx.strokeRect(xOfT(ovA), barY, Math.max(2, xOfT(ovB) - xOfT(ovA)), echoY + echoH - barY);
+            ctx.restore();
+          }
+        });
+
+        ctx.font = '11px monospace';
+        ctx.fillStyle = col.fg;
+        ctx.textAlign = 'left';
+        ctx.fillText(`PRI = ${e.Tr.toFixed(1)} μs | Ru = ${e.rUnambKm.toFixed(1)} km | Duty = ${(e.duty * 100).toFixed(1)}%`, padL, 20);
+        ctx.fillStyle = e.blind ? col.error : (e.eta < 0.99 ? col.warning : col.success);
+        ctx.fillText(`Visible Echo: ${(e.eta * 100).toFixed(0)}% → ${e.blind ? 'TOTALLY ECLIPSED (BLIND)' : (e.eta < 0.99 ? '-' + e.lossDb.toFixed(2) + ' dB' : '0.00 dB (Clear)')}`, padL, 38);
+
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px sans-serif';
+        ctx.fillText('Tx+Guard (Muted)', padL, barY - 6);
+        ctx.textAlign = 'right';
+        ctx.fillText('Rx Listen Window', w - padR, barY - 6);
+        ctx.textAlign = 'left';
+        ctx.fillText(`Target Echo @ t_mod = ${e.tMod.toFixed(1)} μs`, padL, echoY + echoH + 16);
+      }
+
+      function drawCard7(b) {
+        const s = setupCanvas('canvas-7');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const cx = w * 0.34, cy = h * 0.52;
+        const maxR = Math.min(w * 0.28, h * 0.40);
+
+        ctx.strokeStyle = col.grid;
+        [0.33, 0.66, 1.0].forEach(f => {
+          ctx.beginPath(); ctx.arc(cx, cy, maxR * f, 0, Math.PI * 2); ctx.stroke();
+        });
+
+        ctx.beginPath();
+        for (let deg = 0; deg <= 360; deg += 3) {
+          const sym = deg <= 180 ? deg : 360 - deg;
+          const valDb = state.rcsDbsm + aspectModDb(state.rcsShape, sym);
+          const norm = Math.max(0.1, Math.min(1, (valDb - (state.rcsDbsm - 8)) / 28));
+          const rad = deg * Math.PI / 180;
+          const x = cx + norm * maxR * Math.cos(rad);
+          const y = cy - norm * maxR * Math.sin(rad);
+          if (deg === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fillStyle = col.c4;
+        ctx.globalAlpha = 0.2;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = col.c4;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        const ar = state.aspectDeg * Math.PI / 180;
+        ctx.strokeStyle = col.primary;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + maxR * 1.1 * Math.cos(ar), cy - maxR * 1.1 * Math.sin(ar)); ctx.stroke();
+
+        ctx.fillStyle = col.fg;
+        ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+
+        const rx = w * 0.68, topY = 24, botY = h - 22;
+        const yOfRcs = (db) => topY + ((40 - db) / 75) * (botY - topY);
+
+        ctx.strokeStyle = col.border;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(rx, topY); ctx.lineTo(rx, botY); ctx.stroke();
+
+        const refs = [
+          { db: 30, name: 'Ship (+30)' },
+          { db: 16, name: 'Airliner (+16)' },
+          { db: 7, name: 'Fighter (+7)' },
+          { db: -17, name: 'Drone (-17)' },
+          { db: -30, name: 'Stealth (-30)' }
+        ];
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'left';
+        refs.forEach(r => {
+          const y = yOfRcs(r.db);
+          ctx.fillStyle = col.muted;
+          ctx.fillRect(rx - 4, y - 0.5, 8, 1);
+          ctx.fillText(r.name, rx + 8, y + 3);
+        });
+
+        const cyR = Math.max(topY, Math.min(botY, yOfRcs(b.rcsEffDbsm)));
+        ctx.fillStyle = col.c4;
+        ctx.beginPath(); ctx.arc(rx, cyR, 5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        const m2 = Math.pow(10, b.rcsEffDbsm / 10);
+        const m2Str = m2 >= 1 ? m2.toFixed(1) + ' m²' : m2.toExponential(1) + ' m²';
+        ctx.fillText(`σ = ${fmtSign(b.rcsEffDbsm)} dBsm (${m2Str})`, 10, 16);
+      }
+
+      function drawCard8(b) {
+        const s = setupCanvas('canvas-8');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const cx = w * 0.25, cy = h * 0.54;
+        const side = Math.max(16, Math.min(92, 34 + b.aeDbsm * 2.2));
+        ctx.fillStyle = col.c1;
+        ctx.globalAlpha = 0.18;
+        ctx.fillRect(cx - side / 2, cy - side / 2, side, side);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = col.c1;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(cx - side / 2, cy - side / 2, side, side);
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`Ae = ${b.aeM2 >= 0.01 ? b.aeM2.toFixed(3) : b.aeM2.toExponential(1)} m²`, cx, cy - side / 2 - 8);
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.fillText(`(${fmtSign(b.aeDbsm)} dBsm)`, cx, cy + side / 2 + 14);
+
+        const gx = w * 0.54, gy = 24, gw = w * 0.42, gh = h - 50;
+        ctx.strokeStyle = col.grid;
+        ctx.strokeRect(gx, gy, gw, gh);
+
+        const xOfM = (m) => gx + ((m - 1) / 3) * gw;
+        const yOfD = (d) => gy + (Math.min(30, -d) / 30) * gh;
+
+        ctx.save();
+        ctx.strokeStyle = col.muted;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let m = 1; m <= 4; m += 0.1) {
+          const d = -20 * Math.log10(m);
+          if (m === 1) ctx.moveTo(xOfM(m), yOfD(d)); else ctx.lineTo(xOfM(m), yOfD(d));
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let m = 1; m <= 4; m += 0.1) {
+          const d = -40 * Math.log10(m);
+          if (m === 1) ctx.moveTo(xOfM(m), yOfD(d)); else ctx.lineTo(xOfM(m), yOfD(d));
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText('1/R² (1-way)', gx + gw - 4, yOfD(-12) - 4);
+        ctx.fillStyle = col.c3;
+        ctx.fillText('1/R⁴ (-12 dB/2×R)', gx + gw - 4, yOfD(-24) + 12);
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`FSPL=${b.fsplDb.toFixed(1)} | Gr=${b.grEff.toFixed(1)}`, gx, 15);
+      }
+
+      function drawCard9(b) {
+        const s = setupCanvas('canvas-9');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const padL = 44, padR = 16, padT = 22, padB = 30;
+        const pw = w - padL - padR, ph = h - padT - padB;
+        const xOf = (deg) => padL + (deg / 65) * pw;
+        const yOf = (loss) => padT + (Math.min(16, loss) / 16) * ph;
+
+        [0, 4, 8, 12, 16].forEach(l => {
+          const y = yOf(l);
+          ctx.strokeStyle = col.grid;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+          ctx.fillStyle = col.muted;
+          ctx.font = '10px monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(`-${l}`, padL - 5, y + 3);
+        });
+
+        ctx.strokeStyle = col.c1;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let d = 0; d <= 65; d++) {
+          const l = -10 * state.alphaRx * Math.log10(Math.max(0.05, Math.cos(d * Math.PI / 180)));
+          if (d === 0) ctx.moveTo(xOf(d), yOf(l)); else ctx.lineTo(xOf(d), yOf(l));
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let d = 0; d <= 65; d++) {
+          const l = -10 * (state.alphaTx + state.alphaRx) * Math.log10(Math.max(0.05, Math.cos(d * Math.PI / 180)));
+          if (d === 0) ctx.moveTo(xOf(d), yOf(l)); else ctx.lineTo(xOf(d), yOf(l));
+        }
+        ctx.stroke();
+
+        const x = xOf(state.scanDeg);
+        ctx.fillStyle = col.c1;
+        ctx.beginPath(); ctx.arc(x, yOf(b.lScanRx), 4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = col.c3;
+        ctx.beginPath(); ctx.arc(x, yOf(b.lScanTx + b.lScanRx), 4.5, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = col.c1;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`1-way Rx: -${b.lScanRx.toFixed(2)} dB`, padL + 4, 15);
+        ctx.fillStyle = col.c3;
+        ctx.textAlign = 'right';
+        ctx.fillText(`2-way Total: -${(b.lScanTx + b.lScanRx).toFixed(2)} dB`, w - padR, 15);
+
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        [0, 15, 30, 45, 60].forEach(d => ctx.fillText(d + '°', xOf(d), h - 10));
+      }
+
+      function drawCard10(b) {
+        const s = setupCanvas('canvas-10');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const cx = w * 0.34, cy = h * 0.52;
+        const r1 = Math.min(w * 0.25, h * 0.36);
+        const r2 = r1 / Math.SQRT2;
+
+        ctx.save();
+        ctx.strokeStyle = col.c1;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(cx, cy, r1, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = col.c3;
+        ctx.globalAlpha = 0.14;
+        ctx.beginPath(); ctx.arc(cx, cy, r2, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = col.c3;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx, cy, r2, 0, Math.PI * 2); ctx.stroke();
+
+        ctx.strokeStyle = col.grid;
+        ctx.beginPath(); ctx.moveTo(cx - r1 - 8, cy); ctx.lineTo(cx + r1 + 8, cy); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx, cy - r1 - 8); ctx.lineTo(cx, cy + r1 + 8); ctx.stroke();
+
+        const px = cx + (b.ptRxBwEff / 0.5) * r1;
+        ctx.fillStyle = col.c4;
+        ctx.beginPath(); ctx.arc(px, cy, 5.5, 0, Math.PI * 2); ctx.fill();
+
+        const rx = w * 0.64;
+        ctx.fillStyle = col.fg;
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Pr = ${b.prDbw.toFixed(1)} dBW`, rx, 56);
+        ctx.fillStyle = col.muted;
+        ctx.font = '11px monospace';
+        ctx.fillText(`(${(b.prDbw + 30).toFixed(1)} dBm)`, rx, 74);
+        ctx.fillStyle = col.c3;
+        ctx.fillText(`Rx Pt: -${b.lPtRx.toFixed(2)} dB`, rx, 108);
+        ctx.fillText(`2-Way: -${(b.lPtTx + b.lPtRx).toFixed(2)} dB`, rx, 126);
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px sans-serif';
+        ctx.fillText('Dashed: 1-way 3dB', rx, 158);
+        ctx.fillText('Solid: 2-way 3dB', rx, 174);
+      }
+
+      function drawCard11(b) {
+        const s = setupCanvas('canvas-11');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const padL = 44, padR = 16, padT = 24, padB = 30;
+        const pw = w - padL - padR, ph = h - padT - padB;
+        const baseY = padT + ph;
+
+        const psdNorm = (state.tempK - 50) / 600;
+        const noiseH = Math.max(24, Math.min(ph * 0.62, ph * (0.18 + psdNorm * 0.55)));
+        const noiseY = baseY - noiseH;
+
+        const bwFrac = Math.max(0.12, Math.min(0.88, (Math.log10(state.bwMHz) + 0.3) / 2.8));
+        const rectW = pw * bwFrac;
+        const rx = padL + (pw - rectW) / 2;
+
+        ctx.fillStyle = col.c2;
+        ctx.globalAlpha = 0.2;
+        ctx.fillRect(rx, noiseY, rectW, noiseH);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = col.c2;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(rx, noiseY, rectW, noiseH);
+
+        ctx.save();
+        ctx.strokeStyle = col.muted;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(padL, noiseY); ctx.lineTo(w - padR, noiseY); ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = col.c2;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 60; i++) {
+          const x = rx + (i / 60) * rectW;
+          const y = noiseY + Math.sin(i * 12.7) * 5 + Math.cos(i * 23.1) * 4;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        const n0DbmHz = 10 * Math.log10(K_B * state.tempK * 1000);
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`N₀ = ${n0DbmHz.toFixed(1)} dBm/Hz`, padL, 16);
+        ctx.textAlign = 'right';
+        ctx.fillText(`kT₀B = ${b.nThDbw.toFixed(1)} dBW (${(b.nThDbw + 30).toFixed(1)} dBm)`, w - padR, 16);
+
+        ctx.textAlign = 'center';
+        ctx.fillText(`B = ${state.bwMHz.toFixed(1)} MHz`, padL + pw / 2, noiseY + noiseH / 2 + 4);
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        const dR = C / (2 * b.bwHz);
+        ctx.fillText(`Range Res ΔR = c/2B = ${dR >= 1 ? dR.toFixed(1) + ' m' : (dR * 100).toFixed(0) + ' cm'}`, padL + pw / 2, h - 10);
+      }
+
+      function drawCard12(b) {
+        const s = setupCanvas('canvas-12');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const stages = [
+          { name: 'Front-End', sub: `Loss ${state.lfe.toFixed(1)} dB`, color: col.c3 },
+          { name: 'LNA', sub: `NF ${state.flna.toFixed(1)} | G ${state.glna}dB`, color: col.c2 },
+          { name: 'Mixer/ADC', sub: `NF ${state.fback.toFixed(0)} dB`, color: col.c1 }
+        ];
+
+        const padX = 18, yTop = 34, boxH = 52, gap = 22;
+        const boxW = (w - padX * 2 - gap * 2) / 3;
+
+        stages.forEach((st, i) => {
+          const x = padX + i * (boxW + gap);
+          ctx.fillStyle = col.card;
+          ctx.strokeStyle = st.color;
+          ctx.lineWidth = 1.8;
+          ctx.fillRect(x, yTop, boxW, boxH);
+          ctx.strokeRect(x, yTop, boxW, boxH);
+
+          ctx.fillStyle = col.fg;
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(st.name, x + boxW / 2, yTop + 20);
+          ctx.fillStyle = col.muted;
+          ctx.font = '10px monospace';
+          ctx.fillText(st.sub, x + boxW / 2, yTop + 38);
+
+          if (i < 2) {
+            ctx.strokeStyle = col.muted;
+            ctx.beginPath(); ctx.moveTo(x + boxW, yTop + boxH / 2); ctx.lineTo(x + boxW + gap, yTop + boxH / 2); ctx.stroke();
+          }
+        });
+
+        const lfeLin = Math.pow(10, state.lfe / 10);
+        const flnaLin = Math.pow(10, state.flna / 10);
+        const glnaLin = Math.pow(10, state.glna / 10);
+        const fbackLin = Math.pow(10, state.fback / 10);
+
+        const cFe = lfeLin - 1;
+        const cLna = lfeLin * (flnaLin - 1);
+        const cBack = lfeLin * ((fbackLin - 1) / glnaLin);
+        const sumExcess = Math.max(0.001, cFe + cLna + cBack);
+
+        const barY = 114, barH = 22, barW = w - padX * 2;
+        const wFe = (cFe / sumExcess) * barW;
+        const wLna = (cLna / sumExcess) * barW;
+        const wBack = (cBack / sumExcess) * barW;
+
+        ctx.fillStyle = col.c3; ctx.fillRect(padX, barY, wFe, barH);
+        ctx.fillStyle = col.c2; ctx.fillRect(padX + wFe, barY, wLna, barH);
+        ctx.fillStyle = col.c1; ctx.fillRect(padX + wFe + wLna, barY, wBack, barH);
+
+        ctx.fillStyle = col.fg;
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`System NF = ${b.nfSysDb.toFixed(2)} dB → Total Noise N = ${b.noiseTotalDbw.toFixed(1)} dBW`, padX, 18);
+        ctx.fillStyle = col.muted;
+        ctx.font = '10px monospace';
+        ctx.fillText(`Excess noise share: Front-End ${(cFe/sumExcess*100).toFixed(0)}% | LNA ${(cLna/sumExcess*100).toFixed(0)}% | Back ${(cBack/sumExcess*100).toFixed(0)}%`, padX, barY + barH + 16);
+        ctx.fillStyle = b.snrPreDb >= 0 ? col.success : col.warning;
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText(`Pre-DSP (ADC) SNR = ${fmtSign(b.snrPreDb)} dB ${b.snrPreDb < 0 ? '(buried under thermal noise!)' : '(above thermal noise)'}`, padX, barY + barH + 36);
+      }
+
+      function drawCard13(b) {
+        const s = setupCanvas('canvas-13');
+        if (!s) return;
+        const { ctx, w, h, col } = s;
+
+        const midX = w * 0.5, pad = 16;
+        let seed = 42;
+        const rand = () => {
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          return (seed / 4294967296) - 0.5;
+        };
+
+        const drawPanel = (x0, pw, title, snrDb, peakColor, showThresh) => {
+          const y0 = 28, ph = h - 54;
+          ctx.strokeStyle = col.border;
+          ctx.strokeRect(x0, y0, pw, ph);
+
+          const minDb = -15, maxDb = 38;
+          const yOf = (db) => y0 + ((maxDb - Math.max(minDb, Math.min(maxDb, db))) / (maxDb - minDb)) * ph;
+
+          ctx.save();
+          ctx.strokeStyle = col.muted;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath(); ctx.moveTo(x0, yOf(0)); ctx.lineTo(x0 + pw, yOf(0)); ctx.stroke();
+          ctx.restore();
+
+          if (showThresh) {
+            const yt = yOf(state.threshDb);
+            ctx.save();
+            ctx.strokeStyle = col.warning;
+            ctx.setLineDash([5, 3]);
+            ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.moveTo(x0, yt); ctx.lineTo(x0 + pw, yt); ctx.stroke();
+            ctx.fillStyle = col.warning;
+            ctx.font = '10px monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText(`CFAR Thresh +${state.threshDb.toFixed(1)} dB`, x0 + pw - 6, yt - 5);
+            ctx.restore();
+          }
+
+          const nPts = 96, tgtIdx = 56;
+          const sigAmp = Math.pow(10, snrDb / 20);
+          ctx.strokeStyle = peakColor;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (let i = 0; i < nPts; i++) {
+            const x = x0 + (i / (nPts - 1)) * pw;
+            const noisePow = Math.max(0.08, Math.pow(1 + rand() * 1.4, 2));
+            let sigPow = 0;
+            if (!showThresh) {
+              if (Math.abs(i - tgtIdx) < 12) sigPow = sigAmp * sigAmp;
+            } else {
+              const d = i - tgtIdx;
+              const env = Math.exp(-0.7 * d * d) + 0.04 * Math.exp(-0.04 * d * d);
+              sigPow = (b.ecl.blind ? 0 : sigAmp * sigAmp) * env;
+            }
+            const y = yOf(10 * Math.log10(noisePow + sigPow));
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+
+          ctx.fillStyle = col.fg;
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(title, x0 + 4, 18);
+          ctx.font = '11px monospace';
+          ctx.textAlign = 'right';
+          ctx.fillStyle = peakColor;
+          ctx.fillText(`SNR: ${b.ecl.blind && showThresh ? 'ECLIPSED' : fmtSign(snrDb) + ' dB'}`, x0 + pw - 4, 18);
+
+          ctx.fillStyle = col.muted;
+          ctx.font = '10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(showThresh ? 'Range-Doppler Bin (After Matched Filter + FFT)' : 'Raw ADC Time Samples (Pre-DSP)', x0 + pw / 2, h - 10);
+        };
+
+        const pw = midX - pad * 1.5;
+        drawPanel(pad, pw, 'Before DSP (ADC Input)', b.snrPreDb, col.c3, false);
+        drawPanel(midX + pad * 0.5, pw, `After DSP (+${b.gDspNetDb.toFixed(1)} dB Net Gain)`, b.snrOutDb, (b.marginDb >= 0 && !b.ecl.blind) ? col.success : col.error, true);
+      }
+
+      function syncInputsFromState() {
+        document.getElementById('top-range').value = Math.log10(state.rangeKm);
+        document.getElementById('in-range3').value = Math.log10(state.rangeKm);
+        document.getElementById('top-freq').value = Math.log10(state.freqGHz);
+        document.getElementById('in-freq4').value = Math.log10(state.freqGHz);
+        document.getElementById('top-scan').value = state.scanDeg;
+        document.getElementById('in-scan').value = state.scanDeg;
+
+        document.getElementById('in-pt').value = Math.log10(state.ptW);
+        document.getElementById('in-gt').value = state.gt;
+        document.getElementById('in-ltx').value = state.ltx;
+        document.getElementById('in-alpha').value = state.alphaTx;
+        document.getElementById('in-rain').value = state.rainMmH;
+        document.getElementById('in-elev').value = state.elevDeg;
+        document.getElementById('in-pt-tx').value = state.ptTxBw;
+        document.getElementById('in-prf').value = state.prfKHz;
+        document.getElementById('in-tau').value = state.tauUs;
+        document.getElementById('in-rcs').value = state.rcsDbsm;
+        document.getElementById('in-aspect').value = state.aspectDeg;
+        document.getElementById('in-gr').value = state.coupleGr ? state.gt : state.gr;
+        document.getElementById('in-gr').disabled = state.coupleGr;
+        document.getElementById('in-couple-gr').checked = state.coupleGr;
+        document.getElementById('in-alpha-rx').value = state.alphaRx;
+        document.getElementById('in-pt-rx').value = state.couplePt ? state.ptTxBw : state.ptRxBw;
+        document.getElementById('in-pt-rx').disabled = state.couplePt;
+        document.getElementById('in-couple-pt').checked = state.couplePt;
+        document.getElementById('in-bw').value = Math.log10(state.bwMHz);
+        document.getElementById('in-temp').value = state.tempK;
+        document.getElementById('in-lfe').value = state.lfe;
+        document.getElementById('in-flna').value = state.flna;
+        document.getElementById('in-glna').value = state.glna;
+        document.getElementById('in-np').value = state.npPow;
+        document.getElementById('in-ldsp').value = state.ldsp;
+        document.getElementById('in-thresh').value = state.threshDb;
+      }
+
+      function drawAllCanvases(b) {
+        drawWaterfall(b);
+        drawCard1(b); drawCard2(b); drawCard3(b); drawCard4(b);
+        drawCard5(b); drawCard6(b); drawCard7(b); drawCard8(b);
+        drawCard9(b); drawCard10(b); drawCard11(b); drawCard12(b);
+        drawCard13(b);
+      }
+
+      function updateAll() {
+        const b = computeBudget(state);
+        lastBudget = b;
+        const rMax = solveRmax(state);
+
+        document.getElementById('kpi-pr').textContent = `${b.prDbw.toFixed(1)} dBW`;
+        document.getElementById('kpi-snr-pre').textContent = `${fmtSign(b.snrPreDb)} dB`;
+        document.getElementById('kpi-snr-out').textContent = b.ecl.blind ? 'BLIND' : `${fmtSign(b.snrOutDb)} dB`;
+
+        const kpiStatus = document.getElementById('kpi-status');
+        if (b.ecl.blind) {
+          kpiStatus.textContent = 'ECLIPSED (BLIND)';
+          kpiStatus.className = 'status-pill err mono';
+        } else if (b.marginDb >= 0) {
+          kpiStatus.textContent = `DETECTED ${fmtSign(b.marginDb)} dB`;
+          kpiStatus.className = 'status-pill mono';
+        } else if (b.marginDb >= -3) {
+          kpiStatus.textContent = `MARGINAL ${fmtSign(b.marginDb)} dB`;
+          kpiStatus.className = 'status-pill warn mono';
+        } else {
+          kpiStatus.textContent = `MISSED ${fmtSign(b.marginDb)} dB`;
+          kpiStatus.className = 'status-pill err mono';
+        }
+
+        document.getElementById('top-range-val').textContent = fmtRange(state.rangeKm);
+        document.getElementById('top-freq-val').textContent = `${state.freqGHz.toFixed(1)} GHz (${bandLabel(state.freqGHz)})`;
+        document.getElementById('top-scan-val').textContent = `${state.scanDeg}°`;
+        document.getElementById('top-lambda-val').textContent = b.lambda >= 0.01 ? `${(b.lambda * 100).toFixed(2)} cm` : `${(b.lambda * 1000).toFixed(2)} mm`;
+        document.getElementById('top-rmax-val').textContent = fmtRange(rMax);
+
+        document.getElementById('badge-1').textContent = `${fmtSign(b.eirpDbw)} dBW`;
+        document.getElementById('val-pt').textContent = fmtPower(state.ptW);
+        document.getElementById('val-gt').textContent = `${state.gt.toFixed(1)} dBi`;
+        document.getElementById('val-ltx').textContent = `${state.ltx.toFixed(1)} dB`;
+
+        document.getElementById('badge-2').textContent = `${fmtNeg(b.lScanTx)} dB`;
+        document.getElementById('val-scan').textContent = `${state.scanDeg}°`;
+        document.getElementById('val-alpha').textContent = state.alphaTx.toFixed(2);
+
+        document.getElementById('badge-3').textContent = `${b.lSpreadTx.toFixed(1)} dB/m²`;
+        document.getElementById('val-range3').textContent = fmtRange(state.rangeKm);
+        document.getElementById('val-flux').textContent = `${b.siDbwM2.toFixed(1)} dBW/m²`;
+
+        document.getElementById('badge-4').textContent = `${fmtNeg(b.lAtm2Way)} dB`;
+        document.getElementById('val-freq4').textContent = `${state.freqGHz.toFixed(1)} GHz`;
+        document.getElementById('val-rain').textContent = `${state.rainMmH} mm/h`;
+        document.getElementById('val-elev').textContent = `${state.elevDeg}°`;
+
+        document.getElementById('badge-5').textContent = `${fmtNeg(b.lPtTx)} dB`;
+        document.getElementById('val-pt-tx').textContent = `${state.ptTxBw.toFixed(2)} BW`;
+        document.getElementById('val-pt-tx-deg').textContent = `${(state.ptTxBw * b.bwSteeredDeg).toFixed(2)}°`;
+
+        document.getElementById('badge-6').textContent = b.ecl.blind ? 'BLIND' : `${fmtNeg(b.lEcl)} dB`;
+        document.getElementById('val-prf').textContent = `${state.prfKHz.toFixed(1)} kHz`;
+        document.getElementById('val-tau').textContent = `${b.ecl.effTau.toFixed(1)} μs`;
+
+        document.getElementById('badge-7').textContent = `${fmtSign(b.rcsEffDbsm)} dBsm`;
+        document.getElementById('val-rcs').textContent = `${fmtSign(state.rcsDbsm)} dBsm`;
+        document.getElementById('val-aspect').textContent = `${state.aspectDeg}° ${state.aspectDeg === 0 ? '(Nose)' : state.aspectDeg === 90 ? '(Broadside)' : state.aspectDeg === 180 ? '(Tail)' : ''}`;
+
+        document.getElementById('badge-8').textContent = `${b.rxPathAndAeDb.toFixed(1)} dB`;
+        document.getElementById('val-gr').textContent = `${b.grEff.toFixed(1)} dBi`;
+
+        document.getElementById('badge-9').textContent = `${fmtNeg(b.lScanRx)} dB`;
+        document.getElementById('val-alpha-rx').textContent = state.alphaRx.toFixed(2);
+        document.getElementById('val-scan-2way').textContent = `${fmtNeg(b.lScanTx + b.lScanRx)} dB`;
+
+        document.getElementById('badge-10').textContent = `${fmtNeg(b.lPtRx)} dB`;
+        document.getElementById('val-pt-rx').textContent = `${b.ptRxBwEff.toFixed(2)} BW`;
+
+        document.getElementById('badge-11').textContent = `${b.nThDbw.toFixed(1)} dBW`;
+        document.getElementById('val-bw').textContent = `${state.bwMHz.toFixed(1)} MHz`;
+        document.getElementById('val-temp').textContent = `${state.tempK} K`;
+
+        document.getElementById('badge-12').textContent = `+${b.nfSysDb.toFixed(2)} dB`;
+        document.getElementById('val-lfe').textContent = `${state.lfe.toFixed(1)} dB`;
+        document.getElementById('val-flna').textContent = `${state.flna.toFixed(1)} dB`;
+        document.getElementById('val-glna').textContent = `${state.glna} dB`;
+
+        document.getElementById('badge-13').textContent = `+${b.gDspNetDb.toFixed(1)} dB`;
+        const b13 = document.getElementById('badge-13-snr');
+        b13.textContent = b.ecl.blind ? 'BLIND' : `SNR ${fmtSign(b.snrOutDb)} dB`;
+        b13.className = `status-pill mono ${(b.ecl.blind || b.marginDb < 0) ? 'err' : ''}`;
+        document.getElementById('val-np').textContent = `${b.np} pulses`;
+        document.getElementById('val-ldsp').textContent = `${state.ldsp.toFixed(1)} dB`;
+        document.getElementById('val-thresh').textContent = `${state.threshDb.toFixed(1)} dB`;
+        document.getElementById('val-gpc').textContent = `+${b.gPcDb.toFixed(1)} dB`;
+        document.getElementById('val-gcoh').textContent = `+${b.gCohDb.toFixed(1)} dB`;
+
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.preset === activePreset);
+        });
+
+        renderBlockDiagram(b);
+        renderLedger(b);
+        drawAllCanvases(b);
+      }
+
+      window.__selectStep = (id) => {
+        activeBlockId = id;
+        if (lastBudget) renderBlockDiagram(lastBudget);
+        const card = document.getElementById(`card-${id}`);
+        if (!card) return;
+        if (card.classList.contains('hidden')) setFilter('all');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('highlight-pulse');
+        setTimeout(() => card.classList.remove('highlight-pulse'), 1400);
+      };
+
+      function setFilter(f) {
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.filter === f);
+        });
+        document.querySelectorAll('.step-card').forEach(card => {
+          card.classList.toggle('hidden', !(f === 'all' || card.dataset.group === f));
+        });
+        if (lastBudget) requestAnimationFrame(() => drawAllCanvases(lastBudget));
+      }
+
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => setFilter(btn.dataset.filter));
+      });
+
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activePreset = btn.dataset.preset;
+          state = { ...PRESETS[activePreset] };
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll('.rcs-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activePreset = null;
+          state.rcsDbsm = parseFloat(btn.dataset.rcs);
+          state.rcsShape = btn.dataset.shape;
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
+      document.getElementById('btn-demo-eclipse').addEventListener('click', () => {
+        activePreset = null;
+        const e = computeEclipsing(state.rangeKm, state.prfKHz, state.tauUs, state.guardUs);
+        const k = Math.max(1, Math.round(state.rangeKm / e.rUnambKm));
+        const targetTmod = Math.max(0.2, e.blank - 0.5 * e.effTau);
+        const targetTdUs = k * e.Tr + targetTmod;
+        state.rangeKm = Math.max(0.05, Math.min(315, (targetTdUs * 1e-6 * C) / 2000));
+        syncInputsFromState();
+        updateAll();
+      });
+
+      document.getElementById('btn-copy-md').addEventListener('click', () => {
+        if (!lastBudget) return;
+        const b = lastBudget;
+        const lines = [
+          `| Stage | Delta | Running Level |`,
+          `| :--- | ---: | ---: |`,
+          ...b.stages.map(st => `| ${st.label} | ${st.deltaText} | ${st.level.toFixed(1)} ${st.unit} |`),
+          `| **Output SNR (Margin)** | **${fmtSign(b.snrOutDb)} dB** | **${fmtSign(b.marginDb)} dB vs ${state.threshDb} dB** |`
+        ];
+        navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+          const btn = document.getElementById('btn-copy-md');
+          btn.textContent = 'Copied!';
+          setTimeout(() => (btn.textContent = 'Copy Markdown'), 1400);
+        });
+      });
+
+      document.getElementById('theme-toggle').addEventListener('click', () => {
+        const html = document.documentElement;
+        const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        html.setAttribute('data-theme', next);
+        document.getElementById('theme-toggle').textContent = next === 'light' ? 'Dark' : 'Light';
+        if (lastBudget) drawAllCanvases(lastBudget);
+      });
+
+      const bind = (id, fn) => {
+        document.getElementById(id).addEventListener('input', (ev) => {
+          activePreset = null;
+          fn(ev.target);
+          syncInputsFromState();
+          updateAll();
+        });
+      };
+
+      bind('top-range', el => { state.rangeKm = Math.pow(10, parseFloat(el.value)); });
+      bind('in-range3', el => { state.rangeKm = Math.pow(10, parseFloat(el.value)); });
+      bind('top-freq', el => { state.freqGHz = Math.pow(10, parseFloat(el.value)); });
+      bind('in-freq4', el => { state.freqGHz = Math.pow(10, parseFloat(el.value)); });
+      bind('top-scan', el => { state.scanDeg = parseInt(el.value, 10); });
+      bind('in-scan', el => { state.scanDeg = parseInt(el.value, 10); });
+
+      bind('in-pt', el => { state.ptW = Math.pow(10, parseFloat(el.value)); });
+      bind('in-gt', el => { state.gt = parseFloat(el.value); });
+      bind('in-ltx', el => { state.ltx = parseFloat(el.value); });
+      bind('in-alpha', el => { state.alphaTx = parseFloat(el.value); });
+      bind('in-rain', el => { state.rainMmH = parseInt(el.value, 10); });
+      bind('in-elev', el => { state.elevDeg = parseInt(el.value, 10); });
+      bind('in-pt-tx', el => { state.ptTxBw = parseFloat(el.value); });
+      bind('in-prf', el => { state.prfKHz = parseFloat(el.value); });
+      bind('in-tau', el => { state.tauUs = parseFloat(el.value); });
+      bind('in-rcs', el => { state.rcsDbsm = parseFloat(el.value); });
+      bind('in-aspect', el => { state.aspectDeg = parseInt(el.value, 10); });
+      bind('in-gr', el => { state.gr = parseFloat(el.value); });
+      bind('in-couple-gr', el => { state.coupleGr = el.checked; if (el.checked) state.gr = state.gt; });
+      bind('in-alpha-rx', el => { state.alphaRx = parseFloat(el.value); });
+      bind('in-pt-rx', el => { state.ptRxBw = parseFloat(el.value); });
+      bind('in-couple-pt', el => { state.couplePt = el.checked; if (el.checked) state.ptRxBw = state.ptTxBw; });
+      bind('in-bw', el => { state.bwMHz = Math.pow(10, parseFloat(el.value)); });
+      bind('in-temp', el => { state.tempK = parseInt(el.value, 10); });
+      bind('in-lfe', el => { state.lfe = parseFloat(el.value); });
+      bind('in-flna', el => { state.flna = parseFloat(el.value); });
+      bind('in-glna', el => { state.glna = parseInt(el.value, 10); });
+      bind('in-np', el => { state.npPow = parseInt(el.value, 10); });
+      bind('in-ldsp', el => { state.ldsp = parseFloat(el.value); });
+      bind('in-thresh', el => { state.threshDb = parseFloat(el.value); });
+
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { if (lastBudget) drawAllCanvases(lastBudget); }, 80);
+      });
+
+      syncInputsFromState();
+      updateAll();
+    })();
+  </script>
+</body>
+</html>

@@ -287,6 +287,35 @@ def make_hil_imu_benchmark_thumb() -> None:
     plt.close(fig)
 
 
+def make_radar_link_budget_thumb() -> None:
+    """Observatory Light radar link-budget waterfall + DSP SNR lift mini-figure."""
+    fig, ax = init_fig()
+    labels = ["EIRP", "TxL", "Path", "RCS", "RxP", "Pr", "N", "+DSP"]
+    # Normalized visual waterfall bars matching X-Band AESA cascade
+    bottoms = [0, 71.4, -39.0, -39.0, -150.6, -150.6, -150.6, -150.6]
+    heights = [72.5, 1.1, 110.4, 7.0, 118.6, 20.2, 20.2, 38.6]
+    colors = ["#1E4D8C", "#C84B28", "#C84B28", "#7A4B94", "#C84B28", "#1E4D8C", "#B91C1C", "#157F5B"]
+
+    xs = np.arange(len(labels))
+    ax.axhline(-130.4, color="#B91C1C", ls="--", lw=1.1, alpha=0.85)
+    ax.axhline(-117.4, color="#157F5B", ls=":", lw=1.1, alpha=0.9)
+    for x, b, h, c in zip(xs, bottoms, heights, colors):
+        ax.bar(x, h, bottom=b, width=0.62, color=c, alpha=0.84, edgecolor=c, lw=0.7)
+
+    ax.text(0.05, 86, "13-Stage Radar Link Budget", color="#161B22", fontsize=7.2, fontweight="bold")
+    ax.text(7.2, -104, "+18.4 dB\nSNR", color="#157F5B", fontsize=6.5, fontweight="bold", ha="right")
+    ax.text(0.05, -124, "Noise N", color="#B91C1C", fontsize=6.0, fontweight="bold")
+    ax.set_xlim(-0.6, 7.6)
+    ax.set_ylim(-165, 108)
+    ax.set_xticks(xs)
+    ax.set_xticklabels(labels, fontsize=5.6, color="#364152")
+    ax.set_yticks([])
+    ax.grid(True, axis="y", color="#E8E5DD", ls="--", lw=0.5)
+    plt.subplots_adjust(0.04, 0.14, 0.97, 0.94)
+    fig.savefig(THUMBS_DIR / "radar_link_budget.png", dpi=100, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
 def main() -> None:
     # 1. Crop flagship panels from the 9 existing high-res PNGs + dedicated Master Summary thumb
     make_summary_thumb()
@@ -311,6 +340,7 @@ def main() -> None:
     make_bug03_split_reg_tear_thumb()
     make_r5f_selfcal_gn_thumb()
     make_hil_imu_benchmark_thumb()
+    make_radar_link_budget_thumb()
 
     # 3. Build a 5x3 contact sheet in /tmp to visually inspect all 15 thumbnails in one read!
     names = [
