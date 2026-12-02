@@ -1191,9 +1191,11 @@ def main() -> None:
         "bqm": lambda: build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0),
         "st_vib": lambda: build_startracker_truth(mode="vib", duration_s=2.0, fs_hz=1000.0),
         "st_quiet": lambda: build_startracker_truth(mode="quiet", duration_s=2.0, fs_hz=1000.0),
+        "adev_soak": lambda: {**build_startracker_truth(mode="quiet", duration_s=300.0, fs_hz=20.0), "name": "adev_soak"},
     }
-    seed_salts = {"walk": 7, "auto": 20, "flight737": 73, "bqm": 167, "st_vib": 33, "st_quiet": 46}
-    wanted = list(all_builders.keys()) if args.only == "all" else [x.strip() for x in args.only.split(",") if x.strip()]
+    seed_salts = {"walk": 7, "auto": 20, "flight737": 73, "bqm": 167, "st_vib": 33, "st_quiet": 46, "adev_soak": 91}
+    default_missions = ["walk", "auto", "flight737", "bqm", "st_vib", "st_quiet"]
+    wanted = default_missions if args.only == "all" else [x.strip() for x in args.only.split(",") if x.strip()]
 
     for tr_key in wanted:
         tr = all_builders[tr_key]()

@@ -197,6 +197,35 @@
     </div>
   </section>
 
+  <!-- SENSOR TIER CHARACTERIZATION: 7-DECADE LONG-TAU ADEV & SPECS TABLE -->
+  <section>
+    <h2><span class="badge purple">Gyro Characterization</span> 7-Decade IEEE Std 952 ADEV (1 ms &rarr; 2.5 hr) &amp; Performance Specifications</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">Full 3-axis RMS overlapping Allan Deviation spanning <strong>7 decades of averaging time (<code>&tau; = 1 ms &rarr; 9,000 s</code>)</strong>, exposing all three IEEE Std 952 noise regimes &mdash; <strong><code>&minus;1/2</code> Angle Random Walk (ARW)</strong>, <strong><code>0</code>-slope Bias Instability (BI) bathtub floor</strong>, and <strong><code>+1/2</code> Rate Random Walk (RRW) right wall</strong> &mdash; combining live <code>XCZU1CG</code> <code>1 kHz</code> quiet silicon captures (<code>&tau; = 1&ndash;500 ms</code>), the live <code>15-min</code> 200 MHz Triad silicon SelfCal residual (<code>&tau; = 10&ndash;225 s</code>), and a <code>10-hour</code> (<code>36,000 s</code>) 3-axis soak of the exact calibrated HIL gyro models:</p>
+
+    <div class="fig">
+      <div id="pltAdevLong" style="width:100%;height:440px;"></div>
+    </div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Sensor Tier / Grade</th>
+            <th>Turn-On Bias<br/><span style="font-weight:500;">[X, Y, Z] (RMS)</span></th>
+            <th>ARW (Model / Live 1kHz)<br/><span style="font-weight:500;">&deg;/&radic;hr (m&deg;/s/&radic;Hz)</span></th>
+            <th>1 kHz RMS<br/><span style="font-weight:500;">Live Silicon</span></th>
+            <th>ADEV Min (BI Floor)<br/><span style="font-weight:500;">&sigma;<sub>min</sub> @ &tau;<sub>min</sub> (IEEE BI)</span></th>
+            <th>RRW (K)<br/><span style="font-weight:500;">&deg;/hr<sup>3/2</sup></span></th>
+            <th>ADEV @ 1s / 100s / 1hr<br/><span style="font-weight:500;">(&deg;/hr)</span></th>
+            <th>g-Sens &amp; HW SelfCal<br/><span style="font-weight:500;">SY<sub>sp</sub> · CTRL[11] · &phi;<sub>0</sub></span></th>
+            <th>Accel Spec<br/><span style="font-weight:500;">Bias / Noise</span></th>
+          </tr>
+        </thead>
+        <tbody id="gyroSpecsTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- MISSION A: 3D PEDESTRIAN MULTI-FLOOR PATROL -->
   <section>
     <h2><span class="badge blue">Mission A</span> 3D Pedestrian Dead Reckoning: Multi-Wing Building, 2nd-Floor Staircase &amp; Courtyard Patrol</h2>
@@ -1095,15 +1124,110 @@ function renderStatic2DPlots() {
     { x: s2.t_min, y: s2.p_num_m, name: `3D SO(3) Spherical Strapdown (${s2.rel_rms_err_pct.toFixed(4)}% RMS)`, line: { color: c.amber, width: 2, dash: 'dot' } },
   ], lay('Oracle 2: 3D SO(3) Spherical-Earth Schuler Invariant (1.0 dph · Tilted R₀)', 'Time (min)', 'Great-Circle Horizontal Error (m)'), cfg);
 
-  // IEEE 952 ADEV on 1 kHz Quiet Hold CSVs
-  Plotly.react('pltAdev', [
-    { x: wt.consumer_mems.adev_taus, y: wt.consumer_mems.adev_dph, name: 'Consumer MEMS (Live SIL)', mode: 'lines+markers', line: { color: c.red, width: 2.2 } },
-    { x: wt.tactical_uncal_130.adev_taus, y: wt.tactical_uncal_130.adev_dph, name: 'Uncal 130 dph DRG (Live SIL)', mode: 'lines+markers', line: { color: c.amber, width: 2.2 } },
-    { x: wt.stage1_v4_selfcal.adev_taus, y: wt.stage1_v4_selfcal.adev_dph, name: 'Stage 1 v4 SelfCal DRG (Live SIL)', mode: 'lines+markers', line: { color: c.green, width: 2.6 } },
-  ], lay('IEEE Std 952 ADEV on Real ZUBoard 1 kHz Quiet CSVs', 'Averaging Time τ (s, Log)', 'ADEV (°/hr, Log)', {
-    xaxis: { title: 'τ (s)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
-    yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
-  }), cfg);
+  // 7-Decade Long-Tau IEEE Std 952 ADEV (1 ms -> 2.5 hr)
+  const gs = d.gyro_specs && d.gyro_specs.tiers;
+  if (gs) {
+    const tierMeta = [
+      ['consumer_mems', 'Consumer MEMS', c.red, 2.4],
+      ['tactical_uncal_130', 'Uncal 130 dph DRG', c.amber, 2.4],
+      ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', c.green, 3.0],
+    ];
+    const longTraces = [];
+    for (const [tk, lbl, col, lw] of tierMeta) {
+      const g = gs[tk];
+      // Solid 10-hour calibrated model bathtub (0.1 s -> 9,000 s)
+      longTraces.push({
+        x: g.model_10hr_taus,
+        y: g.model_10hr_dph,
+        name: `${lbl} — 10-hr Model (BI ${g.bi_min_dph} dph @ ${g.tau_min_s >= 60 ? (g.tau_min_s/60).toFixed(0)+' min' : g.tau_min_s+' s'})`,
+        mode: 'lines+markers',
+        line: { color: col, width: lw },
+        marker: { size: 4.5, color: col },
+        hovertemplate: `${lbl} (10-hr Model)<br>τ = %{x:.3g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
+      });
+      // Live 1 kHz XCZU1CG quiet silicon captures (1 ms -> 0.5 s)
+      longTraces.push({
+        x: g.live_1khz_taus,
+        y: g.live_1khz_dph,
+        name: `${lbl} — Live 1 kHz Silicon`,
+        mode: 'markers+lines',
+        line: { color: col, width: 1.4, dash: 'dot' },
+        marker: { symbol: 'diamond', size: 5.5, color: col, line: { width: 1, color: '#FFFFFF' } },
+        hovertemplate: `${lbl} (Live 1 kHz XCZU1CG)<br>τ = %{x:.4g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
+      });
+      // Subtle IEEE 952 closed-form analytical continuation
+      longTraces.push({
+        x: g.fit_taus,
+        y: g.fit_dph,
+        name: `${lbl} — IEEE 952 Analytic`,
+        mode: 'lines',
+        line: { color: col, width: 1.1, dash: 'dash' },
+        opacity: 0.45,
+        showlegend: false,
+        hoverinfo: 'skip',
+      });
+    }
+    // Live 15-min XCZU1CG 200 MHz Triad silicon residual for SelfCal (10 s -> 225 s)
+    const gSc = gs.stage1_v4_selfcal;
+    longTraces.push({
+      x: gSc.live_15m_auto_taus,
+      y: gSc.live_15m_auto_dph,
+      name: `SelfCal — Live 15-min Triad Silicon (${gSc.live_auto_min_dph} dph @ ${gSc.live_auto_tau_min_s} s)`,
+      mode: 'markers+lines',
+      line: { color: c.teal, width: 2.0 },
+      marker: { symbol: 'star', size: 8, color: c.teal, line: { width: 0.8, color: '#FFFFFF' } },
+      hovertemplate: 'SelfCal Live 15-min Triad Silicon (Auto Resid)<br>τ = %{x:.1f} s<br>ADEV = %{y:.2f} °/hr<extra></extra>',
+    });
+
+    const gradeShapes = [
+      { y: 100, txt: 'Consumer (~100 dph)', col: c.red },
+      { y: 10,  txt: 'Tactical (~10 dph)', col: c.amber },
+      { y: 1,   txt: 'High-Tactical (1 dph)', col: c.blue },
+      { y: 0.1, txt: 'Nav-Grade (0.1 dph)', col: c.green },
+    ];
+    Plotly.react('pltAdevLong', longTraces, lay(
+      '7-Decade IEEE Std 952 Overlapping ADEV: Live XCZU1CG Silicon + 10-Hour Calibrated Gyro Models',
+      'Averaging Time τ (s, Log)', 'Allan Deviation σ(τ) (°/hr, Log)',
+      {
+        xaxis: { title: 'Cluster Averaging Time τ (s)', type: 'log', range: [-3.05, 4.05], gridcolor: c.grid, zerolinecolor: c.zero },
+        yaxis: { title: 'Allan Deviation σ(τ) (°/hr)', type: 'log', range: [-1.15, 4.05], gridcolor: c.grid, zerolinecolor: c.zero },
+        legend: { orientation: 'h', y: -0.22, x: 0.5, xanchor: 'center', font: { size: 9.8, color: c.ink } },
+        margin: { t: 40, r: 22, b: 105, l: 64 },
+        shapes: gradeShapes.map(g => ({
+          type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: g.y, y1: g.y,
+          line: { color: g.col, width: 1.0, dash: 'dot' }, opacity: 0.45,
+        })),
+        annotations: [
+          ...gradeShapes.map(g => ({
+            xref: 'paper', x: 0.995, xanchor: 'right', yref: 'y', y: Math.log10(g.y), yshift: 8,
+            text: g.txt, showarrow: false, font: { size: 9.2, color: g.col },
+          })),
+          { xref: 'x', x: Math.log10(0.06), yref: 'y', y: Math.log10(42), text: '← −1/2 ARW Slope', showarrow: false, font: { size: 9.5, color: c.muted } },
+          { xref: 'x', x: Math.log10(1400), yref: 'y', y: Math.log10(1200), text: '+1/2 RRW Right Wall →', showarrow: false, font: { size: 9.5, color: c.muted } },
+        ],
+      }
+    ), cfg);
+
+    // Compact Mission A companion ADEV (upgraded to full 0.001 s -> 9,000 s span!)
+    Plotly.react('pltAdev', [
+      { x: gs.consumer_mems.model_10hr_taus, y: gs.consumer_mems.model_10hr_dph, name: 'Consumer MEMS (10-hr)', mode: 'lines', line: { color: c.red, width: 2.2 } },
+      { x: gs.tactical_uncal_130.model_10hr_taus, y: gs.tactical_uncal_130.model_10hr_dph, name: 'Uncal 130 dph DRG (10-hr)', mode: 'lines', line: { color: c.amber, width: 2.2 } },
+      { x: gs.stage1_v4_selfcal.model_10hr_taus, y: gs.stage1_v4_selfcal.model_10hr_dph, name: 'Stage 1 v4 SelfCal (10-hr)', mode: 'lines', line: { color: c.green, width: 2.6 } },
+      { x: gs.stage1_v4_selfcal.live_1khz_taus, y: gs.stage1_v4_selfcal.live_1khz_dph, name: 'SelfCal Live 1 kHz SIL', mode: 'markers', marker: { symbol: 'diamond', size: 4.5, color: c.green } },
+    ], lay('IEEE Std 952 ADEV Bathtub (1 ms → 2.5 hr)', 'Averaging Time τ (s, Log)', 'ADEV (°/hr, Log)', {
+      xaxis: { title: 'τ (s)', type: 'log', range: [-3.05, 4.0], gridcolor: c.grid, zerolinecolor: c.zero },
+      yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+    }), cfg);
+  } else {
+    Plotly.react('pltAdev', [
+      { x: wt.consumer_mems.adev_taus, y: wt.consumer_mems.adev_dph, name: 'Consumer MEMS (Live SIL)', mode: 'lines+markers', line: { color: c.red, width: 2.2 } },
+      { x: wt.tactical_uncal_130.adev_taus, y: wt.tactical_uncal_130.adev_dph, name: 'Uncal 130 dph DRG (Live SIL)', mode: 'lines+markers', line: { color: c.amber, width: 2.2 } },
+      { x: wt.stage1_v4_selfcal.adev_taus, y: wt.stage1_v4_selfcal.adev_dph, name: 'Stage 1 v4 SelfCal DRG (Live SIL)', mode: 'lines+markers', line: { color: c.green, width: 2.6 } },
+    ], lay('IEEE Std 952 ADEV on Real ZUBoard 1 kHz Quiet CSVs', 'Averaging Time τ (s, Log)', 'ADEV (°/hr, Log)', {
+      xaxis: { title: 'τ (s)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+      yaxis: { title: 'ADEV (°/hr)', type: 'log', gridcolor: c.grid, zerolinecolor: c.zero },
+    }), cfg);
+  }
 
   // Mission B 2D Diagnostic Plots
   Plotly.react('pltAutoErr', [
@@ -1200,6 +1324,31 @@ fetch('hil_imu_missions_data.json')
       ['tactical_uncal_130', 'Uncal 130 dph Tactical DRG', 'warn'],
       ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', 'ok'],
     ];
+
+    if (d.gyro_specs && d.gyro_specs.tiers) {
+      const gs = d.gyro_specs.tiers;
+      const fmtTau = s => s >= 60 ? `${(s / 60).toFixed(1)} min` : `${s.toFixed(1)} s`;
+      document.getElementById('gyroSpecsTableBody').innerHTML = labels.map(([k, name, cls]) => {
+        const g = gs[k];
+        const tobStr = `[${g.tob_cfg_dph.map(v => (v >= 0 ? '+' : '') + v).join(', ')}] dph<br/><span style="color:var(--muted);font-size:11.5px;">RMS ${g.tob_rms_dph} dph</span>`;
+        const arwStr = `<strong>${g.arw_deg_rt_hr.toFixed(3)}</strong> / ${g.live_arw_deg_rt_hr.toFixed(3)}<br/><span style="color:var(--muted);font-size:11.5px;">${g.noise_density_mdps_rt_hz.toFixed(2)} m&deg;/s/&radic;Hz</span>`;
+        const biStr = `<strong>${g.bi_min_dph.toFixed(2)} dph</strong> @ ${fmtTau(g.tau_min_s)}<br/><span style="color:var(--muted);font-size:11.5px;">IEEE BI ${g.bi_ieee_dph.toFixed(2)} dph</span>`;
+        const adevTri = `${g.adev_1s_dph.toFixed(1)} / ${g.adev_100s_dph.toFixed(2)} / <strong>${g.adev_1hr_dph.toFixed(2)}</strong>`;
+        const gSensStr = `SY=${g.sy_setpoint_pct.toFixed(2)}% (${g.g_sens_hz_per_g} Hz/g)<br/><span style="color:var(--muted);font-size:11.5px;">Freeze: ${g.slew_freeze ? 'ON' : 'OFF'} · &phi;<sub>0</sub>=${g.drive_phi_base_lsb} LSB</span>`;
+        const accStr = `${g.accel_bias_mg.toFixed(2)} mg<br/><span style="color:var(--muted);font-size:11.5px;">&sigma; = ${g.accel_noise_mps2} m/s&sup2;</span>`;
+        return `<tr>
+          <td><strong>${name}</strong><br/><span style="color:var(--muted);font-size:11.5px;">${g.grade}</span></td>
+          <td class="${cls}">${tobStr}</td>
+          <td class="${cls}">${arwStr}</td>
+          <td>${g.rms_1khz_dps.toFixed(3)} dps</td>
+          <td class="${cls}">${biStr}</td>
+          <td class="${cls}">${g.rrw_deg_hr32 >= 10 ? g.rrw_deg_hr32.toFixed(1) : g.rrw_deg_hr32.toFixed(3)}</td>
+          <td>${adevTri}</td>
+          <td>${gSensStr}</td>
+          <td>${accStr}</td>
+        </tr>`;
+      }).join('');
+    }
 
     document.getElementById('insTableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = wt[k];

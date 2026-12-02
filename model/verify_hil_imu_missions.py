@@ -573,10 +573,10 @@ def run_airdata_spherical_esekf(
     return {"pos": pos, "vel": vel, "R_wb": Rmats, "P_pos_std": P_pos_std}
 
 
-def overlapping_adev(rate_dps: np.ndarray, fs_hz: float) -> tuple[np.ndarray, np.ndarray]:
+def overlapping_adev(rate_dps: np.ndarray, fs_hz: float, n_pts: int = 24) -> tuple[np.ndarray, np.ndarray]:
     theta = np.cumsum(rate_dps) / fs_hz
     n = len(theta)
-    ms = np.unique(np.geomspace(1, max(2, n // 4), 18).astype(int))
+    ms = np.unique(np.geomspace(1, max(2, n // 4), n_pts).astype(int))
     taus, adevs = [], []
     for m in ms:
         if 2 * m >= n:
@@ -586,6 +586,139 @@ def overlapping_adev(rate_dps: np.ndarray, fs_hz: float) -> tuple[np.ndarray, np
         taus.append(tau)
         adevs.append(math.sqrt(max(float(np.mean(diff ** 2)) / (2.0 * tau * tau), 1e-30)) * 3600.0)
     return np.array(taus), np.array(adevs)
+
+
+def overlapping_adev_3ax(rate_dps_3ax: np.ndarray, fs_hz: float, n_pts: int = 24) -> tuple[np.ndarray, np.ndarray]:
+    """3-axis RMS overlapping ADEV across independent X, Y, Z Triad channels."""
+    avar = None
+    taus = None
+    for ax in range(3):
+        t_ax, a_ax = overlapping_adev(rate_dps_3ax[:, ax], fs_hz, n_pts=n_pts)
+        taus = t_ax
+        avar = (a_ax ** 2) if avar is None else (avar + a_ax ** 2)
+    assert taus is not None and avar is not None
+    return taus, np.sqrt(avar / 3.0)
+
+
+def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
+    """Compute 7-decade IEEE Std 952 ADEV (1 ms -> 9,000 s) & complete spec table for all 3 gyro tiers.
+
+    Combines:
+      1. Live XCZU1CG 1 kHz quiet silicon captures (`st_quiet_*.csv`, tau = 0.001..0.5 s)
+      2. Live XCZU1CG 15-min Triad silicon `auto` residual for SelfCal (tau = 10..225 s)
+      3. Calibrated 10-hour (36,000 s) 3-axis static model soak (tau = 0.1..9,000 s)
+         matching exact `host/generate_hil_imu_csvs.py` TIERS parameters, plus closed-form IEEE 952 curve.
+    """
+    from host.generate_hil_imu_csvs import TIERS
+
+    grade_map = {
+        "consumer_mems": "Consumer MEMS (Phone / Drone)",
+        "tactical_uncal_130": "Uncalibrated Tactical DRG (Legacy)",
+        "stage1_v4_selfcal": "Nav-Tactical SelfCal DRG (Stage 1 v4)",
+    }
+    specs_out: dict = {"tiers": {}}
+    fit_taus = np.geomspace(0.001, 10_000.0, 64)
+
+    for idx, tk in enumerate(tier_order):
+        cfg = TIERS[tk]
+        # 1. Live 1 kHz quiet silicon ADEV & RMS (3-axis)
+        dq = load_euroc_csv(ds_dir / f"st_quiet_{tk}.csv")
+        w_q_dps = dq["w_b"] * RAD2DEG
+        t_live_1k, a_live_1k = overlapping_adev_3ax(w_q_dps, 1000.0, n_pts=20)
+        rms_1khz_dps = float(np.sqrt(np.mean(np.var(w_q_dps, axis=0))))
+        # Live 1 kHz silicon ARW read from -1/2 slope around tau = 0.1 s
+        live_arw_deg_rt_hr = float(np.interp(0.1, t_live_1k, a_live_1k) * math.sqrt(0.1) / 60.0)
+
+        # 2. Calibrated long-tau model soak: 400 s @ 10 Hz (tau=0.1..100s) + 36,000 s @ 1 Hz (tau=1..9,000s)
+        rng = np.random.default_rng(0x5A550104 + idx * 7919)
+        arw_dps_rt_hz = float(cfg["arw_dps_sqrt_hz"])
+        rrw_dps_rt_s = float(cfg["rrw_dps_sqrt_s"])
+
+        # Short-medium segment @ 10 Hz (400 s)
+        n10, fs10 = 4000, 10.0
+        w10 = np.column_stack([
+            np.cumsum(rng.normal(0.0, rrw_dps_rt_s / math.sqrt(fs10), n10))
+            + rng.normal(0.0, arw_dps_rt_hz * math.sqrt(fs10), n10)
+            for _ in range(3)
+        ])
+        t10, a10 = overlapping_adev_3ax(w10, fs10, n_pts=22)
+
+        # Long segment @ 1 Hz (36,000 s = 10 hours -> tau up to 9,000 s = 2.5 hours!)
+        n1, fs1 = 36_000, 1.0
+        w1 = np.column_stack([
+            np.cumsum(rng.normal(0.0, rrw_dps_rt_s, n1))
+            + rng.normal(0.0, arw_dps_rt_hz, n1)
+            for _ in range(3)
+        ])
+        t1, a1 = overlapping_adev_3ax(w1, fs1, n_pts=30)
+
+        keep10 = t10 < 1.0
+        t_mod = np.concatenate([t10[keep10], t1])
+        a_mod = np.concatenate([a10[keep10], a1])
+
+        # Exact closed-form IEEE Std 952 two-term (ARW + RRW) curve & bathtub minimum
+        N_dph_rts = arw_dps_rt_hz * 3600.0            # deg/hr * sqrt(s)
+        K_dph_per_rts = rrw_dps_rt_s * 3600.0         # deg/hr / sqrt(s)
+        arw_deg_rt_hr = arw_dps_rt_hz * 60.0          # deg / sqrt(hr)
+        rrw_deg_hr32 = rrw_dps_rt_s * 3600.0 * 60.0   # deg / hr^(3/2)
+        tau_min_analytic = math.sqrt(3.0) * N_dph_rts / max(K_dph_per_rts, 1e-12)
+        sigma_min_analytic = math.sqrt(2.0 * N_dph_rts * K_dph_per_rts / math.sqrt(3.0))
+        bi_ieee_dph = sigma_min_analytic / 0.664
+        fit_dph = np.sqrt((N_dph_rts ** 2) / fit_taus + (K_dph_per_rts ** 2) * fit_taus / 3.0)
+
+        idx_min = int(np.argmin(a_mod))
+        emp_min_dph = float(a_mod[idx_min])
+        emp_tau_min = float(t_mod[idx_min])
+
+        # 3. Live 15-min XCZU1CG Triad silicon `auto` residual ADEV (cleanest for SelfCal where sy_sp=0)
+        da = load_euroc_csv(ds_dir / f"auto_{tk}.csv")
+        res_a = (da["w_b"] - da["w_true"]) * RAD2DEG
+        t_auto_all, a_auto_all = overlapping_adev_3ax(res_a, 20.0, n_pts=24)
+        mask_auto = t_auto_all >= 10.0
+        t_auto_sil = t_auto_all[mask_auto]
+        a_auto_sil = a_auto_all[mask_auto]
+
+        tob_cfg = [float(x) for x in cfg["bias_dph"]]
+        tob_rms_dph = float(math.sqrt(sum(x * x for x in tob_cfg) / 3.0))
+        acc_b_mg = [round(abs(x) / G0 * 1000.0, 2) for x in cfg["accel_bias_mps2"]]
+
+        specs_out["tiers"][tk] = {
+            "label": cfg["label"],
+            "grade": grade_map[tk],
+            "tob_cfg_dph": tob_cfg,
+            "tob_rms_dph": round(tob_rms_dph, 2),
+            "arw_deg_rt_hr": round(arw_deg_rt_hr, 4),
+            "live_arw_deg_rt_hr": round(live_arw_deg_rt_hr, 4),
+            "noise_density_mdps_rt_hz": round(arw_dps_rt_hz * 1000.0, 2),
+            "rms_1khz_dps": round(rms_1khz_dps, 4),
+            "bi_min_dph": round(sigma_min_analytic, 3),
+            "bi_emp_dph": round(emp_min_dph, 3),
+            "bi_ieee_dph": round(bi_ieee_dph, 3),
+            "tau_min_s": round(tau_min_analytic, 1),
+            "emp_tau_min_s": round(emp_tau_min, 1),
+            "rrw_deg_hr32": round(rrw_deg_hr32, 3),
+            "adev_1s_dph": round(float(np.interp(1.0, t_mod, a_mod)), 2),
+            "adev_100s_dph": round(float(np.interp(100.0, t_mod, a_mod)), 2),
+            "adev_1hr_dph": round(float(np.interp(3600.0, t_mod, a_mod)), 2),
+            "live_auto_min_dph": round(float(np.min(a_auto_sil)), 2),
+            "live_auto_tau_min_s": round(float(t_auto_sil[int(np.argmin(a_auto_sil))]), 1),
+            "sy_setpoint_pct": round(float(cfg["sy_setpoint_frac"]) * 100.0, 2),
+            "g_sens_hz_per_g": float(cfg["g_sens_hz_per_g"]),
+            "slew_freeze": bool(cfg["slew_freeze"]),
+            "drive_phi_base_lsb": int(cfg.get("drive_phi_base_lsb", 0)),
+            "hw_prng": f"adc={cfg['adc_noise']}, f={cfg['force_noise']}, rrw={cfg['rrw_step']}",
+            "accel_bias_mg": round(float(np.mean(acc_b_mg)), 2),
+            "accel_noise_mps2": float(cfg["accel_noise_mps2"]),
+            "live_1khz_taus": t_live_1k.round(4).tolist(),
+            "live_1khz_dph": a_live_1k.round(2).tolist(),
+            "model_10hr_taus": t_mod.round(3).tolist(),
+            "model_10hr_dph": a_mod.round(3).tolist(),
+            "fit_taus": fit_taus.round(4).tolist(),
+            "fit_dph": fit_dph.round(3).tolist(),
+            "live_15m_auto_taus": t_auto_sil.round(2).tolist(),
+            "live_15m_auto_dph": a_auto_sil.round(2).tolist(),
+        }
+    return specs_out
 
 
 # ============================================================================
@@ -1155,10 +1288,21 @@ def main() -> None:
     }
     print(f"[ORACLE 7b - MCI PSF & SNR]      {'PASS' if oracle5_st['pass'] else 'FAIL'} | Vib SNR gain={snr_gain:.2f}x (ideal 8.0x) | Quiet Uncal FWHM={quiet_uncal['fwhm_major_px']:.2f} px vs SelfCal={quiet_sc['fwhm_major_px']:.2f} px!")
 
+    gyro_specs = build_long_tau_gyro_specs(ds_dir, tier_order)
+    print("\n=== LONG-TAU IEEE STD 952 ADEV & GYRO SPECS (1 ms -> 2.5 hr) ===")
+    for tk in tier_order:
+        gs = gyro_specs["tiers"][tk]
+        print(
+            f"  [{tk:18s}] TOB={gs['tob_rms_dph']:6.2f} dph | ARW={gs['arw_deg_rt_hr']:.3f} deg/rt-hr "
+            f"(live 1kHz {gs['live_arw_deg_rt_hr']:.3f}) | BI_min={gs['bi_min_dph']:.3f} dph @ {gs['tau_min_s']:.1f}s "
+            f"| RRW={gs['rrw_deg_hr32']:.2f} deg/hr^1.5 | @1hr={gs['adev_1hr_dph']:.2f} dph"
+        )
+
     payload = {
         "fpga_version": manifest["fpga_version"],
         "turbo_div": manifest["turbo_div"],
         "manifest": manifest,
+        "gyro_specs": gyro_specs,
         "oracles": {
             "oracle1_closure": oracle1,
             "oracle2_schuler": oracle2,
