@@ -891,13 +891,14 @@ def run_triad_on_fpga(
     f_norm_g: np.ndarray,
     fs_out_hz: float,
     turbo_div: int = 32,
+    fs_hw_min: float = 100.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Stream all 3 IMU axes (X, Y, Z) simultaneously via 200 MHz Triad + MM2S/S2MM DMA!"""
     p = PRESETS["drg_11khz_q100k"]
     n = len(w_true_dps)
-    # Anti-aliasing delta-angle oversampling: capture at >= 100 Hz (5x oversampling for 20 Hz auto)
-    # and boxcar-average onto fs_out_hz, matching a real IMU's integrated dTheta output.
-    osr = max(1, int(round(100.0 / fs_out_hz))) if fs_out_hz < 100.0 else 1
+    # Anti-aliasing delta-angle oversampling: capture at >= fs_hw_min (100 Hz for dynamic missions,
+    # 1000 Hz zero-aliasing demod rate for quiet ADEV soaks) and boxcar-average onto fs_out_hz.
+    osr = max(1, int(round(fs_hw_min / fs_out_hz))) if fs_out_hz < fs_hw_min else 1
     fs_hw = fs_out_hz * osr
     decim = int(round(HIL_FS_HZ / fs_hw))
     n_hw = n * osr
@@ -975,7 +976,7 @@ def run_triad_on_fpga(
 
     # Cap each DMA burst to <= 256 Triad frames (24 UDP pkts <= 64-desc GEM3 TX ring,
     # 6,144 RX words <= 65,536 DDR4 cap) AND <= 20 s of gyro time (~3.2 s wall @ 6.25x RT).
-    has_g_sens = (tier_cfg["sy_setpoint_frac"] != 0.0)
+    has_g_sens = bool(tier_cfg["sy_setpoint_frac"] != 0.0 and float(np.max(np.abs(f_hw_g - 1.0))) > 0.03)
     max_time_frames = max(32, int(round(20.0 * fs_hw)))
     chunk_frames = min(64 if has_g_sens else 256, max_time_frames)
 
@@ -1191,7 +1192,7 @@ def main() -> None:
         "bqm": lambda: build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0),
         "st_vib": lambda: build_startracker_truth(mode="vib", duration_s=2.0, fs_hz=1000.0),
         "st_quiet": lambda: build_startracker_truth(mode="quiet", duration_s=2.0, fs_hz=1000.0),
-        "adev_soak": lambda: {**build_startracker_truth(mode="quiet", duration_s=300.0, fs_hz=20.0), "name": "adev_soak"},
+        "adev_soak": lambda: {**build_startracker_truth(mode="quiet", duration_s=600.0, fs_hz=20.0), "name": "adev_soak"},
     }
     seed_salts = {"walk": 7, "auto": 20, "flight737": 73, "bqm": 167, "st_vib": 33, "st_quiet": 46, "adev_soak": 91}
     default_missions = ["walk", "auto", "flight737", "bqm", "st_vib", "st_quiet"]
@@ -1228,7 +1229,9 @@ def main() -> None:
             if (not args.offline_model) and use_triad:
                 assert client is not None
                 w_meas_dps, clq_all, hold_all = run_triad_on_fpga(
-                    client, tier_cfg, w_true_dps, f_norm_g, fs_hz, turbo_div=turbo_div
+                    client, tier_cfg, w_true_dps, f_norm_g, fs_hz,
+                    turbo_div=turbo_div,
+                    fs_hw_min=1000.0 if tr_key == "adev_soak" else 100.0,
                 )
             else:
                 for ax in range(3):

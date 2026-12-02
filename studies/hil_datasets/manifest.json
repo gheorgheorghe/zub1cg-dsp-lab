@@ -151,6 +151,31 @@
           "slew_hold_pct": 0.0
         }
       }
+    },
+    "adev_soak": {
+      "fs_hz": 20.0,
+      "samples": 12000,
+      "source": "live_xczu1cg",
+      "tiers": {
+        "consumer_mems": {
+          "csv": "adev_soak_consumer_mems.csv",
+          "rms_err_dps": 0.25021,
+          "wall_s": 145.74,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "adev_soak_tactical_uncal_130.csv",
+          "rms_err_dps": 0.0371,
+          "wall_s": 145.8,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "adev_soak_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.00737,
+          "wall_s": 145.81,
+          "slew_hold_pct": 0.0
+        }
+      }
     }
   },
   "triad_mode": true

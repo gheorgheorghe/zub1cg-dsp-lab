@@ -573,10 +573,10 @@ def run_airdata_spherical_esekf(
     return {"pos": pos, "vel": vel, "R_wb": Rmats, "P_pos_std": P_pos_std}
 
 
-def overlapping_adev(rate_dps: np.ndarray, fs_hz: float, n_pts: int = 24) -> tuple[np.ndarray, np.ndarray]:
+def overlapping_adev(rate_dps: np.ndarray, fs_hz: float, n_pts: int = 24, max_div: int = 4) -> tuple[np.ndarray, np.ndarray]:
     theta = np.cumsum(rate_dps) / fs_hz
     n = len(theta)
-    ms = np.unique(np.geomspace(1, max(2, n // 4), n_pts).astype(int))
+    ms = np.unique(np.geomspace(1, max(2, n // max_div), n_pts).astype(int))
     taus, adevs = [], []
     for m in ms:
         if 2 * m >= n:
@@ -588,12 +588,12 @@ def overlapping_adev(rate_dps: np.ndarray, fs_hz: float, n_pts: int = 24) -> tup
     return np.array(taus), np.array(adevs)
 
 
-def overlapping_adev_3ax(rate_dps_3ax: np.ndarray, fs_hz: float, n_pts: int = 24) -> tuple[np.ndarray, np.ndarray]:
+def overlapping_adev_3ax(rate_dps_3ax: np.ndarray, fs_hz: float, n_pts: int = 24, max_div: int = 4) -> tuple[np.ndarray, np.ndarray]:
     """3-axis RMS overlapping ADEV across independent X, Y, Z Triad channels."""
     avar = None
     taus = None
     for ax in range(3):
-        t_ax, a_ax = overlapping_adev(rate_dps_3ax[:, ax], fs_hz, n_pts=n_pts)
+        t_ax, a_ax = overlapping_adev(rate_dps_3ax[:, ax], fs_hz, n_pts=n_pts, max_div=max_div)
         taus = t_ax
         avar = (a_ax ** 2) if avar is None else (avar + a_ax ** 2)
     assert taus is not None and avar is not None
@@ -670,7 +670,33 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
         emp_min_dph = float(a_mod[idx_min])
         emp_tau_min = float(t_mod[idx_min])
 
-        # 3. Live 15-min XCZU1CG Triad silicon `auto` residual ADEV (cleanest for SelfCal where sy_sp=0)
+        # 3. Live 10-min (600 s @ 20 Hz) XCZU1CG 200 MHz Triad zero-rate quiet silicon soak (tau = 0.05..200 s)
+        soak_path = ds_dir / f"adev_soak_{tk}.csv"
+        has_live_soak = soak_path.is_file()
+        live_soak_taus = np.array([], dtype=np.float64)
+        live_soak_dph = np.array([], dtype=np.float64)
+        live_soak_dur_s = 0.0
+        live_soak_bias_dph = [0.0, 0.0, 0.0]
+        live_soak_min_dph = None
+        live_soak_tau_min_s = None
+        live_soak_adev_1s = None
+        live_soak_adev_10s = None
+        live_soak_adev_100s = None
+        if has_live_soak:
+            ds_sk = load_euroc_csv(soak_path)
+            fs_sk = round(1.0 / float(np.median(np.diff(ds_sk["t"]))), 3)
+            live_soak_dur_s = round(float(ds_sk["t"][-1] - ds_sk["t"][0]) + 1.0 / fs_sk, 1)
+            w_sk_dps = ds_sk["w_b"] * RAD2DEG
+            live_soak_bias_dph = [round(float(x), 2) for x in (np.mean(w_sk_dps, axis=0) * 3600.0)]
+            live_soak_taus, live_soak_dph = overlapping_adev_3ax(w_sk_dps, fs_sk, n_pts=30, max_div=3)
+            idx_sk_min = int(np.argmin(live_soak_dph))
+            live_soak_min_dph = round(float(live_soak_dph[idx_sk_min]), 3)
+            live_soak_tau_min_s = round(float(live_soak_taus[idx_sk_min]), 2)
+            live_soak_adev_1s = round(float(np.interp(1.0, live_soak_taus, live_soak_dph)), 2)
+            live_soak_adev_10s = round(float(np.interp(10.0, live_soak_taus, live_soak_dph)), 2)
+            live_soak_adev_100s = round(float(np.interp(100.0, live_soak_taus, live_soak_dph)), 2)
+
+        # 4. Live 15-min XCZU1CG Triad silicon `auto` residual ADEV (cross-check during dynamics)
         da = load_euroc_csv(ds_dir / f"auto_{tk}.csv")
         res_a = (da["w_b"] - da["w_true"]) * RAD2DEG
         t_auto_all, a_auto_all = overlapping_adev_3ax(res_a, 20.0, n_pts=24)
@@ -700,6 +726,16 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
             "adev_1s_dph": round(float(np.interp(1.0, t_mod, a_mod)), 2),
             "adev_100s_dph": round(float(np.interp(100.0, t_mod, a_mod)), 2),
             "adev_1hr_dph": round(float(np.interp(3600.0, t_mod, a_mod)), 2),
+            "has_live_soak": has_live_soak,
+            "live_soak_dur_s": live_soak_dur_s,
+            "live_soak_bias_dph": live_soak_bias_dph,
+            "live_soak_min_dph": live_soak_min_dph,
+            "live_soak_tau_min_s": live_soak_tau_min_s,
+            "live_soak_adev_1s_dph": live_soak_adev_1s,
+            "live_soak_adev_10s_dph": live_soak_adev_10s,
+            "live_soak_adev_100s_dph": live_soak_adev_100s,
+            "live_soak_taus": live_soak_taus.round(3).tolist(),
+            "live_soak_dph": live_soak_dph.round(3).tolist(),
             "live_auto_min_dph": round(float(np.min(a_auto_sil)), 2),
             "live_auto_tau_min_s": round(float(t_auto_sil[int(np.argmin(a_auto_sil))]), 1),
             "sy_setpoint_pct": round(float(cfg["sy_setpoint_frac"]) * 100.0, 2),
@@ -1349,10 +1385,15 @@ def main() -> None:
     print("\n=== LONG-TAU IEEE STD 952 ADEV & GYRO SPECS (1 ms -> 2.5 hr) ===")
     for tk in tier_order:
         gs = gyro_specs["tiers"][tk]
+        soak_str = (
+            f" | LIVE {gs['live_soak_dur_s']:.0f}s SIL min={gs['live_soak_min_dph']:.2f} dph @ {gs['live_soak_tau_min_s']:.1f}s "
+            f"(@100s={gs['live_soak_adev_100s_dph']:.2f}, bias={gs['live_soak_bias_dph']})"
+            if gs.get("has_live_soak") else ""
+        )
         print(
             f"  [{tk:18s}] TOB={gs['tob_rms_dph']:6.2f} dph | ARW={gs['arw_deg_rt_hr']:.3f} deg/rt-hr "
             f"(live 1kHz {gs['live_arw_deg_rt_hr']:.3f}) | BI_min={gs['bi_min_dph']:.3f} dph @ {gs['tau_min_s']:.1f}s "
-            f"| RRW={gs['rrw_deg_hr32']:.2f} deg/hr^1.5 | @1hr={gs['adev_1hr_dph']:.2f} dph"
+            f"| RRW={gs['rrw_deg_hr32']:.2f} deg/hr^1.5 | @1hr={gs['adev_1hr_dph']:.2f} dph{soak_str}"
         )
 
     payload = {
