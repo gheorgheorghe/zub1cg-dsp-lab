@@ -11,24 +11,25 @@
   }
   .dz-label {
     font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
-    color: #93a4be; font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    color: #5C6778; font-family: "SFMono-Regular", Menlo, Consolas, monospace;
   }
   .dz-btns { display: flex; align-items: center; gap: 5px; }
   .dz-btn {
-    background: #131a26; color: #dbe7f8; border: 1px solid #2b3b55; border-radius: 7px;
+    background: #F2F0EA; color: #161B22; border: 1px solid #C9C4B8; border-radius: 7px;
     padding: 4px 9px; font-size: 12px; font-weight: 700; cursor: pointer;
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
     transition: border-color 0.12s ease, background 0.12s ease;
   }
-  .dz-btn:hover { border-color: #38bdf8; background: #192438; }
-  .dz-btn.expand { background: rgba(56,189,248,0.14); border-color: rgba(56,189,248,0.45); color: #7dd3fc; }
+  .dz-btn:hover { border-color: #1E4D8C; background: #EFF6FF; color: #1E4D8C; }
+  .dz-btn.expand { background: #EFF6FF; border-color: #1E4D8C; color: #1E4D8C; }
+  .dz-btn.expand:hover { background: #DBEAFE; }
   .dz-pct {
-    min-width: 44px; text-align: center; font-size: 11.5px; color: #94a3b8;
+    min-width: 44px; text-align: center; font-size: 11.5px; color: #5C6778;
     font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-weight: 700;
   }
   .dz-stage {
-    overflow: hidden; border-radius: 9px; background: #090d14;
-    border: 1px solid #1e2a3d; cursor: grab; touch-action: none;
+    overflow: hidden; border-radius: 9px; background: #FFFFFF;
+    border: 1px solid #E2DFD7; cursor: grab; touch-action: none;
   }
   .dz-stage.dragging { cursor: grabbing; }
   .dz-inner {
@@ -38,18 +39,19 @@
 
   .dz-modal-bg {
     position: fixed; inset: 0; z-index: 9999;
-    background: rgba(5, 9, 16, 0.90); backdrop-filter: blur(5px);
+    background: rgba(250, 249, 246, 0.94); backdrop-filter: blur(5px);
     display: none; flex-direction: column; padding: 14px;
   }
   .dz-modal-bg.open { display: flex; }
   .dz-modal-top {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 8px 12px; background: #111827; border: 1px solid #26334a;
+    padding: 8px 12px; background: #FFFFFF; border: 1px solid #E2DFD7;
     border-radius: 12px; margin-bottom: 10px; flex-wrap: wrap;
+    box-shadow: 0 2px 8px rgba(22, 27, 34, 0.06);
   }
-  .dz-modal-title { font-size: 14px; font-weight: 700; color: #f8fafc; }
+  .dz-modal-title { font-size: 14px; font-weight: 700; color: #161B22; }
   .dz-modal-stage {
-    flex: 1; overflow: hidden; background: #090d14; border: 1px solid #26334a;
+    flex: 1; overflow: hidden; background: #FFFFFF; border: 1px solid #E2DFD7;
     border-radius: 12px; position: relative; cursor: grab; touch-action: none;
     display: flex; align-items: center; justify-content: center;
   }
@@ -57,7 +59,7 @@
   .dz-modal-inner { transform-origin: center center; will-change: transform; width: min(94vw, 1320px); }
   .dz-modal-inner svg { width: 100%; height: auto; display: block; user-select: none; }
   .dz-modal-cap {
-    margin-top: 8px; text-align: center; font-size: 13px; color: #cbd5e1;
+    margin-top: 8px; text-align: center; font-size: 13px; color: #364152;
   }
   `;
 
