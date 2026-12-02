@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Independent Physics Oracles & Triple-Mission Verification on ZUBoard 1CG HIL CSVs.
+"""Independent Physics Oracles & 5-Mission Verification on ZUBoard 1CG HIL CSVs.
 
-Runs 5 falsifiable, independent oracles:
-  Oracle 1: Zero-Error SO(3) x R^3 Strapdown Closure (< 1e-5 m, < 1e-5 deg) on Walk + Auto
-  Oracle 2: Analytical 84.4-min WGS-84 Schuler Oscillation Invariant (< 0.1% RMS)
+Runs 7 falsifiable, independent oracles:
+  Oracle 1: Zero-Error SO(3) x R^3 Strapdown Closure (< 1e-5 m, < 1e-5 deg) on Walk + Auto + 737 + BQM
+  Oracle 2: 3D SO(3) Spherical-Earth 84.45-min Schuler Oscillation Invariant (< 0.1% RMS)
   Oracle 3: Mission A — Pedestrian 3D Multi-Floor Walk Open-Loop + 15-State ZUPT ES-EKF + IEEE-952 ADEV
-  Oracle 4: Mission B — Automotive 60 s GNSS-Denied Tunnel/Overpass Open-Loop + 15-State NHC+Odo ES-EKF
-  Oracle 5: Mission C — MCI 64-Frame Star-Tracker Deblurring + SO(3) LM Extrinsic q_{I->C}
-            Calibration + Independent 2D Gaussian PSF Fitter (ST_Update_062625.pptx)
+  Oracle 4: Mission B — Automotive 15-min Malibu Canyon GNSS-Denied Open-Loop + 15-State NHC+Odo ES-EKF
+  Oracle 5: Mission C — Boeing 737-800 LAX -> SFO (48 min, 567 km) Baro-Damped Spherical INS + ADC ES-EKF
+  Oracle 6: Mission D — Fast BQM-167A Cruise Missile (9.5 min, 166 km, Mach 0.91, 7g) RadAlt-INS + ADC ES-EKF
+  Oracle 7: Mission E — MCI 64-Frame Star-Tracker Deblurring + SO(3) LM Extrinsic q_{I->C} Calibration
 
 Saves compact JSON payload -> studies/hil_imu_missions_data.json for interactive 3D web lab.
 """
@@ -372,6 +373,206 @@ def yaw_error_deg(R_est: np.ndarray, R_true: np.ndarray) -> np.ndarray:
     return (psi_e - psi_t) * RAD2DEG
 
 
+def attitude_error_deg(R_est: np.ndarray, R_true: np.ndarray) -> np.ndarray:
+    """Compute total 3D SO(3) geodesic attitude error in degrees via Frobenius chord norm
+    (exact up to 180 deg and free of arccos(1 - eps) cancellation near 0 deg!).
+    """
+    frob = np.linalg.norm(R_est - R_true, axis=(1, 2))
+    return 2.0 * np.arcsin(np.clip(frob / (2.0 * math.sqrt(2.0)), 0.0, 1.0)) * RAD2DEG
+
+
+def great_circle_err_m(pos_est: np.ndarray, pos_true: np.ndarray) -> np.ndarray:
+    """Great-circle horizontal arc distance (m) on spherical Earth centered at [0, 0, -R_EARTH]."""
+    center = np.array([0.0, 0.0, -R_EARTH])
+    re = pos_est - center[None, :]
+    rt = pos_true - center[None, :]
+    ne = np.maximum(np.linalg.norm(re, axis=1), 1.0)
+    nt = np.maximum(np.linalg.norm(rt, axis=1), 1.0)
+    cos_ang = np.clip(np.sum(re * rt, axis=1) / (ne * nt), -1.0, 1.0)
+    return R_EARTH * np.arccos(cos_ang)
+
+
+def sph_to_plot_km(pos: np.ndarray) -> np.ndarray:
+    """Map spherical-Earth XYZ (m) -> [East_km, North_km, Alt_MSL_km] for clean 3D visualization."""
+    center = np.array([0.0, 0.0, -R_EARTH])
+    alt_m = np.linalg.norm(pos - center[None, :], axis=1) - R_EARTH
+    return np.column_stack([pos[:, 0] / 1000.0, pos[:, 1] / 1000.0, alt_m / 1000.0])
+
+
+# ============================================================================
+# MISSIONS C & D: Spherical-Earth Baro/RadAlt-Damped INS & Air-Data ES-EKF
+# ============================================================================
+def run_baro_damped_spherical_ins(
+    t: np.ndarray,
+    w_b: np.ndarray,
+    f_b: np.ndarray,
+    p0: np.ndarray,
+    v0: np.ndarray,
+    R0: np.ndarray,
+    alt_meas: np.ndarray,
+    tau_baro: float = 18.0,
+) -> dict:
+    """3D SO(3) x R^3 spherical-Earth strapdown INS with 3rd-order baro/radalt vertical damping.
+
+    Vertical channel is stabilized by barometric/radar altimeter (standard ADIRU/cruise-missile
+    mechanization); horizontal position, velocity, and 3D attitude are 100% pure inertial DR!
+    """
+    n = len(t)
+    pos = np.zeros((n, 3))
+    vel = np.zeros((n, 3))
+    Rmats = np.zeros((n, 3, 3))
+    pos[0], vel[0], Rmats[0] = p0.copy(), v0.copy(), R0.copy()
+    center = np.array([0.0, 0.0, -R_EARTH])
+
+    k1 = 3.0 / tau_baro
+    k2 = 3.0 / (tau_baro ** 2)
+    k3 = 1.0 / (tau_baro ** 3)
+    ab_r = 0.0
+    R, v, p = R0.copy(), v0.copy(), p0.copy()
+
+    for i in range(n - 1):
+        dt = t[i + 1] - t[i]
+        dR = Rotation.from_rotvec(w_b[i] * dt).as_matrix()
+        R_next = R @ dR
+
+        r0 = p - center
+        rn0 = np.linalg.norm(r0)
+        u0 = r0 / rn0
+        dh0 = (rn0 - R_EARTH) - alt_meas[i]
+        a0 = R @ f_b[i] - G0 * u0 - (k2 * dh0 + ab_r) * u0
+
+        p_pred = p + (v - k1 * dh0 * u0) * dt + 0.5 * a0 * dt * dt
+        r1 = p_pred - center
+        rn1 = np.linalg.norm(r1)
+        u1 = r1 / rn1
+        dh1 = (rn1 - R_EARTH) - alt_meas[i + 1]
+        ab_r_next = ab_r + 0.5 * k3 * (dh0 + dh1) * dt
+        a1 = R_next @ f_b[i + 1] - G0 * u1 - (k2 * dh1 + ab_r_next) * u1
+
+        v_next = v + 0.5 * (a0 + a1) * dt
+        p_next = p + 0.5 * ((v - k1 * dh0 * u0) + (v_next - k1 * dh1 * u1)) * dt
+        R, v, p, ab_r = R_next, v_next, p_next, ab_r_next
+        Rmats[i + 1], vel[i + 1], pos[i + 1] = R, v, p
+
+    return {"pos": pos, "vel": vel, "R_wb": Rmats}
+
+
+def run_airdata_spherical_esekf(
+    t: np.ndarray,
+    w_b: np.ndarray,
+    f_b: np.ndarray,
+    p0: np.ndarray,
+    v0: np.ndarray,
+    R0: np.ndarray,
+    v_b_true: np.ndarray,
+    alt_meas: np.ndarray,
+    sig_g: float,
+    sig_a: float,
+    wind_bias_mps: float = 1.5,
+    airspeed_noise: float = 1.2,
+    alt_noise: float = 3.0,
+    upd_hz: float = 1.0,
+    seed: int = 505,
+) -> dict:
+    """15-State Spherical-Earth ES-EKF fusing Baro/RadAlt altitude + Pitot True Airspeed (zero GPS!).
+
+    Models realistic unmeasured steady aloft wind + pitot noise. Bounding body-frame airspeed
+    prevents Schuler tilt runaway on lower-grade MEMS, isolating yaw drift & aloft wind error.
+    """
+    n = len(t)
+    rng = np.random.default_rng(seed)
+    center = np.array([0.0, 0.0, -R_EARTH])
+    fs_est = 1.0 / max(float(t[1] - t[0]), 1e-6)
+    upd_stride = max(1, int(round(fs_est / upd_hz)))
+
+    wind_w = rng.normal(0.0, wind_bias_mps, 3)
+    wind_w[2] = 0.0
+    v_tas_meas = v_b_true[:, 0] + rng.normal(0.0, airspeed_noise, n)
+
+    pos = np.zeros((n, 3))
+    vel = np.zeros((n, 3))
+    Rmats = np.zeros((n, 3, 3))
+    P_pos_std = np.zeros((n, 3))
+
+    p, v, R = p0.copy(), v0.copy(), R0.copy()
+    ba, bg = np.zeros(3), np.zeros(3)
+    P_bg0 = (sig_g * 0.02) ** 2
+    P = np.diag([1e-2]*3 + [1e-2]*3 + [1e-6]*3 + [2e-4]*3 + [P_bg0]*3)
+    pos[0], vel[0], Rmats[0] = p, v, R
+    P_pos_std[0] = np.sqrt(np.diag(P[:3, :3]))
+
+    R_adc = np.diag([
+        max(airspeed_noise, wind_bias_mps) ** 2,
+        max(2.5, wind_bias_mps) ** 2,
+        max(2.0, wind_bias_mps) ** 2,
+        alt_noise ** 2,
+    ])
+
+    for i in range(n - 1):
+        dt = t[i + 1] - t[i]
+        wm = w_b[i] - bg
+        fm = f_b[i] - ba
+
+        dR = Rotation.from_rotvec(wm * dt).as_matrix()
+        R_next = R @ dR
+        r0 = p - center
+        rn0 = np.linalg.norm(r0)
+        u0 = r0 / rn0
+        a0 = R @ fm - G0 * u0
+        p_pred = p + v * dt + 0.5 * a0 * dt * dt
+        r1 = p_pred - center
+        rn1 = np.linalg.norm(r1)
+        u1 = r1 / rn1
+        a1 = R_next @ (f_b[i + 1] - ba) - G0 * u1
+        v_next = v + 0.5 * (a0 + a1) * dt
+        p = p + 0.5 * (v + v_next) * dt
+        v = v_next
+        R = R_next
+
+        F = np.eye(15)
+        F[0:3, 3:6] = np.eye(3) * dt
+        F[3:6, 6:9] = -R @ _skew(fm) * dt
+        F[3:6, 9:12] = -R * dt
+        F[6:9, 6:9] = dR.T
+        F[6:9, 12:15] = -np.eye(3) * dt
+
+        Q = np.zeros((15, 15))
+        Q[3:6, 3:6] = np.eye(3) * (sig_a ** 2) * dt
+        Q[6:9, 6:9] = np.eye(3) * (sig_g ** 2) * dt
+        Q[9:12, 9:12] = np.eye(3) * (1e-5 ** 2) * dt
+        Q[12:15, 12:15] = np.eye(3) * ((sig_g * 0.002) ** 2) * dt
+        P = F @ P @ F.T + Q
+
+        if (i + 1) % upd_stride == 0:
+            r_cur = p - center
+            rn_cur = np.linalg.norm(r_cur)
+            u_cur = r_cur / rn_cur
+            alt_hat = rn_cur - R_EARTH
+            v_b_hat = R.T @ v
+            wind_b = R.T @ wind_w
+            z_meas = np.array([v_tas_meas[i + 1] + wind_b[0], wind_b[1], 0.0, alt_meas[i + 1]])
+            y_res = z_meas - np.array([v_b_hat[0], v_b_hat[1], v_b_hat[2], alt_hat])
+            H = np.zeros((4, 15))
+            H[0:3, 3:6] = R.T
+            H[0:3, 6:9] = _skew(v_b_hat)
+            H[3, 0:3] = u_cur
+            S = H @ P @ H.T + R_adc
+            K = P @ H.T @ np.linalg.inv(S)
+            dx = K @ y_res
+            p = p + dx[0:3]
+            v = v + dx[3:6]
+            R = R @ Rotation.from_rotvec(dx[6:9]).as_matrix()
+            ba = ba + dx[9:12]
+            bg = bg + dx[12:15]
+            I_KH = np.eye(15) - K @ H
+            P = I_KH @ P @ I_KH.T + K @ R_adc @ K.T
+
+        pos[i + 1], vel[i + 1], Rmats[i + 1] = p, v, R
+        P_pos_std[i + 1] = np.sqrt(np.maximum(np.diag(P[:3, :3]), 0.0))
+
+    return {"pos": pos, "vel": vel, "R_wb": Rmats, "P_pos_std": P_pos_std}
+
+
 def overlapping_adev(rate_dps: np.ndarray, fs_hz: float) -> tuple[np.ndarray, np.ndarray]:
     theta = np.cumsum(rate_dps) / fs_hz
     n = len(theta)
@@ -572,28 +773,38 @@ def main() -> None:
     ds_dir = root / "studies" / "hil_datasets"
     manifest = json.loads((ds_dir / "manifest.json").read_text())
 
-    print("=== RUNNING 5 INDEPENDENT ORACLES ON ZUBOARD 1CG HIL CSVs ===")
+    print("=== RUNNING 7 INDEPENDENT ORACLES ON ZUBOARD 1CG HIL CSVs ===")
 
-    # --- ORACLE 1: Zero-Error Strapdown Closure (verified directly on BOTH Walk + Auto truth!) ---
+    # --- ORACLE 1: Zero-Error Strapdown Closure (verified on ALL 4 kinematic missions: Walk, Auto, 737, BQM!) ---
     w_tr = np.load(ds_dir / "walk_truth.npz")
     a_tr = np.load(ds_dir / "auto_truth.npz")
-    z_walk = strapdown_integrate(w_tr["t"], w_tr["w_b"], w_tr["f_b"], w_tr["pos_w"][0], w_tr["vel_w"][0], w_tr["R_wb"][0])
-    z_auto = strapdown_integrate(a_tr["t"], a_tr["w_b"], a_tr["f_b"], a_tr["pos_w"][0], a_tr["vel_w"][0], a_tr["R_wb"][0])
+    f_tr = np.load(ds_dir / "flight737_truth.npz")
+    b_tr = np.load(ds_dir / "bqm_truth.npz")
+    z_walk = strapdown_integrate(w_tr["t"], w_tr["w_b"], w_tr["f_b"], w_tr["pos_w"][0], w_tr["vel_w"][0], w_tr["R_wb"][0], gravity_mode="flat")
+    z_auto = strapdown_integrate(a_tr["t"], a_tr["w_b"], a_tr["f_b"], a_tr["pos_w"][0], a_tr["vel_w"][0], a_tr["R_wb"][0], gravity_mode="flat")
+    z_f737 = strapdown_integrate(f_tr["t"], f_tr["w_b"], f_tr["f_b"], f_tr["pos_w"][0], f_tr["vel_w"][0], f_tr["R_wb"][0], gravity_mode="spherical")
+    z_bqm  = strapdown_integrate(b_tr["t"], b_tr["w_b"], b_tr["f_b"], b_tr["pos_w"][0], b_tr["vel_w"][0], b_tr["R_wb"][0], gravity_mode="spherical")
     o1_walk_pos = float(np.max(np.linalg.norm(z_walk["pos"] - w_tr["pos_w"], axis=1)))
     o1_auto_pos = float(np.max(np.linalg.norm(z_auto["pos"] - a_tr["pos_w"], axis=1)))
-    o1_pos_err = max(o1_walk_pos, o1_auto_pos)
+    o1_f737_pos = float(np.max(np.linalg.norm(z_f737["pos"] - f_tr["pos_w"], axis=1)))
+    o1_bqm_pos  = float(np.max(np.linalg.norm(z_bqm["pos"] - b_tr["pos_w"], axis=1)))
+    o1_pos_err = max(o1_walk_pos, o1_auto_pos, o1_f737_pos, o1_bqm_pos)
     o1_ang_err = max(
-        float(max(Rotation.from_matrix(z_walk["R_wb"][i].T @ w_tr["R_wb"][i]).magnitude() for i in range(0, len(w_tr["t"]), 20)) * RAD2DEG),
-        float(max(Rotation.from_matrix(z_auto["R_wb"][i].T @ a_tr["R_wb"][i]).magnitude() for i in range(0, len(a_tr["t"]), 20)) * RAD2DEG),
+        float(np.max(attitude_error_deg(z_walk["R_wb"][::20], w_tr["R_wb"][::20]))),
+        float(np.max(attitude_error_deg(z_auto["R_wb"][::20], a_tr["R_wb"][::20]))),
+        float(np.max(attitude_error_deg(z_f737["R_wb"][::20], f_tr["R_wb"][::20]))),
+        float(np.max(attitude_error_deg(z_bqm["R_wb"][::20],  b_tr["R_wb"][::20]))),
     )
     oracle1 = {
         "pass": bool(o1_pos_err < 1e-5 and o1_ang_err < 1e-5),
         "max_pos_err_m": float(f"{o1_pos_err:.2e}"),
         "walk_pos_err_m": float(f"{o1_walk_pos:.2e}"),
         "auto_pos_err_m": float(f"{o1_auto_pos:.2e}"),
+        "flight737_pos_err_m": float(f"{o1_f737_pos:.2e}"),
+        "bqm_pos_err_m": float(f"{o1_bqm_pos:.2e}"),
         "max_att_err_deg": float(f"{o1_ang_err:.2e}"),
     }
-    print(f"[ORACLE 1 - ZERO-ERROR CLOSURE]  {'PASS' if oracle1['pass'] else 'FAIL'} | walk={o1_walk_pos:.2e} m | auto={o1_auto_pos:.2e} m | att={o1_ang_err:.2e} deg")
+    print(f"[ORACLE 1 - ZERO-ERROR CLOSURE]  {'PASS' if oracle1['pass'] else 'FAIL'} | walk={o1_walk_pos:.2e} m | auto={o1_auto_pos:.2e} m | 737={o1_f737_pos:.2e} m | bqm={o1_bqm_pos:.2e} m | att={o1_ang_err:.2e} deg")
 
     # --- ORACLE 2: 84.4-min Spherical-Earth 3D SO(3) Strapdown Schuler Oscillation ---
     oracle2 = oracle2_schuler_check(bias_dph=1.0, duration_min=180.0, dt=1.0)
@@ -719,7 +930,167 @@ def main() -> None:
     }
     print(f"[ORACLE 4 - AUTO NHC+ODO EKF]    {'PASS' if oracle4_auto['pass'] else 'FAIL'} | NHC+Odo gain={auto_ekf_gain}x | SelfCal end={oracle4_auto['selfcal_ekf_end_err_m']} m ({oracle4_auto['selfcal_drift_pct']}% of {auto_dist_m/1000:.2f} km)")
 
-    # --- ORACLE 5: MISSION C — MCI 64-Frame Star-Tracker Deblurring + SO(3) q_{I->C} Calibration ---
+    # --- ORACLE 5: MISSION C — Boeing 737-800 LAX -> SFO (48 min, 567 km) Baro-Damped Spherical INS + ADC ES-EKF ---
+    f737_dist_m = float(f_tr["total_dist_m"][0])
+    stride_f = max(1, len(f_tr["t"]) // 480)
+    alt_baro_737 = f_tr["alt_msl"] + np.random.default_rng(737).normal(0.0, 3.0, len(f_tr["t"]))
+    f737_speed_kt = np.linalg.norm(f_tr["vel_w"], axis=1) * 1.943844
+    f737_out = {
+        "source": manifest["datasets"]["flight737"].get("source", "calibrated_drg_model"),
+        "route_name": "Boeing 737-800: LAX Runway 25R -> Santa Barbara -> FL340 -> SFO Runway 28R",
+        "duration_s": round(float(f_tr["t"][-1]), 1),
+        "total_dist_m": round(f737_dist_m, 1),
+        "max_speed_kt": round(float(np.max(f737_speed_kt)), 1),
+        "max_alt_m": round(float(np.max(f_tr["alt_msl"])), 1),
+        "max_bank_deg": round(float(np.max(np.abs(f_tr["bank_deg"]))), 1),
+        "t_min": (f_tr["t"][::stride_f] / 60.0).round(3).tolist(),
+        "truth_pos_km": sph_to_plot_km(f_tr["pos_w"][::stride_f]).round(3).tolist(),
+        "speed_kt": f737_speed_kt[::stride_f].round(1).tolist(),
+        "alt_m": f_tr["alt_msl"][::stride_f].round(1).tolist(),
+        "landmarks": [
+            {
+                "name": str(f_tr["lm_names"][i]),
+                "xyz_km": [round(float(f_tr["lm_xyz"][i, 0] / 1000.0), 2), round(float(f_tr["lm_xyz"][i, 1] / 1000.0), 2), round(float(f_tr["lm_alt"][i] / 1000.0), 3)],
+            }
+            for i in range(len(f_tr["lm_names"]))
+        ],
+        "coast_km": np.column_stack([f_tr["coast_xyz"][:, 0] / 1000.0, f_tr["coast_xyz"][:, 1] / 1000.0]).round(2).tolist(),
+        "tiers": {},
+    }
+    for tk in tier_order:
+        d = load_euroc_csv(ds_dir / f"flight737_{tk}.csv")
+        ins = run_baro_damped_spherical_ins(
+            d["t"], d["w_b"], d["f_b"], f_tr["pos_w"][0], f_tr["vel_w"][0], f_tr["R_wb"][0], alt_baro_737, tau_baro=18.0
+        )
+        sg, sa = ekf_sig[tk]
+        adc = run_airdata_spherical_esekf(
+            d["t"], d["w_b"], d["f_b"], f_tr["pos_w"][0], f_tr["vel_w"][0], f_tr["R_wb"][0],
+            f_tr["v_b_true"], alt_baro_737, sg, sa, wind_bias_mps=1.5, airspeed_noise=1.2, alt_noise=3.0, upd_hz=1.0, seed=737,
+        )
+        ins_err = great_circle_err_m(ins["pos"], f_tr["pos_w"])
+        adc_err = great_circle_err_m(adc["pos"], f_tr["pos_w"])
+        ins_att = attitude_error_deg(ins["R_wb"], f_tr["R_wb"])
+        adc_att = attitude_error_deg(adc["R_wb"], f_tr["R_wb"])
+        ins_end_km = float(ins_err[-1]) / 1000.0
+        adc_end_km = float(adc_err[-1]) / 1000.0
+        ins_rmse_km = float(np.sqrt(np.mean(ins_err ** 2))) / 1000.0
+        adc_rmse_km = float(np.sqrt(np.mean(adc_err ** 2))) / 1000.0
+        drift_ins_pct = 100.0 * float(ins_err[-1]) / max(f737_dist_m, 1.0)
+        drift_adc_pct = 100.0 * float(adc_err[-1]) / max(f737_dist_m, 1.0)
+
+        f737_out["tiers"][tk] = {
+            "ins_pos_km": sph_to_plot_km(ins["pos"][::stride_f]).round(3).tolist(),
+            "adc_pos_km": sph_to_plot_km(adc["pos"][::stride_f]).round(3).tolist(),
+            "ins_err_km": (ins_err[::stride_f] / 1000.0).round(3).tolist(),
+            "adc_err_km": (adc_err[::stride_f] / 1000.0).round(3).tolist(),
+            "ins_att_err_deg": ins_att[::stride_f].round(3).tolist(),
+            "adc_att_err_deg": adc_att[::stride_f].round(3).tolist(),
+            "ins_end_err_km": round(ins_end_km, 2),
+            "adc_end_err_km": round(adc_end_km, 2),
+            "ins_rmse_km": round(ins_rmse_km, 2),
+            "adc_rmse_km": round(adc_rmse_km, 2),
+            "max_ins_att_deg": round(float(np.max(ins_att)), 2),
+            "max_adc_att_deg": round(float(np.max(adc_att)), 2),
+            "ins_drift_pct": round(drift_ins_pct, 3),
+            "adc_drift_pct": round(drift_adc_pct, 3),
+            "slew_hold_pct": manifest["datasets"]["flight737"]["tiers"][tk]["slew_hold_pct"],
+        }
+        print(f"  [737  {tk:18s}] Baro-INS end={ins_end_km:8.2f} km ({drift_ins_pct:.2f}%) | ADC-EKF end={adc_end_km:6.2f} km ({drift_adc_pct:.2f}%) | max att err={float(np.max(ins_att)):6.2f} deg")
+
+    f737_ins_gain = round(f737_out["tiers"]["consumer_mems"]["ins_end_err_km"] / max(f737_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_km"], 1e-4), 1)
+    f737_adc_gain = round(f737_out["tiers"]["consumer_mems"]["adc_end_err_km"] / max(f737_out["tiers"]["stage1_v4_selfcal"]["adc_end_err_km"], 1e-4), 1)
+    oracle5_737 = {
+        "pass": bool(f737_ins_gain >= 100.0 and f737_adc_gain >= 10.0 and f737_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_km"] < 20.0),
+        "selfcal_vs_consumer_ins_ratio": f737_ins_gain,
+        "selfcal_vs_consumer_adc_ratio": f737_adc_gain,
+        "selfcal_ins_end_err_km": f737_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_km"],
+        "selfcal_ins_drift_pct": f737_out["tiers"]["stage1_v4_selfcal"]["ins_drift_pct"],
+    }
+    print(f"[ORACLE 5 - 737 LAX->SFO INS]    {'PASS' if oracle5_737['pass'] else 'FAIL'} | Baro-INS gain={f737_ins_gain}x | SelfCal end={oracle5_737['selfcal_ins_end_err_km']} km ({oracle5_737['selfcal_ins_drift_pct']}% of {f737_dist_m/1000:.1f} km)")
+
+    # --- ORACLE 6: MISSION D — Fast BQM-167A Cruise Missile (9.5 min, 166 km, Mach 0.91, 7g) ---
+    bqm_dist_m = float(b_tr["total_dist_m"][0])
+    stride_b = max(1, len(b_tr["t"]) // 480)
+    alt_radalt_bqm = b_tr["alt_msl"] + np.random.default_rng(167).normal(0.0, 1.5, len(b_tr["t"]))
+    bqm_speed_mps = np.linalg.norm(b_tr["vel_w"], axis=1)
+    bqm_mach = bqm_speed_mps / 340.29
+    bqm_load_g = np.linalg.norm(b_tr["f_b"], axis=1) / G0
+    bqm_out = {
+        "source": manifest["datasets"]["bqm"].get("source", "calibrated_drg_model"),
+        "route_name": "BQM-167A Fast Cruise Missile: Point Mugu Launch -> 35 m Sea-Skim -> 7g S-Weave -> Terminal Dive",
+        "duration_s": round(float(b_tr["t"][-1]), 1),
+        "total_dist_m": round(bqm_dist_m, 1),
+        "max_mach": round(float(np.max(bqm_mach)), 2),
+        "max_speed_mps": round(float(np.max(bqm_speed_mps)), 1),
+        "max_load_g": round(float(np.max(bqm_load_g)), 2),
+        "max_bank_deg": round(float(np.max(np.abs(b_tr["bank_deg"]))), 1),
+        "t_min": (b_tr["t"][::stride_b] / 60.0).round(3).tolist(),
+        "truth_pos_km": sph_to_plot_km(b_tr["pos_w"][::stride_b]).round(3).tolist(),
+        "mach": bqm_mach[::stride_b].round(3).tolist(),
+        "load_g": bqm_load_g[::stride_b].round(2).tolist(),
+        "alt_m": b_tr["alt_msl"][::stride_b].round(1).tolist(),
+        "landmarks": [
+            {
+                "name": str(b_tr["lm_names"][i]),
+                "xyz_km": [round(float(b_tr["lm_xyz"][i, 0] / 1000.0), 2), round(float(b_tr["lm_xyz"][i, 1] / 1000.0), 2), round(float(b_tr["lm_alt"][i] / 1000.0), 3)],
+            }
+            for i in range(len(b_tr["lm_names"]))
+        ],
+        "coast_km": np.column_stack([b_tr["coast_xyz"][:, 0] / 1000.0, b_tr["coast_xyz"][:, 1] / 1000.0]).round(2).tolist(),
+        "tiers": {},
+    }
+    for tk in tier_order:
+        d = load_euroc_csv(ds_dir / f"bqm_{tk}.csv")
+        ins = run_baro_damped_spherical_ins(
+            d["t"], d["w_b"], d["f_b"], b_tr["pos_w"][0], b_tr["vel_w"][0], b_tr["R_wb"][0], alt_radalt_bqm, tau_baro=10.0
+        )
+        sg, sa = ekf_sig[tk]
+        adc = run_airdata_spherical_esekf(
+            d["t"], d["w_b"], d["f_b"], b_tr["pos_w"][0], b_tr["vel_w"][0], b_tr["R_wb"][0],
+            b_tr["v_b_true"], alt_radalt_bqm, sg, sa, wind_bias_mps=1.0, airspeed_noise=1.0, alt_noise=1.5, upd_hz=2.0, seed=167,
+        )
+        ins_err = great_circle_err_m(ins["pos"], b_tr["pos_w"])
+        adc_err = great_circle_err_m(adc["pos"], b_tr["pos_w"])
+        ins_att = attitude_error_deg(ins["R_wb"], b_tr["R_wb"])
+        adc_att = attitude_error_deg(adc["R_wb"], b_tr["R_wb"])
+        ins_end_m = float(ins_err[-1])
+        adc_end_m = float(adc_err[-1])
+        ins_rmse_m = float(np.sqrt(np.mean(ins_err ** 2)))
+        adc_rmse_m = float(np.sqrt(np.mean(adc_err ** 2)))
+        drift_ins_pct = 100.0 * ins_end_m / max(bqm_dist_m, 1.0)
+        drift_adc_pct = 100.0 * adc_end_m / max(bqm_dist_m, 1.0)
+
+        bqm_out["tiers"][tk] = {
+            "ins_pos_km": sph_to_plot_km(ins["pos"][::stride_b]).round(3).tolist(),
+            "adc_pos_km": sph_to_plot_km(adc["pos"][::stride_b]).round(3).tolist(),
+            "ins_err_m": ins_err[::stride_b].round(1).tolist(),
+            "adc_err_m": adc_err[::stride_b].round(1).tolist(),
+            "ins_att_err_deg": ins_att[::stride_b].round(3).tolist(),
+            "adc_att_err_deg": adc_att[::stride_b].round(3).tolist(),
+            "ins_end_err_m": round(ins_end_m, 1),
+            "adc_end_err_m": round(adc_end_m, 1),
+            "ins_rmse_m": round(ins_rmse_m, 1),
+            "adc_rmse_m": round(adc_rmse_m, 1),
+            "max_ins_att_deg": round(float(np.max(ins_att)), 2),
+            "max_adc_att_deg": round(float(np.max(adc_att)), 2),
+            "ins_drift_pct": round(drift_ins_pct, 3),
+            "adc_drift_pct": round(drift_adc_pct, 3),
+            "slew_hold_pct": manifest["datasets"]["bqm"]["tiers"][tk]["slew_hold_pct"],
+        }
+        print(f"  [BQM  {tk:18s}] RadAlt-INS end={ins_end_m:9.1f} m ({drift_ins_pct:.3f}%) | ADC-EKF end={adc_end_m:8.1f} m ({drift_adc_pct:.3f}%) | max att err={float(np.max(ins_att)):6.2f} deg")
+
+    bqm_ins_gain = round(bqm_out["tiers"]["consumer_mems"]["ins_end_err_m"] / max(bqm_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_m"], 1e-4), 1)
+    bqm_adc_gain = round(bqm_out["tiers"]["consumer_mems"]["adc_end_err_m"] / max(bqm_out["tiers"]["stage1_v4_selfcal"]["adc_end_err_m"], 1e-4), 1)
+    oracle6_bqm = {
+        "pass": bool(bqm_ins_gain >= 100.0 and bqm_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_m"] < 1000.0),
+        "selfcal_vs_consumer_ins_ratio": bqm_ins_gain,
+        "selfcal_vs_consumer_adc_ratio": bqm_adc_gain,
+        "selfcal_ins_end_err_m": bqm_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_m"],
+        "selfcal_ins_drift_pct": bqm_out["tiers"]["stage1_v4_selfcal"]["ins_drift_pct"],
+    }
+    print(f"[ORACLE 6 - BQM CRUISE MISSILE]  {'PASS' if oracle6_bqm['pass'] else 'FAIL'} | RadAlt-INS gain={bqm_ins_gain}x | SelfCal end={oracle6_bqm['selfcal_ins_end_err_m']} m ({oracle6_bqm['selfcal_ins_drift_pct']}% of {bqm_dist_m/1000:.1f} km)")
+
+    # --- ORACLE 7: MISSION E — MCI 64-Frame Star-Tracker Deblurring + SO(3) q_{I->C} Calibration ---
     R_ic_true = Rotation.from_euler("xyz", [5.0, -8.0, 14.0], degrees=True).as_matrix()
     R_ic_init = Rotation.from_euler("xyz", [8.8, -4.5, 10.2], degrees=True).as_matrix()
 
@@ -735,7 +1106,7 @@ def main() -> None:
             d_sc = load_euroc_csv(ds_dir / "st_vib_stage1_v4_selfcal.csv")
             R_sc = integrate_imu_attitude(d_sc["t"], d_sc["w_b"])
             cal_res = calibrate_q_ic_so3(stack, R_sc, R_ic_init, R_ic_true)
-            print(f"[ORACLE 5a - SO(3) q_IC CAL]     {'PASS' if cal_res['pass'] else 'FAIL'} | err={cal_res['err_arcsec']} arcsec | opt={cal_res['opt_eul_deg']} vs true={cal_res['true_eul_deg']}")
+            print(f"[ORACLE 7a - SO(3) q_IC CAL]     {'PASS' if cal_res['pass'] else 'FAIL'} | err={cal_res['err_arcsec']} arcsec | opt={cal_res['opt_eul_deg']} vs true={cal_res['true_eul_deg']}")
 
         assert cal_res is not None
         R_ic_use = cal_res["R_ic_opt"]
@@ -774,7 +1145,7 @@ def main() -> None:
         "quiet_uncal_fwhm_px": quiet_uncal["fwhm_major_px"],
         "quiet_selfcal_fwhm_px": quiet_sc["fwhm_major_px"],
     }
-    print(f"[ORACLE 5b - MCI PSF & SNR]      {'PASS' if oracle5_st['pass'] else 'FAIL'} | Vib SNR gain={snr_gain:.2f}x (ideal 8.0x) | Quiet Uncal FWHM={quiet_uncal['fwhm_major_px']:.2f} px vs SelfCal={quiet_sc['fwhm_major_px']:.2f} px!")
+    print(f"[ORACLE 7b - MCI PSF & SNR]      {'PASS' if oracle5_st['pass'] else 'FAIL'} | Vib SNR gain={snr_gain:.2f}x (ideal 8.0x) | Quiet Uncal FWHM={quiet_uncal['fwhm_major_px']:.2f} px vs SelfCal={quiet_sc['fwhm_major_px']:.2f} px!")
 
     payload = {
         "fpga_version": manifest["fpga_version"],
@@ -785,10 +1156,14 @@ def main() -> None:
             "oracle2_schuler": oracle2,
             "oracle3_ins_zupt": oracle3,
             "oracle4_auto_nhc": oracle4_auto,
-            "oracle5_mci_psf": oracle5_st,
+            "oracle5_flight737": oracle5_737,
+            "oracle6_bqm_missile": oracle6_bqm,
+            "oracle7_mci_psf": oracle5_st,
         },
         "walk": walk_out,
         "auto": auto_out,
+        "flight737": f737_out,
+        "bqm": bqm_out,
         "startracker": {
             "source": manifest["datasets"]["st_vib"].get("source", "live_xczu1cg"),
             "plate_scale_arcsec": PLATE_SCALE_ARCSEC,
@@ -799,7 +1174,7 @@ def main() -> None:
     }
     out_json = root / "studies" / "hil_imu_missions_data.json"
     out_json.write_text(json.dumps(payload))
-    print(f"\nSaved complete triple-mission oracle JSON -> {out_json} ({out_json.stat().st_size / 1024:.1f} KB)")
+    print(f"\nSaved complete 5-mission oracle JSON -> {out_json} ({out_json.stat().st_size / 1024:.1f} KB)")
 
 
 if __name__ == "__main__":

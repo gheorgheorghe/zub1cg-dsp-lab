@@ -243,7 +243,7 @@ def make_r5f_selfcal_gn_thumb() -> None:
 
 
 def make_hil_imu_benchmark_thumb() -> None:
-    """2-panel light-mode thumbnail: Multi-Floor Walk + Auto route (left) & Parula MCI Star-Field (right)."""
+    """2-panel light-mode thumbnail: Multi-Floor Walk + Auto route (left) & MCI Star-Field (right)."""
     import json
     from matplotlib.colors import LinearSegmentedColormap
 
@@ -252,12 +252,12 @@ def make_hil_imu_benchmark_thumb() -> None:
         return
     data = json.loads(data_path.read_text())
 
-    parula_rgb = [
+    star_rgb = [
         (62/255, 38/255, 168/255), (72/255, 72/255, 218/255), (49/255, 121/255, 240/255),
         (26/255, 160/255, 211/255), (25/255, 186/255, 165/255), (91/255, 196/255, 114/255),
         (180/255, 193/255, 75/255), (244/255, 187/255, 58/255), (249/255, 251/255, 21/255),
     ]
-    parula_cmap = LinearSegmentedColormap.from_list("parula", parula_rgb, N=256)
+    star_cmap = LinearSegmentedColormap.from_list("starfield", star_rgb, N=256)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(2.8, 1.8), dpi=100, facecolor="#FFFFFF")
     ax1.set_facecolor("#FAF9F6")
@@ -271,13 +271,17 @@ def make_hil_imu_benchmark_thumb() -> None:
     ax1.plot(tr[:, 0], tr[:, 1], "--", color="#161B22", lw=1.1)
     ax1.plot(cm[:, 0], cm[:, 1], color="#C84B28", lw=1.1, alpha=0.8)
     ax1.plot(sc[:, 0], sc[:, 1], color="#157F5B", lw=1.7)
-    ax1.set_title("Walk + Auto INS", color="#161B22", fontsize=6.8, fontweight="bold", pad=3)
+    ax1.set_title("5-Mission INS", color="#161B22", fontsize=6.8, fontweight="bold", pad=3)
     ax1.set_aspect("equal", adjustable="datalim")
     ax1.set_xticks([]); ax1.set_yticks([])
 
     img = np.array(data["startracker"]["modes"]["vib"]["tiers"]["stage1_v4_selfcal"]["img"])
-    ax2.imshow(img, origin="lower", cmap=parula_cmap, vmin=60, vmax=900, interpolation="nearest")
-    ax2.set_title("MCI Parula (6.95×)", color="#161B22", fontsize=6.8, fontweight="bold", pad=3)
+    bg_med = float(np.median(img[:16, :16]))
+    bg_std = max(float(np.std(img[:16, :16])), 1.0)
+    soft = max(2.5 * bg_std, 3.5)
+    img_s = np.arcsinh((img - bg_med) / soft)
+    ax2.imshow(img_s, origin="lower", cmap=star_cmap, vmin=np.arcsinh(-3.5 * bg_std / soft), vmax=float(np.max(img_s)), interpolation="nearest")
+    ax2.set_title("MCI Star-Field (6.95×)", color="#161B22", fontsize=6.8, fontweight="bold", pad=3)
     ax2.set_xticks([]); ax2.set_yticks([])
     for sp in ax2.spines.values():
         sp.set_color("#C9C4B8")

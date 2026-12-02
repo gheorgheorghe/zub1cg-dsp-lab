@@ -101,6 +101,56 @@
           "slew_hold_pct": 0.0
         }
       }
+    },
+    "flight737": {
+      "fs_hz": 5.0,
+      "samples": 14400,
+      "source": "calibrated_drg_model",
+      "tiers": {
+        "consumer_mems": {
+          "csv": "flight737_consumer_mems.csv",
+          "rms_err_dps": 0.25249,
+          "wall_s": 8.73,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "flight737_tactical_uncal_130.csv",
+          "rms_err_dps": 0.05002,
+          "wall_s": 9.01,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "flight737_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.00492,
+          "wall_s": 9.05,
+          "slew_hold_pct": 0.0
+        }
+      }
+    },
+    "bqm": {
+      "fs_hz": 20.0,
+      "samples": 11400,
+      "source": "calibrated_drg_model",
+      "tiers": {
+        "consumer_mems": {
+          "csv": "bqm_consumer_mems.csv",
+          "rms_err_dps": 0.53398,
+          "wall_s": 1.76,
+          "slew_hold_pct": 0.0
+        },
+        "tactical_uncal_130": {
+          "csv": "bqm_tactical_uncal_130.csv",
+          "rms_err_dps": 0.08011,
+          "wall_s": 1.76,
+          "slew_hold_pct": 0.0
+        },
+        "stage1_v4_selfcal": {
+          "csv": "bqm_stage1_v4_selfcal.csv",
+          "rms_err_dps": 0.00982,
+          "wall_s": 1.82,
+          "slew_hold_pct": 0.0
+        }
+      }
     }
   }
 }

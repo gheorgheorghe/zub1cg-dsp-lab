@@ -58,6 +58,18 @@ REG_SLEW_SX_THRESH   = 0xB8
 REG_CLQ_DECOUPLE_K   = 0xBC
 
 G0 = 9.80665
+R_EARTH = 6_378_137.0
+
+# Authentic Southern/Central California coastline points (lat, lon) for Mission C & D 3D maps
+CA_COAST_LL = np.array([
+    [33.42, -117.62], [33.60, -117.93], [33.74, -118.41], [33.94, -118.44],
+    [34.03, -118.78], [34.11, -119.12], [34.27, -119.30], [34.41, -119.70],
+    [34.45, -120.47], [34.74, -120.62], [35.15, -120.68], [35.45, -120.90],
+    [35.80, -121.35], [36.27, -121.85], [36.60, -121.90], [36.96, -122.02],
+    [37.20, -122.40], [37.46, -122.44], [37.62, -122.50], [37.78, -122.51],
+    [37.82, -122.38], [37.62, -122.36], [37.45, -122.10], [37.55, -122.08],
+    [37.80, -122.32], [38.00, -123.02],
+], dtype=np.float64)
 
 
 def set_turbo_decim(client: ZUBoardClient, decim: int, lpf_shift: int, tick_div: int = 58) -> None:
@@ -411,6 +423,285 @@ def build_automotive_truth(duration_s: float = 900.0, fs_hz: float = 20.0) -> di
     }
 
 
+def _llh_to_spherical_xyz(lat_deg: np.ndarray, lon_deg: np.ndarray, alt_m: np.ndarray, lat0_deg: float, lon0_deg: float) -> np.ndarray:
+    """Exact spherical-Earth Cartesian coordinates relative to local ENU tangent at (lat0, lon0, 0).
+    Earth center lies at [0, 0, -R_EARTH], so ||p - c|| - R_EARTH == alt_m exactly!
+    """
+    lat0, lon0 = lat0_deg * DEG2RAD, lon0_deg * DEG2RAD
+    c0, s0, cl0, sl0 = math.cos(lat0), math.sin(lat0), math.cos(lon0), math.sin(lon0)
+    e_hat = np.array([-sl0, cl0, 0.0])
+    n_hat = np.array([-s0 * cl0, -s0 * sl0, c0])
+    u_hat = np.array([c0 * cl0, c0 * sl0, s0])
+    r0 = R_EARTH * u_hat
+    lat = np.asarray(lat_deg, dtype=np.float64) * DEG2RAD
+    lon = np.asarray(lon_deg, dtype=np.float64) * DEG2RAD
+    alt = np.asarray(alt_m, dtype=np.float64)
+    c, s, cl, sl = np.cos(lat), np.sin(lat), np.cos(lon), np.sin(lon)
+    r = (R_EARTH + alt)[:, None] * np.column_stack([c * cl, c * sl, s])
+    dp = r - r0[None, :]
+    return np.column_stack([dp @ e_hat, dp @ n_hat, dp @ u_hat])
+
+
+def _smooth_llh_path(wps_llh: np.ndarray, lat0: float, lon0: float, smooth_frac: float = 0.010, n_dense: int = 4000) -> tuple[np.ndarray, np.ndarray, float]:
+    """Smooth C^2 path in (lat, lon, alt_msl) then project onto exact spherical-Earth XYZ."""
+    pts_raw = _llh_to_spherical_xyz(wps_llh[:, 0], wps_llh[:, 1], wps_llh[:, 2], lat0, lon0)
+    seg = np.linalg.norm(np.diff(pts_raw, axis=0), axis=1)
+    cum = np.concatenate([[0.0], np.cumsum(seg)])
+    u_wp = cum / max(cum[-1], 1e-12)
+    u_d = np.linspace(0.0, 1.0, n_dense)
+    llh_d = np.column_stack([np.interp(u_d, u_wp, wps_llh[:, j]) for j in range(3)])
+    sigma_pts = max(4.0, smooth_frac * n_dense)
+    pad = int(math.ceil(4.0 * sigma_pts))
+    du = 1.0 / (n_dense - 1)
+    llh_sm = np.zeros_like(llh_d)
+    for j in range(3):
+        t0 = (llh_d[1, j] - llh_d[0, j]) / du
+        t1 = (llh_d[-1, j] - llh_d[-2, j]) / du
+        pre = llh_d[0, j] - np.arange(pad, 0, -1) * du * t0
+        post = llh_d[-1, j] + np.arange(1, pad + 1) * du * t1
+        ext = np.concatenate([pre, llh_d[:, j], post])
+        sm = gaussian_filter1d(ext, sigma=sigma_pts, mode="nearest")[pad:pad + n_dense]
+        corr = np.linspace(wps_llh[0, j] - sm[0], wps_llh[-1, j] - sm[-1], n_dense)
+        llh_sm[:, j] = sm + corr
+    pos_d = _llh_to_spherical_xyz(llh_sm[:, 0], llh_sm[:, 1], llh_sm[:, 2], lat0, lon0)
+    ds = np.linalg.norm(np.diff(pos_d, axis=0), axis=1)
+    s_d = np.concatenate([[0.0], np.cumsum(ds)])
+    u_sm = s_d / max(s_d[-1], 1e-12)
+    return u_sm, pos_d, float(s_d[-1])
+
+
+def _make_coordinated_aerospace_R(
+    pos: np.ndarray,
+    vel: np.ndarray,
+    acc: np.ndarray,
+    tan: np.ndarray,
+    dt: float,
+    bank_max_deg: float = 25.0,
+    smooth_s: float = 1.0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Construct exact coordinated bank-to-turn FLU SO(3) attitude & spherical-gravity specific force."""
+    n = len(pos)
+    center = np.array([0.0, 0.0, -R_EARTH])
+    r = pos - center[None, :]
+    u_hat = r / np.linalg.norm(r, axis=1, keepdims=True)
+    speed = np.linalg.norm(vel, axis=1)
+    f_hat = np.where((speed > 8.0)[:, None], vel / np.maximum(speed, 1e-9)[:, None], tan)
+    f_hat /= np.maximum(np.linalg.norm(f_hat, axis=1, keepdims=True), 1e-12)
+    l_horiz = np.cross(u_hat, f_hat)
+    l_horiz /= np.maximum(np.linalg.norm(l_horiz, axis=1, keepdims=True), 1e-12)
+    u_perp = np.cross(f_hat, l_horiz)
+
+    a_tot = acc + G0 * u_hat
+    a_lat_left = np.sum(a_tot * l_horiz, axis=1)
+    a_up = np.maximum(np.sum(a_tot * u_perp, axis=1), 0.35 * G0)
+    bank = np.arctan2(a_lat_left, a_up)
+    bank = np.clip(bank, -bank_max_deg * DEG2RAD, bank_max_deg * DEG2RAD)
+    bank = gaussian_filter1d(bank, sigma=max(1.0, smooth_s / dt), mode="nearest")
+
+    cb, sb = np.cos(bank)[:, None], np.sin(bank)[:, None]
+    z_b = cb * u_perp + sb * l_horiz
+    z_b /= np.maximum(np.linalg.norm(z_b, axis=1, keepdims=True), 1e-12)
+    y_b = np.cross(z_b, f_hat)
+    y_b /= np.maximum(np.linalg.norm(y_b, axis=1, keepdims=True), 1e-12)
+    x_b = np.cross(y_b, z_b)
+    Rmats = np.stack([x_b, y_b, z_b], axis=2)
+
+    w_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        dR = Rmats[i].T @ Rmats[i + 1]
+        w_b[i] = Rotation.from_matrix(dR).as_rotvec() / dt
+    w_b[-1] = w_b[-2]
+    f_b = np.einsum("nji,nj->ni", Rmats, a_tot)
+    return Rmats, w_b, f_b, bank
+
+
+def build_737_lax_sfo_truth(duration_s: float = 2880.0, fs_hz: float = 5.0) -> dict:
+    """Mission C: Exact spherical-Earth SO(3) x R^3 Boeing 737-800 flight from LAX 25R to SFO 28R.
+
+    48.0 min, ~567 km (306 nm), FL340 (10,363 m) cruise at ~460 kt (Mach 0.79), coordinated banks,
+    real California coastal/Central Valley waypoints (Santa Monica Bay -> SBA -> Paso Robles ->
+    Salinas -> San Jose STAR -> San Mateo Bridge ILS 28R -> SFO).
+    """
+    lat0, lon0 = 33.9382, -118.4020
+    wps = np.array([
+        [33.9382, -118.4020,    38.0],  # LAX Runway 25R
+        [33.9320, -118.4450,    38.0],  # Rotation / Liftoff
+        [33.9180, -118.5800,  1850.0],  # Santa Monica Bay SID
+        [34.1800, -119.1600,  5600.0],  # Point Dume / Ventura
+        [34.5600, -119.9000,  8900.0],  # Santa Barbara (SBA)
+        [35.3000, -120.4500, 10363.0],  # Top of Climb (FL340)
+        [35.9500, -120.9200, 10363.0],  # Paso Robles / King City
+        [36.6400, -121.5600, 10363.0],  # Salinas / Big Sur (TOD)
+        [37.0400, -121.8200,  7600.0],  # Monterey Bay / Gilroy
+        [37.3800, -122.0400,  3100.0],  # San Jose STAR
+        [37.5450, -122.2100,   850.0],  # San Mateo Bridge ILS 28R
+        [37.6190, -122.3750,     4.0],  # SFO Runway 28R Touchdown
+    ], dtype=np.float64)
+    lm_idx = [0, 2, 4, 6, 7, 9, 11]
+    lm_names = ["LAX 25R", "Santa Monica Bay", "Santa Barbara", "FL340 Paso Robles", "Big Sur / TOD", "San Jose STAR", "SFO 28R"]
+    lm_xyz = _llh_to_spherical_xyz(wps[lm_idx, 0], wps[lm_idx, 1], wps[lm_idx, 2], lat0, lon0)
+    lm_alt = wps[lm_idx, 2]
+    coast_xyz = _llh_to_spherical_xyz(CA_COAST_LL[:, 0], CA_COAST_LL[:, 1], np.zeros(len(CA_COAST_LL)), lat0, lon0)
+
+    u_sm, pos_d, _ = _smooth_llh_path(wps, lat0, lon0, smooth_frac=0.009)
+    n = int(round(duration_s * fs_hz))
+    dt = 1.0 / fs_hz
+    t = np.arange(n, dtype=np.float64) * dt
+    stop_mask = ((t <= 5.0) | (t >= duration_s - 8.0)).astype(int)
+
+    v_prof = np.zeros(n, dtype=np.float64)
+    for i, ti in enumerate(t):
+        if ti <= 5.0 or ti >= duration_s - 8.0:
+            v_prof[i] = 0.0
+        elif ti < 45.0:
+            v_prof[i] = 82.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 5.0) / 40.0))
+        elif ti < 480.0:
+            v_prof[i] = 82.0 + (235.0 - 82.0) * 0.5 * (1.0 - math.cos(math.pi * (ti - 45.0) / 435.0))
+        elif ti < 2100.0:
+            v_prof[i] = 235.0
+        elif ti < 2800.0:
+            v_prof[i] = 235.0 - (235.0 - 70.0) * 0.5 * (1.0 - math.cos(math.pi * (ti - 2100.0) / 700.0))
+        else:
+            v_prof[i] = 70.0 * 0.5 * (1.0 + math.cos(math.pi * (ti - 2800.0) / (duration_s - 8.0 - 2800.0)))
+
+    s_norm = np.cumsum(v_prof) * dt
+    s_norm /= max(s_norm[-1], 1e-12)
+
+    pos_raw = np.zeros((n, 3), dtype=np.float64)
+    tan = np.zeros((n, 3), dtype=np.float64)
+    for j in range(3):
+        cs = CubicSpline(u_sm, pos_d[:, j])
+        pos_raw[:, j] = cs(s_norm)
+        tan[:, j] = cs(s_norm, 1)
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+
+    pos_ex, vel_ex, acc = _reconstruct_trapezoidal_exact(pos_raw, stop_mask, dt)
+    Rmats, w_b, f_b, bank = _make_coordinated_aerospace_R(pos_ex, vel_ex, acc, tan, dt, bank_max_deg=25.0, smooth_s=1.8)
+    v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
+    center = np.array([0.0, 0.0, -R_EARTH])
+    alt_msl = np.linalg.norm(pos_ex - center[None, :], axis=1) - R_EARTH
+
+    rng_turb = np.random.default_rng(7370)
+    turb_g = 0.05 * np.abs(rng_turb.normal(0.0, 1.0, n)) * (1.0 - stop_mask)
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + turb_g
+    total_dist_m = float(np.sum(np.linalg.norm(np.diff(pos_ex, axis=0), axis=1)))
+
+    return {
+        "name": "flight737",
+        "fs_hz": fs_hz,
+        "t": t,
+        "pos_w": pos_ex,
+        "vel_w": vel_ex,
+        "v_b_true": v_b_true,
+        "alt_msl": alt_msl,
+        "bank_deg": bank / DEG2RAD,
+        "R_wb": Rmats,
+        "w_b": w_b,
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": stop_mask,
+        "total_dist_m": np.array([total_dist_m]),
+        "lm_names": np.array(lm_names),
+        "lm_xyz": lm_xyz,
+        "lm_alt": lm_alt,
+        "coast_xyz": coast_xyz,
+    }
+
+
+def build_bqm_missile_truth(duration_s: float = 570.0, fs_hz: float = 20.0) -> dict:
+    """Mission D: Exact spherical-Earth SO(3) x R^3 fast BQM-167A / BQM-34-class cruise missile.
+
+    9.5 min, ~166 km (90 nm), Mach 0.91 (~310 m/s / 693 mph): Point Mugu RATO rail launch (~7 g) ->
+    35 m sea-skimming dash -> coastal cliff pop-over -> three high-g 76 deg banked evasive S-turns
+    (up to ~7.5 g load factor) -> 1,180 m terminal pop-up & Mach 0.92 dive to bullseye!
+    """
+    lat0, lon0 = 34.1150, -119.1200
+    wps = np.array([
+        [34.1150, -119.1200,   15.0],  # Point Mugu Launch Rail
+        [34.1000, -119.1800,  420.0],  # RATO Boost Peak
+        [34.0750, -119.3800,   40.0],  # Sea-Skim Entry (130 ft MSL)
+        [34.0850, -119.7200,   35.0],  # Mach 0.91 Sea-Skim Dash
+        [34.1450, -119.9500,   40.0],  # Coastal Ingress Turn
+        [34.2600, -119.9200,  620.0],  # Ridge Pop-Over
+        [34.3400, -120.0500,  160.0],  # Evasive S-Turn 1 (Left High-g)
+        [34.4200, -119.9300,  480.0],  # Evasive S-Turn 2 (Right High-g)
+        [34.5100, -120.0800,  140.0],  # Evasive S-Turn 3 (Left High-g)
+        [34.6100, -119.9600,  320.0],  # Terminal IP Dash
+        [34.7100, -120.0600, 1180.0],  # Pop-Up Apex
+        [34.7750, -120.1100,   25.0],  # Terminal Target Bullseye
+    ], dtype=np.float64)
+    lm_idx = [0, 3, 5, 7, 10, 11]
+    lm_names = ["Point Mugu Rail", "Sea-Skim (35 m)", "Ridge Pop-Over", "High-g S-Weave", "Pop-Up (1.18 km)", "Target Bullseye"]
+    lm_xyz = _llh_to_spherical_xyz(wps[lm_idx, 0], wps[lm_idx, 1], wps[lm_idx, 2], lat0, lon0)
+    lm_alt = wps[lm_idx, 2]
+    # Coastal subset near Point Mugu -> Vandenberg
+    coast_sub = CA_COAST_LL[3:12]
+    coast_xyz = _llh_to_spherical_xyz(coast_sub[:, 0], coast_sub[:, 1], np.zeros(len(coast_sub)), lat0, lon0)
+
+    u_sm, pos_d, _ = _smooth_llh_path(wps, lat0, lon0, smooth_frac=0.0155)
+    n = int(round(duration_s * fs_hz))
+    dt = 1.0 / fs_hz
+    t = np.arange(n, dtype=np.float64) * dt
+    stop_mask = (t <= 1.0).astype(int)
+
+    v_prof = np.zeros(n, dtype=np.float64)
+    for i, ti in enumerate(t):
+        if ti <= 1.0:
+            v_prof[i] = 0.0
+        elif ti < 5.0:
+            v_prof[i] = 180.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 1.0) / 4.0))
+        elif ti < 45.0:
+            v_prof[i] = 180.0 + (304.0 - 180.0) * 0.5 * (1.0 - math.cos(math.pi * (ti - 5.0) / 40.0))
+        elif ti < 495.0:
+            v_prof[i] = 304.0
+        else:
+            v_prof[i] = 304.0 + 18.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 495.0) / (duration_s - 495.0)))
+
+    s_norm = np.cumsum(v_prof) * dt
+    s_norm /= max(s_norm[-1], 1e-12)
+
+    pos_raw = np.zeros((n, 3), dtype=np.float64)
+    tan = np.zeros((n, 3), dtype=np.float64)
+    for j in range(3):
+        cs = CubicSpline(u_sm, pos_d[:, j])
+        pos_raw[:, j] = cs(s_norm)
+        tan[:, j] = cs(s_norm, 1)
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+
+    pos_ex, vel_ex, acc = _reconstruct_trapezoidal_exact(pos_raw, stop_mask, dt)
+    Rmats, w_b, f_b, bank = _make_coordinated_aerospace_R(pos_ex, vel_ex, acc, tan, dt, bank_max_deg=76.0, smooth_s=0.45)
+    v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
+    center = np.array([0.0, 0.0, -R_EARTH])
+    alt_msl = np.linalg.norm(pos_ex - center[None, :], axis=1) - R_EARTH
+
+    # Turbojet aero buffet + high-g structural vibe (excites DRG SY_SETPOINT g-sensitivity!)
+    rng_vib = np.random.default_rng(1670)
+    aero_vib_g = 0.22 * np.abs(rng_vib.normal(0.0, 1.0, n)) * (1.0 - stop_mask)
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + aero_vib_g
+    total_dist_m = float(np.sum(np.linalg.norm(np.diff(pos_ex, axis=0), axis=1)))
+
+    return {
+        "name": "bqm",
+        "fs_hz": fs_hz,
+        "t": t,
+        "pos_w": pos_ex,
+        "vel_w": vel_ex,
+        "v_b_true": v_b_true,
+        "alt_msl": alt_msl,
+        "bank_deg": bank / DEG2RAD,
+        "R_wb": Rmats,
+        "w_b": w_b,
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": stop_mask,
+        "total_dist_m": np.array([total_dist_m]),
+        "lm_names": np.array(lm_names),
+        "lm_xyz": lm_xyz,
+        "lm_alt": lm_alt,
+        "coast_xyz": coast_xyz,
+    }
+
+
 def build_startracker_truth(mode: str = "vib", duration_s: float = 2.0, fs_hz: float = 1000.0) -> dict:
     """Exact 1 kHz 6-DOF star-tracker tripod motion matching ST_Update_062625.pptx (64 frames = 2.0 s).
 
@@ -745,12 +1036,15 @@ def main() -> None:
     all_builders = {
         "walk": lambda: build_pedestrian_loop_truth(duration_s=50.0, fs_hz=100.0),
         "auto": lambda: build_automotive_truth(duration_s=900.0, fs_hz=20.0),
+        "flight737": lambda: build_737_lax_sfo_truth(duration_s=2880.0, fs_hz=5.0),
+        "bqm": lambda: build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0),
         "st_vib": lambda: build_startracker_truth(mode="vib", duration_s=2.0, fs_hz=1000.0),
         "st_quiet": lambda: build_startracker_truth(mode="quiet", duration_s=2.0, fs_hz=1000.0),
     }
+    seed_salts = {"walk": 7, "auto": 20, "flight737": 73, "bqm": 167, "st_vib": 33, "st_quiet": 46}
     wanted = list(all_builders.keys()) if args.only == "all" else [x.strip() for x in args.only.split(",") if x.strip()]
 
-    for idx_tr, tr_key in enumerate(wanted):
+    for tr_key in wanted:
         tr = all_builders[tr_key]()
         name = tr["name"]
         fs_hz = tr["fs_hz"]
@@ -776,7 +1070,7 @@ def main() -> None:
             for ax in range(3):
                 if args.offline_model:
                     wo, co, ho = run_axis_drg_offline_model(
-                        tier_cfg, ax, w_true_dps[:, ax], f_norm_g, fs_hz, seed_salt=idx_tr * 13 + 7
+                        tier_cfg, ax, w_true_dps[:, ax], f_norm_g, fs_hz, seed_salt=seed_salts.get(tr_key, 99)
                     )
                 else:
                     assert client is not None

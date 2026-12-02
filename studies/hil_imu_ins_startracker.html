@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ZUBoard 1CG HIL IMU Benchmark: 3D Pedestrian INS, Automotive NHC &amp; MCI Star-Tracker</title>
+<title>ZUBoard 1CG HIL IMU Benchmark: Walk, Malibu Auto, 737 LAX→SFO, BQM Cruise Missile &amp; Star-Tracker</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root {
@@ -45,12 +45,11 @@
   .badge.green { background: rgba(52,211,153,0.16); color: var(--green); border-color: rgba(52,211,153,0.38); }
   .badge.teal { background: rgba(15,118,110,0.14); color: var(--teal); border-color: rgba(15,118,110,0.36); }
   .badge.amber { background: rgba(251,191,36,0.16); color: var(--amber); border-color: rgba(251,191,36,0.38); }
+  .badge.red { background: rgba(200,75,40,0.14); color: var(--red); border-color: rgba(200,75,40,0.38); }
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
   code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
 
-  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 10px 0 4px; }
-  @media (max-width: 960px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
-  @media (max-width: 640px) { .kpis { grid-template-columns: 1fr 1fr; } }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin: 10px 0 4px; }
   .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px; }
   .kpi .lbl { font-size: 10.2px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
   .kpi .val { font-size: 17px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
@@ -81,6 +80,7 @@
   }
   .callout.green { background: rgba(52,211,153,0.08); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: #0F5132; }
   .callout.teal { background: rgba(15,118,110,0.07); border-color: rgba(15,118,110,0.30); border-left-color: var(--teal); color: #115E59; }
+  .callout.red { background: rgba(200,75,40,0.07); border-color: rgba(200,75,40,0.30); border-left-color: var(--red); color: #8A2C12; }
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
   th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -103,19 +103,19 @@
   <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
 
   <header>
-    <div class="kicker">ZUBoard 1CG (XCZU1CG · 0x5A550104) · 6-DOF Triple-Mission HIL Benchmark + 5 Independent Oracles</div>
-    <h1>HIL Inertial Benchmark: Pedestrian 3D Patrol, Automotive GNSS-Outage &amp; MCI Star-Tracker</h1>
-    <p>3-axis MEMS DRG telemetry anchored to our <strong>Avnet ZUBoard 1CG FPGA</strong> (<code>9.2&times;</code> faster than <code>1 MHz</code> Python, <code>~4,400&times;</code> faster than Verilator RTL) across <strong>3 sensor tiers</strong> &mdash; <em>Consumer MEMS</em>, <em>Uncalibrated 130 dph Tactical DRG</em>, and <em>Stage 1 v4 SelfCal + Schmitt-Freeze DRG</em> &mdash; audited end-to-end across <strong>3 distinct inertial missions</strong> and <strong>5 independent physical &amp; mathematical oracles</strong>.</p>
+    <div class="kicker">ZUBoard 1CG (XCZU1CG · 0x5A550104) · 6-DOF 5-Mission HIL Benchmark + 7 Independent Oracles</div>
+    <h1>HIL Inertial Benchmark: Walk, Malibu Canyon, 737 LAX&rarr;SFO, BQM Cruise Missile &amp; Star-Tracker</h1>
+    <p>3-axis MEMS DRG telemetry anchored to our <strong>Avnet ZUBoard 1CG FPGA</strong> (<code>9.2&times;</code> faster than <code>1 MHz</code> Python, <code>~4,400&times;</code> faster than Verilator RTL) across <strong>3 sensor tiers</strong> &mdash; <em>Consumer MEMS</em>, <em>Uncalibrated 130 dph Tactical DRG</em>, and <em>Stage 1 v4 SelfCal + Schmitt-Freeze DRG</em> &mdash; audited end-to-end across <strong>5 distinct inertial missions</strong> (pedestrian, automotive, commercial airliner, high-speed cruise missile, and star-tracker) and <strong>7 independent physical &amp; mathematical oracles</strong>.</p>
   </header>
 
-  <!-- 5 INDEPENDENT FALSIFIABLE ORACLES -->
+  <!-- 7 INDEPENDENT FALSIFIABLE ORACLES -->
   <section>
     <h2><span class="badge green">Independent Oracles</span> Falsifiable Verification Scorecard (Zero Hand-Waving)</h2>
     <div class="kpis">
       <div class="kpi">
         <div class="lbl">Oracle 1: Zero-Error Closure</div>
         <div class="val" id="o1Val" style="color:var(--green)">Loading...</div>
-        <div class="sub" id="o1Sub">SO(3)&times;R&sup3; Walk + Auto</div>
+        <div class="sub" id="o1Sub">SO(3)&times;R&sup3; 4-mission closure</div>
       </div>
       <div class="kpi">
         <div class="lbl">Oracle 2: 84.4-min Schuler</div>
@@ -133,9 +133,19 @@
         <div class="sub" id="o4Sub">15-state NHC+Odo ES-EKF</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Oracle 5: Mission C MCI</div>
-        <div class="val" id="o5Val" style="color:var(--purple)">Loading...</div>
-        <div class="sub" id="o5Sub">PSF FWHM + q<sub>I&rarr;C</sub></div>
+        <div class="lbl">Oracle 5: Mission C 737</div>
+        <div class="val" id="o5Val" style="color:var(--blue)">Loading...</div>
+        <div class="sub" id="o5Sub">LAX&rarr;SFO Spherical INS</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Oracle 6: Mission D BQM</div>
+        <div class="val" id="o6Val" style="color:var(--red)">Loading...</div>
+        <div class="sub" id="o6Sub">Mach 0.91 Cruise Missile</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Oracle 7: Mission E MCI</div>
+        <div class="val" id="o7Val" style="color:var(--purple)">Loading...</div>
+        <div class="sub" id="o7Sub">PSF FWHM + q<sub>I&rarr;C</sub></div>
       </div>
     </div>
   </section>
@@ -205,10 +215,78 @@
     </div>
   </section>
 
-  <!-- MISSION C: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
+  <!-- MISSION C: BOEING 737-800 FLIGHT LAX -> SFO -->
   <section>
-    <h2><span class="badge purple">Mission C</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
-    <p style="font-size:13.9px; color:#364152; margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (<code>52 arcsec/px</code> plate scale, rendered in <strong>MATLAB Parula</strong>) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight dead-pixel drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
+    <h2><span class="badge blue">Mission C</span> 3D Commercial Aviation Dead Reckoning: Boeing 737-800 (LAX 25R &rarr; FL340 &rarr; SFO 28R)</h2>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">A realistic <strong>48.0 min, 567.4 km (306 nm) GNSS-denied California coastal flight</strong> on a spherical Earth (<code>R<sub>E</sub> = 6,378.1 km</code>): westbound departure off <strong>LAX Runway 25R</strong> over Santa Monica Bay, coordinated climbing turn past <strong>Santa Barbara</strong> to <strong>FL340 (<code>10,363 m</code>)</strong> at <strong><code>462 kt</code> (<code>238 m/s</code>, Mach 0.79)</strong> over Paso Robles &amp; Big Sur, Top of Descent near Monterey Bay, and STAR / ILS 28R approach into <strong>SFO Runway 28R</strong>. Over 48 minutes (<code>57%</code> of an 84.45-min Schuler cycle), compare <strong>Pure Baro-Damped Spherical-Earth Schuler INS</strong> (100% inertial horizontal DR, immune to wind!) vs. <strong>Baro + Pitot Airspeed (ADC) 15-State ES-EKF</strong> (with realistic unknown aloft wind):</p>
+
+    <div class="btn-row" id="f737Btns">
+      <button class="mbtn active" data-m="adc" onclick="setF737Mode('adc')">Baro + Pitot Airspeed ES-EKF (Zero GPS · All 3 Tiers)</button>
+      <button class="mbtn" data-m="ins_zoom" onclick="setF737Mode('ins_zoom')">Pure Baro-Damped Schuler INS (SelfCal vs Truth Zoom)</button>
+      <button class="mbtn amber" data-m="ins_all" onclick="setF737Mode('ins_all')">Pure Baro-Damped Schuler INS (All 3 Tiers · Global Tumble!)</button>
+    </div>
+
+    <div class="fig">
+      <div id="plt7373D" style="width:100%;height:500px;"></div>
+    </div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="plt737Err" style="width:100%;height:300px;"></div>
+        <div id="plt737Att" style="width:100%;height:300px;"></div>
+      </div>
+    </div>
+
+    <div class="callout" id="f737InsightBar">Loading 737 LAX &rarr; SFO dead-reckoning scorecard...</div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Sensor Tier</th><th>Pure Baro-INS End Err</th><th>Baro-INS Drift (% of 567 km)</th><th>Baro+Pitot ES-EKF End Err</th><th>ADC-EKF RMSE</th><th>Max 3D Attitude Err</th></tr>
+        </thead>
+        <tbody id="f737TableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MISSION D: FAST BQM CRUISE MISSILE TRAJECTORY -->
+  <section>
+    <h2><span class="badge red">Mission D</span> Fast High-g Cruise Missile Dead Reckoning: BQM-167A / BQM-34 Trajectory (Mach 0.91 · 7g S-Weave)</h2>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">A fast <strong>9.5 min, 165.4 km (89 nm) autonomous GNSS-denied cruise missile profile</strong> launching off the <strong>Point Mugu Sea Range</strong> rail with a <strong><code>~7g</code> RATO boost</strong>, accelerating to <strong>Mach 0.91 (<code>310 m/s</code> · <code>693 mph</code>)</strong> for a <strong><code>35 m</code> (<code>115 ft</code>) sea-skimming dash</strong>, popping over coastal ridges, pulling <strong>three high-speed <code>76&deg;</code>-banked evasive S-turns (up to <code>6.8g</code>)</strong> that aggressively excite MEMS <code>SY_SETPOINT</code> <code>g</code>-sensitivity, and finishing with a <strong><code>1.18 km</code> pop-up &amp; Mach 0.92 terminal dive</strong> into the bullseye:</p>
+
+    <div class="btn-row" id="bqmBtns">
+      <button class="mbtn active" data-m="ins_zoom" onclick="setBqmMode('ins_zoom')">Stealth RadAlt-Damped Spherical INS (SelfCal vs Truth)</button>
+      <button class="mbtn" data-m="adc" onclick="setBqmMode('adc')">Pitot Airspeed + RadAlt ES-EKF (Zero GPS · All 3 Tiers)</button>
+      <button class="mbtn amber" data-m="ins_all" onclick="setBqmMode('ins_all')">Stealth RadAlt-Damped INS (All 3 Tiers · 600 km Runaway!)</button>
+    </div>
+
+    <div class="fig">
+      <div id="pltBqm3D" style="width:100%;height:500px;"></div>
+    </div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltBqmErr" style="width:100%;height:300px;"></div>
+        <div id="pltBqmDyn" style="width:100%;height:300px;"></div>
+      </div>
+    </div>
+
+    <div class="callout red" id="bqmInsightBar">Loading BQM cruise missile dead-reckoning scorecard...</div>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>Sensor Tier</th><th>Stealth RadAlt-INS End Miss</th><th>RadAlt-INS Drift (% of 165 km)</th><th>Pitot+RadAlt EKF Miss</th><th>RadAlt-INS RMSE</th><th>Max 3D Attitude Err</th></tr>
+        </thead>
+        <tbody id="bqmTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MISSION E: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
+  <section>
+    <h2><span class="badge purple">Mission E</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
+    <p style="font-size:13.9px; color:#364152; margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>) photon-shot + CMOS-read-noise + dead-pixel star stacks (<code>52 arcsec/px</code> plate scale, <code>asinh</code>-stretched to reveal the sky noise floor &amp; dead pixels alongside bright star cores) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs. Toggle <strong>Tripod Vibration (&plusmn;3.5 dps)</strong> vs. <strong>Quiet Hold (0 dps)</strong> &mdash; notice how at rest, the <strong>Uncalibrated 130 dph Tactical DRG</strong> smears stars by <strong>~5 pixels</strong> along a straight drift line, while <strong>Stage 1 v4 SelfCal</strong> restores diffraction-limited <code>&approx;&radic;64</code> SNR!</p>
 
     <div class="btn-row" id="stScenBtns">
       <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Strong Tripod Vibration (&plusmn;3.5 dps)</button>
@@ -244,8 +322,8 @@
 
   <!-- EUROC CSV DOWNLOADS -->
   <section>
-    <h2><span class="badge amber">EuRoC Dataset Exports</span> Download 6-DOF HIL IMU CSVs (Missions A, B &amp; C)</h2>
-    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Standard EuRoC-schema CSVs (<code>timestamp_ns, w_x_rads, w_y_rads, w_z_rads, a_x_mps2, a_y_mps2, a_z_mps2, w_true_*, clq_peak, slew_hold</code>) targeting ZUBoard 1CG <code>VERSION = 0x5A550104</code>. Mission C star-tracker streams are direct live <code>XCZU1CG</code> silicon captures; Missions A &amp; B use the silicon-calibrated 2-DOF slow-envelope DRG model (re-run <code>host/generate_hil_imu_csvs.py</code> with board powered on to re-capture on live silicon):</p>
+    <h2><span class="badge amber">EuRoC Dataset Exports</span> Download 6-DOF HIL IMU CSVs (Missions A &ndash; E)</h2>
+    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Standard EuRoC-schema CSVs (<code>timestamp_ns, w_x_rads, w_y_rads, w_z_rads, a_x_mps2, a_y_mps2, a_z_mps2, w_true_*, clq_peak, slew_hold</code>) targeting ZUBoard 1CG <code>VERSION = 0x5A550104</code>. Mission E star-tracker streams are direct live <code>XCZU1CG</code> silicon captures; Missions A&ndash;D use the silicon-calibrated 2-DOF slow-envelope DRG model (re-run <code>host/generate_hil_imu_csvs.py</code> with board powered on to re-capture on live silicon):</p>
     <div class="tbl-wrap">
       <table>
         <thead>
@@ -262,11 +340,13 @@ let DATA = null;
 let insMode = 'zupt';
 let autoMode = 'ekf';
 let showAutoDem = true;
+let f737Mode = 'adc';
+let bqmMode = 'ins_zoom';
 let stScen = 'vib';
 let stMode = 'stage1_v4_selfcal';
 
-// Authentic MathWorks MATLAB Parula perceptual colorscale (32 exact RGB stops)
-const PARULA_COLORSCALE = [
+// Perceptual blue-teal-yellow colorscale (32 RGB stops)
+const STARFIELD_COLORSCALE = [
   [0.0000, 'rgb(62, 38, 168)'],
   [0.0323, 'rgb(66, 44, 180)'],
   [0.0645, 'rgb(70, 52, 193)'],
@@ -338,6 +418,16 @@ function setStMode(md) {
   stMode = md;
   document.querySelectorAll('#stModeBtns .mbtn').forEach(b => b.classList.toggle('active', b.dataset.md === md));
   renderStarTracker();
+}
+function setF737Mode(m) {
+  f737Mode = m;
+  document.querySelectorAll('#f737Btns .mbtn').forEach(b => b.classList.toggle('active', b.dataset.m === m));
+  render7373D();
+}
+function setBqmMode(m) {
+  bqmMode = m;
+  document.querySelectorAll('#bqmBtns .mbtn').forEach(b => b.classList.toggle('active', b.dataset.m === m));
+  renderBqm3D();
 }
 
 function renderWalk3D() {
@@ -486,6 +576,153 @@ function renderAuto3D() {
   }, cfg);
 }
 
+function render7373D() {
+  if (!DATA || !DATA.flight737) return;
+  const f = DATA.flight737;
+  const tr = f.truth_pos_km;
+  const isAdc = (f737Mode === 'adc');
+  const key = isAdc ? 'adc_pos_km' : 'ins_pos_km';
+  const traces = [];
+
+  if (f.coast_km && f.coast_km.length) {
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: 'California Coastline (MSL = 0)',
+      x: f.coast_km.map(p => p[0]), y: f.coast_km.map(p => p[1]), z: f.coast_km.map(() => 0),
+      line: { color: '#94A3B8', width: 2.5 },
+      hoverinfo: 'skip',
+    });
+  }
+  traces.push({
+    type: 'scatter3d', mode: 'lines', name: 'Ground Truth (737-800 LAX 25R → SFO 28R)',
+    x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2]),
+    line: { color: '#161B22', width: 5.5, dash: 'dash' },
+  });
+  if (f.landmarks && f.landmarks.length) {
+    traces.push({
+      type: 'scatter3d', mode: 'markers+text', name: 'Waypoints',
+      x: f.landmarks.map(l => l.xyz_km[0]),
+      y: f.landmarks.map(l => l.xyz_km[1]),
+      z: f.landmarks.map(l => l.xyz_km[2] + 0.55),
+      text: f.landmarks.map(l => l.name),
+      textposition: 'top center',
+      textfont: { size: 9.6, color: '#1E4D8C' },
+      marker: { size: 5.0, color: '#1E4D8C', symbol: 'diamond' },
+      showlegend: false,
+    });
+  }
+  const cfgTiers = f737Mode === 'ins_zoom'
+    ? [['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Pure Schuler INS)', '#157F5B', 5.5]]
+    : [
+        ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
+        ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
+        ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.5],
+      ];
+  for (const [tk, lbl, col, wid] of cfgTiers) {
+    const pts = f.tiers[tk][key];
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: lbl,
+      x: pts.map(p => p[0]), y: pts.map(p => p[1]), z: pts.map(p => p[2]),
+      line: { color: col, width: wid },
+    });
+  }
+  const titleTxt = f737Mode === 'adc'
+    ? 'Mission C · Boeing 737-800 LAX → SFO (48 min · 567 km · Baro + Pitot Airspeed ES-EKF · Zero GPS)'
+    : f737Mode === 'ins_zoom'
+      ? 'Mission C · Boeing 737-800 LAX → SFO: Pure Baro-Damped Spherical-Earth Schuler INS (SelfCal Zoom)'
+      : 'Mission C · Boeing 737-800 LAX → SFO: Pure Baro-Damped Spherical INS (All 3 Tiers · Global Tumble!)';
+
+  Plotly.react('plt7373D', traces, {
+    title: { text: titleTxt, font: { size: 12.2, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    margin: { l: 0, r: 0, t: 40, b: 0 },
+    scene: {
+      bgcolor: '#FFFFFF',
+      aspectmode: f737Mode === 'ins_all' ? 'auto' : 'manual',
+      aspectratio: f737Mode === 'ins_all' ? undefined : { x: 1.0, y: 1.25, z: 0.42 },
+      xaxis: { title: 'East from LAX (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      yaxis: { title: 'North from LAX (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      zaxis: { title: 'Altitude MSL (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      camera: { eye: { x: 1.38, y: -1.30, z: 0.78 } },
+    },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
+  }, cfg);
+}
+
+function renderBqm3D() {
+  if (!DATA || !DATA.bqm) return;
+  const b = DATA.bqm;
+  const tr = b.truth_pos_km;
+  const isAdc = (bqmMode === 'adc');
+  const key = isAdc ? 'adc_pos_km' : 'ins_pos_km';
+  const traces = [];
+
+  if (b.coast_km && b.coast_km.length) {
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: 'Point Mugu / Santa Barbara Coast (MSL = 0)',
+      x: b.coast_km.map(p => p[0]), y: b.coast_km.map(p => p[1]), z: b.coast_km.map(() => 0),
+      line: { color: '#94A3B8', width: 2.5 },
+      hoverinfo: 'skip',
+    });
+  }
+  traces.push({
+    type: 'scatter3d', mode: 'lines', name: 'Ground Truth (BQM Mach 0.91 · 7g S-Weave)',
+    x: tr.map(p => p[0]), y: tr.map(p => p[1]), z: tr.map(p => p[2]),
+    line: { color: '#161B22', width: 5.5, dash: 'dash' },
+  });
+  if (b.landmarks && b.landmarks.length) {
+    traces.push({
+      type: 'scatter3d', mode: 'markers+text', name: 'Mission Phases',
+      x: b.landmarks.map(l => l.xyz_km[0]),
+      y: b.landmarks.map(l => l.xyz_km[1]),
+      z: b.landmarks.map(l => l.xyz_km[2] + 0.08),
+      text: b.landmarks.map(l => l.name),
+      textposition: 'top center',
+      textfont: { size: 9.6, color: '#C84B28' },
+      marker: { size: 5.0, color: '#C84B28', symbol: 'diamond' },
+      showlegend: false,
+    });
+  }
+  const cfgTiers = bqmMode === 'ins_zoom'
+    ? [['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG (Stealth RadAlt-INS)', '#157F5B', 5.5]]
+    : [
+        ['consumer_mems', 'Consumer MEMS', '#C84B28', 3.5],
+        ['tactical_uncal_130', 'Uncal 130 dph DRG', '#B45309', 4.0],
+        ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', '#157F5B', 5.5],
+      ];
+  for (const [tk, lbl, col, wid] of cfgTiers) {
+    const pts = b.tiers[tk][key];
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: lbl,
+      x: pts.map(p => p[0]), y: pts.map(p => p[1]), z: pts.map(p => p[2]),
+      line: { color: col, width: wid },
+    });
+  }
+  const titleTxt = bqmMode === 'ins_zoom'
+    ? 'Mission D · Fast BQM Cruise Missile (9.5 min · 165 km · Mach 0.91 · Stealth RadAlt-INS SelfCal Zoom)'
+    : bqmMode === 'adc'
+      ? 'Mission D · Fast BQM Cruise Missile (Pitot Airspeed + RadAlt ES-EKF · Zero GPS · All 3 Tiers)'
+      : 'Mission D · Fast BQM Cruise Missile (Stealth RadAlt-INS · All 3 Tiers · 600 km Runaway!)';
+
+  Plotly.react('pltBqm3D', traces, {
+    title: { text: titleTxt, font: { size: 12.2, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', font: { color: '#364152', size: 10.5 },
+    margin: { l: 0, r: 0, t: 40, b: 0 },
+    scene: {
+      bgcolor: '#FFFFFF',
+      aspectmode: bqmMode === 'ins_all' ? 'auto' : 'manual',
+      aspectratio: bqmMode === 'ins_all' ? undefined : { x: 1.15, y: 1.05, z: 0.42 },
+      xaxis: { title: 'East from Point Mugu (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      yaxis: { title: 'North from Point Mugu (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      zaxis: { title: 'Altitude MSL (km)', gridcolor: '#E8E5DD', backgroundcolor: '#FFFFFF' },
+      camera: { eye: { x: 1.35, y: -1.35, z: 0.72 } },
+    },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1 },
+  }, cfg);
+}
+
+const REAL_STARS_XY = [[48, 48], [24, 30], [72, 26], [28, 71], [70, 68], [52, 20], [18, 52]];
+const DEAD_PIXELS_XY = [[42, 36], [62, 58]];
+
 function renderStarTracker() {
   if (!DATA) return;
   const sc = DATA.startracker.modes[stScen];
@@ -494,24 +731,80 @@ function renderStarTracker() {
   const snr1f = sc.single.metrics.peak_snr;
   const gain = (m.peak_snr / Math.max(snr1f, 1e-6)).toFixed(2);
 
-  Plotly.react('pltStarImg', [{
-    type: 'heatmap',
-    z: obj.img,
-    colorscale: PARULA_COLORSCALE,
-    zmin: 60, zmax: 900,
-    colorbar: { title: 'e⁻', thickness: 12 },
-  }], lay(`64-Frame Star-Field ROI · Parula (${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X (52"/px)', 'Pixel Y (52"/px)', {
-    yaxis: { title: 'Pixel Y', scaleanchor: 'x', gridcolor: '#E8E5DD' },
-    annotations: [{
-      x: 42, y: 36, text: 'Dead px', showarrow: true, ax: -26, ay: -24,
-      font: { color: '#FFFFFF', size: 10.5 },
-      bgcolor: 'rgba(22, 27, 34, 0.78)',
-      bordercolor: '#F9FB15',
-      borderwidth: 1,
-      borderpad: 3,
-      arrowcolor: '#F9FB15',
-      arrowwidth: 1.6,
-    }],
+  // Estimate background noise floor from corner patch & apply astronomical asinh stretch
+  // so both the sky noise background and bright star cores / dead pixels are clearly visible.
+  const img = obj.img;
+  const bgVals = [];
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) bgVals.push(img[y][x]);
+  }
+  bgVals.sort((a, b) => a - b);
+  const bgMed = bgVals[Math.floor(bgVals.length / 2)];
+  let varSum = 0;
+  for (const v of bgVals) varSum += (v - bgMed) * (v - bgMed);
+  const bgStd = Math.max(Math.sqrt(varSum / bgVals.length), 1.0);
+  const soft = Math.max(2.5 * bgStd, 3.5);
+  let imgMax = bgMed + 10 * bgStd;
+  for (let y = 0; y < img.length; y++) {
+    for (let x = 0; x < img[y].length; x++) {
+      if (img[y][x] > imgMax) imgMax = img[y][x];
+    }
+  }
+  const stretch = v => Math.asinh((v - bgMed) / soft);
+  const zStretched = img.map(row => row.map(stretch));
+  const zMin = stretch(bgMed - 3.5 * bgStd);
+  const zMax = stretch(imgMax);
+  const tickFlux = [
+    Math.round(bgMed - 3 * bgStd),
+    Math.round(bgMed),
+    Math.round(bgMed + 4 * bgStd),
+    Math.round(bgMed + 25 * bgStd),
+    Math.round(imgMax),
+  ].filter((v, idx, arr) => v <= imgMax && (idx === 0 || v > arr[idx - 1]));
+
+  Plotly.react('pltStarImg', [
+    {
+      type: 'heatmap',
+      z: zStretched,
+      customdata: img,
+      hovertemplate: 'X: %{x} px<br>Y: %{y} px<br>Flux: %{customdata:.1f} e⁻<extra></extra>',
+      colorscale: STARFIELD_COLORSCALE,
+      zmin: zMin,
+      zmax: zMax,
+      colorbar: {
+        title: 'e⁻ (asinh)',
+        thickness: 12,
+        tickvals: tickFlux.map(stretch),
+        ticktext: tickFlux.map(v => `${v}`),
+      },
+      showlegend: false,
+    },
+    {
+      type: 'scatter',
+      mode: 'markers',
+      name: 'Real Target Stars',
+      x: REAL_STARS_XY.map(p => p[0]),
+      y: REAL_STARS_XY.map(p => p[1]),
+      marker: { symbol: 'circle-open', size: 12, color: '#FFFFFF', line: { width: 1.8, color: '#FFFFFF' } },
+      hovertemplate: 'Real Star Target<br>X: %{x} px, Y: %{y} px<extra></extra>',
+    },
+    {
+      type: 'scatter',
+      mode: 'markers',
+      name: 'Dead Pixels',
+      x: DEAD_PIXELS_XY.map(p => p[0]),
+      y: DEAD_PIXELS_XY.map(p => p[1]),
+      marker: { symbol: 'x-thin', size: 9, color: '#FF5A5F', line: { width: 2.0, color: '#FF5A5F' } },
+      hovertemplate: 'Sensor Dead Pixel<br>X: %{x} px, Y: %{y} px<extra></extra>',
+    },
+  ], lay(`64-Frame Star-Field ROI (${stScen === 'vib' ? 'Tripod Vib' : 'Quiet Hold'} · ${stMode})`, 'Pixel X (52"/px)', 'Pixel Y (52"/px)', {
+    yaxis: { title: 'Pixel Y (52"/px)', scaleanchor: 'x', range: [-0.5, 95.5], gridcolor: '#E8E5DD' },
+    xaxis: { title: 'Pixel X (52"/px)', range: [-0.5, 95.5], gridcolor: '#E8E5DD' },
+    legend: {
+      x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top',
+      bgcolor: 'rgba(22, 27, 34, 0.78)', bordercolor: 'rgba(255,255,255,0.35)', borderwidth: 1,
+      font: { size: 9.4, color: '#FFFFFF' },
+    },
   }), cfg);
 
   const pxRel = [];
@@ -589,15 +882,19 @@ fetch('hil_imu_missions_data.json')
     DATA = d;
     const o = d.oracles;
     document.getElementById('o1Val').textContent = (o.oracle1_closure.pass ? 'PASS · ' : 'FAIL · ') + o.oracle1_closure.max_pos_err_m.toExponential(1) + ' m';
-    document.getElementById('o1Sub').textContent = `Walk & Auto att ${o.oracle1_closure.max_att_err_deg}°`;
+    document.getElementById('o1Sub').textContent = `Walk/Auto/737/BQM att ${o.oracle1_closure.max_att_err_deg}°`;
     document.getElementById('o2Val').textContent = (o.oracle2_schuler.pass ? 'PASS · ' : 'FAIL · ') + o.oracle2_schuler.rel_rms_err_pct.toFixed(4) + '%';
     document.getElementById('o2Sub').textContent = `T_meas = ${o.oracle2_schuler.period_min.toFixed(2)} min · 3D SO(3) (${o.oracle2_schuler.max_abs_err_m} m max)`;
     document.getElementById('o3Val').textContent = (o.oracle3_ins_zupt.pass ? 'PASS · ' : 'FAIL · ') + o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio + '×';
     document.getElementById('o3Sub').textContent = `SelfCal vs Consumer OL gain`;
     document.getElementById('o4Val').textContent = (o.oracle4_auto_nhc.pass ? 'PASS · ' : 'FAIL · ') + o.oracle4_auto_nhc.selfcal_ekf_end_err_m.toFixed(1) + ' m';
     document.getElementById('o4Sub').textContent = `${o.oracle4_auto_nhc.selfcal_drift_pct}% of 17.3 km (${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}× gain)`;
-    document.getElementById('o5Val').textContent = (o.oracle5_mci_psf.pass ? 'PASS · ' : 'FAIL · ') + o.oracle5_mci_psf.vib_snr_gain + '× SNR';
-    document.getElementById('o5Sub').textContent = `q_IC err ${o.oracle5_mci_psf.q_ic_err_arcsec}" | FWHM ${o.oracle5_mci_psf.vib_selfcal_fwhm_px} px`;
+    document.getElementById('o5Val').textContent = (o.oracle5_flight737.pass ? 'PASS · ' : 'FAIL · ') + o.oracle5_flight737.selfcal_ins_end_err_km.toFixed(1) + ' km';
+    document.getElementById('o5Sub').textContent = `${o.oracle5_flight737.selfcal_ins_drift_pct}% of 567 km (${o.oracle5_flight737.selfcal_vs_consumer_ins_ratio}× gain)`;
+    document.getElementById('o6Val').textContent = (o.oracle6_bqm_missile.pass ? 'PASS · ' : 'FAIL · ') + o.oracle6_bqm_missile.selfcal_ins_end_err_m.toFixed(0) + ' m';
+    document.getElementById('o6Sub').textContent = `${o.oracle6_bqm_missile.selfcal_ins_drift_pct}% of 165 km (${o.oracle6_bqm_missile.selfcal_vs_consumer_ins_ratio}× gain)`;
+    document.getElementById('o7Val').textContent = (o.oracle7_mci_psf.pass ? 'PASS · ' : 'FAIL · ') + o.oracle7_mci_psf.vib_snr_gain + '× SNR';
+    document.getElementById('o7Sub').textContent = `q_IC err ${o.oracle7_mci_psf.q_ic_err_arcsec}" | FWHM ${o.oracle7_mci_psf.vib_selfcal_fwhm_px} px`;
 
     // Oracle 2 Schuler curve
     const s2 = o.oracle2_schuler;
@@ -663,13 +960,85 @@ fetch('hil_imu_missions_data.json')
       return `<tr><td><strong>${name}</strong></td><td class="${cls}">${fmtDist(t.ol_end_err_m)}</td><td class="${cls}">${fmtDist(t.ekf_end_err_m)}</td><td>${fmtDist(t.ekf_rmse_m)}</td><td class="${cls}">${t.max_hdg_err_deg.toFixed(2)}&deg;</td><td>${t.drift_pct_dist.toFixed(3)}%</td><td>±[${t.ekf_3sig_end_m.join(', ')}] m</td></tr>`;
     }).join('');
 
+    // Mission C: Boeing 737-800 LAX -> SFO Diagnostic Plots & Table
+    const f7 = d.flight737;
+    const ft = f7.tiers;
+    const nzKm = arr => arr.map(v => Math.max(v, 0.005));
+    const nzDeg = arr => arr.map(v => Math.max(v, 0.002));
+    Plotly.newPlot('plt737Err', [
+      { x: f7.t_min, y: nzKm(ft.consumer_mems.ins_err_km), name: `Consumer MEMS INS (${ft.consumer_mems.ins_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: '#C84B28', width: 2.2 } },
+      { x: f7.t_min, y: nzKm(ft.tactical_uncal_130.ins_err_km), name: `Uncal 130 dph INS (${ft.tactical_uncal_130.ins_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: '#B45309', width: 2.2 } },
+      { x: f7.t_min, y: nzKm(ft.stage1_v4_selfcal.ins_err_km), name: `Stage 1 v4 SelfCal INS (${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
+      { x: f7.t_min, y: nzKm(ft.tactical_uncal_130.adc_err_km), name: `Uncal 130 dph ADC-EKF (${ft.tactical_uncal_130.adc_end_err_km.toFixed(0)} km)`, mode: 'lines', line: { color: '#B45309', width: 1.6, dash: 'dot' } },
+      { x: [0, f7.t_min[f7.t_min.length - 1]], y: [18.5, 18.5], name: 'SFO Terminal Approach Area (10 nm)', mode: 'lines', line: { color: '#1E4D8C', width: 1.4, dash: 'dash' } },
+    ], lay('737 LAX → SFO Great-Circle Error (Log Scale · Zero GPS)', 'Flight Time Without GPS (min)', 'Great-Circle Error (km, Log)', {
+      yaxis: { title: 'Great-Circle Error (km, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 8.8 } },
+    }), cfg);
+
+    Plotly.newPlot('plt737Att', [
+      { x: f7.t_min, y: nzDeg(ft.consumer_mems.ins_att_err_deg), name: `Consumer MEMS (max ${ft.consumer_mems.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#C84B28', width: 2.2 } },
+      { x: f7.t_min, y: nzDeg(ft.tactical_uncal_130.ins_att_err_deg), name: `Uncal 130 dph DRG (max ${ft.tactical_uncal_130.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', line: { color: '#B45309', width: 2.2 } },
+      { x: f7.t_min, y: nzDeg(ft.stage1_v4_selfcal.ins_att_err_deg), name: `Stage 1 v4 SelfCal DRG (max ${ft.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}°)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
+    ], lay('3D SO(3) Attitude Error Across 48-Min Flight (Log Scale)', 'Flight Time Without GPS (min)', '3D Attitude Error (deg, Log)', {
+      yaxis: { title: '3D Attitude Error (deg, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } },
+    }), cfg);
+
+    document.getElementById('f737InsightBar').innerHTML =
+      `<strong>737-800 LAX &rarr; SFO Verdict (${(f7.total_dist_m / 1000).toFixed(1)} km · ${(f7.duration_s / 60).toFixed(0)} min · FL340 · ${f7.max_speed_kt.toFixed(0)} kt · Zero GPS):</strong> ` +
+      `<strong>Stage 1 v4 SelfCal</strong> holds <code>${ft.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}&deg;</code> max attitude error and reaches the SFO terminal area within <code>${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km</code> (<code>${(ft.stage1_v4_selfcal.ins_end_err_km / 1.852).toFixed(1)} nm</code>, <code>${ft.stage1_v4_selfcal.ins_drift_pct.toFixed(2)}%</code> of route) on pure Baro-Damped Schuler INS &mdash; ` +
+      `beating even Pitot Air-Data ES-EKF (<code>${ft.stage1_v4_selfcal.adc_end_err_km.toFixed(1)} km</code>) because pure inertial navigation is immune to unknown aloft winds! Uncal 130 dph (<code>${ft.tactical_uncal_130.ins_end_err_km.toFixed(0)} km</code>) &amp; Consumer MEMS (<code>${ft.consumer_mems.ins_end_err_km.toFixed(0)} km</code>) tumble completely without air-data aiding.`;
+
+    document.getElementById('f737TableBody').innerHTML = labels.map(([k, name, cls]) => {
+      const t = ft[k];
+      return `<tr><td><strong>${name}</strong></td><td class="${cls}">${t.ins_end_err_km.toFixed(2)} km</td><td>${t.ins_drift_pct.toFixed(2)}%</td><td class="${cls}">${t.adc_end_err_km.toFixed(2)} km</td><td>${t.adc_rmse_km.toFixed(2)} km</td><td class="${cls}">${t.max_ins_att_deg.toFixed(2)}&deg;</td></tr>`;
+    }).join('');
+
+    // Mission D: Fast BQM Cruise Missile Diagnostic Plots & Table
+    const bq = d.bqm;
+    const bt = bq.tiers;
+    Plotly.newPlot('pltBqmErr', [
+      { x: bq.t_min, y: nz(bt.consumer_mems.ins_err_m), name: `Consumer MEMS INS (${fmtDist(bt.consumer_mems.ins_end_err_m)})`, mode: 'lines', line: { color: '#C84B28', width: 2.2 } },
+      { x: bq.t_min, y: nz(bt.tactical_uncal_130.ins_err_m), name: `Uncal 130 dph INS (${fmtDist(bt.tactical_uncal_130.ins_end_err_m)})`, mode: 'lines', line: { color: '#B45309', width: 2.2 } },
+      { x: bq.t_min, y: nz(bt.stage1_v4_selfcal.ins_err_m), name: `Stage 1 v4 SelfCal INS (${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m)`, mode: 'lines', line: { color: '#157F5B', width: 2.8 } },
+      { x: bq.t_min, y: nz(bt.tactical_uncal_130.adc_err_m), name: `Uncal 130 dph ADC-EKF (${fmtDist(bt.tactical_uncal_130.adc_end_err_m)})`, mode: 'lines', line: { color: '#B45309', width: 1.6, dash: 'dot' } },
+      { x: [0, bq.t_min[bq.t_min.length - 1]], y: [1000, 1000], name: 'Terminal Seeker Basket (1,000 m)', mode: 'lines', line: { color: '#1E4D8C', width: 1.4, dash: 'dash' } },
+    ], lay('BQM Mach 0.91 Great-Circle Miss Distance (Log Scale · Zero GPS)', 'Mission Time Without GPS (min)', 'Horizontal Miss Distance (m, Log)', {
+      yaxis: { title: 'Horizontal Miss Distance (m, Log)', type: 'log', gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 8.8 } },
+    }), cfg);
+
+    Plotly.newPlot('pltBqmDyn', [
+      { x: bq.t_min, y: bq.load_g, name: `Flight Load Factor (peak ${bq.max_load_g} g)`, mode: 'lines', line: { color: '#1E4D8C', width: 2.0 }, fill: 'tozeroy', fillcolor: 'rgba(30,77,140,0.09)' },
+      { x: bq.t_min, y: bt.tactical_uncal_130.ins_att_err_deg, name: `Uncal 130 dph Att Err (max ${bt.tactical_uncal_130.max_ins_att_deg.toFixed(1)}°)`, mode: 'lines', yaxis: 'y2', line: { color: '#B45309', width: 2.2 } },
+      { x: bq.t_min, y: bt.stage1_v4_selfcal.ins_att_err_deg, name: `Stage 1 v4 SelfCal Att Err (max ${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}°)`, mode: 'lines', yaxis: 'y2', line: { color: '#157F5B', width: 2.6 } },
+    ], lay('High-g S-Weave Load Factor vs. 3D Attitude Drift', 'Mission Time (min)', 'Load Factor (g)', {
+      yaxis: { title: 'Load Factor (g)', range: [0, 8.2], gridcolor: '#E8E5DD' },
+      yaxis2: { title: '3D Attitude Error (deg)', overlaying: 'y', side: 'right', showgrid: false },
+      margin: { l: 54, r: 54, t: 44, b: 42 },
+      legend: { x: 0.02, y: 0.98, xanchor: 'left', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 8.8 } },
+    }), cfg);
+
+    document.getElementById('bqmInsightBar').innerHTML =
+      `<strong>BQM Cruise Missile Verdict (${(bq.total_dist_m / 1000).toFixed(1)} km · ${(bq.duration_s / 60).toFixed(1)} min · Mach ${bq.max_mach} · ${bq.max_load_g}g Peak · Zero GPS):</strong> ` +
+      `<strong>Stage 1 v4 SelfCal</strong> nails the terminal seeker basket at <code>${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m</code> miss (<code>${bt.stage1_v4_selfcal.ins_drift_pct.toFixed(3)}%</code> of range, <code>${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}&deg;</code> max attitude drift) on pure stealth RadAlt-Damped INS &mdash; ` +
+      `<strong>${o.oracle6_bqm_missile.selfcal_vs_consumer_ins_ratio}&times;</strong> tighter than Consumer MEMS (<code>${fmtDist(bt.consumer_mems.ins_end_err_m)}</code> runaway) and <strong>${(bt.tactical_uncal_130.ins_end_err_m / bt.stage1_v4_selfcal.ins_end_err_m).toFixed(0)}&times;</strong> tighter than Uncal 130 dph (<code>${fmtDist(bt.tactical_uncal_130.ins_end_err_m)}</code> miss amplified by <code>SY</code> <code>g</code>-sensitivity during the <code>${bq.max_load_g}g</code> S-turns)!`;
+
+    document.getElementById('bqmTableBody').innerHTML = labels.map(([k, name, cls]) => {
+      const t = bt[k];
+      return `<tr><td><strong>${name}</strong></td><td class="${cls}">${fmtDist(t.ins_end_err_m)}</td><td>${t.ins_drift_pct.toFixed(3)}%</td><td class="${cls}">${fmtDist(t.adc_end_err_m)}</td><td>${fmtDist(t.ins_rmse_m)}</td><td class="${cls}">${t.max_ins_att_deg.toFixed(2)}&deg;</td></tr>`;
+    }).join('');
+
     // CSV Download Table
     const ds = d.manifest.datasets;
     const dsRows = [
       ['walk', 'Mission A · Pedestrian 2-Floor Patrol (50 s · 79 m · ZUPT)'],
       ['auto', 'Mission B · PCH Malibu → Malibu Canyon → McDonald\'s Lost Hills (15 min · 17.3 km)'],
-      ['st_vib', 'Mission C · Star-Tracker Tripod Vibration (2 s · 64 frames)'],
-      ['st_quiet', 'Mission C · Star-Tracker Quiet Hold (2 s · 64 frames)'],
+      ['flight737', 'Mission C · Boeing 737-800 LAX 25R → FL340 → SFO 28R (48 min · 567 km · Spherical INS)'],
+      ['bqm', 'Mission D · Fast BQM-167A Cruise Missile (9.5 min · 165 km · Mach 0.91 · 7g S-Weave)'],
+      ['st_vib', 'Mission E · Star-Tracker Tripod Vibration (2 s · 64 frames)'],
+      ['st_quiet', 'Mission E · Star-Tracker Quiet Hold (2 s · 64 frames)'],
     ];
     document.getElementById('csvTableBody').innerHTML = dsRows.map(([k, title]) => {
       const e = ds[k];
@@ -683,6 +1052,8 @@ fetch('hil_imu_missions_data.json')
 
     renderWalk3D();
     renderAuto3D();
+    render7373D();
+    renderBqm3D();
     renderStarTracker();
     renderPlate3D();
   });
