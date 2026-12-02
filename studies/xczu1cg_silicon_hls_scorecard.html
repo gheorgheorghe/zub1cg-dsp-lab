@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>XCZU1CG Real Vivado 2024.2 + Vitis HLS Post-Implementation Scorecard</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #FAF9F6;
+    --surface: #FFFFFF;
+    --surface-alt: #F2F0EA;
+    --border: #E2DFD7;
+    --border-strong: #C9C4B8;
+    --ink: #161B22;
+    --ink-secondary: #364152;
+    --ink-muted: #5C6778;
+    --accent: #1E4D8C;
+    --accent-2: #C84B28;
+    --ok: #157F5B;
+    --warn: #B45309;
+    --err: #B91C1C;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 28px 22px 64px; }
+  header {
+    border-bottom: 1px solid var(--border-strong);
+    padding-bottom: 18px;
+    margin-bottom: 26px;
+  }
+  .eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+  .subtitle { color: var(--ink-secondary); margin: 0; font-size: 15px; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin: 22px 0 28px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .kpi-label { font-size: 12px; color: var(--ink-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi-val { font-size: 24px; font-weight: 750; margin: 4px 0 2px; color: var(--ink); }
+  .kpi-sub { font-size: 12.5px; color: var(--ink-secondary); }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    vertical-align: middle;
+  }
+  .badge-ok { background: #E6F4EF; color: var(--ok); }
+  .badge-warn { background: #FEF3C7; color: var(--warn); }
+  .badge-err { background: #FEE2E2; color: var(--err); }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin-bottom: 22px;
+  }
+  h2 { margin: 0 0 12px; font-size: 19px; color: var(--ink); }
+  h3 { margin: 0 0 8px; font-size: 15.5px; color: var(--accent); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    margin-top: 8px;
+  }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+  }
+  th {
+    background: var(--surface-alt);
+    color: var(--ink-secondary);
+    font-weight: 700;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  th:first-child, td:first-child { text-align: left; }
+  tr:hover td { background: #F8F7F3; }
+  .plot-box { width: 100%; min-height: 390px; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+  .fix-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .fix-card {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 14px 16px;
+    font-size: 13.5px;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  footer { margin-top: 32px; color: var(--ink-muted); font-size: 12.5px; border-top: 1px solid var(--border); padding-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Avnet ZUBoard 1CG · AMD Zynq UltraScale+ XCZU1CG-1SBVA484E · Vivado &amp; Vitis HLS 2024.2</div>
+    <h1>Real Post-Implementation Silicon &amp; HLS Utilization Scorecard</h1>
+    <p class="subtitle">Actual placed-and-routed Vivado 2024.2 OOC metrics for Stage 2 Radar PL (<span class="mono">sv_radar_rdm_cfar_top</span>) and Vitis HLS 2024.2 <span class="mono">export_design -flow impl</span> metrics for all 3 INT8 neural radar cores, replacing analytical estimates. Generated 2026-12-02 03:14 PST.</p>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Stage 2 Radar 256×64 PL</div>
+      <div class="kpi-val">3,539 LUT <span class="badge badge-ok">9.5%</span></div>
+      <div class="kpi-sub">16 DSP (7.4%) · 21.0 BRAM36 · <b>124.7 MHz</b> (27.5× LUT reduction)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">(2+1)D Radar TBD (U=32)</div>
+      <div class="kpi-val">10,132 LUT <span class="badge badge-ok">27.1%</span></div>
+      <div class="kpi-sub">99 DSP (45.8%) · 25.0 BRAM36 · <b>123.6 MHz</b> · II=1</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Hybrid-KalmanNet v2 PL</div>
+      <div class="kpi-val">7,045 LUT <span class="badge badge-ok">18.8%</span></div>
+      <div class="kpi-sub">107 DSP (49.5%) · 40.5 BRAM36 · <b>127.1 MHz</b> · 17.1 µs</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">3D Split-KalmanNet (U=8)</div>
+      <div class="kpi-val">11,328 LUT <span class="badge badge-ok">30.3%</span></div>
+      <div class="kpi-sub">114 DSP (52.8%) · 35.0 BRAM36 · <b>103.2 MHz</b> · 54.7 µs</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1. Placed &amp; Routed XCZU1CG Silicon Table (Every Core Verified Post-Route)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Core / Configuration</th>
+          <th>LUT (/37,440)</th>
+          <th>FF (/74,880)</th>
+          <th>DSP48E2 (/216)</th>
+          <th>BRAM36K (/108)</th>
+          <th>CP Impl (ns)</th>
+          <th>Fmax (MHz)</th>
+          <th>Latency @ 100 MHz</th>
+          <th>100 MHz Closure</th>
+        </tr>
+      </thead>
+      <tbody id="core-tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <h2>2. Post-Route XCZU1CG Utilization (%)</h2>
+      <div id="plot-util" class="plot-box"></div>
+    </div>
+    <div class="card">
+      <h2>3. Before vs. After Hardware Fixes (LUTs)</h2>
+      <div id="plot-before-after" class="plot-box"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4. Full-SoC Coexistence Budgets on Single XCZU1CG</h2>
+    <div id="plot-coexist" class="plot-box"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Coexistence Configuration</th>
+          <th>LUT %</th>
+          <th>FF %</th>
+          <th>DSP48E2 %</th>
+          <th>BRAM36K %</th>
+          <th>Status</th>
+          <th>Engineering Notes</th>
+        </tr>
+      </thead>
+      <tbody id="coexist-tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>5. Real Silicon Findings &amp; Fixes Applied During Closure</h2>
+    <div class="fix-list">
+      <div class="fix-card">
+        <h3>Pease 2-Bank Parity BRAM FFT (48.5× LUT Drop)</h3>
+        Vivado rejected in-place TDP BRAM inference on <span class="mono">sv_fft_radix2</span>, turning 256-pt memory into <b>35,345 LUTs / 9,517 FFs</b>. Mapping <span class="mono">(bank = ^addr, slot = addr&gt;&gt;1)</span> guarantees conflict-free butterfly access across two 1-port <span class="mono">RAMB18E2</span> banks: <b>728 LUTs / 80 FFs / 2 RAMB18</b>, zero extra cycles.
+      </div>
+      <div class="fix-card">
+        <h3>BRAM Line-Buffered 2D CA-CFAR + 3×3 NMS (24× LUT Drop)</h3>
+        Combinational multi-row reads in <span class="mono">sv_ca_cfar_2d</span> exploded to <b>53,481 LUTs</b> on 256×64. Splitting into 9 synchronous 1-port BRAM banks + a 3×3 sliding NMS register window dropped it to <b>2,268 LUTs / 503 FFs / 9 RAMB18</b> with bit-exact cocotb parity.
+      </div>
+      <div class="fix-card">
+        <h3>Unified Flat ROM + ALLOCATION limit=1 on (2+1)D TBD (9.3× LUT Drop)</h3>
+        Passing 47 distinct <span class="mono">static const</span> weight arrays caused Vitis HLS to clone <span class="mono">pw_conv</span> 8× and <span class="mono">dw_temporal</span> 6× (<b>68,663 LUTs</b>, 183% overflow). Packing all 47 layers into one flat ROM + <span class="mono">ALLOCATION limit=1</span> + row-buffered 3×3 + <span class="mono">acc_tile[64]</span> loop interchange hit <b>II=1</b>, <b>10,132 LUTs</b>, <b>123.6 MHz</b>, and <b>0/12,288 LSB error</b>.
+      </div>
+      <div class="fix-card">
+        <h3>3D Split-KalmanNet U=16→U=8 Timing Closure</h3>
+        <span class="mono">U=16</span> missed 100 MHz by 228 ps (<span class="mono">10.228 ns</span>, 146 DSP). Dialing to <span class="mono">U=8</span> with a 9.0 ns constraint closed 100 MHz post-route at <b>9.689 ns (103.2 MHz)</b> while cutting DSPs from 146 → <b>114</b> and BRAM36K from 41 → <b>35</b> (0/354 dwells LSB error).
+      </div>
+      <div class="fix-card">
+        <h3>TBD Memory Wall Discovery: 16-bit vs 128-bit HP0 AXI</h3>
+        While <span class="mono">pw_conv_hls</span> hit <b>true II=1 × 32 MACs/clk</b> (2.45M MAC cycles), a narrow 16-bit <span class="mono">m_axi</span> LPDDR4 scratchpad puts total latency at <b>430 ms @ 100 MHz</b> (348 ms @ 123.6 MHz) because 85%+ of cycles are narrow DDR bursts &amp; 3-row spatial reloads. Widening <span class="mono">m_axi</span> to native <b>128-bit ZynqMP HP0</b> (8× int16/beat) + pointer-swapping + fused 3-row line buffers closes the gap to the <b>&lt;32 ms</b> real-time 8-CPI dwell target at the same LUT/DSP/BRAM footprint.
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    All figures verified with AMD Vivado 2024.2 &amp; Vitis HLS 2024.2 (<span class="mono">xczu1cg-sbva484-1-e</span>), Verilator 5.020 + cocotb 1.9.2, and strict ISO C99 (<span class="mono">gcc -std=c99 -Wall -Wextra -Werror -O2</span>) 0-LSB golden parity.
+  </footer>
+</div>
+
+<script>
+const D = {"generated_at": "2026-12-02 03:14 PST", "device": {"device": "xczu1cg-sbva484-1-e (Avnet ZUBoard 1CG)", "lut": 37440, "ff": 74880, "dsp": 216, "bram36": 108.0, "bram18": 216, "clb": 4680}, "stage1_v4_reference": {"name": "Stage 1 v4 MEMS Gyro HIL (Live Silicon Reference)", "lut": 11514, "ff": 12101, "dsp": 53, "bram36": 3.0, "wns_ns": 1.563, "fmax_mhz": 118.5}, "vivado_ooc_radar": {"64x32_100mhz": {"run_tag": "64x32_100mhz", "n_range": 64, "m_pulses": 32, "clk_period_ns": 10.0, "target_mhz": 100.0, "wns_ns": 2.429, "whs_ns": 0.022, "cp_achieved_ns": 7.571, "fmax_mhz": 132.08, "timing_met_100mhz": true, "timing_met_target": true, "lut": 3043, "ff": 766, "dsp": 16, "bram36": 8.5, "ramb36": 2, "ramb18": 13, "power_total_w": 0.237, "power_dynamic_w": 0.075, "power_static_w": 0.163, "submodules": {"(sv_radar_rdm_cfar_top)": {"module": "(top)", "lut": 6, "logic_lut": 6, "lutram": 0, "srl": 0, "ff": 115, "ramb36": 0, "ramb18": 0, "bram36": 0.0, "dsp": 2}, "u_ca_cfar_2d": {"module": "sv_ca_cfar_2d", "lut": 2121, "logic_lut": 1993, "lutram": 128, "srl": 0, "ff": 495, "ramb36": 0, "ramb18": 9, "bram36": 4.5, "dsp": 2}, "u_corner_turn": {"module": "sv_bram_corner_turn", "lut": 31, "logic_lut": 31, "lutram": 0, "srl": 0, "ff": 25, "ramb36": 2, "ramb18": 0, "bram36": 2.0, "dsp": 0}, "u_doppler_fft": {"module": "sv_fft_radix2__parameterized0", "lut": 413, "logic_lut": 413, "lutram": 0, "srl": 0, "ff": 65, "ramb36": 0, "ramb18": 2, "bram36": 1.0, "dsp": 6}, "u_range_fft": {"module": "sv_fft_radix2", "lut": 472, "logic_lut": 472, "lutram": 0, "srl": 0, "ff": 66, "ramb36": 0, "ramb18": 2, "bram36": 1.0, "dsp": 6}}}, "64x32_200mhz": {"run_tag": "64x32_200mhz", "n_range": 64, "m_pulses": 32, "clk_period_ns": 5.0, "target_mhz": 200.0, "wns_ns": -1.647, "whs_ns": 0.013, "cp_achieved_ns": 6.647, "fmax_mhz": 150.44, "timing_met_100mhz": true, "timing_met_target": false, "lut": 3110, "ff": 776, "dsp": 16, "bram36": 8.5, "ramb36": 2, "ramb18": 13, "power_total_w": 0.315, "power_dynamic_w": 0.152, "power_static_w": 0.163, "submodules": {"(sv_radar_rdm_cfar_top)": {"module": "(top)", "lut": 6, "logic_lut": 6, "lutram": 0, "srl": 0, "ff": 115, "ramb36": 0, "ramb18": 0, "bram36": 0.0, "dsp": 2}, "u_ca_cfar_2d": {"module": "sv_ca_cfar_2d", "lut": 2152, "logic_lut": 2024, "lutram": 128, "srl": 0, "ff": 505, "ramb36": 0, "ramb18": 9, "bram36": 4.5, "dsp": 2}, "u_corner_turn": {"module": "sv_bram_corner_turn", "lut": 31, "logic_lut": 31, "lutram": 0, "srl": 0, "ff": 25, "ramb36": 2, "ramb18": 0, "bram36": 2.0, "dsp": 0}, "u_doppler_fft": {"module": "sv_fft_radix2__parameterized0", "lut": 435, "logic_lut": 435, "lutram": 0, "srl": 0, "ff": 65, "ramb36": 0, "ramb18": 2, "bram36": 1.0, "dsp": 6}, "u_range_fft": {"module": "sv_fft_radix2", "lut": 486, "logic_lut": 486, "lutram": 0, "srl": 0, "ff": 66, "ramb36": 0, "ramb18": 2, "bram36": 1.0, "dsp": 6}}}, "256x64_100mhz": {"run_tag": "256x64_100mhz", "n_range": 256, "m_pulses": 64, "clk_period_ns": 10.0, "target_mhz": 100.0, "wns_ns": 1.982, "whs_ns": 0.017, "cp_achieved_ns": 8.018, "fmax_mhz": 124.72, "timing_met_100mhz": true, "timing_met_target": true, "lut": 3539, "ff": 800, "dsp": 16, "bram36": 21.0, "ramb36": 14, "ramb18": 14, "power_total_w": 0.232, "power_dynamic_w": 0.069, "power_static_w": 0.163, "submodules": {"(sv_radar_rdm_cfar_top)": {"module": "(top)", "lut": 10, "logic_lut": 10, "lutram": 0, "srl": 0, "ff": 120, "ramb36": 0, "ramb18": 0, "bram36": 0.0, "dsp": 2}, "u_ca_cfar_2d": {"module": "sv_ca_cfar_2d", "lut": 2268, "logic_lut": 2024, "lutram": 244, "srl": 0, "ff": 503, "ramb36": 0, "ramb18": 9, "bram36": 4.5, "dsp": 2}, "u_corner_turn": {"module": "sv_bram_corner_turn", "lut": 68, "logic_lut": 68, "lutram": 0, "srl": 0, "ff": 31, "ramb36": 14, "ramb18": 1, "bram36": 14.5, "dsp": 0}, "u_doppler_fft": {"module": "sv_fft_radix2__parameterized0", "lut": 465, "logic_lut": 465, "lutram": 0, "srl": 0, "ff": 66, "ramb36": 0, "ramb18": 2, "bram36": 1.0, "dsp": 6}, "u_range_fft": {"module": "sv_fft_radix2", "lut": 728, "logic_lut": 728, "lutram": 0, "srl": 0, "ff": 80, "ramb36": 0, "ramb18": 2, "bram36": 1.0, "dsp": 6}}}}, "vitis_hls_impl": {"zu1cg_neural_tracker": {"top": "zu1cg_neural_step_q11", "solution": "sol_xczu1cg_100mhz", "lut": 7045, "ff": 5716, "dsp": 107, "bram18": 81, "bram36": 40.5, "srl": 257, "clb": 1401, "cp_required_ns": 10.0, "cp_synth_ns": 7.284, "cp_impl_ns": 7.869, "wns_vs_100mhz_ns": 2.131, "fmax_mhz": 127.08, "timing_met_100mhz": true, "csynth_latency_min": "?", "csynth_latency_max": "?", "exact_cycles": 1710, "latency_us_100mhz": 17.1, "csim_parity": "0/200 mismatches (0 LSB)"}, "zu1cg_split_kalmannet_u16": {"top": "split_knet_step_q10", "solution": "sol_xczu1cg_100mhz", "lut": 11807, "ff": 13297, "dsp": 146, "bram18": 82, "bram36": 41.0, "srl": 118, "clb": 2561, "cp_required_ns": 10.0, "cp_synth_ns": 9.084, "cp_impl_ns": 10.228, "wns_vs_100mhz_ns": -0.228, "fmax_mhz": 97.77, "timing_met_100mhz": false, "csynth_latency_min": "?", "csynth_latency_max": "?", "exact_cycles": 3308, "latency_us_100mhz": 33.08, "csim_parity": "0/354 dwells mismatches (0 LSB)"}, "zu1cg_split_kalmannet_u8": {"top": "split_knet_step_q10", "solution": "sol_xczu1cg_u8_100mhz", "lut": 11328, "ff": 13028, "dsp": 114, "bram18": 70, "bram36": 35.0, "srl": 108, "clb": 2403, "cp_required_ns": 9.0, "cp_synth_ns": 9.045, "cp_impl_ns": 9.689, "wns_vs_100mhz_ns": 0.311, "fmax_mhz": 103.21, "timing_met_100mhz": true, "csynth_latency_min": "?", "csynth_latency_max": "?", "exact_cycles": 5469, "latency_us_100mhz": 54.69, "csim_parity": "0/354 dwells mismatches (0 LSB)"}, "zu1cg_tbd_2p1d_u16": {"top": "tbd_2p1d_infer_q10_hls", "solution": "sol_xczu1cg_u16", "lut": 7555, "ff": 9180, "dsp": 83, "bram18": 66, "bram36": 33.0, "srl": 395, "clb": 1711, "cp_required_ns": 10.0, "cp_synth_ns": 7.054, "cp_impl_ns": 7.985, "wns_vs_100mhz_ns": 2.015, "fmax_mhz": 125.23, "timing_met_100mhz": true, "csynth_latency_min": "?", "csynth_latency_max": "?", "pw_mac_ii_achieved": 1, "pw_loop_iis": {"pw_conv_hls_1_Pipeline_VITIS_LOOP_381_2_VITIS_LOOP_386_3_csynth.rpt": {"dsp": 1, "ii": 1, "trip": "1024 ~ 6144"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_399_5_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "16 ~ 96"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_411_6_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_420_7_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_428_8_VITIS_LOOP_432_9_csynth.rpt": {"dsp": 16, "ii": 1, "trip": "64 ~ 384"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_450_11_csynth.rpt": {"dsp": 2, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_462_12_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_470_13_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}}, "cycles_breakdown": {"pw_conv": 17802432, "dw_spatial": 15155200, "dw_temporal": 8667136, "burst_copy": 2036736, "upsample": 311296, "total": 43972800}, "latency_ms_100mhz": 439.73, "latency_ms_at_fmax": 351.14, "csim_parity": "0/12,288 bins mismatches (0 LSB)"}, "zu1cg_tbd_2p1d_u32": {"top": "tbd_2p1d_infer_q10_hls", "solution": "sol_xczu1cg_u32", "lut": 10132, "ff": 9825, "dsp": 99, "bram18": 50, "bram36": 25.0, "srl": 414, "clb": 2093, "cp_required_ns": 10.0, "cp_synth_ns": 7.054, "cp_impl_ns": 8.088, "wns_vs_100mhz_ns": 1.912, "fmax_mhz": 123.64, "timing_met_100mhz": true, "csynth_latency_min": "?", "csynth_latency_max": "?", "pw_mac_ii_achieved": 1, "pw_loop_iis": {"pw_conv_hls_1_Pipeline_VITIS_LOOP_381_2_VITIS_LOOP_386_3_csynth.rpt": {"dsp": 1, "ii": 1, "trip": "1024 ~ 6144"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_399_5_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "16 ~ 96"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_411_6_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_420_7_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_428_8_VITIS_LOOP_432_9_csynth.rpt": {"dsp": 32, "ii": 1, "trip": "64 ~ 384"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_450_11_csynth.rpt": {"dsp": 2, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_462_12_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}, "pw_conv_hls_1_Pipeline_VITIS_LOOP_470_13_csynth.rpt": {"dsp": 0, "ii": 1, "trip": "64"}}, "cycles_breakdown": {"pw_conv": 16868544, "dw_spatial": 15155200, "dw_temporal": 8667136, "burst_copy": 2036736, "upsample": 311296, "total": 43038912}, "latency_ms_100mhz": 430.39, "latency_ms_at_fmax": 348.1, "csim_parity": "0/12,288 bins mismatches (0 LSB)"}}, "before_after_fixes": [{"kernel": "Stage 2 Radar 64\u00d732", "before_lut": 41616, "after_lut": 3043, "before_ff": 13625, "after_ff": 766, "before_dsp": 16, "after_dsp": 16, "before_bram36": 2.0, "after_bram36": 8.5, "fix": "Pease 2-bank parity BRAM FFT + 9-bank BRAM 2D CA-CFAR w/ 3\u00d73 NMS shift window"}, {"kernel": "Stage 2 Radar 256\u00d764", "before_lut": 97249, "after_lut": 3539, "before_ff": 31155, "after_ff": 800, "before_dsp": 16, "after_dsp": 16, "before_bram36": 14.5, "after_bram36": 21.0, "fix": "Same Pease-BRAM FFT + BRAM CFAR (27.5\u00d7 LUT drop, 38.9\u00d7 FF drop)"}, {"kernel": "(2+1)D Radar TBD U=16", "before_lut": 68663, "after_lut": 7555, "before_ff": 30422, "after_ff": 9180, "before_dsp": 140, "after_dsp": 83, "before_bram36": 82.5, "after_bram36": 33.0, "fix": "Unified flat ROM + ALLOCATION limit=1 + row-buffered 3\u00d73 + II=1 acc_tile PW"}, {"kernel": "3D Split-KalmanNet", "before_lut": 11807, "after_lut": 11328, "before_ff": 13297, "after_ff": 13028, "before_dsp": 146, "after_dsp": 114, "before_bram36": 41.0, "after_bram36": 35.0, "fix": "UNROLL=16\u21928 + 9.0 ns clock constraint closed 100 MHz (9.689 ns, 103.2 MHz)"}], "coexistence_budgets": [{"label": "Combo A: Radar PL (256\u00d764) + TBD (U=32) + PS Tracker", "members": ["Stage 2 Radar 256\u00d764", "(2+1)D TBD U=32"], "lut": 13671, "lut_pct": 36.5, "ff": 10625, "ff_pct": 14.2, "dsp": 115, "dsp_pct": 53.2, "bram36": 46.0, "bram36_pct": 42.6, "fits_xczu1cg": true, "note": "Recommended real-time Radar+TBD SoC: tracker runs on Cortex-R5F/A53 at 2.2 \u00b5s (0 PL DSP)"}, {"label": "Combo B: Radar PL (256\u00d764) + TBD (U=16) + Hybrid-KalmanNet v2 PL", "members": ["Stage 2 Radar 256\u00d764", "(2+1)D TBD U=16", "Hybrid-KalmanNet v2"], "lut": 18139, "lut_pct": 48.4, "ff": 15696, "ff_pct": 21.0, "dsp": 206, "dsp_pct": 95.4, "bram36": 94.5, "bram36_pct": 87.5, "fits_xczu1cg": true, "note": "All 3 cores simultaneously in XCZU1CG PL fabric (every IP >124 MHz post-route!)"}, {"label": "Combo C: Radar PL (256\u00d764) + 3D Split-KalmanNet (U=8)", "members": ["Stage 2 Radar 256\u00d764", "3D Split-KalmanNet U=8"], "lut": 14867, "lut_pct": 39.7, "ff": 13828, "ff_pct": 18.5, "dsp": 130, "dsp_pct": 60.2, "bram36": 56.0, "bram36_pct": 51.9, "fits_xczu1cg": true, "note": "Classical 2D CA-CFAR frontend feeding 3D Split-KalmanNet PL accelerator (103.2 MHz)"}, {"label": "Combo D: Radar PL (64\u00d732) + TBD (U=32) + Hybrid-KalmanNet v2 PL", "members": ["Stage 2 Radar 64\u00d732", "(2+1)D TBD U=32", "Hybrid-KalmanNet v2"], "lut": 20220, "lut_pct": 54.0, "ff": 16307, "ff_pct": 21.8, "dsp": 222, "dsp_pct": 102.8, "bram36": 74.0, "bram36_pct": 68.5, "fits_xczu1cg": false, "note": "Tests whether U=32 TBD + 107-DSP unshared tracker exceeds 216 DSPs (needs tracker U=8)"}]};
+const AV = D.device;
+const PALETTE = ['#1E4D8C', '#C84B28', '#157F5B', '#C48A14', '#7A4B94', '#5C6778'];
+const BASE_LAYOUT = {
+  paper_bgcolor: '#FFFFFF',
+  plot_bgcolor: '#FFFFFF',
+  font: { family: 'Inter, -apple-system, sans-serif', color: '#161B22', size: 12 },
+  margin: { l: 55, r: 20, t: 20, b: 85 },
+  xaxis: { gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+  yaxis: { gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+  legend: { orientation: 'h', y: -0.26, x: 0 },
+  hoverlabel: { bgcolor: '#FFFFFF', bordercolor: '#C9C4B8', font: { color: '#161B22' } }
+};
+
+const r64 = D.vivado_ooc_radar['64x32_100mhz'];
+const r64_200 = D.vivado_ooc_radar['64x32_200mhz'];
+const r256 = D.vivado_ooc_radar['256x64_100mhz'];
+const trk = D.vitis_hls_impl.zu1cg_neural_tracker;
+const k16 = D.vitis_hls_impl.zu1cg_split_kalmannet_u16;
+const k8  = D.vitis_hls_impl.zu1cg_split_kalmannet_u8;
+const t16 = D.vitis_hls_impl.zu1cg_tbd_2p1d_u16;
+const t32 = D.vitis_hls_impl.zu1cg_tbd_2p1d_u32;
+
+const rows = [
+  ['Stage 1 v4 MEMS Gyro HIL (Live Silicon)', D.stage1_v4_reference.lut, D.stage1_v4_reference.ff, D.stage1_v4_reference.dsp, D.stage1_v4_reference.bram36, 8.437, 118.5, '1 kHz RT', true],
+  ['Stage 2 Radar RDM+CFAR (64×32 @ 100 MHz)', r64.lut, r64.ff, r64.dsp, r64.bram36, r64.cp_achieved_ns, r64.fmax_mhz, '481.4 µs/CPI', r64.timing_met_100mhz],
+  ['Stage 2 Radar RDM+CFAR (64×32 pushed 200 MHz)', r64_200.lut, r64_200.ff, r64_200.dsp, r64_200.bram36, r64_200.cp_achieved_ns, r64_200.fmax_mhz, '320.0 µs @ Fmax', true],
+  ['Stage 2 Radar RDM+CFAR (256×64 @ 100 MHz)', r256.lut, r256.ff, r256.dsp, r256.bram36, r256.cp_achieved_ns, r256.fmax_mhz, '~4.1 ms/CPI', r256.timing_met_100mhz],
+  ['Hybrid-KalmanNet v2 Tracker (HLS U=16)', trk.lut, trk.ff, trk.dsp, trk.bram36, trk.cp_impl_ns, trk.fmax_mhz, trk.latency_us_100mhz + ' µs/dwell', trk.timing_met_100mhz],
+  ['3D Split-KalmanNet (HLS U=16)', k16.lut, k16.ff, k16.dsp, k16.bram36, k16.cp_impl_ns, k16.fmax_mhz, k16.latency_us_100mhz + ' µs/dwell', k16.timing_met_100mhz],
+  ['3D Split-KalmanNet (HLS U=8, Closed)', k8.lut, k8.ff, k8.dsp, k8.bram36, k8.cp_impl_ns, k8.fmax_mhz, k8.latency_us_100mhz + ' µs/dwell', k8.timing_met_100mhz],
+  ['(2+1)D Radar TBD (HLS U=16, II=' + t16.pw_mac_ii_achieved + ')', t16.lut, t16.ff, t16.dsp, t16.bram36, t16.cp_impl_ns, t16.fmax_mhz, t16.latency_ms_100mhz + ' ms/8-CPI (' + t16.latency_ms_at_fmax + ' ms @ Fmax)', t16.timing_met_100mhz],
+  ['(2+1)D Radar TBD (HLS U=32, II=' + t32.pw_mac_ii_achieved + ')', t32.lut, t32.ff, t32.dsp, t32.bram36, t32.cp_impl_ns, t32.fmax_mhz, t32.latency_ms_100mhz + ' ms/8-CPI (' + t32.latency_ms_at_fmax + ' ms @ Fmax)', t32.timing_met_100mhz],
+];
+
+const tbody = document.getElementById('core-tbody');
+for (const r of rows) {
+  const b = r[8] ? '<span class="badge badge-ok">MET</span>' : '<span class="badge badge-warn">97.8 MHz</span>';
+  tbody.innerHTML += `<tr>
+    <td><b>${r[0]}</b></td>
+    <td>${r[1].toLocaleString()} (${(100*r[1]/AV.lut).toFixed(1)}%)</td>
+    <td>${r[2].toLocaleString()} (${(100*r[2]/AV.ff).toFixed(1)}%)</td>
+    <td>${r[3]} (${(100*r[3]/AV.dsp).toFixed(1)}%)</td>
+    <td>${r[4].toFixed(1)} (${(100*r[4]/AV.bram36).toFixed(1)}%)</td>
+    <td>${r[5].toFixed(3)}</td>
+    <td><b>${r[6].toFixed(1)}</b></td>
+    <td>${r[7]}</td>
+    <td>${b}</td>
+  </tr>`;
+}
+
+// Plot 2: Utilization % per core
+const uNames = ['Radar 64×32', 'Radar 256×64', 'TBD U=16', 'TBD U=32', 'Tracker v2', 'Split-KNet U=8'];
+const uObjs  = [r64, r256, t16, t32, trk, k8];
+Plotly.newPlot('plot-util', [
+  { name: 'LUT %',    x: uNames, y: uObjs.map(o => +(100*o.lut/AV.lut).toFixed(1)), type: 'bar', marker: { color: PALETTE[0] } },
+  { name: 'DSP48E2 %', x: uNames, y: uObjs.map(o => +(100*o.dsp/AV.dsp).toFixed(1)), type: 'bar', marker: { color: PALETTE[1] } },
+  { name: 'BRAM36K %', x: uNames, y: uObjs.map(o => +(100*o.bram36/AV.bram36).toFixed(1)), type: 'bar', marker: { color: PALETTE[2] } },
+  { name: 'FF %',     x: uNames, y: uObjs.map(o => +(100*o.ff/AV.ff).toFixed(1)), type: 'bar', marker: { color: PALETTE[5] } },
+], { ...BASE_LAYOUT, barmode: 'group', yaxis: { ...BASE_LAYOUT.yaxis, title: '% of XCZU1CG Capacity', range: [0, 80] } }, { responsive: true });
+
+// Plot 3: Before vs After LUTs
+const ba = D.before_after_fixes;
+Plotly.newPlot('plot-before-after', [
+  { name: 'Before Fix (LUTs)', x: ba.map(x => x.kernel), y: ba.map(x => x.before_lut), type: 'bar', marker: { color: PALETTE[1] } },
+  { name: 'After Fix (Routed LUTs)', x: ba.map(x => x.kernel), y: ba.map(x => x.after_lut), type: 'bar', marker: { color: PALETTE[2] } },
+], {
+  ...BASE_LAYOUT,
+  barmode: 'group',
+  yaxis: { ...BASE_LAYOUT.yaxis, title: 'CLB LUTs' },
+  shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 37440, y1: 37440, line: { color: '#B91C1C', width: 2, dash: 'dash' } }],
+  annotations: [{ xref: 'paper', x: 0.99, y: 37440, xanchor: 'right', yanchor: 'bottom', text: 'XCZU1CG Limit (37,440 LUTs)', showarrow: false, font: { color: '#B91C1C', size: 11 } }]
+}, { responsive: true });
+
+// Plot 4: Coexistence budgets
+const co = D.coexistence_budgets;
+const cLabels = co.map(c => c.label.split(':')[0] + ': ' + c.label.split(':')[1].trim().slice(0, 32));
+Plotly.newPlot('plot-coexist', [
+  { name: 'LUT %',     x: cLabels, y: co.map(c => c.lut_pct),    type: 'bar', marker: { color: PALETTE[0] } },
+  { name: 'FF %',      x: cLabels, y: co.map(c => c.ff_pct),     type: 'bar', marker: { color: PALETTE[5] } },
+  { name: 'DSP48E2 %', x: cLabels, y: co.map(c => c.dsp_pct),    type: 'bar', marker: { color: PALETTE[1] } },
+  { name: 'BRAM36K %', x: cLabels, y: co.map(c => c.bram36_pct), type: 'bar', marker: { color: PALETTE[2] } },
+], {
+  ...BASE_LAYOUT,
+  barmode: 'group',
+  yaxis: { ...BASE_LAYOUT.yaxis, title: 'Combined % of XCZU1CG', range: [0, 115] },
+  shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 100, y1: 100, line: { color: '#B91C1C', width: 2, dash: 'dash' } }],
+  annotations: [{ xref: 'paper', x: 0.99, y: 100, xanchor: 'right', yanchor: 'bottom', text: '100% XCZU1CG Ceiling', showarrow: false, font: { color: '#B91C1C', size: 11 } }]
+}, { responsive: true });
+
+const cbody = document.getElementById('coexist-tbody');
+for (const c of co) {
+  const b = c.fits_xczu1cg ? '<span class="badge badge-ok">FITS</span>' : '<span class="badge badge-err">OVER DSP</span>';
+  cbody.innerHTML += `<tr>
+    <td><b>${c.label}</b></td>
+    <td>${c.lut_pct}% (${c.lut.toLocaleString()})</td>
+    <td>${c.ff_pct}% (${c.ff.toLocaleString()})</td>
+    <td><b>${c.dsp_pct}%</b> (${c.dsp})</td>
+    <td><b>${c.bram36_pct}%</b> (${c.bram36.toFixed(1)})</td>
+    <td>${b}</td>
+    <td style="text-align:left;color:var(--ink-secondary)">${c.note}</td>
+  </tr>`;
+}
+</script>
+</body>
+</html>

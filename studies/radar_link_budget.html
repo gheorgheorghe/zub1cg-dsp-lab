@@ -1,0 +1,2441 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interactive Radar Link Budget Explorer · ZUBoard 1CG Studies</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root, [data-theme="light"] {
+    --bg: #FAF9F6;
+    --surface: #FFFFFF;
+    --surface-alt: #F2F0EA;
+    --border: #E2DFD7;
+    --border-strong: #C9C4B8;
+    --ink: #161B22;
+    --ink-secondary: #364152;
+    --ink-muted: #5C6778;
+    --accent: #1E4D8C;
+    --accent-2: #C84B28;
+    --ok: #157F5B;
+    --warn: #B45309;
+    --err: #B91C1C;
+    --purple: #7A4B94;
+    --hero-bg: linear-gradient(135deg, #F0F5FB 0%, #FAF9F6 100%);
+    --hero-border: #C4D6EB;
+    --grid-line: #E8E5DD;
+    --sticky-bg: rgba(250, 249, 246, 0.94);
+    --shadow-sm: 0 1px 3px rgba(22, 27, 34, 0.06);
+  }
+  [data-theme="dark"] {
+    --bg: #0E131B;
+    --surface: #151C27;
+    --surface-alt: #1C2533;
+    --border: #2A3547;
+    --border-strong: #3C4B64;
+    --ink: #E6EDF5;
+    --ink-secondary: #C5D1E0;
+    --ink-muted: #8FA0B8;
+    --accent: #5FA4F8;
+    --accent-2: #F07A54;
+    --ok: #34D399;
+    --warn: #FBBF24;
+    --err: #F87171;
+    --purple: #C084FC;
+    --hero-bg: linear-gradient(135deg, #132033 0%, #151C27 100%);
+    --hero-border: #2B4568;
+    --grid-line: #263344;
+    --sticky-bg: rgba(14, 19, 27, 0.94);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.5;
+    font-size: 14.5px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+
+  /* Sticky Top Bar */
+  .sticky-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--sticky-bg);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .sticky-inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 9px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .nav-left { display: flex; align-items: center; gap: 12px; }
+  a.back {
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  a.back:hover { text-decoration: underline; }
+  .preset-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+  .btn {
+    background: var(--surface);
+    color: var(--ink-secondary);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--ink); }
+  .btn.active {
+    background: var(--accent);
+    color: #FFFFFF;
+    border-color: var(--accent);
+  }
+  [data-theme="dark"] .btn.active { color: #0E131B; }
+  .kpi-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .kpi-item { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+  .kpi-item .lbl { font-size: 11px; color: var(--ink-muted); }
+  .kpi-item .val { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .kpi-item .val.accent { color: var(--accent); font-size: 14px; }
+  .status-pill {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border: 1px solid var(--ok);
+    background: rgba(21, 127, 91, 0.12);
+    color: var(--ok);
+    white-space: nowrap;
+  }
+  .status-pill.warn { border-color: var(--warn); background: rgba(180, 83, 9, 0.12); color: var(--warn); }
+  .status-pill.err { border-color: var(--err); background: rgba(185, 28, 28, 0.12); color: var(--err); }
+  .theme-btn {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .theme-btn:hover { background: var(--surface-alt); }
+
+  /* Layout */
+  .wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px 16px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  header.hero {
+    padding: 20px 22px;
+    background: var(--hero-bg);
+    border: 1px solid var(--hero-border);
+    border-radius: 16px;
+  }
+  .kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 5px;
+  }
+  h1 { margin: 0 0 6px; font-size: clamp(21px, 3.6vw, 29px); line-height: 1.18; color: var(--ink); }
+  header.hero p { margin: 0; color: var(--ink-secondary); font-size: 14.5px; max-width: 880px; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  h2 { margin: 0; font-size: 16.5px; color: var(--ink); }
+  .sub { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-muted); }
+
+  /* Global Controls */
+  .global-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    align-items: center;
+  }
+  @media (max-width: 900px) { .global-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 540px) { .global-grid { grid-template-columns: 1fr; } }
+  .ctrl-row { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .ctrl-lbl { display: flex; justify-content: space-between; gap: 6px; color: var(--ink-muted); }
+  .ctrl-lbl strong { color: var(--ink); font-weight: 700; }
+  .global-readouts {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+  .global-readouts .lbl { color: var(--ink-muted); font-size: 11px; }
+  .global-readouts .val { font-weight: 700; font-size: 13.5px; }
+
+  /* Range Sliders */
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    border: 2px solid var(--surface);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    border: 2px solid var(--surface);
+  }
+  input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Block Diagram */
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+  .diagram-scroll { overflow-x: auto; padding-bottom: 4px; }
+  .leg-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+    margin-bottom: 6px;
+    min-width: 860px;
+  }
+  .leg-header .line { height: 1px; flex: 1; background: var(--border); }
+  .diag-row {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 860px;
+  }
+  .turnaround {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 20px;
+    align-items: center;
+    min-width: 860px;
+    padding: 5px 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+  .turnaround .pscat { color: var(--purple); font-weight: 700; }
+  .block-node {
+    flex: 1;
+    min-width: 104px;
+    text-align: left;
+    padding: 8px 9px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    border-top-width: 3px;
+    background: var(--bg);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 4px;
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .block-node:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .block-node.active-block {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(30, 77, 140, 0.22);
+  }
+  .block-node.cat-tx { border-top-color: var(--accent); }
+  .block-node.cat-loss { border-top-color: var(--accent-2); }
+  .block-node.cat-rcs { border-top-color: var(--purple); }
+  .block-node.cat-dsp { border-top-color: var(--ok); }
+  .block-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .block-num { font-size: 11px; color: var(--ink-muted); }
+  .block-name { font-size: 12px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .block-val { font-size: 12px; font-weight: 700; }
+  .block-arrow { display: flex; align-items: center; color: var(--ink-muted); font-size: 13px; user-select: none; }
+  .out-block {
+    flex: 1;
+    min-width: 104px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 2px solid var(--ok);
+    background: rgba(21, 127, 91, 0.1);
+    color: var(--ok);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .out-block.warn { border-color: var(--warn); background: rgba(180, 83, 9, 0.1); color: var(--warn); }
+  .out-block.err { border-color: var(--err); background: rgba(185, 28, 28, 0.1); color: var(--err); }
+  .out-block .lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+  .out-block .val { font-size: 14px; font-weight: 800; }
+
+  /* Waterfall + Ledger Grid */
+  .wf-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 960px) { .wf-grid { grid-template-columns: 1fr; } }
+  .ledger-box { max-height: 315px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table.ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.ledger th {
+    position: sticky;
+    top: 0;
+    background: var(--surface-alt);
+    color: var(--ink-muted);
+    font-weight: 700;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  table.ledger th.r, table.ledger td.r { text-align: right; }
+  table.ledger td { padding: 5.5px 8px; border-bottom: 1px solid var(--border); }
+  table.ledger tbody tr { cursor: pointer; }
+  table.ledger tbody tr:hover { background: var(--surface-alt); }
+
+  /* Step Cards Grid */
+  .cards-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .cards-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .cards-grid { grid-template-columns: 1fr; } }
+  .step-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    scroll-margin-top: 84px;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .step-card.full-span { grid-column: 1 / -1; }
+  .step-card.hidden { display: none; }
+  .step-card.highlight-pulse {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(30, 77, 140, 0.22);
+  }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .card-title-row { display: flex; align-items: center; gap: 8px; }
+  .step-num { padding: 2px 7px; border-radius: 6px; font-size: 11.5px; font-weight: 800; }
+  .step-num.tx { background: rgba(30, 77, 140, 0.12); color: var(--accent); }
+  .step-num.loss { background: rgba(200, 75, 40, 0.12); color: var(--accent-2); }
+  .step-num.rcs { background: rgba(122, 75, 148, 0.13); color: var(--purple); }
+  .step-num.dsp { background: rgba(21, 127, 91, 0.13); color: var(--ok); }
+  h3 { margin: 0; font-size: 14.5px; color: var(--ink); line-height: 1.25; }
+  .formula { margin: 3px 0 0; font-size: 12px; color: var(--ink-muted); }
+  .delta-badge {
+    padding: 3px 9px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .plot-frame {
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    overflow: hidden;
+    padding: 2px;
+  }
+  .plt { width: 100%; height: 245px; }
+  .plt-wf { width: 100%; height: 315px; }
+  .plt-dsp { width: 100%; height: 270px; }
+
+  .controls-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: center; }
+  .controls-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: center; }
+  .controls-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: center; }
+  @media (max-width: 640px) {
+    .controls-2, .controls-3, .controls-4 { grid-template-columns: 1fr; }
+  }
+  .readout-chip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .check-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-chip input { accent-color: var(--accent); }
+  .rcs-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .card-note { margin: 0; font-size: 12.5px; color: var(--ink-secondary); line-height: 1.48; }
+
+  .c-tx { color: var(--accent); }
+  .c-loss { color: var(--accent-2); }
+  .c-rcs { color: var(--purple); }
+  .c-dsp { color: var(--ok); }
+  .c-err { color: var(--err); }
+  .c-warn { color: var(--warn); }
+</style>
+</head>
+<body>
+
+  <!-- Sticky Navigation, Presets & Live KPI Strip -->
+  <div class="sticky-bar">
+    <div class="sticky-inner">
+      <div class="nav-left">
+        <a class="back" href="index.html">&larr; All Studies</a>
+        <div class="preset-bar" id="preset-bar">
+          <button data-preset="tile6x8" class="btn preset-btn">6&times;8-Tile Space (LEO)</button>
+          <button data-preset="tile3x2" class="btn preset-btn">3&times;2-Tile Ground</button>
+          <button data-preset="tile2x2" class="btn preset-btn">2&times;2-Tile Ground</button>
+          <button data-preset="xband" class="btn preset-btn">X-Band AESA</button>
+          <button data-preset="sband" class="btn preset-btn">S-Band Surv.</button>
+          <button data-preset="wband" class="btn preset-btn">77 GHz Auto</button>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-item">
+          <span class="lbl">Rx Power P<sub>r</sub></span>
+          <span id="kpi-pr" class="val mono">-150.6 dBW</span>
+        </div>
+        <div class="kpi-item">
+          <span class="lbl">Pre-DSP SNR</span>
+          <span id="kpi-snr-pre" class="val mono">-20.2 dB</span>
+        </div>
+        <div class="kpi-item">
+          <span class="lbl">Output SNR</span>
+          <span id="kpi-snr-out" class="val accent mono">+18.4 dB</span>
+        </div>
+        <div id="kpi-status" class="status-pill mono">DETECTED +5.4 dB</div>
+        <button id="theme-toggle" class="theme-btn" title="Switch Light / Dark theme">Dark</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <header class="hero">
+      <div class="kicker">Stage 2 Radar DSP &middot; RF Systems &amp; Interactive Plotly Link Budget</div>
+      <h1>Interactive Radar Link Budget Block Diagram &amp; Physics Explorer</h1>
+      <p>
+        End-to-end 13-stage monostatic radar range equation cascade from <strong>EIRP</strong> through transmit scan/path/atmospheric/pointing/eclipsing losses,
+        <strong>Target RCS (&sigma;)</strong> backscatter, return spreading &amp; capture aperture <strong>A<sub>e</sub></strong>, receive losses,
+        <strong>kT<sub>0</sub>B</strong> thermal noise, Friis <strong>Noise Figure</strong>, and <strong>DSP Processing Gain</strong> (pulse compression + coherent Doppler FFT).
+        Every chart is interactive Plotly.js with zoom, pan, hover tooltips, and live slider coupling.
+      </p>
+    </header>
+
+    <!-- Global Coupled Controls -->
+    <section class="panel">
+      <div class="global-grid">
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Target Range R</span><strong id="top-range-val" class="mono">80.0 km</strong></span>
+          <input id="top-range" type="range" min="-1.3" max="3.0" step="0.005" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Carrier Frequency f</span><strong id="top-freq-val" class="mono">10.0 GHz (X)</strong></span>
+          <input id="top-freq" type="range" min="0" max="2" step="0.005" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-lbl"><span>Array Scan Angle &theta;<sub>s</sub></span><strong id="top-scan-val" class="mono">35&deg;</strong></span>
+          <input id="top-scan" type="range" min="0" max="65" step="1" />
+        </label>
+        <div class="global-readouts mono">
+          <div>
+            <div class="lbl">Wavelength &lambda;</div>
+            <div id="top-lambda-val" class="val">3.00 cm</div>
+          </div>
+          <div style="text-align:right">
+            <div class="lbl">Est. Max Range R<sub>max</sub></div>
+            <div id="top-rmax-val" class="val c-tx">109 km</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: INTERACTIVE BLOCK DIAGRAM -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Radar Link Budget Block Diagram</h2>
+          <p class="sub">Click any block to jump directly to its interactive Plotly physics widget below. Outbound runs left &rarr; right; return runs right &rarr; left back to the radar.</p>
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--accent)"></i>Tx / Power</span>
+          <span><i class="dot" style="background:var(--accent-2)"></i>Loss / Channel</span>
+          <span><i class="dot" style="background:var(--purple)"></i>Target RCS</span>
+          <span><i class="dot" style="background:var(--ok)"></i>Noise &amp; DSP</span>
+        </div>
+      </div>
+
+      <div class="diagram-scroll">
+        <div class="leg-header">
+          <span>Outbound Leg (Transmit &rarr; Propagation &rarr; Target)</span>
+          <span class="line"></span>
+        </div>
+        <div class="diag-row" id="diagram-row-1"></div>
+
+        <div class="turnaround">
+          <div style="grid-column:1 / 7;display:flex;align-items:center;justify-content:space-between;gap:12px">
+            <span style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;font-size:11px">Return Leg &amp; Receiver Processing (&larr; Right to Left: Target &rarr; Rx Aperture &rarr; Noise &rarr; DSP &rarr; Radar)</span>
+            <span class="pscat mono">Backscatter P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma; = <span id="diag-pscat"></span></span>
+          </div>
+          <div style="grid-column:7 / 8;display:flex;justify-content:center;align-items:center">
+            <svg width="20" height="26" viewBox="0 0 20 26" aria-label="Target RCS down to Rx Path+Ae" style="display:block;color:var(--purple)">
+              <line x1="10" y1="1" x2="10" y2="20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <polyline points="4.5,14.5 10,22 15.5,14.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+        </div>
+        <div class="diag-row" id="diagram-row-2"></div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: WATERFALL + LEDGER -->
+    <section class="wf-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Cascaded Power &amp; SNR Waterfall</h2>
+            <p class="sub">Hover any stage for exact power &amp; dB delta; compare antenna power P<sub>r</sub> against Noise Floor N and DSP-lifted SNR</p>
+          </div>
+          <span id="waterfall-summary" class="mono" style="font-size:12px;color:var(--ink-muted)"></span>
+        </div>
+        <div class="plot-frame"><div id="plt-waterfall" class="plt-wf"></div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Link Budget Ledger</h2>
+          <button id="btn-copy-md" class="btn">Copy Markdown</button>
+        </div>
+        <div class="ledger-box">
+          <table class="ledger">
+            <thead>
+              <tr>
+                <th>Stage</th>
+                <th class="r">Delta</th>
+                <th class="r">Level</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: STEP-BY-STEP INTERACTIVE PLOTLY WIDGETS -->
+    <div class="cards-toolbar">
+      <div>
+        <h2>Step-by-Step Interactive Plotly Physics Widgets</h2>
+        <p class="sub">Zoom, hover, or drag any slider to inspect each RF stage and watch the full radar range equation react live.</p>
+      </div>
+      <div class="preset-bar" id="filter-bar">
+        <button data-filter="all" class="btn filter-btn active">All 13 Steps</button>
+        <button data-filter="tx" class="btn filter-btn">Tx &amp; Outbound (1&ndash;6)</button>
+        <button data-filter="rx" class="btn filter-btn">Target &amp; Return (7&ndash;10)</button>
+        <button data-filter="dsp" class="btn filter-btn">Noise &amp; DSP (11&ndash;13)</button>
+      </div>
+    </div>
+
+    <div class="cards-grid" id="cards-grid">
+
+      <!-- STEP 1: EIRP -->
+      <article id="card-1" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num tx mono">01</span>
+              <h3>EIRP (Effective Isotropic Radiated Power)</h3>
+            </div>
+            <p class="formula mono">EIRP = P<sub>t</sub> + G<sub>t</sub> &minus; L<sub>tx</sub> [dBW]</p>
+          </div>
+          <span id="badge-1" class="delta-badge mono">+72.5 dBW</span>
+        </div>
+        <div class="plot-frame"><div id="plt-1" class="plt"></div></div>
+        <div class="rcs-presets" id="tx-array-presets">
+          <button data-txarr="tile6x8" class="btn txarr-btn" title="48 tiles · 96 subarrays · 76,800 elem · 110 mW/el · η=0.49">6&times;8-Tile (76.8k el · 90.6 dBW)</button>
+          <button data-txarr="tile3x2" class="btn txarr-btn" title="6 tiles · 12 subarrays · 9,600 elem · 110 mW/el · η=0.49">3&times;2-Tile (9.6k el · 72.5 dBW)</button>
+          <button data-txarr="tile2x2" class="btn txarr-btn" title="4 tiles · 8 subarrays · 6,400 elem · 110 mW/el · η=0.49">2&times;2-Tile (6.4k el · 69.0 dBW)</button>
+          <button data-txarr="tile1x1" class="btn txarr-btn" title="1 tile · 2 subarrays · 1,600 elem · 110 mW/el · η=0.49">1-Tile (1.6k el · 57.0 dBW)</button>
+          <button data-txarr="sub1" class="btn txarr-btn" title="0.5 tile · 1 subarray · 800 elem · 110 mW/el · η=0.49">1-Subarray (800 el · 50.9 dBW)</button>
+        </div>
+        <div id="tx-array-meta" class="readout-chip mono" style="font-size:11.5px;color:var(--ink-muted)">
+          <span>Array Preset: Custom / X-Band AESA</span>
+          <strong style="color:var(--ink)">&theta;<sub>3dB</sub> &approx; 3.3&deg;</strong>
+        </div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Peak Power P<sub>t</sub></span><strong id="val-pt" class="mono">10.0 kW</strong></span>
+            <input id="in-pt" type="range" min="-2" max="5.7" step="0.02" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Tx Gain G<sub>t</sub></span><strong id="val-gt" class="mono">34.0 dBi</strong></span>
+            <input id="in-gt" type="range" min="10" max="58" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Tx Feed Loss</span><strong id="val-ltx" class="mono">1.5 dB</strong></span>
+            <input id="in-ltx" type="range" min="0" max="6" step="0.1" />
+          </label>
+        </div>
+        <p class="card-note">
+          Power an isotropic radiator would need to match the radar's boresight peak flux. In an active tiled AESA (1,600 elem/tile, 2 subarrays/tile), scaling from 2&times;2 to 6&times;8 tiles (12&times; elements) raises both P<sub>t</sub> and G<sub>t</sub> by 10.8 dB &mdash; boosting EIRP by <strong>+21.6 dB (N&sup2;)</strong>.
+        </p>
+      </article>
+
+      <!-- STEP 2: TX SCAN LOSS -->
+      <article id="card-2" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">02</span>
+              <h3>Transmit Scan Loss</h3>
+            </div>
+            <p class="formula mono">L<sub>scan,tx</sub> = &minus;10&alpha; log<sub>10</sub>(cos &theta;<sub>s</sub>) [dB]</p>
+          </div>
+          <span id="badge-2" class="delta-badge mono">-1.13 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-2" class="plt"></div></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Scan Angle &theta;<sub>s</sub></span><strong id="val-scan" class="mono">35&deg;</strong></span>
+            <input id="in-scan" type="range" min="0" max="65" step="1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Scan Exponent &alpha;</span><strong id="val-alpha" class="mono">1.30</strong></span>
+            <input id="in-alpha" type="range" min="1.0" max="1.6" step="0.05" />
+          </label>
+        </div>
+        <p class="card-note">
+          In phased arrays (AESAs), steering off boresight shrinks projected aperture by cos(&theta;<sub>s</sub>), broadens the beam by 1/cos(&theta;<sub>s</sub>), and rolls off with embedded element pattern (&alpha; &approx; 1.2&ndash;1.5).
+        </p>
+      </article>
+
+      <!-- STEP 3: TX SPREADING -->
+      <article id="card-3" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">03</span>
+              <h3>Transmit Path Loss (1-Way Spreading)</h3>
+            </div>
+            <p class="formula mono">L<sub>spread</sub> = &minus;10 log<sub>10</sub>(4&pi;R&sup2;) [dB/m&sup2;]</p>
+          </div>
+          <span id="badge-3" class="delta-badge mono">-109.1 dB/m&sup2;</span>
+        </div>
+        <div class="plot-frame"><div id="plt-3" class="plt"></div></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Target Range R</span><strong id="val-range3" class="mono">80.0 km</strong></span>
+            <input id="in-range3" type="range" min="-1.3" max="3.0" step="0.005" />
+          </label>
+          <div class="readout-chip mono">
+            <span style="color:var(--ink-muted)">Incident Flux S<sub>i</sub>:</span>
+            <strong id="val-flux">-38.9 dBW/m&sup2;</strong>
+          </div>
+        </div>
+        <p class="card-note">
+          As the wavefront expands across a sphere of area 4&pi;R&sup2;, power flux density falls by 6 dB per doubling of range. Multiplying EIRP by 1/(4&pi;R&sup2;) yields incident power density S<sub>i</sub> at the target.
+        </p>
+      </article>
+
+      <!-- STEP 4: ATMOSPHERIC LOSS -->
+      <article id="card-4" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">04</span>
+              <h3>Atmospheric Attenuation (2-Way)</h3>
+            </div>
+            <p class="formula mono">L<sub>atm</sub> = 2 &middot; &gamma;(f, rain) &middot; R<sub>eff</sub>(&epsilon;) [dB]</p>
+          </div>
+          <span id="badge-4" class="delta-badge mono">-1.4 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-4" class="plt"></div></div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Frequency f</span><strong id="val-freq4" class="mono">10.0 GHz</strong></span>
+            <input id="in-freq4" type="range" min="0" max="2" step="0.005" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rain Rate</span><strong id="val-rain" class="mono">0 mm/h</strong></span>
+            <input id="in-rain" type="range" min="0" max="50" step="1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Elevation &epsilon;</span><strong id="val-elev" class="mono">5&deg;</strong></span>
+            <input id="in-elev" type="range" min="0" max="60" step="1" />
+          </label>
+        </div>
+        <p class="card-note">
+          Molecular O<sub>2</sub> (60 GHz) and H<sub>2</sub>O (22.2 GHz) absorption plus rain scattering attenuate both outbound and return legs. Low-elevation beams traverse far more of the dense lower troposphere.
+        </p>
+      </article>
+
+      <!-- STEP 5: TX POINTING LOSS -->
+      <article id="card-5" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">05</span>
+              <h3>Transmit Pointing / Beam-Shape Loss</h3>
+            </div>
+            <p class="formula mono">L<sub>pt,tx</sub> &approx; 12 (&Delta;&theta; / &theta;<sub>3dB</sub>)&sup2; [dB]</p>
+          </div>
+          <span id="badge-5" class="delta-badge mono">-0.48 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-5" class="plt"></div></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Beam Offset &Delta;&theta;/&theta;<sub>3dB</sub></span><strong id="val-pt-tx" class="mono">0.20 BW</strong></span>
+            <input id="in-pt-tx" type="range" min="0" max="0.65" step="0.01" />
+          </label>
+          <div class="readout-chip mono">
+            <span style="color:var(--ink-muted)">Angular Offset:</span>
+            <strong id="val-pt-tx-deg">0.80&deg;</strong>
+          </div>
+        </div>
+        <p class="card-note">
+          Targets rarely sit dead-center on a search beam grid. Offset by half a beamwidth (0.5 &theta;<sub>3dB</sub>) incurs 3.0 dB one-way loss; typical search lattices budget ~1.5&ndash;2.5 dB one-way beam-shape loss.
+        </p>
+      </article>
+
+      <!-- STEP 6: ECLIPSING LOSS -->
+      <article id="card-6" data-group="tx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">06</span>
+              <h3>Eclipsing Loss (Tx Blanking Overlap)</h3>
+            </div>
+            <p class="formula mono">L<sub>ecl</sub> = &minus;10 log<sub>10</sub>(&eta;<sub>vis</sub>), t<sub>mod</sub> = (2R/c) mod T<sub>r</sub></p>
+          </div>
+          <span id="badge-6" class="delta-badge mono">0.00 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-6" class="plt"></div></div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>PRF f<sub>r</sub></span><strong id="val-prf" class="mono">10.0 kHz</strong></span>
+            <input id="in-prf" type="range" min="0.3" max="80" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Pulse Width &tau;</span><strong id="val-tau" class="mono">10.0 &mu;s</strong></span>
+            <input id="in-tau" type="range" min="0.5" max="60" step="0.5" />
+          </label>
+          <button id="btn-demo-eclipse" class="btn" style="height:32px;align-self:end">Test Partial Eclipse</button>
+        </div>
+        <p class="card-note">
+          Monostatic radars mute their receiver during transmission and T/R switching guard time. When a target echo wraps into the Tx blanking interval at multiples of R<sub>u</sub> = c/(2&middot;PRF), energy is partially or fully eclipsed.
+        </p>
+      </article>
+
+      <!-- STEP 7: TARGET RCS -->
+      <article id="card-7" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num rcs mono">07</span>
+              <h3>Target RCS (&sigma;)</h3>
+            </div>
+            <p class="formula mono">&sigma;<sub>dBsm</sub> = 10 log<sub>10</sub>(&sigma; / 1 m&sup2;) &rarr; P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma;</p>
+          </div>
+          <span id="badge-7" class="delta-badge mono">+7.0 dBsm</span>
+        </div>
+        <div class="plot-frame"><div id="plt-7" class="plt"></div></div>
+        <div class="rcs-presets">
+          <button data-rcs="-30" data-shape="stealth" class="btn rcs-btn">Stealth (-30)</button>
+          <button data-rcs="-17" data-shape="drone" class="btn rcs-btn">Quad Drone (-17)</button>
+          <button data-rcs="-10" data-shape="drone" class="btn rcs-btn">Small UAV (-10)</button>
+          <button data-rcs="7" data-shape="fighter" class="btn rcs-btn">Fighter (+7)</button>
+          <button data-rcs="10" data-shape="airliner" class="btn rcs-btn">737 / Airliner (+10)</button>
+          <button data-rcs="30" data-shape="ship" class="btn rcs-btn">Ship (+30)</button>
+        </div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Nominal RCS &sigma;</span><strong id="val-rcs" class="mono">+7.0 dBsm</strong></span>
+            <input id="in-rcs" type="range" min="-35" max="40" step="0.5" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Aspect Angle</span><strong id="val-aspect" class="mono">0&deg; (Nose)</strong></span>
+            <input id="in-aspect" type="range" min="0" max="180" step="2" />
+          </label>
+        </div>
+        <p class="card-note">
+          <strong>Backscatter</strong> is the fraction of incident radar energy scattered straight back (180&deg;) toward the monostatic receiver via specular reflection, edge diffraction, and cavity bounce. RCS (&sigma;) is the equivalent isotropic area needed to produce that same backscattered power flux (P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma;).
+        </p>
+      </article>
+
+      <!-- STEP 8: RX PATH & APERTURE -->
+      <article id="card-8" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">08</span>
+              <h3>Return Path Loss &amp; Rx Aperture Capture</h3>
+            </div>
+            <p class="formula mono">A<sub>e</sub> / (4&pi;R&sup2;) = G<sub>r</sub> &lambda;&sup2; / (4&pi;R)&sup2; = G<sub>r</sub> &minus; FSPL</p>
+          </div>
+          <span id="badge-8" class="delta-badge mono">-116.5 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-8" class="plt"></div></div>
+        <div class="rcs-presets" id="rx-array-presets">
+          <button data-rxarr="tile6x8" class="btn rxarr-btn" title="48 tiles · 96 subarrays · 76,800 elem · Gr=51.3 dBi">6&times;8-Tile Rx (96 Sub · 51.3 dBi)</button>
+          <button data-rxarr="tile3x2" class="btn rxarr-btn" title="6 tiles · 12 subarrays · 9,600 elem · Gr=42.3 dBi">3&times;2-Tile Rx (12 Sub · 42.3 dBi)</button>
+          <button data-rxarr="tile2x2" class="btn rxarr-btn" title="4 tiles · 8 subarrays · 6,400 elem · Gr=40.5 dBi">2&times;2-Tile Rx (8 Sub · 40.5 dBi)</button>
+          <button data-rxarr="tile1x1" class="btn rxarr-btn" title="1 tile · 2 subarrays · 1,600 elem · Gr=34.5 dBi">1-Tile Rx (2 Sub · 34.5 dBi)</button>
+          <button data-rxarr="sub1" class="btn rxarr-btn" title="Single subarray · 800 elem · Gr=31.5 dBi (unlocks monostatic)">1-Subarray Rx (800 el · 31.5 dBi)</button>
+        </div>
+        <div id="rx-array-meta" class="readout-chip mono" style="font-size:11.5px;color:var(--ink-muted)">
+          <span>Effective Capture Area A<sub>e</sub> @ f:</span>
+          <strong id="val-ae-readout" style="color:var(--ink)">0.180 m&sup2; (-7.5 dBsm)</strong>
+        </div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Gain G<sub>r</sub></span><strong id="val-gr" class="mono">34.0 dBi</strong></span>
+            <input id="in-gr" type="range" min="10" max="58" step="0.1" />
+          </label>
+          <label class="check-chip">
+            <input id="in-couple-gr" type="checkbox" checked />
+            <span>Monostatic lock (G<sub>r</sub> = G<sub>t</sub>)</span>
+          </label>
+        </div>
+        <p class="card-note">
+          The backscattered echo suffers a second 1/(4&pi;R&sup2;) spreading (giving the 1/R<sup>4</sup> law) before capture by A<sub>e</sub> = G<sub>r</sub>&lambda;&sup2;/(4&pi;). At 13.6 GHz (&lambda;/2 pitch, &eta;=0.49), a 2&times;2-tile array captures 0.44 m&sup2; (8 subarrays) while a 6&times;8-tile array captures 5.23 m&sup2; (96 subarrays, +10.8 dB).
+        </p>
+      </article>
+
+      <!-- STEP 9: RX SCAN LOSS -->
+      <article id="card-9" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">09</span>
+              <h3>Receive Scan Loss (2-Way Phased Array Penalty)</h3>
+            </div>
+            <p class="formula mono">L<sub>scan,rx</sub> = &minus;10&alpha;<sub>rx</sub> log<sub>10</sub>(cos &theta;<sub>s</sub>) [dB]</p>
+          </div>
+          <span id="badge-9" class="delta-badge mono">-1.13 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-9" class="plt"></div></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Scan Exponent &alpha;<sub>rx</sub></span><strong id="val-alpha-rx" class="mono">1.30</strong></span>
+            <input id="in-alpha-rx" type="range" min="1.0" max="1.6" step="0.05" />
+          </label>
+          <div class="readout-chip mono">
+            <span style="color:var(--ink-muted)">2-Way Scan Loss:</span>
+            <strong id="val-scan-2way" class="c-warn">-2.26 dB</strong>
+          </div>
+        </div>
+        <p class="card-note">
+          A monostatic phased array pays the aperture-foreshortening penalty twice (once on Tx, once on Rx). At 60&deg; off boresight (&alpha;=1.3), total 2-way scan loss reaches 7.8 dB — cutting detection range by ~36%.
+        </p>
+      </article>
+
+      <!-- STEP 10: RX POINTING LOSS -->
+      <article id="card-10" data-group="rx" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num loss mono">10</span>
+              <h3>Receive Pointing Loss &rarr; Received Power P<sub>r</sub></h3>
+            </div>
+            <p class="formula mono">L<sub>pt,rx</sub> &approx; 12 (&Delta;&theta;<sub>rx</sub> / &theta;<sub>3dB</sub>)&sup2; [dB]</p>
+          </div>
+          <span id="badge-10" class="delta-badge mono">-0.48 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-10" class="plt"></div></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Offset &Delta;&theta;<sub>rx</sub>/&theta;<sub>3dB</sub></span><strong id="val-pt-rx" class="mono">0.20 BW</strong></span>
+            <input id="in-pt-rx" type="range" min="0" max="0.65" step="0.01" />
+          </label>
+          <label class="check-chip">
+            <input id="in-couple-pt" type="checkbox" checked />
+            <span>Couple Rx to Tx beam offset</span>
+          </label>
+        </div>
+        <p class="card-note">
+          The composite 2-way radar pattern is G<sub>t</sub>(&theta;)&middot;G<sub>r</sub>(&theta;), doubling pointing loss in dB and narrowing the 2-way 3 dB beamwidth by 1/&radic;2. Completing this stage gives antenna-port received power P<sub>r</sub>.
+        </p>
+      </article>
+
+      <!-- STEP 11: THERMAL NOISE POWER -->
+      <article id="card-11" data-group="dsp" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num dsp mono">11</span>
+              <h3>Thermal Noise Power (k T<sub>0</sub> B)</h3>
+            </div>
+            <p class="formula mono">N<sub>th</sub> = &minus;204.0 dBW/Hz + 10 log<sub>10</sub>(B) [dBW]</p>
+          </div>
+          <span id="badge-11" class="delta-badge mono">-134.0 dBW</span>
+        </div>
+        <div class="plot-frame"><div id="plt-11" class="plt"></div></div>
+        <div class="controls-2">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Rx Bandwidth B</span><strong id="val-bw" class="mono">10.0 MHz</strong></span>
+            <input id="in-bw" type="range" min="-0.3" max="2.5" step="0.02" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>System Temp T<sub>0</sub></span><strong id="val-temp" class="mono">290 K</strong></span>
+            <input id="in-temp" type="range" min="100" max="600" step="10" />
+          </label>
+        </div>
+        <p class="card-note">
+          Johnson-Nyquist thermal noise sets the irreducible spectral floor N<sub>0</sub> = kT<sub>0</sub> (&minus;174 dBm/Hz at 290 K). Wider bandwidth sharpens range resolution (&Delta;R = c/2B) while admitting proportionally more pre-DSP noise.
+        </p>
+      </article>
+
+      <!-- STEP 12: RECEIVER NOISE FIGURE -->
+      <article id="card-12" data-group="dsp" class="step-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num dsp mono">12</span>
+              <h3>Receiver Noise Figure (Friis Cascade)</h3>
+            </div>
+            <p class="formula mono">F<sub>sys</sub> = L<sub>fe</sub> &middot; [F<sub>LNA</sub> + (F<sub>back</sub> &minus; 1) / G<sub>LNA</sub>]</p>
+          </div>
+          <span id="badge-12" class="delta-badge mono">+3.58 dB</span>
+        </div>
+        <div class="plot-frame"><div id="plt-12" class="plt"></div></div>
+        <div class="controls-3">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Front-End L<sub>fe</sub></span><strong id="val-lfe" class="mono">1.5 dB</strong></span>
+            <input id="in-lfe" type="range" min="0" max="6" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>LNA NF</span><strong id="val-flna" class="mono">2.0 dB</strong></span>
+            <input id="in-flna" type="range" min="0.5" max="8" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>LNA Gain</span><strong id="val-glna" class="mono">25 dB</strong></span>
+            <input id="in-glna" type="range" min="5" max="35" step="1" />
+          </label>
+        </div>
+        <p class="card-note">
+          Every dB of passive loss ahead of the LNA (radome, T/R switch, limiter) adds 1-for-1 to system noise figure. High LNA gain shields SNR from noisier downstream mixers and ADCs.
+        </p>
+      </article>
+
+      <!-- STEP 13: DSP PROCESSING GAIN -->
+      <article id="card-13" data-group="dsp" class="step-card full-span">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <span class="step-num dsp mono">13</span>
+              <h3>DSP Processing Gain (Pulse Compression + Coherent Doppler Integration)</h3>
+            </div>
+            <p class="formula mono">G<sub>DSP</sub> = 10 log<sub>10</sub>(B&middot;&tau;) + 10 log<sub>10</sub>(N<sub>p</sub>) &minus; L<sub>DSP</sub> &nbsp;|&nbsp; SNR<sub>out</sub> = SNR<sub>pre</sub> + G<sub>DSP</sub></p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="badge-13" class="delta-badge mono">+38.6 dB</span>
+            <span id="badge-13-snr" class="status-pill mono">SNR +18.4 dB</span>
+          </div>
+        </div>
+        <div class="plot-frame"><div id="plt-13" class="plt-dsp"></div></div>
+        <div class="controls-4">
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Coherent Pulses N<sub>p</sub></span><strong id="val-np" class="mono">128 pulses</strong></span>
+            <input id="in-np" type="range" min="0" max="10" step="1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>DSP/CFAR/Win Loss</span><strong id="val-ldsp" class="mono">2.5 dB</strong></span>
+            <input id="in-ldsp" type="range" min="0" max="6" step="0.1" />
+          </label>
+          <label class="ctrl-row">
+            <span class="ctrl-lbl"><span>Detection Threshold</span><strong id="val-thresh" class="mono">13.0 dB</strong></span>
+            <input id="in-thresh" type="range" min="6" max="22" step="0.5" />
+          </label>
+          <div class="readout-chip mono" style="flex-direction:column;align-items:stretch;gap:3px">
+            <div style="display:flex;justify-content:space-between"><span style="color:var(--ink-muted)">Pulse Comp (B&tau;):</span><strong id="val-gpc">+20.0 dB</strong></div>
+            <div style="display:flex;justify-content:space-between"><span style="color:var(--ink-muted)">Doppler FFT (N<sub>p</sub>):</span><strong id="val-gcoh">+21.1 dB</strong></div>
+          </div>
+        </div>
+        <p class="card-note">
+          Matched-filter pulse compression integrates the full chirp duration &tau; into a narrow 1/B range bin (+10 log<sub>10</sub>(B&tau;) dB), cancelling receiver bandwidth B out of the final SNR. Coherent Doppler FFT integration across N<sub>p</sub> pulses lifts the target another +10 log<sub>10</sub>(N<sub>p</sub>) dB out of thermal noise, minus windowing, straddling, and CFAR losses.
+        </p>
+      </article>
+
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const C = 2.99792458e8;
+      const K_B = 1.380649e-23;
+      const PLT_CFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] };
+
+      // Tiled AESA presets: 1600 elem/tile (40x40), 2 subarrays/tile (800 elem/subarray)
+      // Element directivity D_el = 5.56 dBi, eta_ant * eta_trace = 0.7 * 0.7 = 0.49 (-3.10 dB), P_el = 110.2 mW/elem
+      const ARRAY_PRESETS = {
+        tile6x8: {
+          label: '6×8-Tile (48T · 96 Sub · 76,800 el)',
+          tiles: '6×8 (48T)', subarrays: 96, nx: 240, ny: 320, nElem: 76800,
+          ptW: 8460, gDb: 51.31, ltx: 0.0, alpha: 1.55
+        },
+        tile3x2: {
+          label: '3×2-Tile (6T · 12 Sub · 9,600 el)',
+          tiles: '3×2 (6T)', subarrays: 12, nx: 120, ny: 80, nElem: 9600,
+          ptW: 1057.5, gDb: 42.28, ltx: 0.0, alpha: 1.55
+        },
+        tile2x2: {
+          label: '2×2-Tile (4T · 8 Sub · 6,400 el)',
+          tiles: '2×2 (4T)', subarrays: 8, nx: 80, ny: 80, nElem: 6400,
+          ptW: 705, gDb: 40.52, ltx: 0.0, alpha: 1.55
+        },
+        tile1x1: {
+          label: '1-Tile (1T · 2 Sub · 1,600 el)',
+          tiles: '1×1 (1T)', subarrays: 2, nx: 40, ny: 40, nElem: 1600,
+          ptW: 176.3, gDb: 34.50, ltx: 0.0, alpha: 1.55
+        },
+        sub1: {
+          label: '1-Subarray (0.5T · 1 Sub · 800 el)',
+          tiles: '0.5T', subarrays: 1, nx: 40, ny: 20, nElem: 800,
+          ptW: 88.1, gDb: 31.49, ltx: 0.0, alpha: 1.55
+        }
+      };
+
+      const PRESETS = {
+        tile6x8: {
+          name: '6×8-Tile Space (LEO Ku)',
+          txArrKey: 'tile6x8', rxArrKey: 'tile6x8',
+          ptW: 8460, gt: 51.31, ltx: 0.0,
+          freqGHz: 13.6, rangeKm: 452.5,
+          scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
+          rainMmH: 2, elevDeg: 35,
+          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
+          rcsDbsm: 10.0, rcsShape: 'airliner', aspectDeg: 0,
+          gr: 51.31, coupleGr: true,
+          bwMHz: 60.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        tile3x2: {
+          name: '3×2-Tile Ground (Ku)',
+          txArrKey: 'tile3x2', rxArrKey: 'tile3x2',
+          ptW: 1057.5, gt: 42.28, ltx: 0.0,
+          freqGHz: 13.6, rangeKm: 67.5,
+          scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
+          rainMmH: 0, elevDeg: 3,
+          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
+          rcsDbsm: -10.0, rcsShape: 'drone', aspectDeg: 0,
+          gr: 42.28, coupleGr: true,
+          bwMHz: 60.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        tile2x2: {
+          name: '2×2-Tile Ground (Ku)',
+          txArrKey: 'tile2x2', rxArrKey: 'tile2x2',
+          ptW: 705, gt: 40.52, ltx: 0.0,
+          freqGHz: 13.6, rangeKm: 52.5,
+          scanDeg: 30, alphaTx: 1.55, alphaRx: 1.55,
+          rainMmH: 0, elevDeg: 3,
+          ptTxBw: 0.15, ptRxBw: 0.15, couplePt: true,
+          prfKHz: 30.0, tauUs: 8.0, guardUs: 1.5,
+          rcsDbsm: -10.0, rcsShape: 'drone', aspectDeg: 0,
+          gr: 40.52, coupleGr: true,
+          bwMHz: 60.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 10, ldsp: 2.5, threshDb: 13.0
+        },
+        xband: {
+          name: 'X-Band AESA',
+          txArrKey: null, rxArrKey: null,
+          ptW: 10000, gt: 34.0, ltx: 1.5,
+          freqGHz: 10.0, rangeKm: 80.0,
+          scanDeg: 35, alphaTx: 1.30, alphaRx: 1.30,
+          rainMmH: 0, elevDeg: 5,
+          ptTxBw: 0.20, ptRxBw: 0.20, couplePt: true,
+          prfKHz: 10.0, tauUs: 10.0, guardUs: 2.0,
+          rcsDbsm: 7.0, rcsShape: 'fighter', aspectDeg: 0,
+          gr: 34.0, coupleGr: true,
+          bwMHz: 10.0, tempK: 290,
+          lfe: 1.5, flna: 2.0, glna: 25, fback: 10.0,
+          npPow: 7, ldsp: 2.5, threshDb: 13.0
+        },
+        sband: {
+          name: 'S-Band Surveillance',
+          txArrKey: null, rxArrKey: null,
+          ptW: 150000, gt: 33.0, ltx: 1.5,
+          freqGHz: 3.0, rangeKm: 180.0,
+          scanDeg: 15, alphaTx: 1.25, alphaRx: 1.25,
+          rainMmH: 4, elevDeg: 2,
+          ptTxBw: 0.18, ptRxBw: 0.18, couplePt: true,
+          prfKHz: 0.7, tauUs: 30.0, guardUs: 5.0,
+          rcsDbsm: 10.0, rcsShape: 'airliner', aspectDeg: 0,
+          gr: 33.0, coupleGr: true,
+          bwMHz: 2.0, tempK: 290,
+          lfe: 1.2, flna: 1.5, glna: 26, fback: 9.0,
+          npPow: 4, ldsp: 2.2, threshDb: 13.0
+        },
+        wband: {
+          name: '77 GHz Auto',
+          txArrKey: null, rxArrKey: null,
+          ptW: 0.02, gt: 18.0, ltx: 1.0,
+          freqGHz: 77.0, rangeKm: 0.18,
+          scanDeg: 20, alphaTx: 1.35, alphaRx: 1.35,
+          rainMmH: 10, elevDeg: 0,
+          ptTxBw: 0.12, ptRxBw: 0.12, couplePt: true,
+          prfKHz: 50.0, tauUs: 5.0, guardUs: 0.5,
+          rcsDbsm: 10.0, rcsShape: 'ship', aspectDeg: 0,
+          gr: 18.0, coupleGr: true,
+          bwMHz: 200.0, tempK: 290,
+          lfe: 2.0, flna: 6.0, glna: 18, fback: 12.0,
+          npPow: 7, ldsp: 2.0, threshDb: 13.0
+        }
+      };
+
+      let state = { ...PRESETS.tile2x2 };
+      let activePreset = 'tile2x2';
+      let activeBlockId = 1;
+      let lastBudget = null;
+
+      function bandLabel(f) {
+        if (f < 2) return 'L';
+        if (f < 4) return 'S';
+        if (f < 8) return 'C';
+        if (f < 12) return 'X';
+        if (f < 18) return 'Ku';
+        if (f < 27) return 'K';
+        if (f < 40) return 'Ka';
+        if (f < 75) return 'V';
+        return 'W';
+      }
+
+      function specificAtmoAtten(fGHz, rainMmH) {
+        const f = Math.max(0.5, fGHz);
+        const o2NonRes = 0.0065 * Math.pow(f / 10, 1.3) / (1 + Math.pow(f / 35, 1.4));
+        const o2Peak60 = 14.8 * Math.exp(-Math.pow((f - 60.0) / 4.2, 2)) + 1.8 * Math.exp(-Math.pow((f - 58.0) / 8.5, 2));
+        const o2Peak118 = 1.6 * Math.exp(-Math.pow((f - 118.75) / 6.0, 2));
+        const gammaDry = o2NonRes + o2Peak60 + o2Peak118;
+
+        const h2o22 = 0.165 * Math.exp(-Math.pow((f - 22.235) / 2.6, 2));
+        const h2oCont = 0.00018 * Math.pow(f, 1.85);
+        const gammaWet = h2o22 + h2oCont;
+
+        let gammaRain = 0;
+        if (rainMmH > 0) {
+          const lf = Math.log10(f);
+          const kRain = Math.pow(10, -4.1 + 2.65 * lf - 0.36 * lf * lf);
+          const aRain = 0.72 + 0.58 * Math.exp(-Math.pow((lf - 1.0) / 0.62, 2));
+          gammaRain = Math.min(35, kRain * Math.pow(rainMmH, aRain));
+        }
+        return { dry: gammaDry, wet: gammaWet, rain: gammaRain, total: gammaDry + gammaWet + gammaRain };
+      }
+
+      function effectiveAtmoPathKm(rangeKm, elevDeg, scaleHeightKm) {
+        const Re = 8500;
+        const sinE = Math.sin(elevDeg * Math.PI / 180);
+        const slantToTop = Math.sqrt(Re * Re * sinE * sinE + 2 * Re * scaleHeightKm + scaleHeightKm * scaleHeightKm) - Re * sinE;
+        return Math.min(rangeKm, slantToTop);
+      }
+
+      function aspectModDb(shape, aspectDeg) {
+        const rad = aspectDeg * Math.PI / 180;
+        if (shape === 'drone') return 2.5 * Math.sin(rad) + 1.2 * Math.cos(4 * rad) - 1.2;
+        if (shape === 'stealth') {
+          return 18 * Math.exp(-Math.pow((aspectDeg - 90) / 5.5, 2))
+            + 9 * Math.exp(-Math.pow((aspectDeg - 180) / 14, 2))
+            + 7 * Math.exp(-Math.pow((aspectDeg - 42) / 5, 2));
+        }
+        if (shape === 'fighter') {
+          return 11 * Math.exp(-Math.pow((aspectDeg - 90) / 10, 2))
+            + 4 * Math.exp(-Math.pow((aspectDeg - 180) / 18, 2))
+            + 1.8 * Math.sin(6 * rad);
+        }
+        if (shape === 'airliner') {
+          return 13 * Math.exp(-Math.pow((aspectDeg - 90) / 8, 2))
+            + 3 * Math.exp(-Math.pow((aspectDeg - 180) / 20, 2))
+            + 1.2 * Math.sin(8 * rad);
+        }
+        return 10 * Math.exp(-Math.pow((aspectDeg - 90) / 12, 2)) + 1.5 * Math.sin(5 * rad);
+      }
+
+      function computeEclipsing(rangeKm, prfKHz, tauUs, guardUs) {
+        const Tr = 1000 / prfKHz;
+        const effTau = Math.min(tauUs, Tr * 0.45);
+        const blank = Math.min(effTau + guardUs, Tr * 0.85);
+        const td = (2 * rangeKm * 1000 / C) * 1e6;
+        const tMod = ((td % Tr) + Tr) % Tr;
+
+        let eclipsed = 0;
+        const segments = (tMod + effTau <= Tr)
+          ? [[tMod, tMod + effTau]]
+          : [[tMod, Tr], [0, tMod + effTau - Tr]];
+        for (const [a, b] of segments) {
+          const ovStart = Math.max(a, 0);
+          const ovEnd = Math.min(b, blank);
+          if (ovEnd > ovStart) eclipsed += (ovEnd - ovStart);
+        }
+        const eta = Math.max(0, Math.min(1, 1 - eclipsed / effTau));
+        const lossDb = eta <= 0.005 ? 40.0 : -10 * Math.log10(eta);
+        const rUnambKm = (C / (2 * prfKHz * 1000)) / 1000;
+        return { Tr, effTau, blank, td, tMod, eta, lossDb, blind: eta <= 0.005, rUnambKm, duty: effTau / Tr, segments };
+      }
+
+      function computeBudget(s, overrideRangeKm = null) {
+        const Rkm = overrideRangeKm !== null ? overrideRangeKm : s.rangeKm;
+        const Rm = Rkm * 1000;
+        const lambda = C / (s.freqGHz * 1e9);
+
+        const ptDbw = 10 * Math.log10(s.ptW);
+        const eirpDbw = ptDbw + s.gt - s.ltx;
+        const bw3dBDeg = Math.sqrt(27000 / Math.pow(10, s.gt / 10));
+
+        const cosS = Math.cos(s.scanDeg * Math.PI / 180);
+        const lScanTx = -10 * s.alphaTx * Math.log10(Math.max(0.05, cosS));
+        const bwSteeredDeg = bw3dBDeg / Math.max(0.1, cosS);
+
+        const lSpreadTx = -10 * Math.log10(4 * Math.PI * Rm * Rm);
+
+        const att = specificAtmoAtten(s.freqGHz, s.rainMmH);
+        const rEffGas = effectiveAtmoPathKm(Rkm, s.elevDeg, 6.0);
+        const rEffRain = effectiveAtmoPathKm(Rkm, s.elevDeg, 3.5);
+        const lAtm1Way = (att.dry + att.wet) * rEffGas + att.rain * rEffRain;
+        const lAtm2Way = 2 * lAtm1Way;
+
+        const lPtTx = 12 * s.ptTxBw * s.ptTxBw;
+
+        const ecl = computeEclipsing(Rkm, s.prfKHz, s.tauUs, s.guardUs);
+        const lEcl = ecl.lossDb;
+
+        const siDbwM2 = eirpDbw - lScanTx + lSpreadTx - lAtm1Way - lPtTx;
+
+        const rcsEffDbsm = s.rcsDbsm + aspectModDb(s.rcsShape, s.aspectDeg);
+        const pScatDbw = siDbwM2 + rcsEffDbsm;
+
+        const grEff = s.coupleGr ? s.gt : s.gr;
+        const aeM2 = Math.pow(10, grEff / 10) * (lambda * lambda) / (4 * Math.PI);
+        const aeDbsm = 10 * Math.log10(aeM2);
+        const fsplDb = 20 * Math.log10((4 * Math.PI * Rm) / lambda);
+        const rxPathAndAeDb = lSpreadTx + aeDbsm;
+
+        const lScanRx = -10 * s.alphaRx * Math.log10(Math.max(0.05, cosS));
+        const ptRxBwEff = s.couplePt ? s.ptTxBw : s.ptRxBw;
+        const lPtRx = 12 * ptRxBwEff * ptRxBwEff;
+
+        const prDbw = eirpDbw - lScanTx + lSpreadTx - lAtm2Way - lPtTx - lEcl
+          + rcsEffDbsm + rxPathAndAeDb - lScanRx - lPtRx;
+
+        const bwHz = s.bwMHz * 1e6;
+        const nThDbw = 10 * Math.log10(K_B * s.tempK * bwHz);
+
+        const lfeLin = Math.pow(10, s.lfe / 10);
+        const flnaLin = Math.pow(10, s.flna / 10);
+        const glnaLin = Math.pow(10, s.glna / 10);
+        const fbackLin = Math.pow(10, s.fback / 10);
+        const fSysLin = lfeLin * (flnaLin + (fbackLin - 1) / glnaLin);
+        const nfSysDb = 10 * Math.log10(fSysLin);
+
+        const noiseTotalDbw = nThDbw + nfSysDb;
+        const snrPreDb = prDbw - noiseTotalDbw;
+
+        const bt = Math.max(1, bwHz * (ecl.effTau * 1e-6));
+        const gPcDb = 10 * Math.log10(bt);
+        const np = Math.pow(2, s.npPow);
+        const gCohDb = 10 * Math.log10(np);
+        const gDspNetDb = gPcDb + gCohDb - s.ldsp;
+
+        const snrOutDb = snrPreDb + gDspNetDb;
+        const marginDb = snrOutDb - s.threshDb;
+
+        let cur = eirpDbw;
+        const stages = [
+          { id: 1, short: 'EIRP', label: '1. EIRP', cat: 'tx', deltaText: `${fmtSign(eirpDbw)} dBW`, level: cur, unit: 'dBW' },
+          { id: 2, short: 'Tx Scan', label: '2. Tx Scan Loss', cat: 'loss', deltaText: `${fmtNeg(lScanTx)} dB`, level: (cur -= lScanTx), unit: 'dBW' },
+          { id: 3, short: 'Tx Path', label: '3. Tx Spreading', cat: 'loss', deltaText: `${lSpreadTx.toFixed(1)} dB/m²`, level: (cur += lSpreadTx), unit: 'dBW/m²' },
+          { id: 4, short: 'Atmo (2x)', label: '4. Atmo Loss (2-way)', cat: 'loss', deltaText: `${fmtNeg(lAtm2Way)} dB`, level: (cur -= lAtm2Way), unit: 'dBW/m²' },
+          { id: 5, short: 'Tx Point', label: '5. Tx Pointing', cat: 'loss', deltaText: `${fmtNeg(lPtTx)} dB`, level: (cur -= lPtTx), unit: 'dBW/m²' },
+          { id: 6, short: 'Eclipsing', label: '6. Eclipsing Loss', cat: 'loss', deltaText: ecl.blind ? 'BLIND' : `${fmtNeg(lEcl)} dB`, level: (cur -= lEcl), unit: 'dBW/m²' },
+          { id: 7, short: 'Target RCS', label: '7. Target RCS σ', cat: 'rcs', deltaText: `${fmtSign(rcsEffDbsm)} dBsm`, level: (cur += rcsEffDbsm), unit: 'dBW' },
+          { id: 8, short: 'Rx Path+Ae', label: '8. Rx Path & Ae', cat: 'loss', deltaText: `${rxPathAndAeDb.toFixed(1)} dB`, level: (cur += rxPathAndAeDb), unit: 'dBW' },
+          { id: 9, short: 'Rx Scan', label: '9. Rx Scan Loss', cat: 'loss', deltaText: `${fmtNeg(lScanRx)} dB`, level: (cur -= lScanRx), unit: 'dBW' },
+          { id: 10, short: 'Rx Point', label: '10. Rx Pointing', cat: 'loss', deltaText: `${fmtNeg(lPtRx)} dB`, level: (cur -= lPtRx), unit: 'dBW' },
+          { id: 11, short: 'Noise kTB', label: '11. Thermal Noise', cat: 'dsp', deltaText: `${nThDbw.toFixed(1)} dBW`, level: prDbw - nThDbw, unit: 'dB SNR₀' },
+          { id: 12, short: 'Noise Fig', label: '12. Noise Figure F', cat: 'dsp', deltaText: `+${nfSysDb.toFixed(2)} dB NF`, level: snrPreDb, unit: 'dB SNR' },
+          { id: 13, short: 'DSP Gain', label: '13. DSP Gain', cat: 'dsp', deltaText: `+${gDspNetDb.toFixed(1)} dB`, level: snrOutDb, unit: 'dB SNR' }
+        ];
+
+        return {
+          Rkm, Rm, lambda, ptDbw, eirpDbw, bw3dBDeg, bwSteeredDeg,
+          lScanTx, lSpreadTx, att, rEffGas, rEffRain, lAtm1Way, lAtm2Way,
+          lPtTx, ecl, lEcl, siDbwM2, rcsEffDbsm, pScatDbw,
+          grEff, aeM2, aeDbsm, fsplDb, rxPathAndAeDb,
+          lScanRx, ptRxBwEff, lPtRx, prDbw,
+          bwHz, nThDbw, nfSysDb, noiseTotalDbw, snrPreDb,
+          bt, gPcDb, np, gCohDb, gDspNetDb, snrOutDb, marginDb,
+          stages
+        };
+      }
+
+      function solveRmax(s) {
+        const evalSnrNoEcl = (rKm) => {
+          const b = computeBudget(s, rKm);
+          return b.snrOutDb + b.lEcl;
+        };
+        let lo = 0.01, hi = 5000;
+        if (evalSnrNoEcl(lo) < s.threshDb) return 0;
+        for (let i = 0; i < 30; i++) {
+          const mid = (lo + hi) / 2;
+          if (evalSnrNoEcl(mid) >= s.threshDb) lo = mid;
+          else hi = mid;
+        }
+        return lo;
+      }
+
+      function fmtSign(v, d = 1) { return (v >= 0 ? '+' : '') + v.toFixed(d); }
+      function fmtNeg(v, d = 2) { return Math.abs(v) < 0.005 ? '0.00' : '-' + Math.abs(v).toFixed(d); }
+      function fmtPower(w) {
+        if (w >= 1000) return (w / 1000).toFixed(w >= 10000 ? 1 : 2) + ' kW';
+        if (w >= 1) return w.toFixed(w >= 10 ? 0 : 1) + ' W';
+        return (w * 1000).toFixed(1) + ' mW';
+      }
+      function fmtRange(km) {
+        if (km < 1) return (km * 1000).toFixed(0) + ' m';
+        return km.toFixed(km >= 100 ? 0 : 1) + ' km';
+      }
+
+      function getThemeColors() {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        return isDark ? {
+          isDark: true,
+          paper: '#151C27', plot: '#151C27',
+          ink: '#E6EDF5', muted: '#8FA0B8',
+          grid: '#263344', zero: '#3C4B64',
+          hoverBg: '#1C2533', hoverBorder: '#3C4B64',
+          accent: '#5FA4F8', accent2: '#F07A54',
+          ok: '#34D399', warn: '#FBBF24', err: '#F87171', purple: '#C084FC'
+        } : {
+          isDark: false,
+          paper: '#FFFFFF', plot: '#FFFFFF',
+          ink: '#161B22', muted: '#5C6778',
+          grid: '#E8E5DD', zero: '#C9C4B8',
+          hoverBg: '#FFFFFF', hoverBorder: '#C9C4B8',
+          accent: '#1E4D8C', accent2: '#C84B28',
+          ok: '#157F5B', warn: '#B45309', err: '#B91C1C', purple: '#7A4B94'
+        };
+      }
+
+      function baseLayout(title, xTitle, yTitle, extra = {}) {
+        const c = getThemeColors();
+        return {
+          paper_bgcolor: c.paper,
+          plot_bgcolor: c.plot,
+          font: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', color: c.ink, size: 11 },
+          title: title ? { text: title, font: { size: 12, color: c.ink }, x: 0.02, y: 0.97, xanchor: 'left' } : undefined,
+          margin: { l: 50, r: 16, t: title ? 32 : 16, b: 38 },
+          xaxis: {
+            title: xTitle ? { text: xTitle, font: { size: 11, color: c.muted }, standoff: 6 } : undefined,
+            gridcolor: c.grid, zerolinecolor: c.zero,
+            tickfont: { size: 10.5, color: c.muted }
+          },
+          yaxis: {
+            title: yTitle ? { text: yTitle, font: { size: 11, color: c.muted }, standoff: 6 } : undefined,
+            gridcolor: c.grid, zerolinecolor: c.zero,
+            tickfont: { size: 10.5, color: c.muted }
+          },
+          legend: {
+            orientation: 'h', x: 0.01, y: 1.02, yanchor: 'bottom',
+            font: { size: 10, color: c.muted }, bgcolor: 'rgba(0,0,0,0)'
+          },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } },
+          ...extra
+        };
+      }
+
+      function isCardVisible(id) {
+        const el = document.getElementById(id);
+        return el && el.offsetParent !== null;
+      }
+
+      // ---------- BLOCK DIAGRAM & LEDGER ----------
+
+      function renderBlockDiagram(b) {
+        const row1 = document.getElementById('diagram-row-1');
+        const row2 = document.getElementById('diagram-row-2');
+        document.getElementById('diag-pscat').textContent = `${b.pScatDbw.toFixed(1)} dBW`;
+
+        const makeBlock = (st) => {
+          const isAct = st.id === activeBlockId ? 'active-block' : '';
+          const valCls = (st.id === 6 && b.ecl.blind) ? 'c-err' : `c-${st.cat}`;
+          return `
+            <button onclick="window.__selectStep(${st.id})" class="block-node cat-${st.cat} ${isAct}">
+              <div class="block-top">
+                <span class="block-num mono">${String(st.id).padStart(2, '0')}</span>
+                <span class="block-name">${st.short}</span>
+              </div>
+              <div class="block-val mono ${valCls}">${st.deltaText}</div>
+            </button>
+          `;
+        };
+        const arrowR = `<div class="block-arrow">&rarr;</div>`;
+        const arrowL = `<div class="block-arrow">&larr;</div>`;
+
+        row1.innerHTML = b.stages.slice(0, 7).map(makeBlock).join(arrowR);
+
+        const outCls = (b.ecl.blind || b.marginDb < -3) ? 'err' : (b.marginDb >= 0 ? '' : 'warn');
+        const outBlock = `
+          <div class="out-block ${outCls}">
+            <div class="lbl">OUTPUT SNR</div>
+            <div class="val mono">${b.ecl.blind ? 'BLIND' : fmtSign(b.snrOutDb) + ' dB'}</div>
+          </div>
+        `;
+        const returnBlocks = b.stages.slice(7, 13).slice().reverse().map(makeBlock);
+        row2.innerHTML = outBlock + arrowL + returnBlocks.join(arrowL);
+      }
+
+      function renderLedger(b) {
+        const tbody = document.getElementById('ledger-tbody');
+        tbody.innerHTML = b.stages.map(st => `
+          <tr onclick="window.__selectStep(${st.id})">
+            <td style="font-family:inherit;color:var(--ink)">${st.label}</td>
+            <td class="r c-${st.cat}" style="font-weight:700">${st.deltaText}</td>
+            <td class="r" style="color:var(--ink-muted)">${st.level.toFixed(1)} <span style="font-size:10.5px">${st.unit}</span></td>
+          </tr>
+        `).join('');
+      }
+
+      // ---------- PLOTLY 0: WATERFALL ----------
+
+      function plotWaterfall(b) {
+        const c = getThemeColors();
+        document.getElementById('waterfall-summary').textContent =
+          `Pr = ${b.prDbw.toFixed(1)} dBW | N = ${b.noiseTotalDbw.toFixed(1)} dBW | SNR = ${fmtSign(b.snrOutDb)} dB`;
+
+        const items = [
+          { x: 'EIRP', base: 0, y: b.eirpDbw, color: c.accent, txt: `${fmtSign(b.eirpDbw)} dBW`, tip: `EIRP = ${b.eirpDbw.toFixed(1)} dBW` },
+          { x: 'Tx Scan', base: b.stages[0].level, y: -b.lScanTx, color: c.accent2, txt: '', tip: `Tx Scan: -${b.lScanTx.toFixed(2)} dB → ${b.stages[1].level.toFixed(1)} dBW` },
+          { x: 'Tx Path', base: b.stages[1].level, y: b.lSpreadTx, color: c.accent2, txt: '', tip: `Tx Spreading: ${b.lSpreadTx.toFixed(1)} dB/m² → ${b.stages[2].level.toFixed(1)} dBW/m²` },
+          { x: 'Atmo 2×', base: b.stages[2].level, y: -b.lAtm2Way, color: c.accent2, txt: '', tip: `Atmo (2-way): -${b.lAtm2Way.toFixed(2)} dB → ${b.stages[3].level.toFixed(1)} dBW/m²` },
+          { x: 'TxPt+Ecl', base: b.stages[3].level, y: -(b.lPtTx + b.lEcl), color: c.accent2, txt: '', tip: `Tx Pt (-${b.lPtTx.toFixed(2)}) + Ecl (-${b.lEcl.toFixed(2)}) → ${b.stages[5].level.toFixed(1)}` },
+          { x: 'RCS σ', base: b.stages[5].level, y: b.rcsEffDbsm, color: c.purple, txt: `${fmtSign(b.rcsEffDbsm)}`, tip: `Target RCS: ${fmtSign(b.rcsEffDbsm)} dBsm → ${b.stages[6].level.toFixed(1)} dBW` },
+          { x: 'RxPath+Ae', base: b.stages[6].level, y: b.rxPathAndAeDb, color: c.accent2, txt: '', tip: `Rx Path + Ae: ${b.rxPathAndAeDb.toFixed(1)} dB → ${b.stages[7].level.toFixed(1)} dBW` },
+          { x: 'RxSc+Pt', base: b.stages[7].level, y: -(b.lScanRx + b.lPtRx), color: c.accent2, txt: '', tip: `Rx Scan+Pt: -${(b.lScanRx + b.lPtRx).toFixed(2)} dB → Pr = ${b.prDbw.toFixed(1)} dBW` },
+          { x: 'Pr (Ant)', base: b.noiseTotalDbw, y: b.prDbw - b.noiseTotalDbw, color: c.accent, txt: `${b.prDbw.toFixed(0)}`, tip: `Rx Power Pr = ${b.prDbw.toFixed(1)} dBW (Pre-DSP SNR = ${fmtSign(b.snrPreDb)} dB)` },
+          { x: 'Noise N', base: b.noiseTotalDbw - 18, y: 18, color: c.err, txt: `${b.noiseTotalDbw.toFixed(0)}`, tip: `Noise Floor N = kTB + NF = ${b.noiseTotalDbw.toFixed(1)} dBW` },
+          { x: '+DSP Gain', base: b.prDbw, y: b.gDspNetDb, color: c.ok, txt: `SNR ${fmtSign(b.snrOutDb)}`, tip: `Net DSP Gain: +${b.gDspNetDb.toFixed(1)} dB → Final Output SNR = ${fmtSign(b.snrOutDb)} dB` }
+        ];
+
+        const trBar = {
+          type: 'bar',
+          x: items.map(i => i.x),
+          y: items.map(i => i.y),
+          base: items.map(i => i.base),
+          marker: { color: items.map(i => i.color), opacity: 0.88, line: { color: items.map(i => i.color), width: 1 } },
+          text: items.map(i => i.txt),
+          textposition: 'outside',
+          textfont: { size: 10, color: c.ink },
+          customdata: items.map(i => i.tip),
+          hovertemplate: '<b>%{x}</b><br>%{customdata}<extra></extra>',
+          showlegend: false
+        };
+
+        const lay = baseLayout('', '', 'Level (dBW / dBW/m²)', {
+          margin: { l: 54, r: 16, t: 16, b: 56 },
+          xaxis: { tickangle: -25, gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted } },
+          shapes: [
+            { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: b.noiseTotalDbw, y1: b.noiseTotalDbw, line: { color: c.err, width: 1.4, dash: 'dash' } },
+            { type: 'line', xref: 'paper', x0: 0.62, x1: 1, y0: b.noiseTotalDbw + state.threshDb, y1: b.noiseTotalDbw + state.threshDb, line: { color: c.ok, width: 1.4, dash: 'dot' } }
+          ],
+          annotations: [
+            { xref: 'paper', x: 0.01, y: b.noiseTotalDbw, text: `Noise Floor N = ${b.noiseTotalDbw.toFixed(1)} dBW`, showarrow: false, yshift: 10, xanchor: 'left', font: { size: 10, color: c.err } },
+            { xref: 'paper', x: 0.99, y: b.noiseTotalDbw + state.threshDb, text: `Det. Thresh (N+${state.threshDb.toFixed(0)} dB)`, showarrow: false, yshift: 10, xanchor: 'right', font: { size: 10, color: c.ok } }
+          ]
+        });
+
+        Plotly.react('plt-waterfall', [trBar], lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 1: EIRP POLAR RADIATION PATTERN ----------
+
+      function plotCard1(b) {
+        if (!isCardVisible('plt-1')) return;
+        const c = getThemeColors();
+        const thetas = [], rBeam = [], rIso = [];
+        const halfSpread = Math.max(3.5, Math.min(40, b.bw3dBDeg * 1.4));
+        const rFloor = b.ptDbw - state.ltx - 15;
+        const isoLevel = b.ptDbw - state.ltx;
+        for (let deg = -180; deg <= 180; deg += 2) {
+          thetas.push(deg);
+          rIso.push(isoLevel);
+          const u = deg / halfSpread;
+          const main = Math.exp(-0.693 * u * u);
+          const side = 0.08 * Math.pow(Math.sin(u * 3.14) / (u * 3.14 || 1), 2);
+          const relDb = 10 * Math.log10(Math.max(1e-4, main + side * (1 - main)));
+          rBeam.push(Math.max(rFloor, b.eirpDbw + relDb));
+        }
+
+        const traces = [
+          {
+            type: 'scatterpolar', mode: 'lines', name: 'Directive Beam',
+            theta: thetas, r: rBeam, fill: 'toself',
+            fillcolor: c.isDark ? 'rgba(95,164,248,0.22)' : 'rgba(30,77,140,0.16)',
+            line: { color: c.accent, width: 2 },
+            hovertemplate: 'Angle: %{theta}°<br>Rad. Power: %{r:.1f} dBW<extra></extra>'
+          },
+          {
+            type: 'scatterpolar', mode: 'lines', name: 'Isotropic (0 dBi)',
+            theta: thetas, r: rIso,
+            line: { color: c.muted, width: 1.4, dash: 'dash' },
+            hovertemplate: 'Isotropic: %{r:.1f} dBW<extra></extra>'
+          }
+        ];
+
+        const lay = {
+          paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+          font: { color: c.ink, size: 10.5 },
+          margin: { l: 24, r: 24, t: 28, b: 18 },
+          title: { text: `EIRP = ${b.eirpDbw.toFixed(1)} dBW | θ₃dB ≈ ${b.bw3dBDeg.toFixed(1)}°`, font: { size: 11.5, color: c.ink }, x: 0.02, y: 0.98 },
+          polar: {
+            bgcolor: c.plot,
+            angularaxis: { direction: 'counterclockwise', rotation: 0, gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9.5, color: c.muted } },
+            radialaxis: { range: [rFloor, b.eirpDbw + 4], gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9, color: c.muted }, ticksuffix: ' dBW' }
+          },
+          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.05, font: { size: 10, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
+        };
+        Plotly.react('plt-1', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 2: TX SCAN LOSS ----------
+
+      function plotCard2(b) {
+        if (!isCardVisible('plt-2')) return;
+        const c = getThemeColors();
+        const degs = [], lActual = [], lIdeal = [], broaden = [];
+        for (let d = 0; d <= 70; d += 1) {
+          const cs = Math.max(0.05, Math.cos(d * Math.PI / 180));
+          degs.push(d);
+          lActual.push(10 * state.alphaTx * Math.log10(cs));
+          lIdeal.push(10 * Math.log10(cs));
+          broaden.push(1 / cs);
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: `Array cos^${state.alphaTx.toFixed(2)}(θ)`,
+            x: degs, y: lActual, customdata: broaden,
+            line: { color: c.accent2, width: 2.3 },
+            fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(240,122,84,0.12)' : 'rgba(200,75,40,0.09)',
+            hovertemplate: 'Scan θ: %{x}°<br>Loss: %{y:.2f} dB<br>Beam Width: %{customdata:.2f}×<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: 'Ideal cos(θ) (α=1)',
+            x: degs, y: lIdeal, line: { color: c.muted, width: 1.4, dash: 'dot' },
+            hovertemplate: 'Scan θ: %{x}°<br>Ideal Loss: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Operating θs',
+            x: [state.scanDeg], y: [-b.lScanTx],
+            marker: { color: c.accent, size: 9, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>Current Scan: ${state.scanDeg}°</b><br>Tx Loss: -${b.lScanTx.toFixed(2)} dB<br>Steered BW: ${b.bwSteeredDeg.toFixed(2)}°<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout(`Projected Aperture = ${(Math.cos(state.scanDeg * Math.PI / 180) * 100).toFixed(0)}% | Steered BW = ${b.bwSteeredDeg.toFixed(1)}°`, 'Scan Angle θs (°)', '1-Way Scan Loss (dB)', {
+          yaxis: { range: [-9.5, 0.5], gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10.5, color: c.muted }, title: { text: '1-Way Loss (dB)', font: { size: 11, color: c.muted } } }
+        });
+        Plotly.react('plt-2', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 3: TX SPREADING ----------
+
+      function plotCard3(b) {
+        if (!isCardVisible('plt-3')) return;
+        const c = getThemeColors();
+        const rKms = [], spreads = [], fluxes = [];
+        for (let i = 0; i <= 65; i++) {
+          const rKm = Math.pow(10, -1.3 + (i / 65) * 4.3);
+          const rM = rKm * 1000;
+          const sp = -10 * Math.log10(4 * Math.PI * rM * rM);
+          rKms.push(rKm);
+          spreads.push(sp);
+          fluxes.push(b.eirpDbw - b.lScanTx + sp - b.lPtTx);
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1/(4πR²) [dB/m²]',
+            x: rKms, y: spreads, customdata: fluxes,
+            line: { color: c.accent2, width: 2.3 },
+            hovertemplate: 'Range: %{x:.2f} km<br>Spreading: %{y:.1f} dB/m²<br>Approx Flux Si: %{customdata:.1f} dBW/m²<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Target Range R',
+            x: [state.rangeKm], y: [b.lSpreadTx],
+            marker: { color: c.purple, size: 9, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>R = ${fmtRange(state.rangeKm)}</b><br>Spreading: ${b.lSpreadTx.toFixed(1)} dB/m²<br>Incident Flux Si: ${b.siDbwM2.toFixed(1)} dBW/m²<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout('1-Way Spherical Spreading (-20 dB/decade)', 'Target Range R (km, log)', 'Spreading (dB/m²)', {
+          xaxis: { type: 'log', gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Range R (km)', font: { size: 11, color: c.muted } } }
+        });
+        Plotly.react('plt-3', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 4: ATMOSPHERIC SPECTRUM ----------
+
+      function plotCard4(b) {
+        if (!isCardVisible('plt-4')) return;
+        const c = getThemeColors();
+        const freqs = [], gDry = [], gClear = [], gTotal = [];
+        for (let i = 0; i <= 140; i++) {
+          const f = Math.pow(10, (i / 140) * 2);
+          const a0 = specificAtmoAtten(f, 0);
+          const ar = specificAtmoAtten(f, state.rainMmH);
+          freqs.push(f);
+          gDry.push(a0.dry);
+          gClear.push(a0.dry + a0.wet);
+          gTotal.push(ar.total);
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: 'Clear Air (O₂+H₂O)',
+            x: freqs, y: gClear, line: { color: c.accent, width: 1.8 },
+            hovertemplate: 'f = %{x:.1f} GHz<br>Clear: %{y:.4f} dB/km<extra></extra>'
+          }
+        ];
+        if (state.rainMmH > 0) {
+          traces.push({
+            type: 'scatter', mode: 'lines', name: `+ Rain (${state.rainMmH} mm/h)`,
+            x: freqs, y: gTotal, line: { color: c.accent2, width: 2.2 },
+            hovertemplate: `f = %{x:.1f} GHz<br>Total (${state.rainMmH} mm/h): %{y:.3f} dB/km<extra></extra>`
+          });
+        }
+        traces.push({
+          type: 'scatter', mode: 'markers', name: `Radar (${state.freqGHz.toFixed(1)} GHz)`,
+          x: [state.freqGHz], y: [b.att.total],
+          marker: { color: c.err, size: 9, line: { color: c.paper, width: 1.5 } },
+          hovertemplate: `<b>${state.freqGHz.toFixed(1)} GHz (${bandLabel(state.freqGHz)})</b><br>γ = ${b.att.total.toFixed(4)} dB/km<br>1-way: -${b.lAtm1Way.toFixed(2)} dB | 2-way: -${b.lAtm2Way.toFixed(2)} dB<extra></extra>`
+        });
+
+        const lay = baseLayout(`γ = ${b.att.total.toFixed(3)} dB/km | Reff = ${b.rEffGas.toFixed(1)} km | 1-way = -${b.lAtm1Way.toFixed(2)} dB`, 'Frequency (GHz, log)', 'Atten. (dB/km, log)', {
+          xaxis: { type: 'log', range: [0, 2], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Frequency (GHz)', font: { size: 11, color: c.muted } } },
+          yaxis: { type: 'log', range: [-2.5, 1.6], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'γ (dB/km)', font: { size: 11, color: c.muted } } },
+          annotations: [
+            { x: Math.log10(22.2), y: Math.log10(0.24), text: 'H₂O 22G', showarrow: false, font: { size: 9.5, color: c.muted }, yshift: 10 },
+            { x: Math.log10(60), y: Math.log10(17), text: 'O₂ 60G', showarrow: false, font: { size: 9.5, color: c.muted }, yshift: 10 }
+          ]
+        });
+        Plotly.react('plt-4', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 5: TX POINTING LOSS ----------
+
+      function plotCard5(b) {
+        if (!isCardVisible('plt-5')) return;
+        const c = getThemeColors();
+        const us = [], dbs = [];
+        for (let i = 0; i <= 80; i++) {
+          const u = -0.8 + (i / 80) * 1.6;
+          us.push(u);
+          dbs.push(-12 * u * u);
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way Beam Pattern',
+            x: us, y: dbs, line: { color: c.accent, width: 2.3 },
+            fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(95,164,248,0.12)' : 'rgba(30,77,140,0.08)',
+            hovertemplate: 'Offset: %{x:+.2f} BW<br>Gain Drop: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Target Offset',
+            x: [state.ptTxBw], y: [-b.lPtTx],
+            marker: { color: c.accent2, size: 9.5, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>Δθ = ${state.ptTxBw.toFixed(2)} BW (${(state.ptTxBw * b.bwSteeredDeg).toFixed(2)}°)</b><br>Tx Pointing Loss: -${b.lPtTx.toFixed(2)} dB<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout(`Offset = ${state.ptTxBw.toFixed(2)} BW → -${b.lPtTx.toFixed(2)} dB`, 'Beam Offset Δθ / θ₃dB', 'Relative Gain (dB)', {
+          yaxis: { range: [-8.5, 0.8], gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Rel. Gain (dB)', font: { size: 11, color: c.muted } } },
+          shapes: [
+            { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: -3, y1: -3, line: { color: c.muted, width: 1.2, dash: 'dash' } }
+          ],
+          annotations: [
+            { xref: 'paper', x: 0.02, y: -3, text: '-3 dB Half-Power', showarrow: false, yshift: 9, xanchor: 'left', font: { size: 9.5, color: c.muted } }
+          ]
+        });
+        Plotly.react('plt-5', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 6: ECLIPSING TIMELINE ----------
+
+      function plotCard6(b) {
+        if (!isCardVisible('plt-6')) return;
+        const c = getThemeColors();
+        const e = b.ecl;
+
+        const traces = [
+          {
+            type: 'bar', orientation: 'h', name: 'Tx Pulse',
+            y: ['Radar T/R'], x: [e.effTau], base: [0],
+            marker: { color: c.err, opacity: 0.85 },
+            hovertemplate: `Tx Pulse: 0 → ${e.effTau.toFixed(1)} μs<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: 'Guard Blanking',
+            y: ['Radar T/R'], x: [Math.max(0, e.blank - e.effTau)], base: [e.effTau],
+            marker: { color: c.warn, opacity: 0.7 },
+            hovertemplate: `Guard: ${e.effTau.toFixed(1)} → ${e.blank.toFixed(1)} μs<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: 'Rx Listen Window',
+            y: ['Radar T/R'], x: [Math.max(0, e.Tr - e.blank)], base: [e.blank],
+            marker: { color: c.ok, opacity: 0.25, line: { color: c.ok, width: 1 } },
+            hovertemplate: `Rx Open: ${e.blank.toFixed(1)} → ${e.Tr.toFixed(1)} μs<extra></extra>`
+          }
+        ];
+
+        // Target echo segments (split into visible blue & eclipsed red overlap)
+        e.segments.forEach(([a, end], idx) => {
+          const ovA = Math.max(a, 0), ovB = Math.min(end, e.blank);
+          const visA = Math.max(a, e.blank), visB = end;
+          if (visB > visA) {
+            traces.push({
+              type: 'bar', orientation: 'h', name: 'Visible Echo', showlegend: idx === 0,
+              y: ['Target Echo'], x: [visB - visA], base: [visA],
+              marker: { color: c.accent, opacity: 0.9 },
+              hovertemplate: `Visible Echo: ${visA.toFixed(1)} → ${visB.toFixed(1)} μs (${(e.eta * 100).toFixed(0)}%)<extra></extra>`
+            });
+          }
+          if (ovB > ovA) {
+            traces.push({
+              type: 'bar', orientation: 'h', name: 'Eclipsed (Lost)', showlegend: idx === 0,
+              y: ['Target Echo'], x: [ovB - ovA], base: [ovA],
+              marker: { color: c.err, pattern: { shape: '/' } },
+              hovertemplate: `ECLIPSED OVERLAP: ${ovA.toFixed(1)} → ${ovB.toFixed(1)} μs<extra></extra>`
+            });
+          }
+        });
+
+        const titleTxt = `PRI=${e.Tr.toFixed(1)}μs | Ru=${e.rUnambKm.toFixed(1)}km | Vis=${(e.eta * 100).toFixed(0)}% (${e.blind ? 'BLIND' : '-' + e.lossDb.toFixed(2) + ' dB'})`;
+        const lay = baseLayout(titleTxt, 'Time Within PRI (μs)', '', {
+          barmode: 'overlay',
+          margin: { l: 82, r: 16, t: 34, b: 38 },
+          xaxis: { range: [0, e.Tr], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Folded PRI Time (μs)', font: { size: 11, color: c.muted } } },
+          yaxis: { autorange: 'reversed', gridcolor: c.grid, tickfont: { size: 10.5, color: c.ink } }
+        });
+        Plotly.react('plt-6', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 7: TARGET RCS POLAR SIGNATURE ----------
+
+      function plotCard7(b) {
+        if (!isCardVisible('plt-7')) return;
+        const c = getThemeColors();
+        const thetas = [], rVals = [];
+        const rMin = state.rcsDbsm - 10;
+        const rMax = state.rcsDbsm + 22;
+        for (let deg = 0; deg <= 360; deg += 3) {
+          const sym = deg <= 180 ? deg : 360 - deg;
+          thetas.push(deg);
+          rVals.push(state.rcsDbsm + aspectModDb(state.rcsShape, sym));
+        }
+
+        const traces = [
+          {
+            type: 'scatterpolar', mode: 'lines', name: 'RCS σ(φ)',
+            theta: thetas, r: rVals, fill: 'toself',
+            fillcolor: c.isDark ? 'rgba(192,132,252,0.22)' : 'rgba(122,75,148,0.16)',
+            line: { color: c.purple, width: 2 },
+            hovertemplate: 'Aspect: %{theta}°<br>RCS σ: %{r:+.1f} dBsm<extra></extra>'
+          },
+          {
+            type: 'scatterpolar', mode: 'lines+markers', name: 'Radar LOS',
+            theta: [state.aspectDeg, state.aspectDeg], r: [rMin, b.rcsEffDbsm],
+            line: { color: c.accent, width: 2.5 },
+            marker: { size: [0, 9], color: c.accent },
+            hovertemplate: `<b>Aspect ${state.aspectDeg}°</b><br>Effective σ = ${fmtSign(b.rcsEffDbsm)} dBsm<extra></extra>`
+          }
+        ];
+
+        const m2 = Math.pow(10, b.rcsEffDbsm / 10);
+        const m2Str = m2 >= 1 ? m2.toFixed(1) + ' m²' : m2.toExponential(1) + ' m²';
+        const lay = {
+          paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+          font: { color: c.ink, size: 10.5 },
+          margin: { l: 24, r: 24, t: 28, b: 18 },
+          title: { text: `σ = ${fmtSign(b.rcsEffDbsm)} dBsm (${m2Str}) · ${state.rcsShape}`, font: { size: 11.5, color: c.ink }, x: 0.02, y: 0.98 },
+          polar: {
+            bgcolor: c.plot,
+            angularaxis: { direction: 'counterclockwise', rotation: 0, gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9.5, color: c.muted } },
+            radialaxis: { range: [rMin, rMax], gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9, color: c.muted }, ticksuffix: ' dBsm' }
+          },
+          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.05, font: { size: 10, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
+        };
+        Plotly.react('plt-7', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 8: RX PATH & 1/R^4 VS 1/R^2 ----------
+
+      function plotCard8(b) {
+        if (!isCardVisible('plt-8')) return;
+        const c = getThemeColors();
+        const mults = [], d1Way = [], d2Way = [];
+        for (let i = 0; i <= 40; i++) {
+          const m = 0.5 + (i / 40) * 3.5; // 0.5x to 4x current range
+          mults.push(m * state.rangeKm);
+          d1Way.push(-20 * Math.log10(m));
+          d2Way.push(-40 * Math.log10(m));
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way 1/R² (-6 dB/2×R)',
+            x: mults, y: d1Way, line: { color: c.muted, width: 1.6, dash: 'dash' },
+            hovertemplate: 'Range: %{x:.2f} km<br>1-Way Δ: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: '2-Way Radar 1/R⁴ (-12 dB/2×R)',
+            x: mults, y: d2Way, line: { color: c.accent2, width: 2.3 },
+            hovertemplate: 'Range: %{x:.2f} km<br>2-Way Δ: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Current R',
+            x: [state.rangeKm], y: [0],
+            marker: { color: c.accent, size: 9, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>R = ${fmtRange(state.rangeKm)}</b><br>Ae = ${b.aeM2 >= 0.01 ? b.aeM2.toFixed(3) : b.aeM2.toExponential(1)} m² (${fmtSign(b.aeDbsm)} dBsm)<br>Gr - FSPL = ${b.rxPathAndAeDb.toFixed(1)} dB<extra></extra>`
+          }
+        ];
+
+        const aeStr = b.aeM2 >= 0.01 ? b.aeM2.toFixed(3) : b.aeM2.toExponential(1);
+        const lay = baseLayout(`Ae = ${aeStr} m² (${fmtSign(b.aeDbsm)} dBsm) | FSPL = ${b.fsplDb.toFixed(1)} dB`, 'Range Around Operating Point (km)', 'Rel. Power vs R (dB)');
+        Plotly.react('plt-8', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 9: RX SCAN LOSS (1-WAY VS 2-WAY) ----------
+
+      function plotCard9(b) {
+        if (!isCardVisible('plt-9')) return;
+        const c = getThemeColors();
+        const degs = [], l1 = [], l2 = [];
+        for (let d = 0; d <= 65; d++) {
+          const cs = Math.max(0.05, Math.cos(d * Math.PI / 180));
+          degs.push(d);
+          l1.push(10 * state.alphaRx * Math.log10(cs));
+          l2.push(10 * (state.alphaTx + state.alphaRx) * Math.log10(cs));
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way Rx Scan Loss',
+            x: degs, y: l1, line: { color: c.accent, width: 1.8 },
+            hovertemplate: 'θs = %{x}°<br>1-Way Rx: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: '2-Way Total (Tx+Rx)',
+            x: degs, y: l2, line: { color: c.accent2, width: 2.3 },
+            fill: 'tonexty', fillcolor: c.isDark ? 'rgba(240,122,84,0.14)' : 'rgba(200,75,40,0.10)',
+            hovertemplate: 'θs = %{x}°<br>2-Way Total: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: `θs=${state.scanDeg}°`,
+            x: [state.scanDeg, state.scanDeg], y: [-b.lScanRx, -(b.lScanTx + b.lScanRx)],
+            marker: { color: [c.accent, c.accent2], size: 8.5, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: 'θs = %{x}°<br>Loss: %{y:.2f} dB<extra></extra>'
+          }
+        ];
+
+        const lay = baseLayout(`1-Way Rx = -${b.lScanRx.toFixed(2)} dB | 2-Way Total = -${(b.lScanTx + b.lScanRx).toFixed(2)} dB`, 'Scan Angle θs (°)', 'Scan Loss (dB)');
+        Plotly.react('plt-9', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 10: 2D BEAM FOOTPRINT CONTOUR ----------
+
+      function plotCard10(b) {
+        if (!isCardVisible('plt-10')) return;
+        const c = getThemeColors();
+        const c1x = [], c1y = [], c2x = [], c2y = [];
+        const r1 = 0.5, r2 = 0.5 / Math.SQRT2;
+        for (let i = 0; i <= 72; i++) {
+          const a = (i / 72) * 2 * Math.PI;
+          c1x.push(r1 * Math.cos(a)); c1y.push(r1 * Math.sin(a));
+          c2x.push(r2 * Math.cos(a)); c2y.push(r2 * Math.sin(a));
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way -3 dB (0.50 BW)',
+            x: c1x, y: c1y, line: { color: c.accent, width: 1.6, dash: 'dash' },
+            hoverinfo: 'skip'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: '2-Way -3 dB (0.35 BW)',
+            x: c2x, y: c2y, line: { color: c.accent2, width: 2 },
+            fill: 'toself', fillcolor: c.isDark ? 'rgba(240,122,84,0.14)' : 'rgba(200,75,40,0.10)',
+            hoverinfo: 'skip'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Target Position',
+            x: [b.ptRxBwEff], y: [0],
+            marker: { color: c.purple, size: 11, symbol: 'cross-thin', line: { color: c.purple, width: 2.5 } },
+            hovertemplate: `<b>Target @ Δθ = ${b.ptRxBwEff.toFixed(2)} BW</b><br>Rx Pt Loss: -${b.lPtRx.toFixed(2)} dB<br>2-Way Pt Loss: -${(b.lPtTx + b.lPtRx).toFixed(2)} dB<br>Pr = ${b.prDbw.toFixed(1)} dBW (${(b.prDbw + 30).toFixed(1)} dBm)<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout(`Pr = ${b.prDbw.toFixed(1)} dBW (${(b.prDbw + 30).toFixed(1)} dBm) | 2-Way Pt = -${(b.lPtTx + b.lPtRx).toFixed(2)} dB`, 'Azimuth Offset (BW)', 'Elev. Offset (BW)', {
+          xaxis: { range: [-0.75, 0.75], gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted }, title: { text: 'Azimuth (BW)', font: { size: 10.5, color: c.muted } } },
+          yaxis: { range: [-0.62, 0.62], scaleanchor: 'x', scaleratio: 1, gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted }, title: { text: 'Elev. (BW)', font: { size: 10.5, color: c.muted } } }
+        });
+        Plotly.react('plt-10', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 11: THERMAL NOISE PSD ----------
+
+      function plotCard11(b) {
+        if (!isCardVisible('plt-11')) return;
+        const c = getThemeColors();
+        const n0DbmHz = 10 * Math.log10(K_B * state.tempK * 1000);
+        const span = Math.max(state.bwMHz * 1.8, 20);
+        const xs = [], ys = [];
+        for (let i = 0; i <= 80; i++) {
+          const f = -span / 2 + (i / 80) * span;
+          const inside = Math.abs(f) <= state.bwMHz / 2;
+          const ripple = inside ? (Math.sin(i * 11.3) * 0.6 + Math.cos(i * 19.7) * 0.4) : 0;
+          xs.push(f);
+          ys.push(inside ? (n0DbmHz + ripple) : (n0DbmHz - 18));
+        }
+        const dR = C / (2 * b.bwHz);
+        const dRStr = dR >= 1 ? dR.toFixed(1) + ' m' : (dR * 100).toFixed(0) + ' cm';
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: `Passband B = ${state.bwMHz.toFixed(1)} MHz`,
+            x: xs, y: ys, line: { color: c.ok, width: 2 },
+            fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(52,211,153,0.18)' : 'rgba(21,127,91,0.14)',
+            hovertemplate: 'Baseband f: %{x:+.1f} MHz<br>PSD: %{y:.1f} dBm/Hz<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: `White Floor kT₀ (${n0DbmHz.toFixed(1)} dBm/Hz)`,
+            x: [-span / 2, span / 2], y: [n0DbmHz, n0DbmHz],
+            line: { color: c.muted, width: 1.4, dash: 'dash' },
+            hoverinfo: 'skip'
+          }
+        ];
+
+        const lay = baseLayout(`kT₀B = ${b.nThDbw.toFixed(1)} dBW (${(b.nThDbw + 30).toFixed(1)} dBm) | ΔR = ${dRStr}`, 'Baseband Frequency (MHz)', 'Noise PSD (dBm/Hz)', {
+          yaxis: { range: [n0DbmHz - 18, n0DbmHz + 6], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'PSD (dBm/Hz)', font: { size: 11, color: c.muted } } }
+        });
+        Plotly.react('plt-11', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 12: FRIIS NOISE FIGURE CASCADE ----------
+
+      function plotCard12(b) {
+        if (!isCardVisible('plt-12')) return;
+        const c = getThemeColors();
+        const lfeLin = Math.pow(10, state.lfe / 10);
+        const flnaLin = Math.pow(10, state.flna / 10);
+        const glnaLin = Math.pow(10, state.glna / 10);
+        const fbackLin = Math.pow(10, state.fback / 10);
+
+        const cFe = lfeLin - 1;
+        const cLna = lfeLin * (flnaLin - 1);
+        const cBack = lfeLin * ((fbackLin - 1) / glnaLin);
+        const sumEx = Math.max(1e-6, cFe + cLna + cBack);
+
+        // Equivalent dB attribution across the 3 cascade stages
+        const dbFe = b.nfSysDb * (cFe / sumEx);
+        const dbLna = b.nfSysDb * (cLna / sumEx);
+        const dbBack = b.nfSysDb * (cBack / sumEx);
+
+        const traces = [
+          {
+            type: 'bar', orientation: 'h', name: `Front-End Loss (${state.lfe.toFixed(1)} dB)`,
+            y: ['System NF'], x: [dbFe], marker: { color: c.accent2 },
+            text: [dbFe > 0.35 ? `${dbFe.toFixed(2)} dB` : ''], textposition: 'inside',
+            hovertemplate: `Front-End Passive Loss: ${(cFe / sumEx * 100).toFixed(0)}% of excess noise (+${dbFe.toFixed(2)} dB eq.)<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: `LNA (${state.flna.toFixed(1)} dB NF)`,
+            y: ['System NF'], x: [dbLna], marker: { color: c.ok },
+            text: [dbLna > 0.35 ? `${dbLna.toFixed(2)} dB` : ''], textposition: 'inside',
+            hovertemplate: `LNA Stage: ${(cLna / sumEx * 100).toFixed(0)}% of excess noise (+${dbLna.toFixed(2)} dB eq.)<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: `Mixer/ADC (÷G_LNA ${state.glna} dB)`,
+            y: ['System NF'], x: [dbBack], marker: { color: c.accent },
+            text: [dbBack > 0.35 ? `${dbBack.toFixed(2)} dB` : ''], textposition: 'inside',
+            hovertemplate: `Backend (suppressed by ${state.glna} dB LNA gain): ${(cBack / sumEx * 100).toFixed(1)}% (+${dbBack.toFixed(2)} dB eq.)<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout(`NF = ${b.nfSysDb.toFixed(2)} dB → N = ${b.noiseTotalDbw.toFixed(1)} dBW | Pre-DSP SNR = ${fmtSign(b.snrPreDb)} dB`, 'Noise Figure Contribution (dB)', '', {
+          barmode: 'stack',
+          margin: { l: 74, r: 16, t: 34, b: 42 },
+          yaxis: { tickfont: { size: 10.5, color: c.ink } }
+        });
+        Plotly.react('plt-12', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 13: BEFORE VS AFTER DSP GAIN ----------
+
+      function plotCard13(b) {
+        if (!isCardVisible('plt-13')) return;
+        const c = getThemeColors();
+
+        let seed = 42;
+        const rand = () => {
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          return (seed / 4294967296) - 0.5;
+        };
+
+        const nPts = 110, tgtIdx = 62;
+        const xPre = [], yPre = [], xPost = [], yPost = [];
+        const preAmp = Math.pow(10, b.snrPreDb / 20);
+        const postAmp = Math.pow(10, b.snrOutDb / 20);
+
+        for (let i = 0; i < nPts; i++) {
+          const nPow1 = Math.max(0.08, Math.pow(1 + rand() * 1.35, 2));
+          const nPow2 = Math.max(0.08, Math.pow(1 + rand() * 1.35, 2));
+
+          // Pre-DSP wide pulse buried in noise
+          const sigPre = Math.abs(i - tgtIdx) < 13 ? preAmp * preAmp : 0;
+          xPre.push(i);
+          yPre.push(10 * Math.log10(nPow1 + sigPre));
+
+          // Post-DSP compressed Range-Doppler peak
+          const d = i - tgtIdx;
+          const env = Math.exp(-0.85 * d * d) + 0.03 * Math.exp(-0.04 * d * d);
+          const sigPost = (b.ecl.blind ? 0 : postAmp * postAmp) * env;
+          xPost.push(i);
+          yPost.push(10 * Math.log10(nPow2 + sigPost));
+        }
+
+        const postCol = (b.marginDb >= 0 && !b.ecl.blind) ? c.ok : c.err;
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: `Before DSP (${fmtSign(b.snrPreDb)} dB)`,
+            x: xPre, y: yPre, xaxis: 'x', yaxis: 'y',
+            line: { color: c.accent2, width: 1.6 },
+            hovertemplate: 'Sample %{x}<br>Power/Noise: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: `After DSP (${b.ecl.blind ? 'BLIND' : fmtSign(b.snrOutDb) + ' dB'})`,
+            x: xPost, y: yPost, xaxis: 'x2', yaxis: 'y2',
+            line: { color: postCol, width: 2 },
+            hovertemplate: 'RD Bin %{x}<br>Power/Noise: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: `CFAR Thresh (+${state.threshDb.toFixed(1)} dB)`,
+            x: [0, nPts - 1], y: [state.threshDb, state.threshDb], xaxis: 'x2', yaxis: 'y2',
+            line: { color: c.warn, width: 1.5, dash: 'dash' },
+            hoverinfo: 'skip'
+          }
+        ];
+
+        const yMax = Math.max(28, b.snrOutDb + 6, state.threshDb + 8);
+        const lay = {
+          paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+          font: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', color: c.ink, size: 11 },
+          margin: { l: 50, r: 16, t: 36, b: 38 },
+          grid: { rows: 1, columns: 2, pattern: 'independent' },
+          xaxis: { domain: [0, 0.46], title: { text: 'Raw ADC Samples (Pre-DSP)', font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, tickfont: { size: 10, color: c.muted } },
+          yaxis: { range: [-12, yMax], title: { text: 'Rel. to Noise (dB)', font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted } },
+          xaxis2: { domain: [0.54, 1], title: { text: 'Range-Doppler Bin (Post Matched Filter + FFT)', font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, tickfont: { size: 10, color: c.muted } },
+          yaxis2: { range: [-12, yMax], anchor: 'x2', gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted } },
+          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: 1.04, yanchor: 'bottom', font: { size: 10.5, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
+        };
+        Plotly.react('plt-13', traces, lay, PLT_CFG);
+      }
+
+      function syncInputsFromState() {
+        document.getElementById('top-range').value = Math.log10(state.rangeKm);
+        document.getElementById('in-range3').value = Math.log10(state.rangeKm);
+        document.getElementById('top-freq').value = Math.log10(state.freqGHz);
+        document.getElementById('in-freq4').value = Math.log10(state.freqGHz);
+        document.getElementById('top-scan').value = state.scanDeg;
+        document.getElementById('in-scan').value = state.scanDeg;
+
+        document.getElementById('in-pt').value = Math.log10(state.ptW);
+        document.getElementById('in-gt').value = state.gt;
+        document.getElementById('in-ltx').value = state.ltx;
+        document.getElementById('in-alpha').value = state.alphaTx;
+        document.getElementById('in-rain').value = state.rainMmH;
+        document.getElementById('in-elev').value = state.elevDeg;
+        document.getElementById('in-pt-tx').value = state.ptTxBw;
+        document.getElementById('in-prf').value = state.prfKHz;
+        document.getElementById('in-tau').value = state.tauUs;
+        document.getElementById('in-rcs').value = state.rcsDbsm;
+        document.getElementById('in-aspect').value = state.aspectDeg;
+        document.getElementById('in-gr').value = state.coupleGr ? state.gt : state.gr;
+        document.getElementById('in-gr').disabled = state.coupleGr;
+        document.getElementById('in-couple-gr').checked = state.coupleGr;
+        document.getElementById('in-alpha-rx').value = state.alphaRx;
+        document.getElementById('in-pt-rx').value = state.couplePt ? state.ptTxBw : state.ptRxBw;
+        document.getElementById('in-pt-rx').disabled = state.couplePt;
+        document.getElementById('in-couple-pt').checked = state.couplePt;
+        document.getElementById('in-bw').value = Math.log10(state.bwMHz);
+        document.getElementById('in-temp').value = state.tempK;
+        document.getElementById('in-lfe').value = state.lfe;
+        document.getElementById('in-flna').value = state.flna;
+        document.getElementById('in-glna').value = state.glna;
+        document.getElementById('in-np').value = state.npPow;
+        document.getElementById('in-ldsp').value = state.ldsp;
+        document.getElementById('in-thresh').value = state.threshDb;
+      }
+
+      function renderAllPlots(b) {
+        if (typeof Plotly === 'undefined') return;
+        plotWaterfall(b);
+        plotCard1(b); plotCard2(b); plotCard3(b); plotCard4(b);
+        plotCard5(b); plotCard6(b); plotCard7(b); plotCard8(b);
+        plotCard9(b); plotCard10(b); plotCard11(b); plotCard12(b);
+        plotCard13(b);
+      }
+
+      function updateAll() {
+        const b = computeBudget(state);
+        lastBudget = b;
+        const rMax = solveRmax(state);
+
+        document.getElementById('kpi-pr').textContent = `${b.prDbw.toFixed(1)} dBW`;
+        document.getElementById('kpi-snr-pre').textContent = `${fmtSign(b.snrPreDb)} dB`;
+        document.getElementById('kpi-snr-out').textContent = b.ecl.blind ? 'BLIND' : `${fmtSign(b.snrOutDb)} dB`;
+
+        const kpiStatus = document.getElementById('kpi-status');
+        if (b.ecl.blind) {
+          kpiStatus.textContent = 'ECLIPSED (BLIND)';
+          kpiStatus.className = 'status-pill err mono';
+        } else if (b.marginDb >= 0) {
+          kpiStatus.textContent = `DETECTED ${fmtSign(b.marginDb)} dB`;
+          kpiStatus.className = 'status-pill mono';
+        } else if (b.marginDb >= -3) {
+          kpiStatus.textContent = `MARGINAL ${fmtSign(b.marginDb)} dB`;
+          kpiStatus.className = 'status-pill warn mono';
+        } else {
+          kpiStatus.textContent = `MISSED ${fmtSign(b.marginDb)} dB`;
+          kpiStatus.className = 'status-pill err mono';
+        }
+
+        document.getElementById('top-range-val').textContent = fmtRange(state.rangeKm);
+        document.getElementById('top-freq-val').textContent = `${state.freqGHz.toFixed(1)} GHz (${bandLabel(state.freqGHz)})`;
+        document.getElementById('top-scan-val').textContent = `${state.scanDeg}°`;
+        document.getElementById('top-lambda-val').textContent = b.lambda >= 0.01 ? `${(b.lambda * 100).toFixed(2)} cm` : `${(b.lambda * 1000).toFixed(2)} mm`;
+        document.getElementById('top-rmax-val').textContent = fmtRange(rMax);
+
+        document.getElementById('badge-1').textContent = `${fmtSign(b.eirpDbw)} dBW`;
+        document.getElementById('val-pt').textContent = fmtPower(state.ptW);
+        document.getElementById('val-gt').textContent = `${state.gt.toFixed(1)} dBi`;
+        document.getElementById('val-ltx').textContent = `${state.ltx.toFixed(1)} dB`;
+
+        const txArr = state.txArrKey ? ARRAY_PRESETS[state.txArrKey] : null;
+        const txMeta = document.getElementById('tx-array-meta');
+        if (txArr) {
+          const dPitch = b.lambda / 2;
+          const axM = (txArr.nx * dPitch).toFixed(2), ayM = (txArr.ny * dPitch).toFixed(2);
+          txMeta.innerHTML = `<span>${txArr.label} &middot; ${axM}&times;${ayM} m @ &lambda;/2</span><strong style="color:var(--ink)">&theta;<sub>3dB</sub> &approx; ${b.bw3dBDeg.toFixed(2)}&deg;</strong>`;
+        } else {
+          txMeta.innerHTML = `<span>Custom Array / ${activePreset ? PRESETS[activePreset].name : 'Manual'}</span><strong style="color:var(--ink)">&theta;<sub>3dB</sub> &approx; ${b.bw3dBDeg.toFixed(2)}&deg;</strong>`;
+        }
+        document.querySelectorAll('.txarr-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.txarr === state.txArrKey);
+        });
+
+        document.getElementById('badge-2').textContent = `${fmtNeg(b.lScanTx)} dB`;
+        document.getElementById('val-scan').textContent = `${state.scanDeg}°`;
+        document.getElementById('val-alpha').textContent = state.alphaTx.toFixed(2);
+
+        document.getElementById('badge-3').textContent = `${b.lSpreadTx.toFixed(1)} dB/m²`;
+        document.getElementById('val-range3').textContent = fmtRange(state.rangeKm);
+        document.getElementById('val-flux').textContent = `${b.siDbwM2.toFixed(1)} dBW/m²`;
+
+        document.getElementById('badge-4').textContent = `${fmtNeg(b.lAtm2Way)} dB`;
+        document.getElementById('val-freq4').textContent = `${state.freqGHz.toFixed(1)} GHz`;
+        document.getElementById('val-rain').textContent = `${state.rainMmH} mm/h`;
+        document.getElementById('val-elev').textContent = `${state.elevDeg}°`;
+
+        document.getElementById('badge-5').textContent = `${fmtNeg(b.lPtTx)} dB`;
+        document.getElementById('val-pt-tx').textContent = `${state.ptTxBw.toFixed(2)} BW`;
+        document.getElementById('val-pt-tx-deg').textContent = `${(state.ptTxBw * b.bwSteeredDeg).toFixed(2)}°`;
+
+        document.getElementById('badge-6').textContent = b.ecl.blind ? 'BLIND' : `${fmtNeg(b.lEcl)} dB`;
+        document.getElementById('val-prf').textContent = `${state.prfKHz.toFixed(1)} kHz`;
+        document.getElementById('val-tau').textContent = `${b.ecl.effTau.toFixed(1)} μs`;
+
+        document.getElementById('badge-7').textContent = `${fmtSign(b.rcsEffDbsm)} dBsm`;
+        document.getElementById('val-rcs').textContent = `${fmtSign(state.rcsDbsm)} dBsm`;
+        document.getElementById('val-aspect').textContent = `${state.aspectDeg}° ${state.aspectDeg === 0 ? '(Nose)' : state.aspectDeg === 90 ? '(Broadside)' : state.aspectDeg === 180 ? '(Tail)' : ''}`;
+
+        document.getElementById('badge-8').textContent = `${b.rxPathAndAeDb.toFixed(1)} dB`;
+        document.getElementById('val-gr').textContent = `${b.grEff.toFixed(1)} dBi`;
+        const aeTxt = b.aeM2 >= 0.01 ? `${b.aeM2.toFixed(3)} m²` : `${b.aeM2.toExponential(2)} m²`;
+        const rxKeyEff = state.coupleGr ? state.txArrKey : state.rxArrKey;
+        const rxArr = rxKeyEff ? ARRAY_PRESETS[rxKeyEff] : null;
+        document.getElementById('val-ae-readout').textContent = `${aeTxt} (${fmtSign(b.aeDbsm)} dBsm)${rxArr ? ' · ' + rxArr.subarrays + ' sub' : ''}`;
+        document.querySelectorAll('.rxarr-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.rxarr === rxKeyEff);
+        });
+
+        document.getElementById('badge-9').textContent = `${fmtNeg(b.lScanRx)} dB`;
+        document.getElementById('val-alpha-rx').textContent = state.alphaRx.toFixed(2);
+        document.getElementById('val-scan-2way').textContent = `${fmtNeg(b.lScanTx + b.lScanRx)} dB`;
+
+        document.getElementById('badge-10').textContent = `${fmtNeg(b.lPtRx)} dB`;
+        document.getElementById('val-pt-rx').textContent = `${b.ptRxBwEff.toFixed(2)} BW`;
+
+        document.getElementById('badge-11').textContent = `${b.nThDbw.toFixed(1)} dBW`;
+        document.getElementById('val-bw').textContent = `${state.bwMHz.toFixed(1)} MHz`;
+        document.getElementById('val-temp').textContent = `${state.tempK} K`;
+
+        document.getElementById('badge-12').textContent = `+${b.nfSysDb.toFixed(2)} dB`;
+        document.getElementById('val-lfe').textContent = `${state.lfe.toFixed(1)} dB`;
+        document.getElementById('val-flna').textContent = `${state.flna.toFixed(1)} dB`;
+        document.getElementById('val-glna').textContent = `${state.glna} dB`;
+
+        document.getElementById('badge-13').textContent = `+${b.gDspNetDb.toFixed(1)} dB`;
+        const b13 = document.getElementById('badge-13-snr');
+        b13.textContent = b.ecl.blind ? 'BLIND' : `SNR ${fmtSign(b.snrOutDb)} dB`;
+        b13.className = `status-pill mono ${(b.ecl.blind || b.marginDb < 0) ? 'err' : ''}`;
+        document.getElementById('val-np').textContent = `${b.np} pulses`;
+        document.getElementById('val-ldsp').textContent = `${state.ldsp.toFixed(1)} dB`;
+        document.getElementById('val-thresh').textContent = `${state.threshDb.toFixed(1)} dB`;
+        document.getElementById('val-gpc').textContent = `+${b.gPcDb.toFixed(1)} dB`;
+        document.getElementById('val-gcoh').textContent = `+${b.gCohDb.toFixed(1)} dB`;
+
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.preset === activePreset);
+        });
+
+        renderBlockDiagram(b);
+        renderLedger(b);
+        renderAllPlots(b);
+      }
+
+      window.__selectStep = (id) => {
+        activeBlockId = id;
+        if (lastBudget) renderBlockDiagram(lastBudget);
+        const card = document.getElementById(`card-${id}`);
+        if (!card) return;
+        if (card.classList.contains('hidden')) setFilter('all');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('highlight-pulse');
+        setTimeout(() => card.classList.remove('highlight-pulse'), 1400);
+      };
+
+      function setFilter(f) {
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.filter === f);
+        });
+        document.querySelectorAll('.step-card').forEach(card => {
+          card.classList.toggle('hidden', !(f === 'all' || card.dataset.group === f));
+        });
+        if (lastBudget) {
+          requestAnimationFrame(() => {
+            renderAllPlots(lastBudget);
+            document.querySelectorAll('.plt, .plt-dsp').forEach(el => {
+              if (el.offsetParent !== null && typeof Plotly !== 'undefined') Plotly.Plots.resize(el);
+            });
+          });
+        }
+      }
+
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => setFilter(btn.dataset.filter));
+      });
+
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activePreset = btn.dataset.preset;
+          state = { ...PRESETS[activePreset] };
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll('.rcs-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activePreset = null;
+          state.rcsDbsm = parseFloat(btn.dataset.rcs);
+          state.rcsShape = btn.dataset.shape;
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll('.txarr-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.txarr;
+          const a = ARRAY_PRESETS[key];
+          if (!a) return;
+          activePreset = null;
+          state.txArrKey = key;
+          state.ptW = a.ptW;
+          state.gt = a.gDb;
+          state.ltx = a.ltx;
+          state.alphaTx = a.alpha;
+          if (state.coupleGr) {
+            state.gr = a.gDb;
+            state.rxArrKey = key;
+            state.alphaRx = a.alpha;
+          }
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
+      document.querySelectorAll('.rxarr-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.rxarr;
+          const a = ARRAY_PRESETS[key];
+          if (!a) return;
+          activePreset = null;
+          state.rxArrKey = key;
+          state.gr = a.gDb;
+          state.alphaRx = a.alpha;
+          // If Rx preset differs from Tx preset, unlock monostatic lock so user can compare asymmetric Rx subarrays
+          if (state.txArrKey !== key) {
+            state.coupleGr = false;
+          }
+          syncInputsFromState();
+          updateAll();
+        });
+      });
+
+      document.getElementById('btn-demo-eclipse').addEventListener('click', () => {
+        activePreset = null;
+        const e = computeEclipsing(state.rangeKm, state.prfKHz, state.tauUs, state.guardUs);
+        const k = Math.max(1, Math.round(state.rangeKm / e.rUnambKm));
+        const targetTmod = Math.max(0.2, e.blank - 0.5 * e.effTau);
+        const targetTdUs = k * e.Tr + targetTmod;
+        state.rangeKm = Math.max(0.05, Math.min(1000, (targetTdUs * 1e-6 * C) / 2000));
+        syncInputsFromState();
+        updateAll();
+      });
+
+      document.getElementById('btn-copy-md').addEventListener('click', () => {
+        if (!lastBudget) return;
+        const b = lastBudget;
+        const lines = [
+          `| Stage | Delta | Running Level |`,
+          `| :--- | ---: | ---: |`,
+          ...b.stages.map(st => `| ${st.label} | ${st.deltaText} | ${st.level.toFixed(1)} ${st.unit} |`),
+          `| **Output SNR (Margin)** | **${fmtSign(b.snrOutDb)} dB** | **${fmtSign(b.marginDb)} dB vs ${state.threshDb} dB** |`
+        ];
+        navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+          const btn = document.getElementById('btn-copy-md');
+          btn.textContent = 'Copied!';
+          setTimeout(() => (btn.textContent = 'Copy Markdown'), 1400);
+        });
+      });
+
+      document.getElementById('theme-toggle').addEventListener('click', () => {
+        const html = document.documentElement;
+        const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        html.setAttribute('data-theme', next);
+        document.getElementById('theme-toggle').textContent = next === 'light' ? 'Dark' : 'Light';
+        if (lastBudget) renderAllPlots(lastBudget);
+      });
+
+      const bind = (id, fn) => {
+        document.getElementById(id).addEventListener('input', (ev) => {
+          activePreset = null;
+          fn(ev.target);
+          syncInputsFromState();
+          updateAll();
+        });
+      };
+
+      bind('top-range', el => { state.rangeKm = Math.pow(10, parseFloat(el.value)); });
+      bind('in-range3', el => { state.rangeKm = Math.pow(10, parseFloat(el.value)); });
+      bind('top-freq', el => { state.freqGHz = Math.pow(10, parseFloat(el.value)); });
+      bind('in-freq4', el => { state.freqGHz = Math.pow(10, parseFloat(el.value)); });
+      bind('top-scan', el => { state.scanDeg = parseInt(el.value, 10); });
+      bind('in-scan', el => { state.scanDeg = parseInt(el.value, 10); });
+
+      bind('in-pt', el => { state.txArrKey = null; state.ptW = Math.pow(10, parseFloat(el.value)); });
+      bind('in-gt', el => { state.txArrKey = null; state.gt = parseFloat(el.value); });
+      bind('in-ltx', el => { state.txArrKey = null; state.ltx = parseFloat(el.value); });
+      bind('in-alpha', el => { state.alphaTx = parseFloat(el.value); });
+      bind('in-rain', el => { state.rainMmH = parseInt(el.value, 10); });
+      bind('in-elev', el => { state.elevDeg = parseInt(el.value, 10); });
+      bind('in-pt-tx', el => { state.ptTxBw = parseFloat(el.value); });
+      bind('in-prf', el => { state.prfKHz = parseFloat(el.value); });
+      bind('in-tau', el => { state.tauUs = parseFloat(el.value); });
+      bind('in-rcs', el => { state.rcsDbsm = parseFloat(el.value); });
+      bind('in-aspect', el => { state.aspectDeg = parseInt(el.value, 10); });
+      bind('in-gr', el => { state.rxArrKey = null; state.gr = parseFloat(el.value); });
+      bind('in-couple-gr', el => { state.coupleGr = el.checked; if (el.checked) { state.gr = state.gt; state.rxArrKey = state.txArrKey; } });
+      bind('in-alpha-rx', el => { state.alphaRx = parseFloat(el.value); });
+      bind('in-pt-rx', el => { state.ptRxBw = parseFloat(el.value); });
+      bind('in-couple-pt', el => { state.couplePt = el.checked; if (el.checked) state.ptRxBw = state.ptTxBw; });
+      bind('in-bw', el => { state.bwMHz = Math.pow(10, parseFloat(el.value)); });
+      bind('in-temp', el => { state.tempK = parseInt(el.value, 10); });
+      bind('in-lfe', el => { state.lfe = parseFloat(el.value); });
+      bind('in-flna', el => { state.flna = parseFloat(el.value); });
+      bind('in-glna', el => { state.glna = parseInt(el.value, 10); });
+      bind('in-np', el => { state.npPow = parseInt(el.value, 10); });
+      bind('in-ldsp', el => { state.ldsp = parseFloat(el.value); });
+      bind('in-thresh', el => { state.threshDb = parseFloat(el.value); });
+
+      syncInputsFromState();
+      updateAll();
+    })();
+  </script>
+</body>
+</html>
