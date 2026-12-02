@@ -813,15 +813,15 @@
           <svg class="preset-thumb" viewBox="0 0 122 74" aria-hidden="true">
             <polygon points="0,0 122,0 0,74" fill="rgba(30,77,140,0.12)" />
             <polygon points="122,0 122,74 0,74" fill="rgba(122,75,148,0.12)" />
-            <!-- Top-left: 3x2 Ground Tiled Array Pedestal -->
-            <g transform="translate(10,8)" stroke="var(--accent)" fill="none" stroke-width="1.3">
-              <rect x="4" y="4" width="27" height="16" rx="1.5" fill="var(--accent)" fill-opacity="0.18" />
-              <line x1="13" y1="4" x2="13" y2="20" stroke-width="0.9" />
-              <line x1="22" y1="4" x2="22" y2="20" stroke-width="0.9" />
-              <line x1="4" y1="12" x2="31" y2="12" stroke-width="0.9" />
-              <line x1="17.5" y1="20" x2="17.5" y2="30" stroke-width="1.8" />
-              <line x1="11" y1="30" x2="24" y2="30" stroke-width="1.6" />
-              <path d="M35,8 Q39,12 35,16 M39,5 Q45,12 39,19" stroke-width="1.2" stroke-linecap="round" />
+            <!-- Top-left: 3x2 Ground Tiled Array Pedestal (3H x 2W, taller than wide) -->
+            <g transform="translate(12,5)" stroke="var(--accent)" fill="none" stroke-width="1.3">
+              <rect x="7" y="2" width="18" height="26" rx="1.5" fill="var(--accent)" fill-opacity="0.18" />
+              <line x1="16" y1="2" x2="16" y2="28" stroke-width="0.9" />
+              <line x1="7" y1="10.7" x2="25" y2="10.7" stroke-width="0.9" />
+              <line x1="7" y1="19.3" x2="25" y2="19.3" stroke-width="0.9" />
+              <line x1="16" y1="28" x2="16" y2="36" stroke-width="1.8" />
+              <line x1="10" y1="36" x2="22" y2="36" stroke-width="1.6" />
+              <path d="M30,10 Q34,15 30,20 M34,6 Q40,15 34,24" stroke-width="1.2" stroke-linecap="round" />
             </g>
             <!-- Bottom-right: Small Fixed-Wing UAV (-10 dBsm) -->
             <g transform="translate(65,36)" fill="var(--purple)">
@@ -835,7 +835,7 @@
               <span class="preset-row-title"><i class="preset-radio"></i>3&times;2-Tile Ground (Ku) &middot; Ground AESA &rarr; Small UAV</span>
               <span class="spec-chip ok">Hypothetical Ground &middot; 5&ndash;300 km sweep</span>
             </span>
-            <span class="preset-row-desc">6-tile (12 subarrays, 9,600 elements, 1.32&times;0.88 m @ &lambda;/2) medium ground Ku-band AESA delivering +5.3 dB two-way margin (~1.35&times; range) over 2&times;2 against low-RCS targets.</span>
+            <span class="preset-row-desc">6-tile (3H&times;2W, 12 subarrays, 9,600 elements, 0.88&times;1.32 m @ &lambda;/2) tall-aperture ground Ku-band AESA delivering +5.3 dB two-way margin (~1.35&times; range) over 2&times;2 against low-RCS targets.</span>
             <span class="preset-specs">
               <span class="spec-chip tx">13.6 GHz &middot; EIRP 72.5 dBW</span>
               <span class="spec-chip tx">G=42.3 dBi &middot; Ae=0.654 m&sup2;</span>
@@ -1763,8 +1763,8 @@
           ptW: 8460, gDb: 51.31, ltx: 0.0, alpha: 1.55
         },
         tile3x2: {
-          label: '3×2-Tile (6T · 12 Sub · 9,600 el)',
-          tiles: '3×2 (6T)', subarrays: 12, nx: 120, ny: 80, nElem: 9600,
+          label: '3×2-Tile (6T · 3H×2W · 12 Sub · 9,600 el)',
+          tiles: '3×2 (6T)', subarrays: 12, nx: 80, ny: 120, nElem: 9600,
           ptW: 1057.5, gDb: 42.28, ltx: 0.0, alpha: 1.55
         },
         tile2x2: {
@@ -2187,9 +2187,9 @@
           },
           tile3x2: {
             title: '3×2-Tile Ground AESA (Ku)',
-            sub: '6 tiles · 12 subarrays · 9,600 elem · 1.32×0.88 m @ λ/2',
+            sub: '6 tiles (3H×2W) · 12 subarrays · 9,600 elem · 0.88×1.32 m @ λ/2',
             img: 'img/radar_tile3x2.jpg',
-            alt: 'Ground Rectangular Phased-Array AESA Radar (Thales Ground Master 400)'
+            alt: 'Tall-Aperture Ground Phased-Array AESA Radar (Thales GM200 MM/C)'
           },
           tile2x2: {
             title: '2×2-Tile Ground AESA (Ku)',
