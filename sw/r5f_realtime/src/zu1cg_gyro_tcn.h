@@ -70,6 +70,30 @@ int16_t gyro_tcn_step_q10(
     const int16_t x_in_q10[GYRO_TCN_IN_CH]
 );
 
+/*
+ * Bit-exact time-sliced stages of gyro_tcn_step_q10() so bare-metal Cortex-R5F
+ * can spread the 8 dilated residual blocks across 8 consecutive 1 ms ticks
+ * (< 350 us peak per tick instead of 2.52 ms in one burst) with 0-LSB difference:
+ *   1) gyro_tcn_stem_q10(x_in_q10, h)
+ *   2) for b = 0..GYRO_TCN_NUM_BLOCKS-1: gyro_tcn_block_q10(st, b, h)
+ *   3) y_q10 = gyro_tcn_head_q10(st, h)
+ */
+void gyro_tcn_stem_q10(
+    const int16_t x_in_q10[GYRO_TCN_IN_CH],
+    int16_t h[GYRO_TCN_HID_CH]
+);
+
+void gyro_tcn_block_q10(
+    gyro_tcn_state_t *st,
+    int block_idx,
+    int16_t h[GYRO_TCN_HID_CH]
+);
+
+int16_t gyro_tcn_head_q10(
+    gyro_tcn_state_t *st,
+    const int16_t h[GYRO_TCN_HID_CH]
+);
+
 /* Convenience helper: convert Q6.10 output to milli-deg/hr (integer, zero float). */
 static inline int32_t gyro_tcn_q10_to_mdph(int16_t y_q10) {
     /* y_dph = y_q10 * 100 / 1024 => y_mdph = y_q10 * 100000 / 1024 */

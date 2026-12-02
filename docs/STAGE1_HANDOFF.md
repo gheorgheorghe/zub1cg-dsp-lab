@@ -1,9 +1,9 @@
 # Stage 1 (Gyro-Land) Complete Sign-Off & Session Handoff
 
-**Last Updated:** 2026-11-30 (`main` commit `728c941` + this handoff)  
+**Last Updated:** 2026-12-02 (Gate 1 live Cortex-R5F SelfCal+GN + Time-Sliced INT8 TCN silicon sign-off)  
 **Board:** Avnet ZUBoard 1CG (`XCZU1CG-1SBVA484E`, IP `192.168.1.10:5000` UDP via `enx0050b6272d04` / `192.168.1.100`, `0.34 ms` RTT)  
 **GitHub Pages Hub:** `https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/`  
-**Stage 1 Status:** **COMPLETE & VERIFIED ON LIVE SILICON (`VERSION = 0x5A550104`). Ready to transition to Stage 2 (RF / Radar DSP).**
+**Stage 1 Status:** **COMPLETE & VERIFIED ON LIVE SILICON (`VERSION = 0x5A550104`, Gate 1 R5F SelfCal+TCN signed off). Ready to transition to Stage 2 (RF / Radar DSP).**
 
 ---
 
@@ -16,10 +16,23 @@
   - `0xB8` (`SLEW_SX_THRESH`, `Q2.22`) + `0xBC` (`CLQ_DECOUPLE_K`, `Q2.14`) + `CTRL[11]` (`clq_slew_freeze_en`) + `STATUS[4]` (`clq_slew_hold`): 2-stage pipelined `Δω·SX` decoupling + Schmitt-trigger Slew-Aware `CLQ` Freeze (`2048`-tick / `~2 ms` hysteresis holdoff).
   - `CTRL[9]` (`mode_swap`): Hardware Mode-Reversal; `0x04[31:24]` (`TICK_DIV = 58`): Turbo `1.724×` real-time (`9.2×` faster than `1 MHz` Python float64, `~4,400×` faster than Verilator RTL).
 - **Live Silicon Benchmark (`host/run_v4_selfcal_fpga_demo.py`, `studies/fpga_v4_selfcal_demos.json`, `mock: false`):**
-  1. Hardware `DRIVE_PHI_TEMPCO` (`+30 °C` ramp): `0.4134 → 0.0057 dps` (**`72.5×` suppression**).
-  2. Hardware Schmitt Slew-Aware `CLQ` Freeze (`+250 dps` kick): `CLQ` jump `0.52519 → 0.00000` (`STATUS = 0x0001001F`).
-  3. `SX_ref` Sine Dither vs. Hardware Mode-Reversal: `CLQ` RMS `0.12287 → 0.00208` (**`59.1×` quieter**), Rate `+49.985 dps` (`0.03%` err).
-  4. Live Turbo 3-Slope ADEV Bathtub (`120 s` gyro soak, `0xA4 = (150<<16)|400`, `0xAC = 45000`): `-1/2` ARW → **`79.88 dph @ τ = 1.53 s`** BI floor → **`247.78 dph @ τ = 30.0 s`** (`3.10×` `+1/2` RRW right-wall turn-up).
+  1. Hardware `DRIVE_PHI_TEMPCO` (`+30 °C` ramp): `0.4136 → 0.0053 dps` (**`78.0×` suppression**).
+  2. Hardware Schmitt Slew-Aware `CLQ` Freeze (`+250 dps` kick): `CLQ` jump `0.52522 → 0.00000` (`STATUS = 0x0001001F`).
+  3. `SX_ref` Sine Dither vs. Hardware Mode-Reversal: `CLQ` RMS `0.12271 → 0.00208` (**`59.0×` quieter**), Rate `+49.9850 dps` (`0.03%` err).
+  4. Live Turbo 3-Slope ADEV Bathtub (`120 s` gyro soak, `0xA4 = (150<<16)|400`, `0xAC = 45000`): `-1/2` ARW → **`79.875 dph @ τ = 1.53 s`** BI floor → **`247.780 dph @ τ = 30.0 s`** (`3.10×` `+1/2` RRW right-wall turn-up).
+
+### Gate 1: Live Cortex-R5F SelfCal+GN + Time-Sliced INT8 TCN Sign-Off (`2026-12-02`)
+
+- **Build & Footprint (`sw/build_vitis.py`, Vitis 2024.2, `-O2`, zero `libm`, zero heap, 0 app warnings):**
+  - `r5f_realtime.elf`: `text+rodata = 152,365 B`, `data = 612 B`, `bss = 122,328 B` (static `g_tcn_ctx` + `g_selfcal_ctx`, worst-case static call stack `~1.6 KB` vs `8 KB` `_STACK_SIZE`).
+  - Disjoint LPDDR4 verified via `readelf -l`: A53 `0x0000_0000..0x0080_5300` (in `0x0..0x2FFF_FFFF`), R5F ATCM `0x0..0x7E0` + DDR `0x3000_0000..0x3004_3369` (in `0x3000_0000..0x3FEF_FFFF`).
+- **8-Stage Time-Sliced INT8/Q6.10 Dilated TCN (`sw/r5f_realtime/src/zu1cg_gyro_tcn.c`, `drg_tcn_comp.c`):**
+  - Running all 8 residual blocks synchronously in one 1 ms tick measured `2,520 µs` on 500 MHz Cortex-R5F.
+  - Factored into bit-exact `gyro_tcn_stem_q10` / `gyro_tcn_block_q10` / `gyro_tcn_head_q10` driven by `drg_tcn_comp_tick_1khz_sliced()` (1 block/ms across 8 ticks of each 200-tick 5 Hz window, 0-LSB difference): dropped peak 1 kHz WCET **7.0×** to **`346–348 µs`** (passive TCN) and **`356–385 µs`** (autonomous SelfCal+GN+TCN) — **> 61% headroom** inside the `1,000 µs` hard real-time deadline.
+- **Autonomous Bring-Up & Endurance on Live Silicon:**
+  - `CTRL_RUN=1` autonomous bring-up locked `IDLE → PLL_ACQUIRE → AGC_LOCK → QUAD_NULL → FTR_ACTIVE` in **69 ms** (`t=33056 ms → 33125 ms`), ran live `BT1/BT2/BX1/BX2` Gauss-Newton probing, tracked a `+30 °C` (`-9.90 Hz`) thermal ramp (`tcn_mdph: 2,539 → 118,750`), and triggered hardware slew-freeze on a `+250 dps` kick (`STATUS = 0x0001001F`).
+  - Continuous operation verified past `t = 167 s` (~4 wrap cycles past the `42.95 s` 32-bit TTC3 rollover) with **0 hangs, 0 R5F faults**, and full non-interference across all 4 host v4 demos (`host/run_v4_selfcal_fpga_demo.py`).
+  - Host C99 regression suite (`model/test_r5f_selfcal_gn.py` + `model/test_r5f_tcn_integration.py`): **16/16 passed** (`0-LSB` TCN golden parity).
 
 ---
 
@@ -55,6 +68,9 @@
 2. **Startup Settle Before `CTRL[11]`:** Let `CLQ` lock onto initial quadrature (`~80 ms`) before asserting `CTRL_CLQ_SLEW_FREEZE`, otherwise startup `SX` latches freeze prematurely.
 3. **Public Portfolio Hygiene:** Keep all public GitHub Pages reports strictly anonymized (zero personal names, company names, or workplace/HR context).
 4. **Boot Command:** `source /tools/Xilinx/Vitis/2024.2/settings64.sh && make -C /gemini/zub1cg-dsp-lab boot` (wait ~2 s after boot for KSZ9131 GigE autonegotiation before UDP).
+5. **Vitis 2024.2 32-Bit TTC3 `XTime` Rollover at `42.95 s` (`sw/r5f_realtime/src/main.c`):** On Cortex-R5F, `xiltimer` (`ttcps.c`) backs `u64 XTime` with a 32-bit `100 MHz` TTC counter and zeroes the upper 32 bits (`str r2, [r4, #4]` with `r2=0`), permanently freezing `while (t_start < next_deadline)` once `next_deadline` crosses `2^32`. Always use 32-bit signed modular deadline comparisons `(int32_t)(now - next_deadline) < 0`.
+6. **Vitis 2024.2 App `UserConfig.cmake` `-O0` Default (`sw/build_vitis.py`):** Newly created Vitis app components default to `USER_COMPILE_OPTIMIZATION_LEVEL -O0` appended *after* the BSP's `-O2`. Keep the `-O2` override in `sw/build_vitis.py` for both `a53_net_bridge` and `r5f_realtime`.
+7. **Passive R5F Host Non-Interference (`sw/r5f_realtime/src/main.c`):** When `!r5f_owns_selfcal` (host pre-armed `CTRL_PLL | CTRL_AGC`), R5F must stay strictly read-only on `S1_REG_CTRL` and never trip `ST_FAULT` on host-driven `CTRL_MODE_SWAP` amplitude transients.
 
 ---
 

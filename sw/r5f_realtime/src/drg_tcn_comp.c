@@ -174,6 +174,9 @@ void drg_tcn_comp_reset(drg_tcn_comp_ctx_t *ctx) {
     ctx->last_bias_mdph  = 0;
     ctx->last_bias_dph   = 0.0;
     ctx->last_temp_c     = ctx->cfg.t_ref_c;
+    memset(ctx->pipe_h, 0, sizeof(ctx->pipe_h));
+    ctx->pipe_stage      = 0U;
+    ctx->pipe_temp_c     = ctx->cfg.t_ref_c;
     ctx->initialized     = true;
 }
 
@@ -220,30 +223,12 @@ double drg_tcn_temp_from_pll_hz(const drg_tcn_comp_ctx_t *ctx, double pll_adj_hz
  * 3. Strictly-Causal 5 Hz Feature Extractor & INT8/Q6.10 Streaming Core
  * ============================================================================ */
 
-void drg_tcn_comp_step_5hz(
+static void extract_causal_features_q10(
     drg_tcn_comp_ctx_t *ctx,
     double temp_c,
     double omega_meas_dph,
-    drg_tcn_comp_out_t *out
+    int16_t x_q10[GYRO_TCN_IN_CH]
 ) {
-    if (!ctx) return;
-    if (!ctx->initialized) {
-        drg_tcn_comp_init(ctx, NULL);
-    }
-
-    const double omega_raw_dps = omega_meas_dph / 3600.0;
-    if (!ctx->enabled) {
-        if (out) {
-            out->y_q10          = 0;
-            out->bias_comp_mdph = 0;
-            out->bias_comp_dph  = 0.0;
-            out->omega_comp_dps = omega_raw_dps;
-            out->tcn_stepped    = false;
-            out->enabled        = false;
-        }
-        return;
-    }
-
     const double dt    = 1.0 / (double)((ctx->cfg.model_hz > 0U) ? ctx->cfg.model_hz : DRG_TCN_DEFAULT_MODEL_HZ);
     const double t_sec = (double)ctx->tcn_step_count * dt;
 
@@ -274,7 +259,7 @@ void drg_tcn_comp_step_5hz(
     }
 
     /* Compute 10 strictly-causal features matching trained CausalGyroTCN */
-    const double t_norm = (temp_c - 25.0) / 50.0;
+    const double t_norm  = (temp_c - 25.0) / 50.0;
     const double t_norm2 = t_norm * t_norm;
     const double t_norm3 = t_norm2 * t_norm;
 
@@ -290,11 +275,38 @@ void drg_tcn_comp_step_5hz(
     feat[8] = drg_tcn_exp_neg(t_sec / 60.0);
     feat[9] = rate_diff * 0.1;
 
-    int16_t x_q10[GYRO_TCN_IN_CH];
     for (int i = 0; i < GYRO_TCN_IN_CH; ++i) {
         x_q10[i] = quantize_q10(feat[i]);
         ctx->last_x_q10[i] = x_q10[i];
     }
+}
+
+void drg_tcn_comp_step_5hz(
+    drg_tcn_comp_ctx_t *ctx,
+    double temp_c,
+    double omega_meas_dph,
+    drg_tcn_comp_out_t *out
+) {
+    if (!ctx) return;
+    if (!ctx->initialized) {
+        drg_tcn_comp_init(ctx, NULL);
+    }
+
+    const double omega_raw_dps = omega_meas_dph / 3600.0;
+    if (!ctx->enabled) {
+        if (out) {
+            out->y_q10          = 0;
+            out->bias_comp_mdph = 0;
+            out->bias_comp_dph  = 0.0;
+            out->omega_comp_dps = omega_raw_dps;
+            out->tcn_stepped    = false;
+            out->enabled        = false;
+        }
+        return;
+    }
+
+    int16_t x_q10[GYRO_TCN_IN_CH];
+    extract_causal_features_q10(ctx, temp_c, omega_meas_dph, x_q10);
 
     /* 100% pure-integer INT8/Q6.10 dilated TCN streaming step */
     const int16_t y_q10     = gyro_tcn_step_q10(&ctx->tcn, x_q10);
@@ -379,6 +391,83 @@ void drg_tcn_comp_tick_1khz(
             out->tcn_stepped    = false;
             out->enabled        = true;
         }
+    }
+}
+
+void drg_tcn_comp_tick_1khz_sliced(
+    drg_tcn_comp_ctx_t *ctx,
+    double temp_c,
+    double omega_raw_dps,
+    drg_tcn_comp_out_t *out
+) {
+    if (!ctx) return;
+    if (!ctx->initialized) {
+        drg_tcn_comp_init(ctx, NULL);
+    }
+
+    ctx->tick_1khz_count++;
+
+    if (!ctx->enabled) {
+        ctx->pipe_stage = 0U;
+        if (out) {
+            out->y_q10          = 0;
+            out->bias_comp_mdph = 0;
+            out->bias_comp_dph  = 0.0;
+            out->omega_comp_dps = omega_raw_dps;
+            out->tcn_stepped    = false;
+            out->enabled        = false;
+        }
+        return;
+    }
+
+    ctx->temp_accum_c    += temp_c;
+    ctx->omega_accum_dps += omega_raw_dps;
+    ctx->decim_cnt++;
+
+    bool stepped = false;
+
+    if (ctx->pipe_stage == 0U && ctx->decim_cnt >= ctx->decim_ratio) {
+        const double inv_n      = 1.0 / (double)ctx->decim_cnt;
+        const double t_avg_c    = ctx->temp_accum_c * inv_n;
+        const double om_avg_dph = (ctx->omega_accum_dps * inv_n) * 3600.0;
+
+        ctx->temp_accum_c    = 0.0;
+        ctx->omega_accum_dps = 0.0;
+        ctx->decim_cnt       = 0U;
+        ctx->pipe_temp_c     = t_avg_c;
+
+        int16_t x_q10[GYRO_TCN_IN_CH];
+        extract_causal_features_q10(ctx, t_avg_c, om_avg_dph, x_q10);
+        gyro_tcn_stem_q10(x_q10, ctx->pipe_h);
+        gyro_tcn_block_q10(&ctx->tcn, 0, ctx->pipe_h);
+        ctx->pipe_stage = 1U;
+    } else if (ctx->pipe_stage > 0U && ctx->pipe_stage < (uint8_t)GYRO_TCN_NUM_BLOCKS) {
+        int b = (int)ctx->pipe_stage;
+        gyro_tcn_block_q10(&ctx->tcn, b, ctx->pipe_h);
+        if (b == (GYRO_TCN_NUM_BLOCKS - 1)) {
+            const int16_t y_q10     = gyro_tcn_head_q10(&ctx->tcn, ctx->pipe_h);
+            const int32_t bias_mdph = gyro_tcn_q10_to_mdph(y_q10);
+            const double  bias_dph  = (double)y_q10 * ((double)GYRO_TCN_BIAS_SCALE_DPH / (double)GYRO_TCN_ACT_SCALE);
+
+            ctx->last_y_q10     = y_q10;
+            ctx->last_bias_mdph = bias_mdph;
+            ctx->last_bias_dph  = bias_dph;
+            ctx->last_temp_c    = ctx->pipe_temp_c;
+            ctx->tcn_step_count++;
+            ctx->pipe_stage     = 0U;
+            stepped             = true;
+        } else {
+            ctx->pipe_stage = (uint8_t)(b + 1);
+        }
+    }
+
+    if (out) {
+        out->y_q10          = ctx->last_y_q10;
+        out->bias_comp_mdph = ctx->last_bias_mdph;
+        out->bias_comp_dph  = ctx->last_bias_dph;
+        out->omega_comp_dps = omega_raw_dps - (ctx->last_bias_dph / 3600.0);
+        out->tcn_stepped    = stepped;
+        out->enabled        = true;
     }
 }
 

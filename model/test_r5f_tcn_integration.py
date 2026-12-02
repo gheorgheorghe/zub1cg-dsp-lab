@@ -339,7 +339,10 @@ def test_r5f_bss_footprint_and_repo_invariants(r5f_tcn_bench: dict) -> None:
     assert "0x80010000U" in main_c
     assert "static drg_tcn_comp_ctx_t g_tcn_ctx;" in main_c
     assert "ctrl & CTRL_RAW_HOST" in main_c
-    assert "drg_tcn_comp_tick_1khz(&g_tcn_ctx" in main_c
+    assert (
+        "drg_tcn_comp_tick_1khz(&g_tcn_ctx" in main_c
+        or "drg_tcn_comp_tick_1khz_sliced(&g_tcn_ctx" in main_c
+    )
     assert "SELFCAL_ALL_FIXES_REALSILICON" in main_c
     assert "drg_nearest_integer_period_dither_hz" in main_c
     assert "sc_wiener_tau_s = 90.0" in main_c

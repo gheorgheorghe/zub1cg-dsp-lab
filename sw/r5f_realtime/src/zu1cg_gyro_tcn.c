@@ -153,24 +153,10 @@ void gyro_tcn_reset(gyro_tcn_state_t *st) {
     memset(st, 0, sizeof(*st));
 }
 
-int16_t gyro_tcn_step_q10(
-    gyro_tcn_state_t *st,
-    const int16_t x_in_q10[GYRO_TCN_IN_CH]
+void gyro_tcn_stem_q10(
+    const int16_t x_in_q10[GYRO_TCN_IN_CH],
+    int16_t h[GYRO_TCN_HID_CH]
 ) {
-#ifdef __SYNTHESIS__
-#pragma HLS INTERFACE mode=s_axilite port=return bundle=CTRL
-#pragma HLS INTERFACE mode=s_axilite port=x_in_q10 bundle=CTRL
-#pragma HLS BIND_STORAGE variable=BLK_CONV1_W type=rom_2p impl=bram
-#pragma HLS BIND_STORAGE variable=BLK_CONV2_W type=rom_2p impl=bram
-#pragma HLS BIND_STORAGE variable=st->ring_buf type=ram_2p impl=bram
-#pragma HLS ARRAY_PARTITION variable=x_in_q10 complete dim=1
-#endif
-
-    int16_t h[GYRO_TCN_HID_CH];
-    int16_t tmp1[GYRO_TCN_HID_CH];
-    int16_t tmp2[GYRO_TCN_HID_CH];
-    int16_t head_h[GYRO_TCN_HEAD_MID];
-
     /* 1. Stem: Conv1d(10 -> 48, k=1) + ChannelLayerNorm + SiLU */
     for (int oc = 0; oc < GYRO_TCN_HID_CH; ++oc) {
         int64_t acc = 0;
@@ -190,39 +176,52 @@ int16_t gyro_tcn_step_q10(
 #endif
         h[c] = silu_q10(h[c]);
     }
+}
 
-    /* 2. Eight Strictly-Causal Dilated Residual Blocks (d = 1, 2, 4, 8, 16, 32, 64, 128) */
-    for (int b = 0; b < GYRO_TCN_NUM_BLOCKS; ++b) {
-        uint16_t d = GYRO_TCN_DILATIONS[b];
-        uint16_t off1 = GYRO_TCN_RING_OFF1[b];
-        uint16_t off2 = GYRO_TCN_RING_OFF2[b];
+void gyro_tcn_block_q10(
+    gyro_tcn_state_t *st,
+    int block_idx,
+    int16_t h[GYRO_TCN_HID_CH]
+) {
+    int16_t tmp1[GYRO_TCN_HID_CH];
+    int16_t tmp2[GYRO_TCN_HID_CH];
 
-        conv3_ring_step(
-            h, tmp1, &st->ring_buf[off1], &st->head1[b], d,
-            BLK_CONV1_W[b], BLK_CONV1_M[b], BLK_CONV1_B[b]
-        );
-        channel_layernorm_q10(tmp1, BLK_NORM1_G[b], BLK_NORM1_B[b]);
-        for (int c = 0; c < GYRO_TCN_HID_CH; ++c) {
+    uint16_t d    = GYRO_TCN_DILATIONS[block_idx];
+    uint16_t off1 = GYRO_TCN_RING_OFF1[block_idx];
+    uint16_t off2 = GYRO_TCN_RING_OFF2[block_idx];
+
+    conv3_ring_step(
+        h, tmp1, &st->ring_buf[off1], &st->head1[block_idx], d,
+        BLK_CONV1_W[block_idx], BLK_CONV1_M[block_idx], BLK_CONV1_B[block_idx]
+    );
+    channel_layernorm_q10(tmp1, BLK_NORM1_G[block_idx], BLK_NORM1_B[block_idx]);
+    for (int c = 0; c < GYRO_TCN_HID_CH; ++c) {
 #ifdef __SYNTHESIS__
 #pragma HLS PIPELINE II=1
 #endif
-            tmp1[c] = silu_q10(tmp1[c]);
-        }
-
-        conv3_ring_step(
-            tmp1, tmp2, &st->ring_buf[off2], &st->head2[b], d,
-            BLK_CONV2_W[b], BLK_CONV2_M[b], BLK_CONV2_B[b]
-        );
-        channel_layernorm_q10(tmp2, BLK_NORM2_G[b], BLK_NORM2_B[b]);
-
-        for (int c = 0; c < GYRO_TCN_HID_CH; ++c) {
-#ifdef __SYNTHESIS__
-#pragma HLS PIPELINE II=1
-#endif
-            int16_t res_sum = clamp_i16((int64_t)tmp2[c] + (int64_t)h[c]);
-            h[c] = silu_q10(res_sum);
-        }
+        tmp1[c] = silu_q10(tmp1[c]);
     }
+
+    conv3_ring_step(
+        tmp1, tmp2, &st->ring_buf[off2], &st->head2[block_idx], d,
+        BLK_CONV2_W[block_idx], BLK_CONV2_M[block_idx], BLK_CONV2_B[block_idx]
+    );
+    channel_layernorm_q10(tmp2, BLK_NORM2_G[block_idx], BLK_NORM2_B[block_idx]);
+
+    for (int c = 0; c < GYRO_TCN_HID_CH; ++c) {
+#ifdef __SYNTHESIS__
+#pragma HLS PIPELINE II=1
+#endif
+        int16_t res_sum = clamp_i16((int64_t)tmp2[c] + (int64_t)h[c]);
+        h[c] = silu_q10(res_sum);
+    }
+}
+
+int16_t gyro_tcn_head_q10(
+    gyro_tcn_state_t *st,
+    const int16_t h[GYRO_TCN_HID_CH]
+) {
+    int16_t head_h[GYRO_TCN_HEAD_MID];
 
     /* 3. Head: Conv1d(48 -> 24, k=1) + SiLU -> Conv1d(24 -> 1, k=1) */
     for (int oc = 0; oc < GYRO_TCN_HEAD_MID; ++oc) {
@@ -251,4 +250,25 @@ int16_t gyro_tcn_step_q10(
 
     st->step_count++;
     return y_q10;
+}
+
+int16_t gyro_tcn_step_q10(
+    gyro_tcn_state_t *st,
+    const int16_t x_in_q10[GYRO_TCN_IN_CH]
+) {
+#ifdef __SYNTHESIS__
+#pragma HLS INTERFACE mode=s_axilite port=return bundle=CTRL
+#pragma HLS INTERFACE mode=s_axilite port=x_in_q10 bundle=CTRL
+#pragma HLS BIND_STORAGE variable=BLK_CONV1_W type=rom_2p impl=bram
+#pragma HLS BIND_STORAGE variable=BLK_CONV2_W type=rom_2p impl=bram
+#pragma HLS BIND_STORAGE variable=st->ring_buf type=ram_2p impl=bram
+#pragma HLS ARRAY_PARTITION variable=x_in_q10 complete dim=1
+#endif
+
+    int16_t h[GYRO_TCN_HID_CH];
+    gyro_tcn_stem_q10(x_in_q10, h);
+    for (int b = 0; b < GYRO_TCN_NUM_BLOCKS; ++b) {
+        gyro_tcn_block_q10(st, b, h);
+    }
+    return gyro_tcn_head_q10(st, h);
 }

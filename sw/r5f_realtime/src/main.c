@@ -101,18 +101,29 @@ static inline uint32_t iabs32(int32_t v) {
     return (v < 0) ? (uint32_t)(-v) : (uint32_t)v;
 }
 
+/*
+ * Vitis 2024.2 xiltimer (ttcps.c) backs u64 XTime with a 32-bit TTC counter
+ * (100 MHz -> wraps every 42.95 s) and zeroes the upper 32 bits. Always compare
+ * deadlines with 32-bit signed modular arithmetic so the 1 kHz loop never hangs
+ * across counter wraparound.
+ */
+static inline uint32_t get_time_u32(void) {
+    XTime t = 0ULL;
+    XTime_GetTime(&t);
+    return (uint32_t)t;
+}
+
 static void run_stage0_heartbeat(void) {
-    const XTime tick_counts = (XTime)(COUNTS_PER_SECOND / LOOP_HZ);
-    XTime next_deadline;
-    XTime_GetTime(&next_deadline);
+    const uint32_t tick_counts = (uint32_t)(COUNTS_PER_SECOND / LOOP_HZ);
+    uint32_t next_deadline = get_time_u32();
 
     uint32_t tick = 0;
     while (1) {
         next_deadline += tick_counts;
-        XTime now;
+        uint32_t now;
         do {
-            XTime_GetTime(&now);
-        } while (now < next_deadline);
+            now = get_time_u32();
+        } while ((int32_t)(now - next_deadline) < 0);
 
         tick++;
         if ((tick % 1000U) == 0U) {
@@ -180,15 +191,15 @@ int main(void) {
     tcn_cfg.loop_hz = LOOP_HZ;
     drg_tcn_comp_init(&g_tcn_ctx, &tcn_cfg);
 
-    const XTime tick_counts = (XTime)(COUNTS_PER_SECOND / LOOP_HZ);
-    XTime next_deadline;
-    XTime_GetTime(&next_deadline);
+    const uint32_t tick_counts = (uint32_t)(COUNTS_PER_SECOND / LOOP_HZ);
+    uint32_t next_deadline = get_time_u32();
 
     gyro_state_t state = ST_IDLE;
     gyro_state_t prev_state = ST_FAULT;
     uint32_t tick_ms = 0U;
     uint32_t state_ticks = 0U;
     uint32_t qual_cnt = 0U;
+    uint32_t fault_cnt = 0U;
     uint32_t fault_mask = 0U;
     bool r5f_owns_selfcal = false;
 
@@ -202,12 +213,12 @@ int main(void) {
     uint32_t max_exec_us = 0U;
 
     while (1) {
-        /* Deterministic 1 kHz deadline pacing (zero cumulative drift) */
+        /* Deterministic 1 kHz deadline pacing (wrap-safe 32-bit TTC arithmetic) */
         next_deadline += tick_counts;
-        XTime t_start, t_end;
+        uint32_t t_start, t_end;
         do {
-            XTime_GetTime(&t_start);
-        } while (t_start < next_deadline);
+            t_start = get_time_u32();
+        } while ((int32_t)(t_start - next_deadline) < 0);
 
         tick_ms++;
         state_ticks++;
@@ -237,12 +248,13 @@ int main(void) {
             prev_state = state;
             state_ticks = 0U;
             qual_cnt = 0U;
+            fault_cnt = 0U;
         }
 
         switch (state) {
             case ST_IDLE:
                 r5f_owns_selfcal = false;
-                /* Wait for host/preset to assert RUN, then either join active loop or sweep */
+                /* Wait for host/preset to assert RUN, then either join active loop or acquire */
                 if ((ctrl & CTRL_RUN) && !(ctrl & CTRL_SOFT_RST)) {
                     if (ctrl & CTRL_RAW_HOST) {
                         /* Host running open-loop free ringdown / Q-fit: stay passive! */
@@ -253,14 +265,16 @@ int main(void) {
                         r5f_owns_selfcal = false;
                         state = (ctrl & CTRL_FTR) ? ST_FTR_ACTIVE : ST_PLL_ACQUIRE;
                     } else {
+                        /* Autonomous R5F bring-up: engage PLL+AGC directly on programmed BASE_FTW
+                         * (avoids knocking a high-Q DRG off its 0.11 Hz linewidth with a +/-200 Hz sweep). */
                         r5f_owns_selfcal = true;
                         sweep_nom_ftw  = reg_rd(S1_REG_BASE_FTW);
                         sweep_best_ftw = sweep_nom_ftw;
                         sweep_best_amp = 0U;
                         sweep_idx      = 0U;
                         sweep_dwell    = 0U;
-                        reg_wr(S1_REG_CTRL, (ctrl & ~(CTRL_PLL | CTRL_CLQ | CTRL_FTR)) | CTRL_RUN | CTRL_AGC);
-                        state = ST_OPEN_LOOP_SWEEP;
+                        reg_wr(S1_REG_CTRL, (ctrl & ~(CTRL_CLQ | CTRL_FTR)) | CTRL_RUN | CTRL_PLL | CTRL_AGC);
+                        state = ST_PLL_ACQUIRE;
                     }
                 }
                 break;
@@ -291,6 +305,11 @@ int main(void) {
             }
 
             case ST_PLL_ACQUIRE:
+                if (!(ctrl & CTRL_RUN) || (ctrl & CTRL_SOFT_RST) || (ctrl & CTRL_RAW_HOST)) {
+                    r5f_owns_selfcal = false;
+                    state = ST_IDLE;
+                    break;
+                }
                 if (iabs32(dy) < TH_DY_LOCK) {
                     qual_cnt++;
                     if (qual_cnt >= LOCK_QUAL_TICKS) {
@@ -299,39 +318,53 @@ int main(void) {
                 } else {
                     qual_cnt = 0U;
                 }
-                if (state_ticks > 2000U) {
+                if (r5f_owns_selfcal && state_ticks > 2000U) {
                     fault_mask |= FLT_STATE_TIMEOUT;
                     state = ST_FAULT;
                 }
                 break;
 
             case ST_AGC_LOCK:
+                if (!(ctrl & CTRL_RUN) || (ctrl & CTRL_SOFT_RST) || (ctrl & CTRL_RAW_HOST)) {
+                    r5f_owns_selfcal = false;
+                    state = ST_IDLE;
+                    break;
+                }
                 if (iabs32(dx - dx_ref) < TH_DX_LOCK) {
                     qual_cnt++;
                     if (qual_cnt >= LOCK_QUAL_TICKS) {
-                        reg_wr(S1_REG_CTRL, ctrl | CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ);
+                        if (r5f_owns_selfcal) {
+                            reg_wr(S1_REG_CTRL, ctrl | CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ);
+                        }
                         state = ST_QUAD_NULL;
                     }
                 } else {
                     qual_cnt = 0U;
                 }
-                if (state_ticks > 2000U) {
+                if (r5f_owns_selfcal && state_ticks > 2000U) {
                     fault_mask |= FLT_STATE_TIMEOUT;
                     state = ST_FAULT;
                 }
                 break;
 
             case ST_QUAD_NULL:
+                if (!(ctrl & CTRL_RUN) || (ctrl & CTRL_SOFT_RST) || (ctrl & CTRL_RAW_HOST)) {
+                    r5f_owns_selfcal = false;
+                    state = ST_IDLE;
+                    break;
+                }
                 if (iabs32(sy) < TH_SY_LOCK) {
                     qual_cnt++;
                     if (qual_cnt >= LOCK_QUAL_TICKS) {
-                        reg_wr(S1_REG_CTRL, ctrl | CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR);
+                        if (r5f_owns_selfcal) {
+                            reg_wr(S1_REG_CTRL, ctrl | CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR);
+                        }
                         state = ST_FTR_ACTIVE;
                     }
                 } else {
                     qual_cnt = 0U;
                 }
-                if (state_ticks > 2000U) {
+                if (r5f_owns_selfcal && state_ticks > 2000U) {
                     fault_mask |= FLT_STATE_TIMEOUT;
                     state = ST_FAULT;
                 }
@@ -347,18 +380,29 @@ int main(void) {
                     state = ST_IDLE;
                     break;
                 }
-                if (dx < TH_DX_COLLAPSE) {
-                    fault_mask |= FLT_AMP_COLLAPSE;
-                }
-                if (iabs32(dy) > TH_DY_UNLOCK) {
-                    fault_mask |= FLT_PLL_UNLOCK;
-                }
-                if (fault_mask != 0U) {
-                    state = ST_FAULT;
-                    break;
+                /* Only trip ST_FAULT / modify CTRL when R5F owns autonomous bring-up
+                 * (never interfere with host-owned mode-swap or diagnostic demos!). */
+                if (r5f_owns_selfcal) {
+                    uint32_t flt_now = 0U;
+                    if (dx < TH_DX_COLLAPSE) {
+                        flt_now |= FLT_AMP_COLLAPSE;
+                    }
+                    if (iabs32(dy) > TH_DY_UNLOCK) {
+                        flt_now |= FLT_PLL_UNLOCK;
+                    }
+                    if (flt_now != 0U) {
+                        fault_cnt++;
+                        if (fault_cnt >= 50U) {
+                            fault_mask |= flt_now;
+                            state = ST_FAULT;
+                            break;
+                        }
+                    } else {
+                        fault_cnt = 0U;
+                    }
                 }
 
-                /* Autonomous 1 kHz SelfCal (Fix 1A-3C) + Gauss-Newton supervisor */
+                /* Autonomous 1 kHz SelfCal (Fix 1A-4C) + Gauss-Newton supervisor */
                 int32_t pll_adj_ftr = reg_rd_s32(S1_REG_PLL_ADJ_RO);
                 int32_t ftr_adj_ftr = reg_rd_s32(S1_REG_FTR_ADJ_RO);
                 double omega_for_tcn_dps;
@@ -394,10 +438,10 @@ int main(void) {
                     omega_for_tcn_dps = ((double)ftr_adj_ftr / DRG_Q22_ONE_F) * scale_dps;
                 }
 
-                /* Strictly-causal INT8/Q6.10 TCN thermal-hysteresis bias compensation (1 kHz -> 5 Hz) */
+                /* Strictly-causal INT8/Q6.10 TCN (8-stage time-sliced 1 kHz -> 5 Hz, <450 us/tick) */
                 double pll_adj_hz = (double)pll_adj_ftr * DRG_PLL_40B_LSB_HZ;
                 double temp_est_c = drg_tcn_temp_from_pll_hz(&g_tcn_ctx, pll_adj_hz);
-                drg_tcn_comp_tick_1khz(&g_tcn_ctx, temp_est_c, omega_for_tcn_dps, &g_tcn_out);
+                drg_tcn_comp_tick_1khz_sliced(&g_tcn_ctx, temp_est_c, omega_for_tcn_dps, &g_tcn_out);
                 break;
             }
 
@@ -419,8 +463,8 @@ int main(void) {
                 break;
         }
 
-        XTime_GetTime(&t_end);
-        uint32_t exec_us = (uint32_t)(((t_end - t_start) * 1000000ULL) / COUNTS_PER_SECOND);
+        t_end = get_time_u32();
+        uint32_t exec_us = (uint32_t)(((uint64_t)(t_end - t_start) * 1000000ULL) / COUNTS_PER_SECOND);
         if (exec_us > max_exec_us) {
             max_exec_us = exec_us;
         }

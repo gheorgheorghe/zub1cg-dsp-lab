@@ -114,6 +114,11 @@ typedef struct {
     int32_t  last_bias_mdph;
     double   last_bias_dph;
     double   last_temp_c;
+
+    /* Time-sliced 8-stage pipeline state (1 block/ms -> ~350 us peak on R5F) */
+    int16_t  pipe_h[GYRO_TCN_HID_CH];
+    uint8_t  pipe_stage;
+    double   pipe_temp_c;
 } drg_tcn_comp_ctx_t;
 
 /* Populate default Stage 1 v4 R5F configuration (1 kHz -> 5 Hz, enabled). */
@@ -151,6 +156,18 @@ void drg_tcn_comp_step_5hz(
  * on each 5 Hz boundary, and holds `bias_comp_dph`/`bias_comp_mdph` in between.
  */
 void drg_tcn_comp_tick_1khz(
+    drg_tcn_comp_ctx_t *ctx,
+    double temp_c,
+    double omega_raw_dps,
+    drg_tcn_comp_out_t *out
+);
+
+/*
+ * Time-sliced 1 kHz R5F tick: spreads the 8 dilated residual blocks across 8
+ * consecutive 1 ms ticks on each 5 Hz boundary (0-LSB bit-exact with
+ * drg_tcn_comp_tick_1khz, keeping single-tick Cortex-R5F WCET < 450 us).
+ */
+void drg_tcn_comp_tick_1khz_sliced(
     drg_tcn_comp_ctx_t *ctx,
     double temp_c,
     double omega_raw_dps,

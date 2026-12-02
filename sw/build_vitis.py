@@ -203,6 +203,18 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
                 "psu_ddr_0 : ORIGIN = 0x0, LENGTH = 0x30000000",
             )
             a53_ld.write_text(txt)
+        # Override Vitis default -O0 with -O2 for deterministic UDP/DMA throughput
+        a53_cfg = ws_dir / "a53_net_bridge" / "src" / "UserConfig.cmake"
+        if a53_cfg.is_file():
+            cfg_txt = a53_cfg.read_text()
+            if "set(USER_COMPILE_OPTIMIZATION_LEVEL -O0)" in cfg_txt:
+                a53_cfg.write_text(
+                    cfg_txt.replace(
+                        "set(USER_COMPILE_OPTIMIZATION_LEVEL -O0)",
+                        "set(USER_COMPILE_OPTIMIZATION_LEVEL -O2)",
+                        1,
+                    )
+                )
         app_a53.build()
 
         # Cortex-R5F 1 kHz Real-Time Supervisor
@@ -235,6 +247,20 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
                 "psu_ddr_0 : ORIGIN = 0x30000000, LENGTH = 0x0ff00000",
             )
             r5f_ld.write_text(txt)
+        # Override Vitis default -O0 with -O2 so 1 kHz SelfCal+GN + 5 Hz INT8 TCN meet real-time budget
+        r5f_cfg = ws_dir / "r5f_realtime" / "src" / "UserConfig.cmake"
+        if not r5f_cfg.is_file():
+            raise RuntimeError(f"Missing R5F UserConfig.cmake: {r5f_cfg}")
+        cfg_txt = r5f_cfg.read_text()
+        if "set(USER_COMPILE_OPTIMIZATION_LEVEL -O0)" not in cfg_txt:
+            raise RuntimeError("Expected USER_COMPILE_OPTIMIZATION_LEVEL -O0 in R5F UserConfig.cmake")
+        r5f_cfg.write_text(
+            cfg_txt.replace(
+                "set(USER_COMPILE_OPTIMIZATION_LEVEL -O0)",
+                "set(USER_COMPILE_OPTIMIZATION_LEVEL -O2)",
+                1,
+            )
+        )
         app_r5f.build()
 
         a53_elf = ws_dir / "a53_net_bridge" / "build" / "a53_net_bridge.elf"
