@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Interactive Radar Link Budget Explorer · ZUBoard 1CG Studies</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
   :root, [data-theme="light"] {
     --bg: #FAF9F6;
@@ -22,7 +23,7 @@
     --purple: #7A4B94;
     --hero-bg: linear-gradient(135deg, #F0F5FB 0%, #FAF9F6 100%);
     --hero-border: #C4D6EB;
-    --grid-line: rgba(22, 27, 34, 0.08);
+    --grid-line: #E8E5DD;
     --sticky-bg: rgba(250, 249, 246, 0.94);
     --shadow-sm: 0 1px 3px rgba(22, 27, 34, 0.06);
   }
@@ -43,7 +44,7 @@
     --purple: #C084FC;
     --hero-bg: linear-gradient(135deg, #132033 0%, #151C27 100%);
     --hero-border: #2B4568;
-    --grid-line: rgba(230, 237, 245, 0.09);
+    --grid-line: #263344;
     --sticky-bg: rgba(14, 19, 27, 0.94);
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
   }
@@ -79,11 +80,7 @@
     justify-content: space-between;
     gap: 10px;
   }
-  .nav-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
+  .nav-left { display: flex; align-items: center; gap: 12px; }
   a.back {
     color: var(--accent);
     text-decoration: none;
@@ -92,11 +89,7 @@
     white-space: nowrap;
   }
   a.back:hover { text-decoration: underline; }
-  .preset-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
+  .preset-bar { display: flex; flex-wrap: wrap; gap: 6px; }
   .btn {
     background: var(--surface);
     color: var(--ink-secondary);
@@ -115,18 +108,8 @@
     border-color: var(--accent);
   }
   [data-theme="dark"] .btn.active { color: #0E131B; }
-  .kpi-strip {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .kpi-item {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    line-height: 1.2;
-  }
+  .kpi-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .kpi-item { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
   .kpi-item .lbl { font-size: 11px; color: var(--ink-muted); }
   .kpi-item .val { font-size: 13px; font-weight: 700; color: var(--ink); }
   .kpi-item .val.accent { color: var(--accent); font-size: 14px; }
@@ -255,13 +238,7 @@
   input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 
   /* Block Diagram */
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    font-size: 12px;
-    color: var(--ink-muted);
-  }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-muted); }
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
   .diagram-scroll { overflow-x: auto; padding-bottom: 4px; }
@@ -285,11 +262,12 @@
     min-width: 860px;
   }
   .turnaround {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 20px;
     align-items: center;
-    justify-content: space-between;
     min-width: 860px;
-    padding: 8px 4px 6px;
+    padding: 5px 0;
     font-size: 11.5px;
     color: var(--ink-muted);
   }
@@ -342,18 +320,9 @@
   .out-block .val { font-size: 14px; font-weight: 800; }
 
   /* Waterfall + Ledger Grid */
-  .wf-grid {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 16px;
-  }
+  .wf-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
   @media (max-width: 960px) { .wf-grid { grid-template-columns: 1fr; } }
-  .ledger-box {
-    max-height: 295px;
-    overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
+  .ledger-box { max-height: 315px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
   table.ledger { width: 100%; border-collapse: collapse; font-size: 12px; }
   table.ledger th {
     position: sticky;
@@ -366,26 +335,13 @@
     text-align: left;
   }
   table.ledger th.r, table.ledger td.r { text-align: right; }
-  table.ledger td {
-    padding: 5.5px 8px;
-    border-bottom: 1px solid var(--border);
-  }
+  table.ledger td { padding: 5.5px 8px; border-bottom: 1px solid var(--border); }
   table.ledger tbody tr { cursor: pointer; }
   table.ledger tbody tr:hover { background: var(--surface-alt); }
 
   /* Step Cards Grid */
-  .cards-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .cards-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 16px;
-  }
+  .cards-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .cards-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
   @media (max-width: 900px) { .cards-grid { grid-template-columns: 1fr; } }
   .step-card {
     background: var(--surface);
@@ -405,19 +361,9 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(30, 77, 140, 0.22);
   }
-  .card-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-  }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .card-title-row { display: flex; align-items: center; gap: 8px; }
-  .step-num {
-    padding: 2px 7px;
-    border-radius: 6px;
-    font-size: 11.5px;
-    font-weight: 800;
-  }
+  .step-num { padding: 2px 7px; border-radius: 6px; font-size: 11.5px; font-weight: 800; }
   .step-num.tx { background: rgba(30, 77, 140, 0.12); color: var(--accent); }
   .step-num.loss { background: rgba(200, 75, 40, 0.12); color: var(--accent-2); }
   .step-num.rcs { background: rgba(122, 75, 148, 0.13); color: var(--purple); }
@@ -433,14 +379,18 @@
     border: 1px solid var(--border);
     white-space: nowrap;
   }
-  .canvas-frame {
+  .plot-frame {
     width: 100%;
     border-radius: 10px;
     border: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--surface);
     overflow: hidden;
+    padding: 2px;
   }
-  canvas { display: block; width: 100%; }
+  .plt { width: 100%; height: 245px; }
+  .plt-wf { width: 100%; height: 315px; }
+  .plt-dsp { width: 100%; height: 270px; }
+
   .controls-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: center; }
   .controls-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: center; }
   .controls-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: center; }
@@ -518,12 +468,13 @@
 
   <div class="wrap">
     <header class="hero">
-      <div class="kicker">Stage 2 Radar DSP &middot; RF Systems &amp; Link Budget</div>
+      <div class="kicker">Stage 2 Radar DSP &middot; RF Systems &amp; Interactive Plotly Link Budget</div>
       <h1>Interactive Radar Link Budget Block Diagram &amp; Physics Explorer</h1>
       <p>
         End-to-end 13-stage monostatic radar range equation cascade from <strong>EIRP</strong> through transmit scan/path/atmospheric/pointing/eclipsing losses,
         <strong>Target RCS (&sigma;)</strong> backscatter, return spreading &amp; capture aperture <strong>A<sub>e</sub></strong>, receive losses,
         <strong>kT<sub>0</sub>B</strong> thermal noise, Friis <strong>Noise Figure</strong>, and <strong>DSP Processing Gain</strong> (pulse compression + coherent Doppler FFT).
+        Every chart is interactive Plotly.js with zoom, pan, hover tooltips, and live slider coupling.
       </p>
     </header>
 
@@ -560,7 +511,7 @@
       <div class="panel-head">
         <div>
           <h2>Radar Link Budget Block Diagram</h2>
-          <p class="sub">Click any block to jump directly to its interactive physics widget below. Every node updates live.</p>
+          <p class="sub">Click any block to jump directly to its interactive Plotly physics widget below. Outbound runs left &rarr; right; return runs right &rarr; left back to the radar.</p>
         </div>
         <div class="legend">
           <span><i class="dot" style="background:var(--accent)"></i>Tx / Power</span>
@@ -577,7 +528,7 @@
         </div>
         <div class="diag-row" id="diagram-row-1"></div>
 
-        <div class="turnaround" style="display:grid;grid-template-columns:repeat(7,1fr);gap:20px;align-items:center;padding:4px 0">
+        <div class="turnaround">
           <div style="grid-column:1 / 7;display:flex;align-items:center;justify-content:space-between;gap:12px">
             <span style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;font-size:11px">Return Leg &amp; Receiver Processing (&larr; Right to Left: Target &rarr; Rx Aperture &rarr; Noise &rarr; DSP &rarr; Radar)</span>
             <span class="pscat mono">Backscatter P<sub>scat</sub> = S<sub>i</sub> &middot; &sigma; = <span id="diag-pscat"></span></span>
@@ -599,11 +550,11 @@
         <div class="panel-head">
           <div>
             <h2>Cascaded Power &amp; SNR Waterfall</h2>
-            <p class="sub">Signal trajectory from EIRP down to P<sub>r</sub>, compared against Noise Floor N, then lifted by DSP gain</p>
+            <p class="sub">Hover any stage for exact power &amp; dB delta; compare antenna power P<sub>r</sub> against Noise Floor N and DSP-lifted SNR</p>
           </div>
           <span id="waterfall-summary" class="mono" style="font-size:12px;color:var(--ink-muted)"></span>
         </div>
-        <canvas id="canvas-waterfall" style="height:295px"></canvas>
+        <div class="plot-frame"><div id="plt-waterfall" class="plt-wf"></div></div>
       </div>
 
       <div class="panel">
@@ -626,11 +577,11 @@
       </div>
     </section>
 
-    <!-- SECTION 3: STEP-BY-STEP INTERACTIVE WIDGETS -->
+    <!-- SECTION 3: STEP-BY-STEP INTERACTIVE PLOTLY WIDGETS -->
     <div class="cards-toolbar">
       <div>
-        <h2>Step-by-Step Interactive Physics Widgets</h2>
-        <p class="sub">Adjust any parameter inside a stage to visualize its physical mechanism and watch the full link budget react.</p>
+        <h2>Step-by-Step Interactive Plotly Physics Widgets</h2>
+        <p class="sub">Zoom, hover, or drag any slider to inspect each RF stage and watch the full radar range equation react live.</p>
       </div>
       <div class="preset-bar" id="filter-bar">
         <button data-filter="all" class="btn filter-btn active">All 13 Steps</button>
@@ -654,7 +605,7 @@
           </div>
           <span id="badge-1" class="delta-badge mono">+72.5 dBW</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-1" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-1" class="plt"></div></div>
         <div class="controls-3">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Peak Power P<sub>t</sub></span><strong id="val-pt" class="mono">10.0 kW</strong></span>
@@ -686,7 +637,7 @@
           </div>
           <span id="badge-2" class="delta-badge mono">-1.13 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-2" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-2" class="plt"></div></div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Scan Angle &theta;<sub>s</sub></span><strong id="val-scan" class="mono">35&deg;</strong></span>
@@ -714,7 +665,7 @@
           </div>
           <span id="badge-3" class="delta-badge mono">-109.1 dB/m&sup2;</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-3" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-3" class="plt"></div></div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Target Range R</span><strong id="val-range3" class="mono">80.0 km</strong></span>
@@ -726,7 +677,7 @@
           </div>
         </div>
         <p class="card-note">
-          As the wavefront expands across a sphere of area 4&pi;R&sup2;, power flux density falls by 6 dB per doubling of range. Multiplying EIRP by 1/(4&pi;R&sup2;) produces incident power density S<sub>i</sub> at the target.
+          As the wavefront expands across a sphere of area 4&pi;R&sup2;, power flux density falls by 6 dB per doubling of range. Multiplying EIRP by 1/(4&pi;R&sup2;) yields incident power density S<sub>i</sub> at the target.
         </p>
       </article>
 
@@ -742,7 +693,7 @@
           </div>
           <span id="badge-4" class="delta-badge mono">-1.4 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-4" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-4" class="plt"></div></div>
         <div class="controls-3">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Frequency f</span><strong id="val-freq4" class="mono">10.0 GHz</strong></span>
@@ -774,7 +725,7 @@
           </div>
           <span id="badge-5" class="delta-badge mono">-0.48 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-5" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-5" class="plt"></div></div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Beam Offset &Delta;&theta;/&theta;<sub>3dB</sub></span><strong id="val-pt-tx" class="mono">0.20 BW</strong></span>
@@ -802,7 +753,7 @@
           </div>
           <span id="badge-6" class="delta-badge mono">0.00 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-6" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-6" class="plt"></div></div>
         <div class="controls-3">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>PRF f<sub>r</sub></span><strong id="val-prf" class="mono">10.0 kHz</strong></span>
@@ -831,7 +782,7 @@
           </div>
           <span id="badge-7" class="delta-badge mono">+7.0 dBsm</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-7" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-7" class="plt"></div></div>
         <div class="rcs-presets">
           <button data-rcs="-30" data-shape="stealth" class="btn rcs-btn">Stealth (-30)</button>
           <button data-rcs="-17" data-shape="drone" class="btn rcs-btn">Drone (-17)</button>
@@ -866,7 +817,7 @@
           </div>
           <span id="badge-8" class="delta-badge mono">-116.5 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-8" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-8" class="plt"></div></div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Rx Gain G<sub>r</sub></span><strong id="val-gr" class="mono">34.0 dBi</strong></span>
@@ -878,7 +829,7 @@
           </label>
         </div>
         <p class="card-note">
-          The echo suffers a second 1/(4&pi;R&sup2;) spreading (giving the classic 1/R<sup>4</sup> radar law), then is captured by effective area A<sub>e</sub> = G<sub>r</sub>&lambda;&sup2;/(4&pi;). At fixed gain, higher frequency shrinks A<sub>e</sub> as &lambda;&sup2;.
+          The echo suffers a second 1/(4&pi;R&sup2;) spreading (creating the classic 1/R<sup>4</sup> radar law), then is captured by effective area A<sub>e</sub> = G<sub>r</sub>&lambda;&sup2;/(4&pi;). At fixed gain, higher frequency shrinks A<sub>e</sub> as &lambda;&sup2;.
         </p>
       </article>
 
@@ -894,7 +845,7 @@
           </div>
           <span id="badge-9" class="delta-badge mono">-1.13 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-9" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-9" class="plt"></div></div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Rx Scan Exponent &alpha;<sub>rx</sub></span><strong id="val-alpha-rx" class="mono">1.30</strong></span>
@@ -922,7 +873,7 @@
           </div>
           <span id="badge-10" class="delta-badge mono">-0.48 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-10" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-10" class="plt"></div></div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Rx Offset &Delta;&theta;<sub>rx</sub>/&theta;<sub>3dB</sub></span><strong id="val-pt-rx" class="mono">0.20 BW</strong></span>
@@ -950,7 +901,7 @@
           </div>
           <span id="badge-11" class="delta-badge mono">-134.0 dBW</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-11" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-11" class="plt"></div></div>
         <div class="controls-2">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Rx Bandwidth B</span><strong id="val-bw" class="mono">10.0 MHz</strong></span>
@@ -978,7 +929,7 @@
           </div>
           <span id="badge-12" class="delta-badge mono">+3.58 dB</span>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-12" style="height:200px"></canvas></div>
+        <div class="plot-frame"><div id="plt-12" class="plt"></div></div>
         <div class="controls-3">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Front-End L<sub>fe</sub></span><strong id="val-lfe" class="mono">1.5 dB</strong></span>
@@ -1013,7 +964,7 @@
             <span id="badge-13-snr" class="status-pill mono">SNR +18.4 dB</span>
           </div>
         </div>
-        <div class="canvas-frame"><canvas id="canvas-13" style="height:225px"></canvas></div>
+        <div class="plot-frame"><div id="plt-13" class="plt-dsp"></div></div>
         <div class="controls-4">
           <label class="ctrl-row">
             <span class="ctrl-lbl"><span>Coherent Pulses N<sub>p</sub></span><strong id="val-np" class="mono">128 pulses</strong></span>
@@ -1044,6 +995,7 @@
     (() => {
       const C = 2.99792458e8;
       const K_B = 1.380649e-23;
+      const PLT_CFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['lasso2d', 'select2d'] };
 
       const PRESETS = {
         xband: {
@@ -1189,7 +1141,7 @@
         const eta = Math.max(0, Math.min(1, 1 - eclipsed / effTau));
         const lossDb = eta <= 0.005 ? 40.0 : -10 * Math.log10(eta);
         const rUnambKm = (C / (2 * prfKHz * 1000)) / 1000;
-        return { Tr, effTau, blank, td, tMod, eta, lossDb, blind: eta <= 0.005, rUnambKm, duty: effTau / Tr };
+        return { Tr, effTau, blank, td, tMod, eta, lossDb, blind: eta <= 0.005, rUnambKm, duty: effTau / Tr, segments };
       }
 
       function computeBudget(s, overrideRangeKm = null) {
@@ -1315,39 +1267,59 @@
       }
 
       function getThemeColors() {
-        const cs = getComputedStyle(document.documentElement);
-        const pick = (name) => cs.getPropertyValue(name).trim();
-        return {
-          fg: pick('--ink'),
-          muted: pick('--ink-muted'),
-          border: pick('--border-strong'),
-          card: pick('--surface'),
-          bg: pick('--bg'),
-          primary: pick('--accent'),
-          success: pick('--ok'),
-          warning: pick('--warn'),
-          error: pick('--err'),
-          c1: pick('--accent'),
-          c2: pick('--ok'),
-          c3: pick('--accent-2'),
-          c4: pick('--purple'),
-          grid: pick('--grid-line')
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        return isDark ? {
+          isDark: true,
+          paper: '#151C27', plot: '#151C27',
+          ink: '#E6EDF5', muted: '#8FA0B8',
+          grid: '#263344', zero: '#3C4B64',
+          hoverBg: '#1C2533', hoverBorder: '#3C4B64',
+          accent: '#5FA4F8', accent2: '#F07A54',
+          ok: '#34D399', warn: '#FBBF24', err: '#F87171', purple: '#C084FC'
+        } : {
+          isDark: false,
+          paper: '#FFFFFF', plot: '#FFFFFF',
+          ink: '#161B22', muted: '#5C6778',
+          grid: '#E8E5DD', zero: '#C9C4B8',
+          hoverBg: '#FFFFFF', hoverBorder: '#C9C4B8',
+          accent: '#1E4D8C', accent2: '#C84B28',
+          ok: '#157F5B', warn: '#B45309', err: '#B91C1C', purple: '#7A4B94'
         };
       }
 
-      function setupCanvas(id) {
-        const canvas = document.getElementById(id);
-        if (!canvas) return null;
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) return null;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.round(rect.width * dpr);
-        canvas.height = Math.round(rect.height * dpr);
-        const ctx = canvas.getContext('2d');
-        ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, rect.width, rect.height);
-        return { ctx, w: rect.width, h: rect.height, col: getThemeColors() };
+      function baseLayout(title, xTitle, yTitle, extra = {}) {
+        const c = getThemeColors();
+        return {
+          paper_bgcolor: c.paper,
+          plot_bgcolor: c.plot,
+          font: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', color: c.ink, size: 11 },
+          title: title ? { text: title, font: { size: 12, color: c.ink }, x: 0.02, y: 0.97, xanchor: 'left' } : undefined,
+          margin: { l: 50, r: 16, t: title ? 32 : 16, b: 38 },
+          xaxis: {
+            title: xTitle ? { text: xTitle, font: { size: 11, color: c.muted }, standoff: 6 } : undefined,
+            gridcolor: c.grid, zerolinecolor: c.zero,
+            tickfont: { size: 10.5, color: c.muted }
+          },
+          yaxis: {
+            title: yTitle ? { text: yTitle, font: { size: 11, color: c.muted }, standoff: 6 } : undefined,
+            gridcolor: c.grid, zerolinecolor: c.zero,
+            tickfont: { size: 10.5, color: c.muted }
+          },
+          legend: {
+            orientation: 'h', x: 0.01, y: 1.02, yanchor: 'bottom',
+            font: { size: 10, color: c.muted }, bgcolor: 'rgba(0,0,0,0)'
+          },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } },
+          ...extra
+        };
       }
+
+      function isCardVisible(id) {
+        const el = document.getElementById(id);
+        return el && el.offsetParent !== null;
+      }
+
+      // ---------- BLOCK DIAGRAM & LEDGER ----------
 
       function renderBlockDiagram(b) {
         const row1 = document.getElementById('diagram-row-1');
@@ -1394,870 +1366,539 @@
         `).join('');
       }
 
-      function drawWaterfall(b) {
-        const s = setupCanvas('canvas-waterfall');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
+      // ---------- PLOTLY 0: WATERFALL ----------
 
+      function plotWaterfall(b) {
+        const c = getThemeColors();
         document.getElementById('waterfall-summary').textContent =
           `Pr = ${b.prDbw.toFixed(1)} dBW | N = ${b.noiseTotalDbw.toFixed(1)} dBW | SNR = ${fmtSign(b.snrOutDb)} dB`;
 
-        const padL = 54, padR = 16, padT = 24, padB = 46;
-        const pw = w - padL - padR, ph = h - padT - padB;
-
         const items = [
-          { label: 'EIRP', from: 0, to: b.eirpDbw, color: col.c1 },
-          { label: 'TxScan', from: b.eirpDbw, to: b.eirpDbw - b.lScanTx, color: col.c3 },
-          { label: 'TxPath', from: b.eirpDbw - b.lScanTx, to: b.eirpDbw - b.lScanTx + b.lSpreadTx, color: col.c3 },
-          { label: 'Atmo2x', from: b.eirpDbw - b.lScanTx + b.lSpreadTx, to: b.eirpDbw - b.lScanTx + b.lSpreadTx - b.lAtm2Way, color: col.c3 },
-          { label: 'TxPt+Ecl', from: b.eirpDbw - b.lScanTx + b.lSpreadTx - b.lAtm2Way, to: b.stages[5].level, color: col.c3 },
-          { label: 'RCS σ', from: b.stages[5].level, to: b.stages[6].level, color: col.c4 },
-          { label: 'RxPath+Ae', from: b.stages[6].level, to: b.stages[7].level, color: col.c3 },
-          { label: 'RxSc+Pt', from: b.stages[7].level, to: b.prDbw, color: col.c3 },
-          { label: 'Pr (Ant)', from: b.noiseTotalDbw, to: b.prDbw, color: col.primary },
-          { label: 'Noise N', from: b.noiseTotalDbw - 20, to: b.noiseTotalDbw, color: col.error, kind: 'noise' },
-          { label: '+DSP', from: b.prDbw, to: b.prDbw + b.gDspNetDb, color: col.success }
+          { x: 'EIRP', base: 0, y: b.eirpDbw, color: c.accent, txt: `${fmtSign(b.eirpDbw)} dBW`, tip: `EIRP = ${b.eirpDbw.toFixed(1)} dBW` },
+          { x: 'Tx Scan', base: b.stages[0].level, y: -b.lScanTx, color: c.accent2, txt: '', tip: `Tx Scan: -${b.lScanTx.toFixed(2)} dB → ${b.stages[1].level.toFixed(1)} dBW` },
+          { x: 'Tx Path', base: b.stages[1].level, y: b.lSpreadTx, color: c.accent2, txt: '', tip: `Tx Spreading: ${b.lSpreadTx.toFixed(1)} dB/m² → ${b.stages[2].level.toFixed(1)} dBW/m²` },
+          { x: 'Atmo 2×', base: b.stages[2].level, y: -b.lAtm2Way, color: c.accent2, txt: '', tip: `Atmo (2-way): -${b.lAtm2Way.toFixed(2)} dB → ${b.stages[3].level.toFixed(1)} dBW/m²` },
+          { x: 'TxPt+Ecl', base: b.stages[3].level, y: -(b.lPtTx + b.lEcl), color: c.accent2, txt: '', tip: `Tx Pt (-${b.lPtTx.toFixed(2)}) + Ecl (-${b.lEcl.toFixed(2)}) → ${b.stages[5].level.toFixed(1)}` },
+          { x: 'RCS σ', base: b.stages[5].level, y: b.rcsEffDbsm, color: c.purple, txt: `${fmtSign(b.rcsEffDbsm)}`, tip: `Target RCS: ${fmtSign(b.rcsEffDbsm)} dBsm → ${b.stages[6].level.toFixed(1)} dBW` },
+          { x: 'RxPath+Ae', base: b.stages[6].level, y: b.rxPathAndAeDb, color: c.accent2, txt: '', tip: `Rx Path + Ae: ${b.rxPathAndAeDb.toFixed(1)} dB → ${b.stages[7].level.toFixed(1)} dBW` },
+          { x: 'RxSc+Pt', base: b.stages[7].level, y: -(b.lScanRx + b.lPtRx), color: c.accent2, txt: '', tip: `Rx Scan+Pt: -${(b.lScanRx + b.lPtRx).toFixed(2)} dB → Pr = ${b.prDbw.toFixed(1)} dBW` },
+          { x: 'Pr (Ant)', base: b.noiseTotalDbw, y: b.prDbw - b.noiseTotalDbw, color: c.accent, txt: `${b.prDbw.toFixed(0)}`, tip: `Rx Power Pr = ${b.prDbw.toFixed(1)} dBW (Pre-DSP SNR = ${fmtSign(b.snrPreDb)} dB)` },
+          { x: 'Noise N', base: b.noiseTotalDbw - 18, y: 18, color: c.err, txt: `${b.noiseTotalDbw.toFixed(0)}`, tip: `Noise Floor N = kTB + NF = ${b.noiseTotalDbw.toFixed(1)} dBW` },
+          { x: '+DSP Gain', base: b.prDbw, y: b.gDspNetDb, color: c.ok, txt: `SNR ${fmtSign(b.snrOutDb)}`, tip: `Net DSP Gain: +${b.gDspNetDb.toFixed(1)} dB → Final Output SNR = ${fmtSign(b.snrOutDb)} dB` }
         ];
 
-        const allVals = items.flatMap(i => [i.from, i.to]).concat([b.noiseTotalDbw + state.threshDb, 0]);
-        const maxV = Math.ceil(Math.max(...allVals) / 20) * 20 + 10;
-        const minV = Math.floor(Math.min(...allVals) / 20) * 20 - 15;
-        const yOf = (v) => padT + ((maxV - v) / (maxV - minV)) * ph;
-
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'middle';
-        const step = (maxV - minV) > 220 ? 40 : 20;
-        for (let v = Math.ceil(minV / step) * step; v <= maxV; v += step) {
-          const y = yOf(v);
-          ctx.strokeStyle = col.grid;
-          ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-          ctx.fillStyle = col.muted;
-          ctx.fillText(v + ' dB', padL - 6, y);
-        }
-
-        const yNoise = yOf(b.noiseTotalDbw);
-        ctx.save();
-        ctx.strokeStyle = col.error;
-        ctx.setLineDash([5, 4]);
-        ctx.lineWidth = 1.25;
-        ctx.beginPath(); ctx.moveTo(padL, yNoise); ctx.lineTo(w - padR, yNoise); ctx.stroke();
-        ctx.fillStyle = col.error;
-        ctx.textAlign = 'left';
-        ctx.fillText(`Noise Floor N = ${b.noiseTotalDbw.toFixed(1)} dBW`, padL + 4, yNoise - 8);
-        ctx.restore();
-
-        const yDet = yOf(b.noiseTotalDbw + state.threshDb);
-        ctx.save();
-        ctx.strokeStyle = col.success;
-        ctx.setLineDash([3, 3]);
-        ctx.lineWidth = 1.25;
-        ctx.beginPath(); ctx.moveTo(padL + pw * 0.62, yDet); ctx.lineTo(w - padR, yDet); ctx.stroke();
-        ctx.fillStyle = col.success;
-        ctx.textAlign = 'right';
-        ctx.fillText(`Det. Thresh (N+${state.threshDb.toFixed(0)}dB)`, w - padR - 2, yDet - 8);
-        ctx.restore();
-
-        const slot = pw / items.length;
-        const barW = Math.max(14, slot * 0.58);
-
-        items.forEach((it, idx) => {
-          const cx = padL + slot * (idx + 0.5);
-          const x = cx - barW / 2;
-          const y1 = yOf(it.from), y2 = yOf(it.to);
-          const top = Math.min(y1, y2), bh = Math.max(3, Math.abs(y2 - y1));
-
-          ctx.save();
-          ctx.globalAlpha = it.kind === 'noise' ? 0.42 : 0.85;
-          ctx.fillStyle = it.color;
-          ctx.fillRect(x, top, barW, bh);
-          ctx.restore();
-
-          ctx.strokeStyle = it.color;
-          ctx.lineWidth = 1.2;
-          ctx.strokeRect(x, top, barW, bh);
-
-          if (idx < 7) {
-            const nextCx = padL + slot * (idx + 1.5);
-            ctx.save();
-            ctx.strokeStyle = col.muted;
-            ctx.globalAlpha = 0.4;
-            ctx.beginPath(); ctx.moveTo(x + barW, y2); ctx.lineTo(nextCx - barW / 2, y2); ctx.stroke();
-            ctx.restore();
-          }
-
-          ctx.fillStyle = col.fg;
-          ctx.font = '10px monospace';
-          ctx.textAlign = 'center';
-          if (idx === 0 || idx === 5 || idx === 8 || idx === 10) {
-            const lbl = idx === 10 ? `SNR ${fmtSign(b.snrOutDb)}dB` : it.to.toFixed(0);
-            ctx.fillText(lbl, cx, top - 7);
-          }
-
-          ctx.fillStyle = col.muted;
-          ctx.font = '11px sans-serif';
-          ctx.save();
-          ctx.translate(cx, h - padB + 12);
-          ctx.rotate(-0.35);
-          ctx.textAlign = 'right';
-          ctx.fillText(it.label, 8, 4);
-          ctx.restore();
-        });
-      }
-
-      function drawCard1(b) {
-        const s = setupCanvas('canvas-1');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-        const ox = w * 0.22, oy = h * 0.54;
-        const isoR = Math.min(w * 0.16, h * 0.34);
-
-        ctx.save();
-        ctx.strokeStyle = col.muted;
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.arc(ox, oy, isoR, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = col.muted;
-        ctx.font = '11px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('Isotropic (0 dBi)', ox, oy - isoR - 8);
-        ctx.restore();
-
-        const lobeLen = Math.min(w * 0.68, isoR * (1.5 + (state.gt - 10) / 14));
-        const halfSpread = Math.max(0.08, Math.min(0.85, (b.bw3dBDeg * Math.PI / 180) * 2.2));
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(ox, oy);
-        for (let a = -Math.PI / 2; a <= Math.PI / 2; a += 0.02) {
-          const u = a / halfSpread;
-          const main = Math.exp(-1.4 * u * u);
-          const side = 0.14 * Math.pow(Math.sin(u * 3.1) / (u * 3.1 || 1), 2);
-          const r = lobeLen * Math.max(0.06, main + side * (1 - main));
-          ctx.lineTo(ox + r * Math.cos(a), oy + r * Math.sin(a));
-        }
-        ctx.closePath();
-        ctx.fillStyle = col.c1;
-        ctx.globalAlpha = 0.18;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = col.c1;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.strokeStyle = col.primary;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + lobeLen + 10, oy); ctx.stroke();
-
-        ctx.fillStyle = col.fg;
-        ctx.beginPath(); ctx.arc(ox, oy, 4, 0, Math.PI * 2); ctx.fill();
-
-        ctx.font = 'bold 12px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`EIRP = ${b.eirpDbw.toFixed(1)} dBW`, w - 12, 22);
-        ctx.fillStyle = col.muted;
-        ctx.font = '11px monospace';
-        const eirpW = Math.pow(10, b.eirpDbw / 10);
-        const eirpStr = eirpW >= 1e6 ? (eirpW / 1e6).toFixed(1) + ' MW' : (eirpW >= 1e3 ? (eirpW / 1e3).toFixed(1) + ' kW' : eirpW.toFixed(1) + ' W');
-        ctx.fillText(`(${eirpStr}) | θ₃dB ≈ ${b.bw3dBDeg.toFixed(1)}°`, w - 12, 38);
-        ctx.fillText(`Pt=${b.ptDbw.toFixed(1)} + Gt=${state.gt.toFixed(1)} - Ltx=${state.ltx.toFixed(1)}`, w - 12, h - 12);
-        ctx.restore();
-      }
-
-      function drawCard2(b) {
-        const s = setupCanvas('canvas-2');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-
-        const cx = w * 0.24, cy = h * 0.56;
-        const arrH = h * 0.62;
-        const theta = state.scanDeg * Math.PI / 180;
-
-        ctx.strokeStyle = col.fg;
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(cx, cy - arrH / 2); ctx.lineTo(cx, cy + arrH / 2); ctx.stroke();
-
-        for (let i = 0; i < 7; i++) {
-          const ey = cy - arrH / 2 + (arrH * i) / 6;
-          ctx.fillStyle = col.c1;
-          ctx.beginPath(); ctx.arc(cx, ey, 3, 0, Math.PI * 2); ctx.fill();
-        }
-
-        ctx.save();
-        ctx.strokeStyle = col.muted;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 85, cy); ctx.stroke();
-        ctx.restore();
-
-        const rayLen = 82;
-        const beamHalf = 0.08 / Math.max(0.25, Math.cos(theta));
-        ctx.save();
-        ctx.fillStyle = col.c3;
-        ctx.globalAlpha = 0.2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + rayLen * Math.cos(-theta - beamHalf), cy + rayLen * Math.sin(-theta - beamHalf));
-        ctx.lineTo(cx + rayLen * Math.cos(-theta + beamHalf), cy + rayLen * Math.sin(-theta + beamHalf));
-        ctx.closePath();
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + rayLen * Math.cos(-theta), cy + rayLen * Math.sin(-theta)); ctx.stroke();
-
-        const projH = arrH * Math.cos(theta);
-        const px = cx - 16;
-        ctx.strokeStyle = col.primary;
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(px, cy - projH / 2); ctx.lineTo(px, cy + projH / 2); ctx.stroke();
-        ctx.fillStyle = col.primary;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`A·cosθ`, px - 4, cy + 3);
-        ctx.fillStyle = col.fg;
-        ctx.textAlign = 'left';
-        ctx.fillText(`θ=${state.scanDeg}°`, cx + 18, cy - 10);
-        ctx.restore();
-
-        const gx = w * 0.54, gy = 22, gw = w * 0.42, gh = h - 48;
-        ctx.strokeStyle = col.grid;
-        ctx.strokeRect(gx, gy, gw, gh);
-
-        const maxLoss = 8;
-        const xOf = (deg) => gx + (deg / 70) * gw;
-        const yOf = (loss) => gy + (Math.min(maxLoss, loss) / maxLoss) * gh;
-
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let d = 0; d <= 70; d++) {
-          const loss = -10 * state.alphaTx * Math.log10(Math.max(0.05, Math.cos(d * Math.PI / 180)));
-          if (d === 0) ctx.moveTo(xOf(d), yOf(loss)); else ctx.lineTo(xOf(d), yOf(loss));
-        }
-        ctx.stroke();
-
-        ctx.fillStyle = col.c3;
-        ctx.beginPath(); ctx.arc(xOf(state.scanDeg), yOf(b.lScanTx), 4.5, 0, Math.PI * 2); ctx.fill();
-
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`-${b.lScanTx.toFixed(2)} dB`, gx + gw - 4, gy + 14);
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('0°', gx, gy + gh + 14);
-        ctx.fillText('35°', xOf(35), gy + gh + 14);
-        ctx.fillText('70°', gx + gw, gy + gh + 14);
-      }
-
-      function drawCard3(b) {
-        const s = setupCanvas('canvas-3');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-
-        const ox = 28, oy = h * 0.54, maxR = w * 0.44;
-        const normR = Math.max(0.18, Math.min(1, (Math.log10(state.rangeKm) + 1.3) / 3.8));
-        const targetX = ox + normR * maxR;
-
-        for (let i = 1; i <= 4; i++) {
-          ctx.strokeStyle = col.grid;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath(); ctx.arc(ox, oy, (maxR * i) / 4, -0.58, 0.58); ctx.stroke();
-        }
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.arc(ox, oy, normR * maxR, -0.52, 0.52); ctx.stroke();
-
-        ctx.save();
-        ctx.strokeStyle = col.c1;
-        ctx.globalAlpha = 0.5;
-        ctx.beginPath();
-        ctx.moveTo(ox, oy); ctx.lineTo(ox + maxR * Math.cos(-0.45), oy + maxR * Math.sin(-0.45));
-        ctx.moveTo(ox, oy); ctx.lineTo(ox + maxR * Math.cos(0.45), oy + maxR * Math.sin(0.45));
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.fillStyle = col.c4;
-        ctx.beginPath(); ctx.arc(targetX, oy, 5, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`R=${fmtRange(state.rangeKm)}`, Math.max(ox + 34, targetX), oy - 12);
-
-        const gx = w * 0.55, gy = 22, gw = w * 0.41, gh = h - 48;
-        ctx.strokeStyle = col.grid;
-        ctx.strokeRect(gx, gy, gw, gh);
-
-        const xOfLog = (lr) => gx + ((lr + 1.3) / 3.8) * gw;
-        const yOfL = (loss) => gy + ((loss + 40) / -90) * gh;
-
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let i = 0; i <= 38; i++) {
-          const lr = -1.3 + i * 0.1;
-          const rM = Math.pow(10, lr) * 1000;
-          const sp = -10 * Math.log10(4 * Math.PI * rM * rM);
-          const x = xOfLog(lr), y = Math.max(gy, Math.min(gy + gh, yOfL(sp)));
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-
-        const curX = xOfLog(Math.log10(state.rangeKm));
-        const curY = Math.max(gy, Math.min(gy + gh, yOfL(b.lSpreadTx)));
-        ctx.fillStyle = col.c3;
-        ctx.beginPath(); ctx.arc(curX, curY, 4.5, 0, Math.PI * 2); ctx.fill();
-
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`-20 dB/dec`, gx + gw - 4, gy + 14);
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('50m', gx + 4, gy + gh + 14);
-        ctx.fillText('10km', xOfLog(1), gy + gh + 14);
-        ctx.fillText('300km', gx + gw - 8, gy + gh + 14);
-      }
-
-      function drawCard4(b) {
-        const s = setupCanvas('canvas-4');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-
-        const padL = 44, padR = 14, padT = 22, padB = 30;
-        const pw = w - padL - padR, ph = h - padT - padB;
-        const xOfF = (f) => padL + (Math.log10(Math.max(1, f)) / 2) * pw;
-        const yOfG = (g) => {
-          const lg = Math.log10(Math.max(0.003, Math.min(40, g)));
-          return padT + ((Math.log10(40) - lg) / (Math.log10(40) - Math.log10(0.003))) * ph;
+        const trBar = {
+          type: 'bar',
+          x: items.map(i => i.x),
+          y: items.map(i => i.y),
+          base: items.map(i => i.base),
+          marker: { color: items.map(i => i.color), opacity: 0.88, line: { color: items.map(i => i.color), width: 1 } },
+          text: items.map(i => i.txt),
+          textposition: 'outside',
+          textfont: { size: 10, color: c.ink },
+          customdata: items.map(i => i.tip),
+          hovertemplate: '<b>%{x}</b><br>%{customdata}<extra></extra>',
+          showlegend: false
         };
 
-        [0.01, 0.1, 1, 10].forEach(g => {
-          const y = yOfG(g);
-          ctx.strokeStyle = col.grid;
-          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-          ctx.fillStyle = col.muted;
-          ctx.font = '10px monospace';
-          ctx.textAlign = 'right';
-          ctx.fillText(g + '', padL - 5, y + 3);
-        });
-        [1, 3, 10, 22, 60, 100].forEach(f => {
-          const x = xOfF(f);
-          ctx.strokeStyle = col.grid;
-          ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
-          ctx.fillStyle = col.muted;
-          ctx.font = '10px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(f + 'G', x, h - 10);
+        const lay = baseLayout('', '', 'Level (dBW / dBW/m²)', {
+          margin: { l: 54, r: 16, t: 16, b: 56 },
+          xaxis: { tickangle: -25, gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted } },
+          shapes: [
+            { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: b.noiseTotalDbw, y1: b.noiseTotalDbw, line: { color: c.err, width: 1.4, dash: 'dash' } },
+            { type: 'line', xref: 'paper', x0: 0.62, x1: 1, y0: b.noiseTotalDbw + state.threshDb, y1: b.noiseTotalDbw + state.threshDb, line: { color: c.ok, width: 1.4, dash: 'dot' } }
+          ],
+          annotations: [
+            { xref: 'paper', x: 0.01, y: b.noiseTotalDbw, text: `Noise Floor N = ${b.noiseTotalDbw.toFixed(1)} dBW`, showarrow: false, yshift: 10, xanchor: 'left', font: { size: 10, color: c.err } },
+            { xref: 'paper', x: 0.99, y: b.noiseTotalDbw + state.threshDb, text: `Det. Thresh (N+${state.threshDb.toFixed(0)} dB)`, showarrow: false, yshift: 10, xanchor: 'right', font: { size: 10, color: c.ok } }
+          ]
         });
 
-        ctx.strokeStyle = col.c1;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        for (let i = 0; i <= 120; i++) {
-          const f = Math.pow(10, (i / 120) * 2);
-          const x = xOfF(f), y = yOfG(specificAtmoAtten(f, 0).total);
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        Plotly.react('plt-waterfall', [trBar], lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 1: EIRP POLAR RADIATION PATTERN ----------
+
+      function plotCard1(b) {
+        if (!isCardVisible('plt-1')) return;
+        const c = getThemeColors();
+        const thetas = [], rBeam = [], rIso = [];
+        const halfSpread = Math.max(3.5, Math.min(40, b.bw3dBDeg * 1.4));
+        const rFloor = b.ptDbw - state.ltx - 15;
+        const isoLevel = b.ptDbw - state.ltx;
+        for (let deg = -180; deg <= 180; deg += 2) {
+          thetas.push(deg);
+          rIso.push(isoLevel);
+          const u = deg / halfSpread;
+          const main = Math.exp(-0.693 * u * u);
+          const side = 0.08 * Math.pow(Math.sin(u * 3.14) / (u * 3.14 || 1), 2);
+          const relDb = 10 * Math.log10(Math.max(1e-4, main + side * (1 - main)));
+          rBeam.push(Math.max(rFloor, b.eirpDbw + relDb));
         }
-        ctx.stroke();
 
-        if (state.rainMmH > 0) {
-          ctx.strokeStyle = col.c3;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          for (let i = 0; i <= 120; i++) {
-            const f = Math.pow(10, (i / 120) * 2);
-            const x = xOfF(f), y = yOfG(specificAtmoAtten(f, state.rainMmH).total);
-            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        const traces = [
+          {
+            type: 'scatterpolar', mode: 'lines', name: 'Directive Beam',
+            theta: thetas, r: rBeam, fill: 'toself',
+            fillcolor: c.isDark ? 'rgba(95,164,248,0.22)' : 'rgba(30,77,140,0.16)',
+            line: { color: c.accent, width: 2 },
+            hovertemplate: 'Angle: %{theta}°<br>Rad. Power: %{r:.1f} dBW<extra></extra>'
+          },
+          {
+            type: 'scatterpolar', mode: 'lines', name: 'Isotropic (0 dBi)',
+            theta: thetas, r: rIso,
+            line: { color: c.muted, width: 1.4, dash: 'dash' },
+            hovertemplate: 'Isotropic: %{r:.1f} dBW<extra></extra>'
           }
-          ctx.stroke();
-        }
+        ];
 
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('H₂O', xOfF(22.2), yOfG(0.22) - 6);
-        ctx.fillText('O₂', xOfF(60), yOfG(16) - 4);
-
-        const fx = xOfF(state.freqGHz), fy = yOfG(b.att.total);
-        ctx.save();
-        ctx.strokeStyle = col.error;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(fx, padT); ctx.lineTo(fx, padT + ph); ctx.stroke();
-        ctx.restore();
-        ctx.fillStyle = col.error;
-        ctx.beginPath(); ctx.arc(fx, fy, 4.5, 0, Math.PI * 2); ctx.fill();
-
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`γ=${b.att.total.toFixed(3)} dB/km | Reff=${b.rEffGas.toFixed(1)}km`, padL + 4, 14);
-        ctx.textAlign = 'right';
-        ctx.fillText(`1-way: -${b.lAtm1Way.toFixed(2)} dB`, w - padR, 14);
+        const lay = {
+          paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+          font: { color: c.ink, size: 10.5 },
+          margin: { l: 24, r: 24, t: 28, b: 18 },
+          title: { text: `EIRP = ${b.eirpDbw.toFixed(1)} dBW | θ₃dB ≈ ${b.bw3dBDeg.toFixed(1)}°`, font: { size: 11.5, color: c.ink }, x: 0.02, y: 0.98 },
+          polar: {
+            bgcolor: c.plot,
+            angularaxis: { direction: 'counterclockwise', rotation: 0, gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9.5, color: c.muted } },
+            radialaxis: { range: [rFloor, b.eirpDbw + 4], gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9, color: c.muted }, ticksuffix: ' dBW' }
+          },
+          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.05, font: { size: 10, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
+        };
+        Plotly.react('plt-1', traces, lay, PLT_CFG);
       }
 
-      function drawCard5(b) {
-        const s = setupCanvas('canvas-5');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
+      // ---------- PLOTLY 2: TX SCAN LOSS ----------
 
-        const padL = 40, padR = 16, padT = 22, padB = 30;
-        const pw = w - padL - padR, ph = h - padT - padB;
-        const xOfU = (u) => padL + ((u + 0.8) / 1.6) * pw;
-        const yOfDb = (db) => padT + ((0 - db) / 10) * ph;
-
-        const y3 = yOfDb(-3);
-        ctx.save();
-        ctx.strokeStyle = col.muted;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath(); ctx.moveTo(padL, y3); ctx.lineTo(w - padR, y3); ctx.stroke();
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText('-3 dB (half-power)', padL + 4, y3 - 5);
-        ctx.restore();
-
-        ctx.beginPath();
-        for (let i = 0; i <= 100; i++) {
-          const u = -0.8 + (i / 100) * 1.6;
-          const x = xOfU(u), y = Math.min(padT + ph, yOfDb(-12 * u * u));
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      function plotCard2(b) {
+        if (!isCardVisible('plt-2')) return;
+        const c = getThemeColors();
+        const degs = [], lActual = [], lIdeal = [], broaden = [];
+        for (let d = 0; d <= 70; d += 1) {
+          const cs = Math.max(0.05, Math.cos(d * Math.PI / 180));
+          degs.push(d);
+          lActual.push(10 * state.alphaTx * Math.log10(cs));
+          lIdeal.push(10 * Math.log10(cs));
+          broaden.push(1 / cs);
         }
-        ctx.strokeStyle = col.c1;
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
 
-        const tx = xOfU(state.ptTxBw);
-        const ty = Math.min(padT + ph, yOfDb(-b.lPtTx));
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(tx, padT); ctx.lineTo(tx, padT + ph); ctx.stroke();
-        ctx.fillStyle = col.c3;
-        ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: `Array cos^${state.alphaTx.toFixed(2)}(θ)`,
+            x: degs, y: lActual, customdata: broaden,
+            line: { color: c.accent2, width: 2.3 },
+            fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(240,122,84,0.12)' : 'rgba(200,75,40,0.09)',
+            hovertemplate: 'Scan θ: %{x}°<br>Loss: %{y:.2f} dB<br>Beam Width: %{customdata:.2f}×<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: 'Ideal cos(θ) (α=1)',
+            x: degs, y: lIdeal, line: { color: c.muted, width: 1.4, dash: 'dot' },
+            hovertemplate: 'Scan θ: %{x}°<br>Ideal Loss: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Operating θs',
+            x: [state.scanDeg], y: [-b.lScanTx],
+            marker: { color: c.accent, size: 9, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>Current Scan: ${state.scanDeg}°</b><br>Tx Loss: -${b.lScanTx.toFixed(2)} dB<br>Steered BW: ${b.bwSteeredDeg.toFixed(2)}°<extra></extra>`
+          }
+        ];
 
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`Δθ=${state.ptTxBw.toFixed(2)} BW → -${b.lPtTx.toFixed(2)} dB`, w - padR, 14);
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'center';
-        [-0.5, 0, 0.5].forEach(u => ctx.fillText(`${u > 0 ? '+' : ''}${u} BW`, xOfU(u), h - 10));
+        const lay = baseLayout(`Projected Aperture = ${(Math.cos(state.scanDeg * Math.PI / 180) * 100).toFixed(0)}% | Steered BW = ${b.bwSteeredDeg.toFixed(1)}°`, 'Scan Angle θs (°)', '1-Way Scan Loss (dB)', {
+          yaxis: { range: [-9.5, 0.5], gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10.5, color: c.muted }, title: { text: '1-Way Loss (dB)', font: { size: 11, color: c.muted } } }
+        });
+        Plotly.react('plt-2', traces, lay, PLT_CFG);
       }
 
-      function drawCard6(b) {
-        const s = setupCanvas('canvas-6');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
+      // ---------- PLOTLY 3: TX SPREADING ----------
+
+      function plotCard3(b) {
+        if (!isCardVisible('plt-3')) return;
+        const c = getThemeColors();
+        const rKms = [], spreads = [], fluxes = [];
+        for (let i = 0; i <= 60; i++) {
+          const rKm = Math.pow(10, -1.3 + (i / 60) * 3.8);
+          const rM = rKm * 1000;
+          const sp = -10 * Math.log10(4 * Math.PI * rM * rM);
+          rKms.push(rKm);
+          spreads.push(sp);
+          fluxes.push(b.eirpDbw - b.lScanTx + sp - b.lPtTx);
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1/(4πR²) [dB/m²]',
+            x: rKms, y: spreads, customdata: fluxes,
+            line: { color: c.accent2, width: 2.3 },
+            hovertemplate: 'Range: %{x:.2f} km<br>Spreading: %{y:.1f} dB/m²<br>Approx Flux Si: %{customdata:.1f} dBW/m²<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Target Range R',
+            x: [state.rangeKm], y: [b.lSpreadTx],
+            marker: { color: c.purple, size: 9, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>R = ${fmtRange(state.rangeKm)}</b><br>Spreading: ${b.lSpreadTx.toFixed(1)} dB/m²<br>Incident Flux Si: ${b.siDbwM2.toFixed(1)} dBW/m²<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout('1-Way Spherical Spreading (-20 dB/decade)', 'Target Range R (km, log)', 'Spreading (dB/m²)', {
+          xaxis: { type: 'log', gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Range R (km)', font: { size: 11, color: c.muted } } }
+        });
+        Plotly.react('plt-3', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 4: ATMOSPHERIC SPECTRUM ----------
+
+      function plotCard4(b) {
+        if (!isCardVisible('plt-4')) return;
+        const c = getThemeColors();
+        const freqs = [], gDry = [], gClear = [], gTotal = [];
+        for (let i = 0; i <= 140; i++) {
+          const f = Math.pow(10, (i / 140) * 2);
+          const a0 = specificAtmoAtten(f, 0);
+          const ar = specificAtmoAtten(f, state.rainMmH);
+          freqs.push(f);
+          gDry.push(a0.dry);
+          gClear.push(a0.dry + a0.wet);
+          gTotal.push(ar.total);
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: 'Clear Air (O₂+H₂O)',
+            x: freqs, y: gClear, line: { color: c.accent, width: 1.8 },
+            hovertemplate: 'f = %{x:.1f} GHz<br>Clear: %{y:.4f} dB/km<extra></extra>'
+          }
+        ];
+        if (state.rainMmH > 0) {
+          traces.push({
+            type: 'scatter', mode: 'lines', name: `+ Rain (${state.rainMmH} mm/h)`,
+            x: freqs, y: gTotal, line: { color: c.accent2, width: 2.2 },
+            hovertemplate: `f = %{x:.1f} GHz<br>Total (${state.rainMmH} mm/h): %{y:.3f} dB/km<extra></extra>`
+          });
+        }
+        traces.push({
+          type: 'scatter', mode: 'markers', name: `Radar (${state.freqGHz.toFixed(1)} GHz)`,
+          x: [state.freqGHz], y: [b.att.total],
+          marker: { color: c.err, size: 9, line: { color: c.paper, width: 1.5 } },
+          hovertemplate: `<b>${state.freqGHz.toFixed(1)} GHz (${bandLabel(state.freqGHz)})</b><br>γ = ${b.att.total.toFixed(4)} dB/km<br>1-way: -${b.lAtm1Way.toFixed(2)} dB | 2-way: -${b.lAtm2Way.toFixed(2)} dB<extra></extra>`
+        });
+
+        const lay = baseLayout(`γ = ${b.att.total.toFixed(3)} dB/km | Reff = ${b.rEffGas.toFixed(1)} km | 1-way = -${b.lAtm1Way.toFixed(2)} dB`, 'Frequency (GHz, log)', 'Atten. (dB/km, log)', {
+          xaxis: { type: 'log', range: [0, 2], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Frequency (GHz)', font: { size: 11, color: c.muted } } },
+          yaxis: { type: 'log', range: [-2.5, 1.6], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'γ (dB/km)', font: { size: 11, color: c.muted } } },
+          annotations: [
+            { x: Math.log10(22.2), y: Math.log10(0.24), text: 'H₂O 22G', showarrow: false, font: { size: 9.5, color: c.muted }, yshift: 10 },
+            { x: Math.log10(60), y: Math.log10(17), text: 'O₂ 60G', showarrow: false, font: { size: 9.5, color: c.muted }, yshift: 10 }
+          ]
+        });
+        Plotly.react('plt-4', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 5: TX POINTING LOSS ----------
+
+      function plotCard5(b) {
+        if (!isCardVisible('plt-5')) return;
+        const c = getThemeColors();
+        const us = [], dbs = [];
+        for (let i = 0; i <= 80; i++) {
+          const u = -0.8 + (i / 80) * 1.6;
+          us.push(u);
+          dbs.push(-12 * u * u);
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way Beam Pattern',
+            x: us, y: dbs, line: { color: c.accent, width: 2.3 },
+            fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(95,164,248,0.12)' : 'rgba(30,77,140,0.08)',
+            hovertemplate: 'Offset: %{x:+.2f} BW<br>Gain Drop: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Target Offset',
+            x: [state.ptTxBw], y: [-b.lPtTx],
+            marker: { color: c.accent2, size: 9.5, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>Δθ = ${state.ptTxBw.toFixed(2)} BW (${(state.ptTxBw * b.bwSteeredDeg).toFixed(2)}°)</b><br>Tx Pointing Loss: -${b.lPtTx.toFixed(2)} dB<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout(`Offset = ${state.ptTxBw.toFixed(2)} BW → -${b.lPtTx.toFixed(2)} dB`, 'Beam Offset Δθ / θ₃dB', 'Relative Gain (dB)', {
+          yaxis: { range: [-8.5, 0.8], gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Rel. Gain (dB)', font: { size: 11, color: c.muted } } },
+          shapes: [
+            { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: -3, y1: -3, line: { color: c.muted, width: 1.2, dash: 'dash' } }
+          ],
+          annotations: [
+            { xref: 'paper', x: 0.02, y: -3, text: '-3 dB Half-Power', showarrow: false, yshift: 9, xanchor: 'left', font: { size: 9.5, color: c.muted } }
+          ]
+        });
+        Plotly.react('plt-5', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 6: ECLIPSING TIMELINE ----------
+
+      function plotCard6(b) {
+        if (!isCardVisible('plt-6')) return;
+        const c = getThemeColors();
         const e = b.ecl;
 
-        const padL = 16, padR = 16, barY = 58, barH = 38;
-        const bw = w - padL - padR;
-        const xOfT = (t) => padL + (t / e.Tr) * bw;
+        const traces = [
+          {
+            type: 'bar', orientation: 'h', name: 'Tx Pulse',
+            y: ['Radar T/R'], x: [e.effTau], base: [0],
+            marker: { color: c.err, opacity: 0.85 },
+            hovertemplate: `Tx Pulse: 0 → ${e.effTau.toFixed(1)} μs<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: 'Guard Blanking',
+            y: ['Radar T/R'], x: [Math.max(0, e.blank - e.effTau)], base: [e.effTau],
+            marker: { color: c.warn, opacity: 0.7 },
+            hovertemplate: `Guard: ${e.effTau.toFixed(1)} → ${e.blank.toFixed(1)} μs<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: 'Rx Listen Window',
+            y: ['Radar T/R'], x: [Math.max(0, e.Tr - e.blank)], base: [e.blank],
+            marker: { color: c.ok, opacity: 0.25, line: { color: c.ok, width: 1 } },
+            hovertemplate: `Rx Open: ${e.blank.toFixed(1)} → ${e.Tr.toFixed(1)} μs<extra></extra>`
+          }
+        ];
 
-        ctx.fillStyle = col.grid;
-        ctx.fillRect(padL, barY, bw, barH);
-        ctx.strokeStyle = col.border;
-        ctx.strokeRect(padL, barY, bw, barH);
-
-        const txW = (e.effTau / e.Tr) * bw;
-        ctx.fillStyle = col.error;
-        ctx.globalAlpha = 0.75;
-        ctx.fillRect(padL, barY, txW, barH);
-        ctx.globalAlpha = 1;
-
-        const gW = ((e.blank - e.effTau) / e.Tr) * bw;
-        ctx.fillStyle = col.warning;
-        ctx.globalAlpha = 0.45;
-        ctx.fillRect(padL + txW, barY, gW, barH);
-        ctx.globalAlpha = 1;
-
-        ctx.fillStyle = col.success;
-        ctx.globalAlpha = 0.14;
-        ctx.fillRect(padL + txW + gW, barY, bw - txW - gW, barH);
-        ctx.globalAlpha = 1;
-
-        const echoY = barY + barH + 16, echoH = 32;
-        const segs = (e.tMod + e.effTau <= e.Tr)
-          ? [[e.tMod, e.tMod + e.effTau]]
-          : [[e.tMod, e.Tr], [0, e.tMod + e.effTau - e.Tr]];
-
-        segs.forEach(([a, end]) => {
-          const sx = xOfT(a), sw = Math.max(3, xOfT(end) - sx);
-          ctx.fillStyle = col.c1;
-          ctx.globalAlpha = 0.85;
-          ctx.fillRect(sx, echoY, sw, echoH);
-          ctx.globalAlpha = 1;
-
+        // Target echo segments (split into visible blue & eclipsed red overlap)
+        e.segments.forEach(([a, end], idx) => {
           const ovA = Math.max(a, 0), ovB = Math.min(end, e.blank);
+          const visA = Math.max(a, e.blank), visB = end;
+          if (visB > visA) {
+            traces.push({
+              type: 'bar', orientation: 'h', name: 'Visible Echo', showlegend: idx === 0,
+              y: ['Target Echo'], x: [visB - visA], base: [visA],
+              marker: { color: c.accent, opacity: 0.9 },
+              hovertemplate: `Visible Echo: ${visA.toFixed(1)} → ${visB.toFixed(1)} μs (${(e.eta * 100).toFixed(0)}%)<extra></extra>`
+            });
+          }
           if (ovB > ovA) {
-            ctx.fillStyle = col.error;
-            ctx.fillRect(xOfT(ovA), echoY, Math.max(2, xOfT(ovB) - xOfT(ovA)), echoH);
-            ctx.save();
-            ctx.strokeStyle = col.error;
-            ctx.setLineDash([3, 2]);
-            ctx.strokeRect(xOfT(ovA), barY, Math.max(2, xOfT(ovB) - xOfT(ovA)), echoY + echoH - barY);
-            ctx.restore();
+            traces.push({
+              type: 'bar', orientation: 'h', name: 'Eclipsed (Lost)', showlegend: idx === 0,
+              y: ['Target Echo'], x: [ovB - ovA], base: [ovA],
+              marker: { color: c.err, pattern: { shape: '/' } },
+              hovertemplate: `ECLIPSED OVERLAP: ${ovA.toFixed(1)} → ${ovB.toFixed(1)} μs<extra></extra>`
+            });
           }
         });
 
-        ctx.font = '11px monospace';
-        ctx.fillStyle = col.fg;
-        ctx.textAlign = 'left';
-        ctx.fillText(`PRI = ${e.Tr.toFixed(1)} μs | Ru = ${e.rUnambKm.toFixed(1)} km | Duty = ${(e.duty * 100).toFixed(1)}%`, padL, 20);
-        ctx.fillStyle = e.blind ? col.error : (e.eta < 0.99 ? col.warning : col.success);
-        ctx.fillText(`Visible Echo: ${(e.eta * 100).toFixed(0)}% → ${e.blind ? 'TOTALLY ECLIPSED (BLIND)' : (e.eta < 0.99 ? '-' + e.lossDb.toFixed(2) + ' dB' : '0.00 dB (Clear)')}`, padL, 38);
-
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px sans-serif';
-        ctx.fillText('Tx+Guard (Muted)', padL, barY - 6);
-        ctx.textAlign = 'right';
-        ctx.fillText('Rx Listen Window', w - padR, barY - 6);
-        ctx.textAlign = 'left';
-        ctx.fillText(`Target Echo @ t_mod = ${e.tMod.toFixed(1)} μs`, padL, echoY + echoH + 16);
+        const titleTxt = `PRI=${e.Tr.toFixed(1)}μs | Ru=${e.rUnambKm.toFixed(1)}km | Vis=${(e.eta * 100).toFixed(0)}% (${e.blind ? 'BLIND' : '-' + e.lossDb.toFixed(2) + ' dB'})`;
+        const lay = baseLayout(titleTxt, 'Time Within PRI (μs)', '', {
+          barmode: 'overlay',
+          margin: { l: 82, r: 16, t: 34, b: 38 },
+          xaxis: { range: [0, e.Tr], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'Folded PRI Time (μs)', font: { size: 11, color: c.muted } } },
+          yaxis: { autorange: 'reversed', gridcolor: c.grid, tickfont: { size: 10.5, color: c.ink } }
+        });
+        Plotly.react('plt-6', traces, lay, PLT_CFG);
       }
 
-      function drawCard7(b) {
-        const s = setupCanvas('canvas-7');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
+      // ---------- PLOTLY 7: TARGET RCS POLAR SIGNATURE ----------
 
-        const cx = w * 0.34, cy = h * 0.52;
-        const maxR = Math.min(w * 0.28, h * 0.40);
-
-        ctx.strokeStyle = col.grid;
-        [0.33, 0.66, 1.0].forEach(f => {
-          ctx.beginPath(); ctx.arc(cx, cy, maxR * f, 0, Math.PI * 2); ctx.stroke();
-        });
-
-        ctx.beginPath();
+      function plotCard7(b) {
+        if (!isCardVisible('plt-7')) return;
+        const c = getThemeColors();
+        const thetas = [], rVals = [];
+        const rMin = state.rcsDbsm - 10;
+        const rMax = state.rcsDbsm + 22;
         for (let deg = 0; deg <= 360; deg += 3) {
           const sym = deg <= 180 ? deg : 360 - deg;
-          const valDb = state.rcsDbsm + aspectModDb(state.rcsShape, sym);
-          const norm = Math.max(0.1, Math.min(1, (valDb - (state.rcsDbsm - 8)) / 28));
-          const rad = deg * Math.PI / 180;
-          const x = cx + norm * maxR * Math.cos(rad);
-          const y = cy - norm * maxR * Math.sin(rad);
-          if (deg === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          thetas.push(deg);
+          rVals.push(state.rcsDbsm + aspectModDb(state.rcsShape, sym));
         }
-        ctx.closePath();
-        ctx.fillStyle = col.c4;
-        ctx.globalAlpha = 0.2;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = col.c4;
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
 
-        const ar = state.aspectDeg * Math.PI / 180;
-        ctx.strokeStyle = col.primary;
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + maxR * 1.1 * Math.cos(ar), cy - maxR * 1.1 * Math.sin(ar)); ctx.stroke();
-
-        ctx.fillStyle = col.fg;
-        ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
-
-        const rx = w * 0.68, topY = 24, botY = h - 22;
-        const yOfRcs = (db) => topY + ((40 - db) / 75) * (botY - topY);
-
-        ctx.strokeStyle = col.border;
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(rx, topY); ctx.lineTo(rx, botY); ctx.stroke();
-
-        const refs = [
-          { db: 30, name: 'Ship (+30)' },
-          { db: 16, name: 'Airliner (+16)' },
-          { db: 7, name: 'Fighter (+7)' },
-          { db: -17, name: 'Drone (-17)' },
-          { db: -30, name: 'Stealth (-30)' }
+        const traces = [
+          {
+            type: 'scatterpolar', mode: 'lines', name: 'RCS σ(φ)',
+            theta: thetas, r: rVals, fill: 'toself',
+            fillcolor: c.isDark ? 'rgba(192,132,252,0.22)' : 'rgba(122,75,148,0.16)',
+            line: { color: c.purple, width: 2 },
+            hovertemplate: 'Aspect: %{theta}°<br>RCS σ: %{r:+.1f} dBsm<extra></extra>'
+          },
+          {
+            type: 'scatterpolar', mode: 'lines+markers', name: 'Radar LOS',
+            theta: [state.aspectDeg, state.aspectDeg], r: [rMin, b.rcsEffDbsm],
+            line: { color: c.accent, width: 2.5 },
+            marker: { size: [0, 9], color: c.accent },
+            hovertemplate: `<b>Aspect ${state.aspectDeg}°</b><br>Effective σ = ${fmtSign(b.rcsEffDbsm)} dBsm<extra></extra>`
+          }
         ];
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'left';
-        refs.forEach(r => {
-          const y = yOfRcs(r.db);
-          ctx.fillStyle = col.muted;
-          ctx.fillRect(rx - 4, y - 0.5, 8, 1);
-          ctx.fillText(r.name, rx + 8, y + 3);
-        });
 
-        const cyR = Math.max(topY, Math.min(botY, yOfRcs(b.rcsEffDbsm)));
-        ctx.fillStyle = col.c4;
-        ctx.beginPath(); ctx.arc(rx, cyR, 5, 0, Math.PI * 2); ctx.fill();
-
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
         const m2 = Math.pow(10, b.rcsEffDbsm / 10);
         const m2Str = m2 >= 1 ? m2.toFixed(1) + ' m²' : m2.toExponential(1) + ' m²';
-        ctx.fillText(`σ = ${fmtSign(b.rcsEffDbsm)} dBsm (${m2Str})`, 10, 16);
+        const lay = {
+          paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+          font: { color: c.ink, size: 10.5 },
+          margin: { l: 24, r: 24, t: 28, b: 18 },
+          title: { text: `σ = ${fmtSign(b.rcsEffDbsm)} dBsm (${m2Str}) · ${state.rcsShape}`, font: { size: 11.5, color: c.ink }, x: 0.02, y: 0.98 },
+          polar: {
+            bgcolor: c.plot,
+            angularaxis: { direction: 'counterclockwise', rotation: 0, gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9.5, color: c.muted } },
+            radialaxis: { range: [rMin, rMax], gridcolor: c.grid, linecolor: c.zero, tickfont: { size: 9, color: c.muted }, ticksuffix: ' dBsm' }
+          },
+          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.05, font: { size: 10, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
+        };
+        Plotly.react('plt-7', traces, lay, PLT_CFG);
       }
 
-      function drawCard8(b) {
-        const s = setupCanvas('canvas-8');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
+      // ---------- PLOTLY 8: RX PATH & 1/R^4 VS 1/R^2 ----------
 
-        const cx = w * 0.25, cy = h * 0.54;
-        const side = Math.max(16, Math.min(92, 34 + b.aeDbsm * 2.2));
-        ctx.fillStyle = col.c1;
-        ctx.globalAlpha = 0.18;
-        ctx.fillRect(cx - side / 2, cy - side / 2, side, side);
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = col.c1;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cx - side / 2, cy - side / 2, side, side);
-
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`Ae = ${b.aeM2 >= 0.01 ? b.aeM2.toFixed(3) : b.aeM2.toExponential(1)} m²`, cx, cy - side / 2 - 8);
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.fillText(`(${fmtSign(b.aeDbsm)} dBsm)`, cx, cy + side / 2 + 14);
-
-        const gx = w * 0.54, gy = 24, gw = w * 0.42, gh = h - 50;
-        ctx.strokeStyle = col.grid;
-        ctx.strokeRect(gx, gy, gw, gh);
-
-        const xOfM = (m) => gx + ((m - 1) / 3) * gw;
-        const yOfD = (d) => gy + (Math.min(30, -d) / 30) * gh;
-
-        ctx.save();
-        ctx.strokeStyle = col.muted;
-        ctx.setLineDash([4, 3]);
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let m = 1; m <= 4; m += 0.1) {
-          const d = -20 * Math.log10(m);
-          if (m === 1) ctx.moveTo(xOfM(m), yOfD(d)); else ctx.lineTo(xOfM(m), yOfD(d));
+      function plotCard8(b) {
+        if (!isCardVisible('plt-8')) return;
+        const c = getThemeColors();
+        const mults = [], d1Way = [], d2Way = [];
+        for (let i = 0; i <= 40; i++) {
+          const m = 0.5 + (i / 40) * 3.5; // 0.5x to 4x current range
+          mults.push(m * state.rangeKm);
+          d1Way.push(-20 * Math.log10(m));
+          d2Way.push(-40 * Math.log10(m));
         }
-        ctx.stroke();
-        ctx.restore();
 
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        for (let m = 1; m <= 4; m += 0.1) {
-          const d = -40 * Math.log10(m);
-          if (m === 1) ctx.moveTo(xOfM(m), yOfD(d)); else ctx.lineTo(xOfM(m), yOfD(d));
-        }
-        ctx.stroke();
-
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText('1/R² (1-way)', gx + gw - 4, yOfD(-12) - 4);
-        ctx.fillStyle = col.c3;
-        ctx.fillText('1/R⁴ (-12 dB/2×R)', gx + gw - 4, yOfD(-24) + 12);
-
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`FSPL=${b.fsplDb.toFixed(1)} | Gr=${b.grEff.toFixed(1)}`, gx, 15);
-      }
-
-      function drawCard9(b) {
-        const s = setupCanvas('canvas-9');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-
-        const padL = 44, padR = 16, padT = 22, padB = 30;
-        const pw = w - padL - padR, ph = h - padT - padB;
-        const xOf = (deg) => padL + (deg / 65) * pw;
-        const yOf = (loss) => padT + (Math.min(16, loss) / 16) * ph;
-
-        [0, 4, 8, 12, 16].forEach(l => {
-          const y = yOf(l);
-          ctx.strokeStyle = col.grid;
-          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-          ctx.fillStyle = col.muted;
-          ctx.font = '10px monospace';
-          ctx.textAlign = 'right';
-          ctx.fillText(`-${l}`, padL - 5, y + 3);
-        });
-
-        ctx.strokeStyle = col.c1;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        for (let d = 0; d <= 65; d++) {
-          const l = -10 * state.alphaRx * Math.log10(Math.max(0.05, Math.cos(d * Math.PI / 180)));
-          if (d === 0) ctx.moveTo(xOf(d), yOf(l)); else ctx.lineTo(xOf(d), yOf(l));
-        }
-        ctx.stroke();
-
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        for (let d = 0; d <= 65; d++) {
-          const l = -10 * (state.alphaTx + state.alphaRx) * Math.log10(Math.max(0.05, Math.cos(d * Math.PI / 180)));
-          if (d === 0) ctx.moveTo(xOf(d), yOf(l)); else ctx.lineTo(xOf(d), yOf(l));
-        }
-        ctx.stroke();
-
-        const x = xOf(state.scanDeg);
-        ctx.fillStyle = col.c1;
-        ctx.beginPath(); ctx.arc(x, yOf(b.lScanRx), 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = col.c3;
-        ctx.beginPath(); ctx.arc(x, yOf(b.lScanTx + b.lScanRx), 4.5, 0, Math.PI * 2); ctx.fill();
-
-        ctx.fillStyle = col.c1;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`1-way Rx: -${b.lScanRx.toFixed(2)} dB`, padL + 4, 15);
-        ctx.fillStyle = col.c3;
-        ctx.textAlign = 'right';
-        ctx.fillText(`2-way Total: -${(b.lScanTx + b.lScanRx).toFixed(2)} dB`, w - padR, 15);
-
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'center';
-        [0, 15, 30, 45, 60].forEach(d => ctx.fillText(d + '°', xOf(d), h - 10));
-      }
-
-      function drawCard10(b) {
-        const s = setupCanvas('canvas-10');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-
-        const cx = w * 0.34, cy = h * 0.52;
-        const r1 = Math.min(w * 0.25, h * 0.36);
-        const r2 = r1 / Math.SQRT2;
-
-        ctx.save();
-        ctx.strokeStyle = col.c1;
-        ctx.setLineDash([4, 3]);
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(cx, cy, r1, 0, Math.PI * 2); ctx.stroke();
-        ctx.restore();
-
-        ctx.fillStyle = col.c3;
-        ctx.globalAlpha = 0.14;
-        ctx.beginPath(); ctx.arc(cx, cy, r2, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = col.c3;
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(cx, cy, r2, 0, Math.PI * 2); ctx.stroke();
-
-        ctx.strokeStyle = col.grid;
-        ctx.beginPath(); ctx.moveTo(cx - r1 - 8, cy); ctx.lineTo(cx + r1 + 8, cy); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(cx, cy - r1 - 8); ctx.lineTo(cx, cy + r1 + 8); ctx.stroke();
-
-        const px = cx + (b.ptRxBwEff / 0.5) * r1;
-        ctx.fillStyle = col.c4;
-        ctx.beginPath(); ctx.arc(px, cy, 5.5, 0, Math.PI * 2); ctx.fill();
-
-        const rx = w * 0.64;
-        ctx.fillStyle = col.fg;
-        ctx.font = 'bold 12px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`Pr = ${b.prDbw.toFixed(1)} dBW`, rx, 56);
-        ctx.fillStyle = col.muted;
-        ctx.font = '11px monospace';
-        ctx.fillText(`(${(b.prDbw + 30).toFixed(1)} dBm)`, rx, 74);
-        ctx.fillStyle = col.c3;
-        ctx.fillText(`Rx Pt: -${b.lPtRx.toFixed(2)} dB`, rx, 108);
-        ctx.fillText(`2-Way: -${(b.lPtTx + b.lPtRx).toFixed(2)} dB`, rx, 126);
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px sans-serif';
-        ctx.fillText('Dashed: 1-way 3dB', rx, 158);
-        ctx.fillText('Solid: 2-way 3dB', rx, 174);
-      }
-
-      function drawCard11(b) {
-        const s = setupCanvas('canvas-11');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-
-        const padL = 44, padR = 16, padT = 24, padB = 30;
-        const pw = w - padL - padR, ph = h - padT - padB;
-        const baseY = padT + ph;
-
-        const psdNorm = (state.tempK - 50) / 600;
-        const noiseH = Math.max(24, Math.min(ph * 0.62, ph * (0.18 + psdNorm * 0.55)));
-        const noiseY = baseY - noiseH;
-
-        const bwFrac = Math.max(0.12, Math.min(0.88, (Math.log10(state.bwMHz) + 0.3) / 2.8));
-        const rectW = pw * bwFrac;
-        const rx = padL + (pw - rectW) / 2;
-
-        ctx.fillStyle = col.c2;
-        ctx.globalAlpha = 0.2;
-        ctx.fillRect(rx, noiseY, rectW, noiseH);
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = col.c2;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(rx, noiseY, rectW, noiseH);
-
-        ctx.save();
-        ctx.strokeStyle = col.muted;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath(); ctx.moveTo(padL, noiseY); ctx.lineTo(w - padR, noiseY); ctx.stroke();
-        ctx.restore();
-
-        ctx.strokeStyle = col.c2;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        for (let i = 0; i <= 60; i++) {
-          const x = rx + (i / 60) * rectW;
-          const y = noiseY + Math.sin(i * 12.7) * 5 + Math.cos(i * 23.1) * 4;
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-
-        const n0DbmHz = 10 * Math.log10(K_B * state.tempK * 1000);
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`N₀ = ${n0DbmHz.toFixed(1)} dBm/Hz`, padL, 16);
-        ctx.textAlign = 'right';
-        ctx.fillText(`kT₀B = ${b.nThDbw.toFixed(1)} dBW (${(b.nThDbw + 30).toFixed(1)} dBm)`, w - padR, 16);
-
-        ctx.textAlign = 'center';
-        ctx.fillText(`B = ${state.bwMHz.toFixed(1)} MHz`, padL + pw / 2, noiseY + noiseH / 2 + 4);
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        const dR = C / (2 * b.bwHz);
-        ctx.fillText(`Range Res ΔR = c/2B = ${dR >= 1 ? dR.toFixed(1) + ' m' : (dR * 100).toFixed(0) + ' cm'}`, padL + pw / 2, h - 10);
-      }
-
-      function drawCard12(b) {
-        const s = setupCanvas('canvas-12');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
-
-        const stages = [
-          { name: 'Front-End', sub: `Loss ${state.lfe.toFixed(1)} dB`, color: col.c3 },
-          { name: 'LNA', sub: `NF ${state.flna.toFixed(1)} | G ${state.glna}dB`, color: col.c2 },
-          { name: 'Mixer/ADC', sub: `NF ${state.fback.toFixed(0)} dB`, color: col.c1 }
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way 1/R² (-6 dB/2×R)',
+            x: mults, y: d1Way, line: { color: c.muted, width: 1.6, dash: 'dash' },
+            hovertemplate: 'Range: %{x:.2f} km<br>1-Way Δ: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: '2-Way Radar 1/R⁴ (-12 dB/2×R)',
+            x: mults, y: d2Way, line: { color: c.accent2, width: 2.3 },
+            hovertemplate: 'Range: %{x:.2f} km<br>2-Way Δ: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Current R',
+            x: [state.rangeKm], y: [0],
+            marker: { color: c.accent, size: 9, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: `<b>R = ${fmtRange(state.rangeKm)}</b><br>Ae = ${b.aeM2 >= 0.01 ? b.aeM2.toFixed(3) : b.aeM2.toExponential(1)} m² (${fmtSign(b.aeDbsm)} dBsm)<br>Gr - FSPL = ${b.rxPathAndAeDb.toFixed(1)} dB<extra></extra>`
+          }
         ];
 
-        const padX = 18, yTop = 34, boxH = 52, gap = 22;
-        const boxW = (w - padX * 2 - gap * 2) / 3;
+        const aeStr = b.aeM2 >= 0.01 ? b.aeM2.toFixed(3) : b.aeM2.toExponential(1);
+        const lay = baseLayout(`Ae = ${aeStr} m² (${fmtSign(b.aeDbsm)} dBsm) | FSPL = ${b.fsplDb.toFixed(1)} dB`, 'Range Around Operating Point (km)', 'Rel. Power vs R (dB)');
+        Plotly.react('plt-8', traces, lay, PLT_CFG);
+      }
 
-        stages.forEach((st, i) => {
-          const x = padX + i * (boxW + gap);
-          ctx.fillStyle = col.card;
-          ctx.strokeStyle = st.color;
-          ctx.lineWidth = 1.8;
-          ctx.fillRect(x, yTop, boxW, boxH);
-          ctx.strokeRect(x, yTop, boxW, boxH);
+      // ---------- PLOTLY 9: RX SCAN LOSS (1-WAY VS 2-WAY) ----------
 
-          ctx.fillStyle = col.fg;
-          ctx.font = 'bold 11px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(st.name, x + boxW / 2, yTop + 20);
-          ctx.fillStyle = col.muted;
-          ctx.font = '10px monospace';
-          ctx.fillText(st.sub, x + boxW / 2, yTop + 38);
+      function plotCard9(b) {
+        if (!isCardVisible('plt-9')) return;
+        const c = getThemeColors();
+        const degs = [], l1 = [], l2 = [];
+        for (let d = 0; d <= 65; d++) {
+          const cs = Math.max(0.05, Math.cos(d * Math.PI / 180));
+          degs.push(d);
+          l1.push(10 * state.alphaRx * Math.log10(cs));
+          l2.push(10 * (state.alphaTx + state.alphaRx) * Math.log10(cs));
+        }
 
-          if (i < 2) {
-            ctx.strokeStyle = col.muted;
-            ctx.beginPath(); ctx.moveTo(x + boxW, yTop + boxH / 2); ctx.lineTo(x + boxW + gap, yTop + boxH / 2); ctx.stroke();
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way Rx Scan Loss',
+            x: degs, y: l1, line: { color: c.accent, width: 1.8 },
+            hovertemplate: 'θs = %{x}°<br>1-Way Rx: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: '2-Way Total (Tx+Rx)',
+            x: degs, y: l2, line: { color: c.accent2, width: 2.3 },
+            fill: 'tonexty', fillcolor: c.isDark ? 'rgba(240,122,84,0.14)' : 'rgba(200,75,40,0.10)',
+            hovertemplate: 'θs = %{x}°<br>2-Way Total: %{y:.2f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: `θs=${state.scanDeg}°`,
+            x: [state.scanDeg, state.scanDeg], y: [-b.lScanRx, -(b.lScanTx + b.lScanRx)],
+            marker: { color: [c.accent, c.accent2], size: 8.5, line: { color: c.paper, width: 1.5 } },
+            hovertemplate: 'θs = %{x}°<br>Loss: %{y:.2f} dB<extra></extra>'
           }
-        });
+        ];
 
+        const lay = baseLayout(`1-Way Rx = -${b.lScanRx.toFixed(2)} dB | 2-Way Total = -${(b.lScanTx + b.lScanRx).toFixed(2)} dB`, 'Scan Angle θs (°)', 'Scan Loss (dB)');
+        Plotly.react('plt-9', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 10: 2D BEAM FOOTPRINT CONTOUR ----------
+
+      function plotCard10(b) {
+        if (!isCardVisible('plt-10')) return;
+        const c = getThemeColors();
+        const c1x = [], c1y = [], c2x = [], c2y = [];
+        const r1 = 0.5, r2 = 0.5 / Math.SQRT2;
+        for (let i = 0; i <= 72; i++) {
+          const a = (i / 72) * 2 * Math.PI;
+          c1x.push(r1 * Math.cos(a)); c1y.push(r1 * Math.sin(a));
+          c2x.push(r2 * Math.cos(a)); c2y.push(r2 * Math.sin(a));
+        }
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: '1-Way -3 dB (0.50 BW)',
+            x: c1x, y: c1y, line: { color: c.accent, width: 1.6, dash: 'dash' },
+            hoverinfo: 'skip'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: '2-Way -3 dB (0.35 BW)',
+            x: c2x, y: c2y, line: { color: c.accent2, width: 2 },
+            fill: 'toself', fillcolor: c.isDark ? 'rgba(240,122,84,0.14)' : 'rgba(200,75,40,0.10)',
+            hoverinfo: 'skip'
+          },
+          {
+            type: 'scatter', mode: 'markers', name: 'Target Position',
+            x: [b.ptRxBwEff], y: [0],
+            marker: { color: c.purple, size: 11, symbol: 'cross-thin', line: { color: c.purple, width: 2.5 } },
+            hovertemplate: `<b>Target @ Δθ = ${b.ptRxBwEff.toFixed(2)} BW</b><br>Rx Pt Loss: -${b.lPtRx.toFixed(2)} dB<br>2-Way Pt Loss: -${(b.lPtTx + b.lPtRx).toFixed(2)} dB<br>Pr = ${b.prDbw.toFixed(1)} dBW (${(b.prDbw + 30).toFixed(1)} dBm)<extra></extra>`
+          }
+        ];
+
+        const lay = baseLayout(`Pr = ${b.prDbw.toFixed(1)} dBW (${(b.prDbw + 30).toFixed(1)} dBm) | 2-Way Pt = -${(b.lPtTx + b.lPtRx).toFixed(2)} dB`, 'Azimuth Offset (BW)', 'Elev. Offset (BW)', {
+          xaxis: { range: [-0.75, 0.75], gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted }, title: { text: 'Azimuth (BW)', font: { size: 10.5, color: c.muted } } },
+          yaxis: { range: [-0.62, 0.62], scaleanchor: 'x', scaleratio: 1, gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted }, title: { text: 'Elev. (BW)', font: { size: 10.5, color: c.muted } } }
+        });
+        Plotly.react('plt-10', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 11: THERMAL NOISE PSD ----------
+
+      function plotCard11(b) {
+        if (!isCardVisible('plt-11')) return;
+        const c = getThemeColors();
+        const n0DbmHz = 10 * Math.log10(K_B * state.tempK * 1000);
+        const span = Math.max(state.bwMHz * 1.8, 20);
+        const xs = [], ys = [];
+        for (let i = 0; i <= 80; i++) {
+          const f = -span / 2 + (i / 80) * span;
+          const inside = Math.abs(f) <= state.bwMHz / 2;
+          const ripple = inside ? (Math.sin(i * 11.3) * 0.6 + Math.cos(i * 19.7) * 0.4) : 0;
+          xs.push(f);
+          ys.push(inside ? (n0DbmHz + ripple) : (n0DbmHz - 18));
+        }
+        const dR = C / (2 * b.bwHz);
+        const dRStr = dR >= 1 ? dR.toFixed(1) + ' m' : (dR * 100).toFixed(0) + ' cm';
+
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: `Passband B = ${state.bwMHz.toFixed(1)} MHz`,
+            x: xs, y: ys, line: { color: c.ok, width: 2 },
+            fill: 'tozeroy', fillcolor: c.isDark ? 'rgba(52,211,153,0.18)' : 'rgba(21,127,91,0.14)',
+            hovertemplate: 'Baseband f: %{x:+.1f} MHz<br>PSD: %{y:.1f} dBm/Hz<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: `White Floor kT₀ (${n0DbmHz.toFixed(1)} dBm/Hz)`,
+            x: [-span / 2, span / 2], y: [n0DbmHz, n0DbmHz],
+            line: { color: c.muted, width: 1.4, dash: 'dash' },
+            hoverinfo: 'skip'
+          }
+        ];
+
+        const lay = baseLayout(`kT₀B = ${b.nThDbw.toFixed(1)} dBW (${(b.nThDbw + 30).toFixed(1)} dBm) | ΔR = ${dRStr}`, 'Baseband Frequency (MHz)', 'Noise PSD (dBm/Hz)', {
+          yaxis: { range: [n0DbmHz - 18, n0DbmHz + 6], gridcolor: c.grid, tickfont: { size: 10.5, color: c.muted }, title: { text: 'PSD (dBm/Hz)', font: { size: 11, color: c.muted } } }
+        });
+        Plotly.react('plt-11', traces, lay, PLT_CFG);
+      }
+
+      // ---------- PLOTLY 12: FRIIS NOISE FIGURE CASCADE ----------
+
+      function plotCard12(b) {
+        if (!isCardVisible('plt-12')) return;
+        const c = getThemeColors();
         const lfeLin = Math.pow(10, state.lfe / 10);
         const flnaLin = Math.pow(10, state.flna / 10);
         const glnaLin = Math.pow(10, state.glna / 10);
@@ -2266,108 +1907,112 @@
         const cFe = lfeLin - 1;
         const cLna = lfeLin * (flnaLin - 1);
         const cBack = lfeLin * ((fbackLin - 1) / glnaLin);
-        const sumExcess = Math.max(0.001, cFe + cLna + cBack);
+        const sumEx = Math.max(1e-6, cFe + cLna + cBack);
 
-        const barY = 114, barH = 22, barW = w - padX * 2;
-        const wFe = (cFe / sumExcess) * barW;
-        const wLna = (cLna / sumExcess) * barW;
-        const wBack = (cBack / sumExcess) * barW;
+        // Equivalent dB attribution across the 3 cascade stages
+        const dbFe = b.nfSysDb * (cFe / sumEx);
+        const dbLna = b.nfSysDb * (cLna / sumEx);
+        const dbBack = b.nfSysDb * (cBack / sumEx);
 
-        ctx.fillStyle = col.c3; ctx.fillRect(padX, barY, wFe, barH);
-        ctx.fillStyle = col.c2; ctx.fillRect(padX + wFe, barY, wLna, barH);
-        ctx.fillStyle = col.c1; ctx.fillRect(padX + wFe + wLna, barY, wBack, barH);
+        const traces = [
+          {
+            type: 'bar', orientation: 'h', name: `Front-End Loss (${state.lfe.toFixed(1)} dB)`,
+            y: ['System NF'], x: [dbFe], marker: { color: c.accent2 },
+            text: [dbFe > 0.35 ? `${dbFe.toFixed(2)} dB` : ''], textposition: 'inside',
+            hovertemplate: `Front-End Passive Loss: ${(cFe / sumEx * 100).toFixed(0)}% of excess noise (+${dbFe.toFixed(2)} dB eq.)<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: `LNA (${state.flna.toFixed(1)} dB NF)`,
+            y: ['System NF'], x: [dbLna], marker: { color: c.ok },
+            text: [dbLna > 0.35 ? `${dbLna.toFixed(2)} dB` : ''], textposition: 'inside',
+            hovertemplate: `LNA Stage: ${(cLna / sumEx * 100).toFixed(0)}% of excess noise (+${dbLna.toFixed(2)} dB eq.)<extra></extra>`
+          },
+          {
+            type: 'bar', orientation: 'h', name: `Mixer/ADC (÷G_LNA ${state.glna} dB)`,
+            y: ['System NF'], x: [dbBack], marker: { color: c.accent },
+            text: [dbBack > 0.35 ? `${dbBack.toFixed(2)} dB` : ''], textposition: 'inside',
+            hovertemplate: `Backend (suppressed by ${state.glna} dB LNA gain): ${(cBack / sumEx * 100).toFixed(1)}% (+${dbBack.toFixed(2)} dB eq.)<extra></extra>`
+          }
+        ];
 
-        ctx.fillStyle = col.fg;
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(`System NF = ${b.nfSysDb.toFixed(2)} dB → Total Noise N = ${b.noiseTotalDbw.toFixed(1)} dBW`, padX, 18);
-        ctx.fillStyle = col.muted;
-        ctx.font = '10px monospace';
-        ctx.fillText(`Excess noise share: Front-End ${(cFe/sumExcess*100).toFixed(0)}% | LNA ${(cLna/sumExcess*100).toFixed(0)}% | Back ${(cBack/sumExcess*100).toFixed(0)}%`, padX, barY + barH + 16);
-        ctx.fillStyle = b.snrPreDb >= 0 ? col.success : col.warning;
-        ctx.font = 'bold 11px monospace';
-        ctx.fillText(`Pre-DSP (ADC) SNR = ${fmtSign(b.snrPreDb)} dB ${b.snrPreDb < 0 ? '(buried under thermal noise!)' : '(above thermal noise)'}`, padX, barY + barH + 36);
+        const lay = baseLayout(`NF = ${b.nfSysDb.toFixed(2)} dB → N = ${b.noiseTotalDbw.toFixed(1)} dBW | Pre-DSP SNR = ${fmtSign(b.snrPreDb)} dB`, 'Noise Figure Contribution (dB)', '', {
+          barmode: 'stack',
+          margin: { l: 74, r: 16, t: 34, b: 42 },
+          yaxis: { tickfont: { size: 10.5, color: c.ink } }
+        });
+        Plotly.react('plt-12', traces, lay, PLT_CFG);
       }
 
-      function drawCard13(b) {
-        const s = setupCanvas('canvas-13');
-        if (!s) return;
-        const { ctx, w, h, col } = s;
+      // ---------- PLOTLY 13: BEFORE VS AFTER DSP GAIN ----------
 
-        const midX = w * 0.5, pad = 16;
+      function plotCard13(b) {
+        if (!isCardVisible('plt-13')) return;
+        const c = getThemeColors();
+
         let seed = 42;
         const rand = () => {
           seed = (seed * 1664525 + 1013904223) % 4294967296;
           return (seed / 4294967296) - 0.5;
         };
 
-        const drawPanel = (x0, pw, title, snrDb, peakColor, showThresh) => {
-          const y0 = 28, ph = h - 54;
-          ctx.strokeStyle = col.border;
-          ctx.strokeRect(x0, y0, pw, ph);
+        const nPts = 110, tgtIdx = 62;
+        const xPre = [], yPre = [], xPost = [], yPost = [];
+        const preAmp = Math.pow(10, b.snrPreDb / 20);
+        const postAmp = Math.pow(10, b.snrOutDb / 20);
 
-          const minDb = -15, maxDb = 38;
-          const yOf = (db) => y0 + ((maxDb - Math.max(minDb, Math.min(maxDb, db))) / (maxDb - minDb)) * ph;
+        for (let i = 0; i < nPts; i++) {
+          const nPow1 = Math.max(0.08, Math.pow(1 + rand() * 1.35, 2));
+          const nPow2 = Math.max(0.08, Math.pow(1 + rand() * 1.35, 2));
 
-          ctx.save();
-          ctx.strokeStyle = col.muted;
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath(); ctx.moveTo(x0, yOf(0)); ctx.lineTo(x0 + pw, yOf(0)); ctx.stroke();
-          ctx.restore();
+          // Pre-DSP wide pulse buried in noise
+          const sigPre = Math.abs(i - tgtIdx) < 13 ? preAmp * preAmp : 0;
+          xPre.push(i);
+          yPre.push(10 * Math.log10(nPow1 + sigPre));
 
-          if (showThresh) {
-            const yt = yOf(state.threshDb);
-            ctx.save();
-            ctx.strokeStyle = col.warning;
-            ctx.setLineDash([5, 3]);
-            ctx.lineWidth = 1.4;
-            ctx.beginPath(); ctx.moveTo(x0, yt); ctx.lineTo(x0 + pw, yt); ctx.stroke();
-            ctx.fillStyle = col.warning;
-            ctx.font = '10px monospace';
-            ctx.textAlign = 'right';
-            ctx.fillText(`CFAR Thresh +${state.threshDb.toFixed(1)} dB`, x0 + pw - 6, yt - 5);
-            ctx.restore();
+          // Post-DSP compressed Range-Doppler peak
+          const d = i - tgtIdx;
+          const env = Math.exp(-0.85 * d * d) + 0.03 * Math.exp(-0.04 * d * d);
+          const sigPost = (b.ecl.blind ? 0 : postAmp * postAmp) * env;
+          xPost.push(i);
+          yPost.push(10 * Math.log10(nPow2 + sigPost));
+        }
+
+        const postCol = (b.marginDb >= 0 && !b.ecl.blind) ? c.ok : c.err;
+        const traces = [
+          {
+            type: 'scatter', mode: 'lines', name: `Before DSP (${fmtSign(b.snrPreDb)} dB)`,
+            x: xPre, y: yPre, xaxis: 'x', yaxis: 'y',
+            line: { color: c.accent2, width: 1.6 },
+            hovertemplate: 'Sample %{x}<br>Power/Noise: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: `After DSP (${b.ecl.blind ? 'BLIND' : fmtSign(b.snrOutDb) + ' dB'})`,
+            x: xPost, y: yPost, xaxis: 'x2', yaxis: 'y2',
+            line: { color: postCol, width: 2 },
+            hovertemplate: 'RD Bin %{x}<br>Power/Noise: %{y:+.1f} dB<extra></extra>'
+          },
+          {
+            type: 'scatter', mode: 'lines', name: `CFAR Thresh (+${state.threshDb.toFixed(1)} dB)`,
+            x: [0, nPts - 1], y: [state.threshDb, state.threshDb], xaxis: 'x2', yaxis: 'y2',
+            line: { color: c.warn, width: 1.5, dash: 'dash' },
+            hoverinfo: 'skip'
           }
+        ];
 
-          const nPts = 96, tgtIdx = 56;
-          const sigAmp = Math.pow(10, snrDb / 20);
-          ctx.strokeStyle = peakColor;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          for (let i = 0; i < nPts; i++) {
-            const x = x0 + (i / (nPts - 1)) * pw;
-            const noisePow = Math.max(0.08, Math.pow(1 + rand() * 1.4, 2));
-            let sigPow = 0;
-            if (!showThresh) {
-              if (Math.abs(i - tgtIdx) < 12) sigPow = sigAmp * sigAmp;
-            } else {
-              const d = i - tgtIdx;
-              const env = Math.exp(-0.7 * d * d) + 0.04 * Math.exp(-0.04 * d * d);
-              sigPow = (b.ecl.blind ? 0 : sigAmp * sigAmp) * env;
-            }
-            const y = yOf(10 * Math.log10(noisePow + sigPow));
-            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-
-          ctx.fillStyle = col.fg;
-          ctx.font = 'bold 11px sans-serif';
-          ctx.textAlign = 'left';
-          ctx.fillText(title, x0 + 4, 18);
-          ctx.font = '11px monospace';
-          ctx.textAlign = 'right';
-          ctx.fillStyle = peakColor;
-          ctx.fillText(`SNR: ${b.ecl.blind && showThresh ? 'ECLIPSED' : fmtSign(snrDb) + ' dB'}`, x0 + pw - 4, 18);
-
-          ctx.fillStyle = col.muted;
-          ctx.font = '10px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(showThresh ? 'Range-Doppler Bin (After Matched Filter + FFT)' : 'Raw ADC Time Samples (Pre-DSP)', x0 + pw / 2, h - 10);
+        const yMax = Math.max(28, b.snrOutDb + 6, state.threshDb + 8);
+        const lay = {
+          paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+          font: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', color: c.ink, size: 11 },
+          margin: { l: 50, r: 16, t: 36, b: 38 },
+          grid: { rows: 1, columns: 2, pattern: 'independent' },
+          xaxis: { domain: [0, 0.46], title: { text: 'Raw ADC Samples (Pre-DSP)', font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, tickfont: { size: 10, color: c.muted } },
+          yaxis: { range: [-12, yMax], title: { text: 'Rel. to Noise (dB)', font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted } },
+          xaxis2: { domain: [0.54, 1], title: { text: 'Range-Doppler Bin (Post Matched Filter + FFT)', font: { size: 10.5, color: c.muted } }, gridcolor: c.grid, tickfont: { size: 10, color: c.muted } },
+          yaxis2: { range: [-12, yMax], anchor: 'x2', gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 10, color: c.muted } },
+          legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: 1.04, yanchor: 'bottom', font: { size: 10.5, color: c.muted }, bgcolor: 'rgba(0,0,0,0)' },
+          hoverlabel: { bgcolor: c.hoverBg, bordercolor: c.hoverBorder, font: { color: c.ink, size: 11 } }
         };
-
-        const pw = midX - pad * 1.5;
-        drawPanel(pad, pw, 'Before DSP (ADC Input)', b.snrPreDb, col.c3, false);
-        drawPanel(midX + pad * 0.5, pw, `After DSP (+${b.gDspNetDb.toFixed(1)} dB Net Gain)`, b.snrOutDb, (b.marginDb >= 0 && !b.ecl.blind) ? col.success : col.error, true);
+        Plotly.react('plt-13', traces, lay, PLT_CFG);
       }
 
       function syncInputsFromState() {
@@ -2406,12 +2051,13 @@
         document.getElementById('in-thresh').value = state.threshDb;
       }
 
-      function drawAllCanvases(b) {
-        drawWaterfall(b);
-        drawCard1(b); drawCard2(b); drawCard3(b); drawCard4(b);
-        drawCard5(b); drawCard6(b); drawCard7(b); drawCard8(b);
-        drawCard9(b); drawCard10(b); drawCard11(b); drawCard12(b);
-        drawCard13(b);
+      function renderAllPlots(b) {
+        if (typeof Plotly === 'undefined') return;
+        plotWaterfall(b);
+        plotCard1(b); plotCard2(b); plotCard3(b); plotCard4(b);
+        plotCard5(b); plotCard6(b); plotCard7(b); plotCard8(b);
+        plotCard9(b); plotCard10(b); plotCard11(b); plotCard12(b);
+        plotCard13(b);
       }
 
       function updateAll() {
@@ -2509,7 +2155,7 @@
 
         renderBlockDiagram(b);
         renderLedger(b);
-        drawAllCanvases(b);
+        renderAllPlots(b);
       }
 
       window.__selectStep = (id) => {
@@ -2530,7 +2176,14 @@
         document.querySelectorAll('.step-card').forEach(card => {
           card.classList.toggle('hidden', !(f === 'all' || card.dataset.group === f));
         });
-        if (lastBudget) requestAnimationFrame(() => drawAllCanvases(lastBudget));
+        if (lastBudget) {
+          requestAnimationFrame(() => {
+            renderAllPlots(lastBudget);
+            document.querySelectorAll('.plt, .plt-dsp').forEach(el => {
+              if (el.offsetParent !== null && typeof Plotly !== 'undefined') Plotly.Plots.resize(el);
+            });
+          });
+        }
       }
 
       document.querySelectorAll('.filter-btn').forEach(btn => {
@@ -2588,7 +2241,7 @@
         const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
         html.setAttribute('data-theme', next);
         document.getElementById('theme-toggle').textContent = next === 'light' ? 'Dark' : 'Light';
-        if (lastBudget) drawAllCanvases(lastBudget);
+        if (lastBudget) renderAllPlots(lastBudget);
       });
 
       const bind = (id, fn) => {
@@ -2631,12 +2284,6 @@
       bind('in-np', el => { state.npPow = parseInt(el.value, 10); });
       bind('in-ldsp', el => { state.ldsp = parseFloat(el.value); });
       bind('in-thresh', el => { state.threshDb = parseFloat(el.value); });
-
-      let resizeTimer = null;
-      window.addEventListener('resize', () => {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => { if (lastBudget) drawAllCanvases(lastBudget); }, 80);
-      });
 
       syncInputsFromState();
       updateAll();
