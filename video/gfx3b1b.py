@@ -468,7 +468,79 @@ EQUATIONS: dict[str, tuple[str, str, int]] = {
     "obs_noise":    (r"$\sigma(\hat{\theta}_\tau) \propto \dfrac{\sigma(1/Q)}{\Delta(1/Q)}$", "#B084DF", 30),
     "mimo_clq":     (r"$e_{\mathrm{CLQ}} = S_Y - S_{Y,\mathrm{ref}} - k_{\Delta\omega}\,S_X \;\;\;\vert\;\;\; |S_X - S_{X,\mathrm{ref}}| > T_{\mathrm{hi}} \Rightarrow \mathrm{FREEZE}$", "#5CD0B3", 25),
     "adev_slopes":  (r"$\sigma_y(\tau) = \sqrt{\dfrac{N^2}{\tau}\;+\;B^2\;+\;\dfrac{K^2\tau}{3}}$", "#FCDA59", 33),
+    "gn_update":    (r"$\mathbf{v}_{k+1} = \mathbf{v}_k - (J^\top J + \lambda I)^{-1} J^\top \mathbf{r}(\mathbf{v}_k)$", "#58C4DD", 31),
+    "tcn_quant":    (r"$y_{q10} = \mathrm{round}\!\left(\dfrac{M_c \sum w_{i8}\,x_{q10}}{2^{22}}\right)\;\;\;(\mathrm{0\text{-}LSB\;C99\;parity})$", "#83C167", 27),
+    "schuler_eq":   (r"$T_S = 2\pi\sqrt{\dfrac{R_E}{g_0}} \approx 84.45\;\mathrm{min}$", "#FCDA59", 32),
+    "mci_eq":       (r"$I_{\mathrm{MCI}}(\mathbf{p}) = \dfrac{1}{64}\sum_{k=1}^{64} I_k\!\left(\mathcal{W}(\mathbf{p};\,q_{I\to C}\,\Delta q_k\,q_{I\to C}^{-1})\right)$", "#5CD0B3", 25),
 }
+
+
+_PARULA_STOPS = np.array([
+    [0.2422, 0.1504, 0.6603],
+    [0.2504, 0.3280, 0.9035],
+    [0.1490, 0.5081, 0.9290],
+    [0.0882, 0.6540, 0.8080],
+    [0.2196, 0.7490, 0.5920],
+    [0.5255, 0.7882, 0.3686],
+    [0.8588, 0.7529, 0.2118],
+    [0.9922, 0.8588, 0.2431],
+    [0.9769, 0.9839, 0.0805],
+], dtype=np.float32)
+
+_IMG_SURF_CACHE: dict[str, cairo.ImageSurface] = {}
+
+
+def draw_parula_image(
+    ctx: cairo.Context,
+    cache_key: str,
+    img_2d,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    alpha: float = 1.0,
+    border_col=BLUE,
+    log_stretch: float = 18.0,
+) -> None:
+    """Render a real 2D star-field / PSF array with MATLAB Parula colormap & log stretch."""
+    if alpha <= 0.005:
+        return
+    if cache_key not in _IMG_SURF_CACHE:
+        arr = np.asarray(img_2d, dtype=np.float32)
+        p_lo = float(np.percentile(arr, 12.0))
+        p_hi = max(float(np.max(arr)), p_lo + 1e-6)
+        norm = np.clip((arr - p_lo) / (p_hi - p_lo), 0.0, 1.0)
+        norm = np.log1p(log_stretch * norm) / math.log1p(log_stretch)
+        pos = norm * (len(_PARULA_STOPS) - 1)
+        idx = np.clip(pos.astype(np.int32), 0, len(_PARULA_STOPS) - 2)
+        frac = (pos - idx)[..., None]
+        rgb = (_PARULA_STOPS[idx] * (1.0 - frac) + _PARULA_STOPS[idx + 1] * frac)
+        rgb8 = np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
+        hh, ww = arr.shape
+        bgra = np.empty((hh, ww, 4), dtype=np.uint8)
+        bgra[:, :, 0] = rgb8[:, :, 2]
+        bgra[:, :, 1] = rgb8[:, :, 1]
+        bgra[:, :, 2] = rgb8[:, :, 0]
+        bgra[:, :, 3] = 255
+        surf = cairo.ImageSurface.create_for_data(memoryview(bgra), cairo.FORMAT_ARGB32, ww, hh, ww * 4)
+        # Keep backing numpy buffer alive on the surface cache tuple
+        _IMG_SURF_CACHE[cache_key] = (surf, bgra)
+
+    surf, _buf = _IMG_SURF_CACHE[cache_key]
+    ctx.save()
+    rounded_rect(ctx, x, y, w, h, 10.0)
+    ctx.clip()
+    ctx.translate(x, y)
+    ctx.scale(w / float(surf.get_width()), h / float(surf.get_height()))
+    ctx.set_source_surface(surf, 0, 0)
+    ctx.get_source().set_filter(cairo.FILTER_BILINEAR)
+    ctx.paint_with_alpha(alpha)
+    ctx.restore()
+
+    rounded_rect(ctx, x, y, w, h, 10.0)
+    ctx.set_source_rgba(border_col[0], border_col[1], border_col[2], 0.88 * alpha)
+    ctx.set_line_width(2.2)
+    ctx.stroke()
 
 
 def pre_render_equations(cache_dir: Path) -> None:

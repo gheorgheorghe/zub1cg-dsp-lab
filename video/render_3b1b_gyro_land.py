@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""20-Core Parallel 1080p 30fps 3Blue1Brown-Style Renderer for Gyro-Land Summary Video.
+"""18-Core Parallel 1080p 30fps 3Blue1Brown-Style Renderer for Shipped Stage 1 (Gyro-Land).
 
 Usage:
-  # 1. Render fast visual QA contact sheet (9 key frames -> video/build/qa_sheet.png):
+  # 1. Render 100%-beat QA contact sheets (all 23 beats -> video/build/qa_sheet_1..3.png):
   .venv/bin/python video/render_3b1b_gyro_land.py --qa
 
   # 2. Render full 1080p 30fps H.264 + AAC MP4:
@@ -30,60 +30,62 @@ from PIL import Image
 
 from gfx3b1b import W, H, draw_background, draw_chrome, pre_render_equations, clamp, ramp
 from scenes_ch1_to_ch5 import (
-    scene_ch1_01_intro,
-    scene_ch1_02_wineglass,
-    scene_ch1_03_coriolis,
-    scene_ch2_01_lockin,
-    scene_ch2_02_pi_no_d,
-    scene_ch2_03_four_loops,
-    scene_ch3_01_zuboard,
-    scene_ch3_02_fixed_point,
-    scene_ch3_03_bugs,
+    scene_ch1_01_intro_wineglass,
+    scene_ch1_02_coriolis,
+    scene_ch2_01_lockin_pi,
+    scene_ch2_02_four_loops,
+    scene_ch3_01_zuboard_fp,
+    scene_ch3_02_bugs,
     scene_ch4_01_quad_and_64,
     scene_ch4_02_ringdown_tumble,
-    scene_ch5_01_selfcal_idea,
-    scene_ch5_02_tob_fixes,
+    scene_ch5_01_selfcal_tob,
 )
-from scenes_ch6_to_ch9 import (
-    scene_ch6_01_temp_problem,
-    scene_ch6_02_bt_proxy,
-    scene_ch6_03_sign_paradox,
-    scene_ch7_01_singularity,
-    scene_ch7_02_culprits,
-    scene_ch8_01_dynamics_kick,
-    scene_ch8_02_schmitt_and_prec,
-    scene_ch9_01_rtl_closure,
-    scene_ch9_02_live_demos_1_3,
-    scene_ch9_03_adev_finale,
+from scenes_ch6_to_ch8 import (
+    scene_ch6_01_temp_and_bt,
+    scene_ch6_02_sign_paradox,
+    scene_ch6_03_singularity,
+    scene_ch7_01_dynamics_schmitt,
+    scene_ch8_01_v4_silicon,
+)
+from scenes_ch9_to_ch12 import (
+    scene_ch9_01_gn_tuning,
+    scene_ch9_02_r5f_lms,
+    scene_ch10_01_gpu_tcn_eskf,
+    scene_ch10_02_r5f_int8_gate1,
+    scene_ch11_01_triad_200mhz,
+    scene_ch11_02_adev_7decade,
+    scene_ch12_01_ins_missions,
+    scene_ch12_02_pleiades_mci,
+    scene_ch12_03_shipped_finale,
 )
 
 SCENE_MAP = {
-    "ch1_01_intro":            scene_ch1_01_intro,
-    "ch1_02_wineglass":        scene_ch1_02_wineglass,
-    "ch1_03_coriolis":         scene_ch1_03_coriolis,
-    "ch2_01_lockin":           scene_ch2_01_lockin,
-    "ch2_02_pi_no_d":          scene_ch2_02_pi_no_d,
-    "ch2_03_four_loops":       scene_ch2_03_four_loops,
-    "ch3_01_zuboard":          scene_ch3_01_zuboard,
-    "ch3_02_fixed_point":      scene_ch3_02_fixed_point,
-    "ch3_03_bugs":             scene_ch3_03_bugs,
+    "ch1_01_intro_wineglass":  scene_ch1_01_intro_wineglass,
+    "ch1_02_coriolis":         scene_ch1_02_coriolis,
+    "ch2_01_lockin_pi":        scene_ch2_01_lockin_pi,
+    "ch2_02_four_loops":       scene_ch2_02_four_loops,
+    "ch3_01_zuboard_fp":       scene_ch3_01_zuboard_fp,
+    "ch3_02_bugs":             scene_ch3_02_bugs,
     "ch4_01_quad_and_64":      scene_ch4_01_quad_and_64,
     "ch4_02_ringdown_tumble":  scene_ch4_02_ringdown_tumble,
-    "ch5_01_selfcal_idea":     scene_ch5_01_selfcal_idea,
-    "ch5_02_tob_fixes":        scene_ch5_02_tob_fixes,
-    "ch6_01_temp_problem":     scene_ch6_01_temp_problem,
-    "ch6_02_bt_proxy":         scene_ch6_02_bt_proxy,
-    "ch6_03_sign_paradox":     scene_ch6_03_sign_paradox,
-    "ch7_01_singularity":      scene_ch7_01_singularity,
-    "ch7_02_culprits":         scene_ch7_02_culprits,
-    "ch8_01_dynamics_kick":    scene_ch8_01_dynamics_kick,
-    "ch8_02_schmitt_and_prec": scene_ch8_02_schmitt_and_prec,
-    "ch9_01_rtl_closure":      scene_ch9_01_rtl_closure,
-    "ch9_02_live_demos_1_3":   scene_ch9_02_live_demos_1_3,
-    "ch9_03_adev_finale":      scene_ch9_03_adev_finale,
+    "ch5_01_selfcal_tob":      scene_ch5_01_selfcal_tob,
+    "ch6_01_temp_and_bt":      scene_ch6_01_temp_and_bt,
+    "ch6_02_sign_paradox":     scene_ch6_02_sign_paradox,
+    "ch6_03_singularity":      scene_ch6_03_singularity,
+    "ch7_01_dynamics_schmitt": scene_ch7_01_dynamics_schmitt,
+    "ch8_01_v4_silicon":       scene_ch8_01_v4_silicon,
+    "ch9_01_gn_tuning":        scene_ch9_01_gn_tuning,
+    "ch9_02_r5f_lms":          scene_ch9_02_r5f_lms,
+    "ch10_01_gpu_tcn_eskf":    scene_ch10_01_gpu_tcn_eskf,
+    "ch10_02_r5f_int8_gate1":  scene_ch10_02_r5f_int8_gate1,
+    "ch11_01_triad_200mhz":    scene_ch11_01_triad_200mhz,
+    "ch11_02_adev_7decade":    scene_ch11_02_adev_7decade,
+    "ch12_01_ins_missions":    scene_ch12_01_ins_missions,
+    "ch12_02_pleiades_mci":    scene_ch12_02_pleiades_mci,
+    "ch12_03_shipped_finale":  scene_ch12_03_shipped_finale,
 }
 
-# Worker globals (initialized once per process!)
+# Worker globals (initialized once per process)
 _TIMELINE: dict = {}
 _DATA: dict = {}
 _EQ_DIR: Path = Path(".")
@@ -96,10 +98,9 @@ def _init_worker(timeline_path: str, eq_dir: str, repo_root: str, fps: int) -> N
     _TIMELINE = json.loads(Path(timeline_path).read_text())
     _EQ_DIR = Path(eq_dir)
     _FPS = fps
-    root = Path(repo_root)
+    metrics_path = Path(timeline_path).parent / "metrics.json"
     _DATA = {
-        "selfcal": json.loads((root / "studies" / "selfcal_sim_data.json").read_text()),
-        "fpga_v4": json.loads((root / "studies" / "fpga_v4_selfcal_demos.json").read_text()),
+        "metrics": json.loads(metrics_path.read_text()),
     }
     _BG_SURF = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
     bg_ctx = cairo.Context(_BG_SURF)
@@ -134,12 +135,12 @@ def _render_single_frame_bgra(frame_idx: int) -> bytes:
     fn = SCENE_MAP[beat["id"]]
     fn(ctx, u, t, _EQ_DIR, _DATA)
 
-    # Smooth 0.45 s crossfade-to-black dip at beat boundaries (except very start/end)
+    # Smooth 0.35 s dip at beat boundaries
     fade = 1.0
     if frame_idx < _FPS:
         fade = ramp(t, 0.0, 0.85)
-    elif t > total_sec - 1.6:
-        fade = 1.0 - ramp(t, total_sec - 1.6, total_sec - 0.15)
+    elif t > total_sec - 1.5:
+        fade = 1.0 - ramp(t, total_sec - 1.5, total_sec - 0.15)
     else:
         dt_in = t - beat["start"]
         dt_out = beat["end"] - t
@@ -159,7 +160,6 @@ def _render_single_frame_bgra(frame_idx: int) -> bytes:
 
 
 def _render_chunk_mp4(args: tuple[int, int, int, str, str, str, int, str]) -> str:
-    """Render frames [f0, f1) directly into a lossless-fast intermediate H.264 chunk!"""
     chunk_id, f0, f1, timeline_path, eq_dir, repo_root, fps, out_chunk = args
     _init_worker(timeline_path, eq_dir, repo_root, fps)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
@@ -185,25 +185,51 @@ def _render_chunk_mp4(args: tuple[int, int, int, str, str, str, int, str]) -> st
     return out_chunk
 
 
-def render_qa_sheet(timeline_path: Path, eq_dir: Path, repo_root: Path, out_png: Path) -> None:
+def render_qa_sheets(timeline_path: Path, eq_dir: Path, repo_root: Path, out_dir: Path) -> None:
+    """Render 100%-beat QA contact sheets (3x3 tiles/page) at u = 0.75 + update watch poster."""
     _init_worker(str(timeline_path), str(eq_dir), str(repo_root), 30)
     beats = _TIMELINE["beats"]
-    # Pick 9 high-impact beats across the whole episode at u = 0.78!
-    picks = [0, 3, 5, 6, 12, 15, 16, 19, 22]
-    tiles = []
-    for bi in picks:
-        b = beats[bi]
-        t_sample = b["start"] + 0.72 * (b["end"] - b["start"])
+    tiles: list[tuple[str, Image.Image]] = []
+
+    for b in beats:
+        # Sample beat 0 both at u=0.22 (intro title card) and u=0.75 (wineglass mode), others at u=0.75
+        u_sample = 0.78 if b["id"] != "ch12_03_shipped_finale" else 0.58
+        t_sample = b["start"] + u_sample * (b["end"] - b["start"])
         fi = int(round(t_sample * 30))
         bgra = np.frombuffer(_render_single_frame_bgra(fi), dtype=np.uint8).reshape((H, W, 4))
         rgb = bgra[:, :, [2, 1, 0]]
-        tiles.append(Image.fromarray(rgb).resize((640, 360), Image.Resampling.LANCZOS))
+        # Assert non-blank frame!
+        std_luma = float(np.std(rgb))
+        if std_luma < 8.0:
+            raise AssertionError(f"QA frame for beat {b['id']} appears blank (std={std_luma:.2f})")
+        tiles.append((b["id"], Image.fromarray(rgb).resize((640, 360), Image.Resampling.LANCZOS)))
 
-    sheet = Image.new("RGB", (640 * 3, 360 * 3))
-    for i, im in enumerate(tiles):
-        sheet.paste(im, ((i % 3) * 640, (i // 3) * 360))
-    sheet.save(str(out_png))
-    print(f"QA Contact Sheet saved -> {out_png} ({sheet.size[0]}x{sheet.size[1]})")
+    # Also capture opening GYRO-LAND title card (u=0.22 of beat 0) as poster thumbnail!
+    b0 = beats[0]
+    fi_poster = int(round((b0["start"] + 0.22 * (b0["end"] - b0["start"])) * 30))
+    bgra_p = np.frombuffer(_render_single_frame_bgra(fi_poster), dtype=np.uint8).reshape((H, W, 4))
+    rgb_p = bgra_p[:, :, [2, 1, 0]]
+    poster_path = repo_root / "studies" / "thumbs" / "gyro_land_video.png"
+    poster_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(rgb_p).resize((960, 540), Image.Resampling.LANCZOS).save(str(poster_path))
+    print(f"Updated poster thumbnail -> {poster_path}")
+
+    # Also add closing finale card (u=0.90 of last beat) so 24 tiles = 3 full 8/9-tile pages
+    blast = beats[-1]
+    fi_end = int(round((blast["start"] + 0.90 * (blast["end"] - blast["start"])) * 30))
+    bgra_e = np.frombuffer(_render_single_frame_bgra(fi_end), dtype=np.uint8).reshape((H, W, 4))
+    tiles.append(("closing_card", Image.fromarray(bgra_e[:, :, [2, 1, 0]]).resize((640, 360), Image.Resampling.LANCZOS)))
+
+    per_page = 9
+    n_pages = int(math.ceil(len(tiles) / float(per_page)))
+    for pg in range(n_pages):
+        chunk = tiles[pg * per_page : (pg + 1) * per_page]
+        sheet = Image.new("RGB", (640 * 3, 360 * 3), (9, 12, 19))
+        for i, (_bid, im) in enumerate(chunk):
+            sheet.paste(im, ((i % 3) * 640, (i // 3) * 360))
+        out_png = out_dir / f"qa_sheet_{pg + 1}.png"
+        sheet.save(str(out_png))
+        print(f"QA Contact Sheet {pg + 1}/{n_pages} ({len(chunk)} beats) -> {out_png}")
 
 
 def render_full_video(timeline_path: Path, eq_dir: Path, repo_root: Path, out_mp4: Path, fps: int = 30, workers: int = 18) -> None:
@@ -214,7 +240,10 @@ def render_full_video(timeline_path: Path, eq_dir: Path, repo_root: Path, out_mp
     chunks_dir = timeline_path.parent / "chunks"
     chunks_dir.mkdir(parents=True, exist_ok=True)
 
-    # Split frames cleanly across `workers` parallel ffmpeg chunk encoders!
+    # Clear old chunk files before parallel render
+    for old in chunks_dir.glob("chunk_*.mp4"):
+        old.unlink()
+
     n_chunks = workers
     step = int(math.ceil(total_frames / float(n_chunks)))
     jobs = []
@@ -230,7 +259,6 @@ def render_full_video(timeline_path: Path, eq_dir: Path, repo_root: Path, out_mp
     with Pool(processes=len(jobs)) as pool:
         chunk_files = pool.map(_render_chunk_mp4, jobs)
 
-    # Concat chunks losslessly + mux master_audio.wav -> final MP4!
     concat_txt = chunks_dir / "concat.txt"
     concat_txt.write_text("\n".join(f"file '{Path(cf).resolve()}'" for cf in chunk_files) + "\n")
     master_wav = timeline_path.parent / "master_audio.wav"
@@ -252,7 +280,7 @@ def render_full_video(timeline_path: Path, eq_dir: Path, repo_root: Path, out_mp
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--qa", action="store_true", help="Render 3x3 visual QA contact sheet only")
+    ap.add_argument("--qa", action="store_true", help="Render 100%-beat QA contact sheets + poster only")
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--workers", type=int, default=18)
     args = ap.parse_args()
@@ -267,7 +295,7 @@ def main() -> None:
     pre_render_equations(eq_dir)
 
     if args.qa:
-        render_qa_sheet(timeline_path, eq_dir, repo_root, build_dir / "qa_sheet.png")
+        render_qa_sheets(timeline_path, eq_dir, repo_root, build_dir)
     else:
         render_full_video(timeline_path, eq_dir, repo_root, vid_dir / "gyro_land_3b1b_summary.mp4", fps=args.fps, workers=args.workers)
 

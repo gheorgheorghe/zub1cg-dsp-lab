@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Gyro-Land: 3Blue1Brown-Style Video Summary (Stage 1 Retrospective)</title>
+<title>Gyro-Land (Shipped): 3Blue1Brown-Style Stage 1 Retrospective (14:48)</title>
 <style>
   :root {
     --bg: #0b0f17;
@@ -87,7 +87,7 @@
   .ch-row.active { border-color: var(--green); background: rgba(52,211,153,0.10); }
   .ch-time {
     font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-weight: 800; font-size: 13.5px;
-    color: var(--amber); min-width: 52px; padding: 3px 8px; border-radius: 7px;
+    color: var(--amber); min-width: 56px; padding: 3px 8px; border-radius: 7px;
     background: rgba(251,191,36,0.12); text-align: center;
   }
   .ch-body { flex: 1; min-width: 0; }
@@ -106,45 +106,46 @@
   <a class="back" href="index.html">&larr; Back to ZUBoard 1CG Study Notes</a>
 
   <header>
-    <div class="kicker">Stage 1 Retrospective · Animated Visual Explainer (1080p · 14:55)</div>
-    <h1>Gyro-Land: A 3Blue1Brown-Style Visual Summary</h1>
-    <p>From a flexing crystal wineglass and <em>"PI, but no D!"</em> to the <strong>BT-Sweep 2&times;2 Sign Paradox</strong>, the <strong>Mode-Match Degeneracy Singularity</strong>, <strong>1000 &deg;/s&sup2; Schmitt CLQ Freeze</strong>, and live <strong>Avnet ZUBoard 1CG (<code>XCZU1CG</code>)</strong> silicon proof.</p>
+    <div class="kicker">Stage 1 Shipped Retrospective (v2.0) · Animated Visual Explainer (1080p · 14:48)</div>
+    <h1>Gyro-Land (Shipped): Complete Stage 1 Visual Overview</h1>
+    <p>From a flexing crystal wineglass, <em>"PI, with no D"</em>, and the <strong>BT-Sweep 2&times;2 Sign Paradox</strong> &rarr; to <strong>Gauss-Newton &amp; 126.6 dB LMS on Cortex-R5F</strong>, a <strong>time-sliced INT8 neural TCN (346&ndash;385 &mu;s)</strong>, a <strong>200 MHz 3-Axis ZUBoard Triad (18.69&times; RT)</strong>, and <strong>7/7 live-silicon HIL &amp; J2000 Pleiades (M45) star-tracker oracles</strong>.</p>
   </header>
 
   <div class="theater">
-    <video id="gyroVid" controls preload="metadata" playsinline poster="thumbs/gyro_land_video.png">
-      <source src="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" type="video/mp4" />
+    <video id="gyroVid" controls preload="metadata" playsinline poster="thumbs/gyro_land_video.png?v=2">
+      <source src="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4" type="video/mp4" />
+      <source src="../video/gyro_land_3b1b_summary.mp4" type="video/mp4" />
       <track id="ccTrack" kind="subtitles" src="gyro_land_subtitles.vtt" srclang="en" label="English" default />
-      Your browser does not support HTML5 video. You can <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" style="color:#38bdf8;">download the 1080p MP4 directly</a>.
+      Your browser does not support HTML5 video. You can <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4" style="color:#38bdf8;">download the 1080p MP4 directly</a>.
     </video>
-    <div id="ccBar" class="cc-bar"><span class="cc-muted">English Subtitles (233 cues) &mdash; press Play to start captions</span></div>
+    <div id="ccBar" class="cc-bar"><span class="cc-muted">English Subtitles (194 cues) &mdash; press Play to start captions</span></div>
     <div class="vid-bar">
-      <span><strong>1920&times;1080 @ 30 fps</strong> &middot; H.264 High + Stereo AAC + English CC &middot; GitHub Releases CDN (<code>84.1 MB</code>)</span>
+      <span><strong>1920&times;1080 @ 30 fps</strong> &middot; H.264 + EBU R128 Stereo AAC (&minus;16 LUFS) + English CC &middot; GitHub Releases CDN (<code>79.8 MB</code>)</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn green" id="ccToggleBtn" onclick="toggleCaptions()" style="cursor:pointer;">CC: ON</button>
         <a class="btn" href="gyro_land_subtitles.vtt" download>Download .VTT</a>
-        <a class="btn green" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v1.0-gyro-land/gyro_land_3b1b_summary.mp4" download>Download 1080p MP4</a>
+        <a class="btn green" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4" download>Download 1080p MP4</a>
         <a class="btn" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" target="_blank" rel="noopener">Render Code</a>
       </div>
     </div>
   </div>
 
   <section>
-    <h2><span class="badge amber">9 Chapters</span> Click Any Chapter to Jump Straight There</h2>
-    <p style="font-size:13.8px; color:var(--muted); margin-top:0;">Every plot in Chapters 5&ndash;9 is animated directly from our Python ODE model (<code>selfcal_sim_data.json</code>) and real hardware telemetry captured over Gigabit Ethernet from the ZUBoard 1CG (<code>fpga_v4_selfcal_demos.json</code>, <code>mock: false</code>).</p>
+    <h2><span class="badge amber">12 Chapters</span> Click Any Chapter to Jump Straight There</h2>
+    <p style="font-size:13.8px; color:var(--muted); margin-top:0;">Every spoken number, waveform, ADEV soak curve, and Pleiades star-field PSF in this refresh is bound directly to primary build reports (Vivado <code>.rpt</code>), live ZUBoard 1CG captures (<code>fpga_v4_selfcal_demos.json</code>, <code>hil_datasets/*.csv</code>, <code>hil_imu_missions_data.json</code>, <code>r5f_selfcal_gn_bench.json</code>), and GPU&rarr;INT8 quantization logs via <code>video/build_metrics.py</code> and verified by <code>video/verify_video.py</code>.</p>
 
     <div class="chapters" id="chapterList">
-      <div class="ch-row active" data-sec="0" onclick="seekTo(0)">
+      <div class="ch-row active" data-sec="0.00" onclick="seekTo(0.00)">
         <div class="ch-time">0:00</div>
         <div class="ch-body">
           <div class="ch-title">1. The Silicon Wineglass</div>
-          <div class="ch-desc">Animated <code>n=2</code> flexural mode, <code>Q = 100,000+</code> vacuum ringing, Bryan's factor <code>A_g</code>, Coriolis energy transfer &amp; FTR rebalance.</div>
+          <div class="ch-desc">Animated <code>n=2</code> flexural mode, <code>Q = 100,000+</code> vacuum ringing, Bryan's factor <code>A_g</code>, Coriolis coupling &amp; FTR rebalance.</div>
         </div>
         <a class="ch-link" href="cvg_crash_course.html" onclick="event.stopPropagation()">Deep Dive &rarr;</a>
       </div>
 
-      <div class="ch-row" data-sec="89.4" onclick="seekTo(89.4)">
-        <div class="ch-time">1:29</div>
+      <div class="ch-row" data-sec="60.80" onclick="seekTo(60.80)">
+        <div class="ch-time">1:01</div>
         <div class="ch-body">
           <div class="ch-title">2. Lock-In Demodulation &amp; The Four Loops</div>
           <div class="ch-desc">Stripping the <code>11.2 kHz</code> carrier into <code>(DX, DY, SX, SY)</code>, why CVG loops use <strong>PI with no D</strong>, and the <code>+100 &deg;/s</code> Feedforward step.</div>
@@ -152,74 +153,101 @@
         <a class="ch-link" href="pi_vs_pid_cvg_explainer.html" onclick="event.stopPropagation()">PI vs PID &rarr;</a>
       </div>
 
-      <div class="ch-row" data-sec="198.1" onclick="seekTo(198.1)">
-        <div class="ch-time">3:18</div>
+      <div class="ch-row" data-sec="117.10" onclick="seekTo(117.10)">
+        <div class="ch-time">1:57</div>
         <div class="ch-body">
-          <div class="ch-title">3. Building a Digital Twin on Zynq Silicon</div>
-          <div class="ch-desc">ZUBoard 1CG PL + R5F + A53 architecture, <code>v1 &rarr; v2</code> fixed-point floor (<code>0.0274 &deg;/hr</code>), DDR4 collision &amp; KSZ9131 RGMII eye fix.</div>
+          <div class="ch-title">3. Digital Twin on Zynq Silicon &amp; Bring-Up</div>
+          <div class="ch-desc">ZUBoard 1CG PL+R5F+A53, <code>v1 &rarr; v2</code> fixed-point floor (<code>227&times;</code> RMS drop to <code>0.0274 &deg;/hr</code>), DDR4 collision, KSZ9131 RGMII eye &amp; 36-bit split-register tear.</div>
         </div>
         <a class="ch-link" href="fpga_fixed_point_vs_float64.html" onclick="event.stopPropagation()">Fixed-Point &rarr;</a>
       </div>
 
-      <div class="ch-row" data-sec="303.5" onclick="seekTo(303.5)">
-        <div class="ch-time">5:03</div>
+      <div class="ch-row" data-sec="189.54" onclick="seekTo(189.54)">
+        <div class="ch-time">3:10</div>
         <div class="ch-body">
-          <div class="ch-title">4. Quadrature, 100 V Electrostatics &amp; Mode Pinning</div>
-          <div class="ch-desc">64-electrode mode pinning, live silicon <code>Q = 100,003</code> ringdown fit, and the <code>&plusmn;1 g</code> tumble <code>2&Delta;&omega;(g)&middot;SY</code> explosion.</div>
+          <div class="ch-title">4. Quadrature, 64 Electrodes &amp; Ringdown</div>
+          <div class="ch-desc">64-electrode <code>100 V</code> mode pinning, live silicon <code>Q = 100,003</code> ringdown fit, and the <code>&plusmn;1 g</code> tumble <code>2&Delta;&omega;(g)&middot;SY</code> explosion.</div>
         </div>
         <a class="ch-link" href="ringdown_qfit_and_bias_realism.html" onclick="event.stopPropagation()">Ringdown Lab &rarr;</a>
       </div>
 
-      <div class="ch-row" data-sec="371.1" onclick="seekTo(371.1)">
-        <div class="ch-time">6:11</div>
+      <div class="ch-row" data-sec="234.96" onclick="seekTo(234.96)">
+        <div class="ch-time">3:55</div>
         <div class="ch-body">
           <div class="ch-title">5. SelfCal Pillar 1: Turn-On Bias &amp; Demod Phase</div>
-          <div class="ch-desc"><code>SX_ref</code> sine dither, <code>CLQAdv</code> (<code>2&times;</code>), and the <code>DITHER_DEMOD_PHASE</code> V-curve collapsing TOB <strong>39&times;</strong> (<code>1.12 &rarr; 0.028 dph</code>).</div>
+          <div class="ch-desc"><code>SX_ref</code> sine dither, <code>CLQAdv</code> (<code>2&times;</code>), and the real ODE <code>DITHER_DEMOD_PHASE</code> V-curve collapsing TOB <strong>40&times;</strong> (<code>1.12 &rarr; 0.028 dph</code>).</div>
         </div>
         <a class="ch-link" href="selfcal_tob_temp_dynamics.html" onclick="event.stopPropagation()">SelfCal Study &rarr;</a>
       </div>
 
-      <div class="ch-row" data-sec="456.0" onclick="seekTo(456.0)">
-        <div class="ch-time">7:36</div>
+      <div class="ch-row" data-sec="276.20" onclick="seekTo(276.20)">
+        <div class="ch-time">4:36</div>
         <div class="ch-body">
-          <div class="ch-title">6. SelfCal Pillar 2: The BT-Sweep Sign Paradox</div>
-          <div class="ch-desc">Isolated lever-arm DOE, <code>300 K</code> <code>BT-Sweep</code> proxy (<code>2.5%</code> match), and the animated <strong>2&times;2 Experimental Truth Table</strong> sign proof.</div>
+          <div class="ch-title">6. BT-Sweep Sign Paradox &amp; Mode Singularity</div>
+          <div class="ch-desc">Real ODE thermal staircase, <code>300 K</code> <code>BT-Sweep</code> proxy (<code>2.58%</code> match), <strong>2&times;2 Sign Paradox</strong> proof, and the <code>&delta;&theta;<sub>&omega;</sub> &prop; 1/&Delta;f<sub>net</sub></code> mode-match singularity.</div>
         </div>
         <a class="ch-link" href="drg_bt_sweep_sign_paradox_postmortem.html" onclick="event.stopPropagation()">Postmortem &rarr;</a>
       </div>
 
-      <div class="ch-row" data-sec="601.1" onclick="seekTo(601.1)">
-        <div class="ch-time">10:01</div>
+      <div class="ch-row" data-sec="376.66" onclick="seekTo(376.66)">
+        <div class="ch-time">6:17</div>
         <div class="ch-body">
-          <div class="ch-title">7. Mystery #2: The Mode-Match Singularity</div>
-          <div class="ch-desc">Eigenvalue singularity <code>&delta;&theta;<sub>&omega;</sub> &prop; 1/&Delta;f<sub>net</sub></code>, <code>100 V</code> dielectric charging dwell curves, and <code>1/Q(&theta;)</code> observer jitter.</div>
-        </div>
-        <a class="ch-link" href="drg_bt_sweep_sign_paradox_postmortem.html" onclick="event.stopPropagation()">Mystery #2 &rarr;</a>
-      </div>
-
-      <div class="ch-row" data-sec="672.2" onclick="seekTo(672.2)">
-        <div class="ch-time">11:12</div>
-        <div class="ch-body">
-          <div class="ch-title">8. SelfCal Pillar 3: Surviving 1000 &deg;/s&sup2; &amp; Precession</div>
-          <div class="ch-desc"><code>15 ms</code> kick &amp; <code>11.5 dph</code> SelfCal bias poisoning &rarr; <strong>18&times; Schmitt CLQ Freeze</strong> + Sine Dither vs. <code>360&deg;</code> Continuous Precession.</div>
+          <div class="ch-title">7. Surviving 1000 &deg;/s&sup2; &amp; Virtual Precession</div>
+          <div class="ch-desc"><code>15 ms</code> kick &amp; <code>11.5 dph</code> bias poisoning &rarr; <strong>18&times; Schmitt CLQ Freeze</strong> + Sine Dither vs. <code>360&deg;</code> Continuous Precession (<code>8&times;</code> quieter CLQ).</div>
         </div>
         <a class="ch-link" href="selfcal_tob_temp_dynamics.html" onclick="event.stopPropagation()">Dynamics &rarr;</a>
       </div>
 
-      <div class="ch-row" data-sec="766.1" onclick="seekTo(766.1)">
-        <div class="ch-time">12:46</div>
+      <div class="ch-row" data-sec="413.62" onclick="seekTo(413.62)">
+        <div class="ch-time">6:54</div>
         <div class="ch-body">
-          <div class="ch-title">9. Closing the Loop on Real Silicon (Stage 1 v4)</div>
-          <div class="ch-desc">Pipelined RTL (<code>+1.563 ns WNS</code>), live <code>72.5&times;</code> <code>DRIVE_PHI_TEMPCO</code>, <code>0.0000</code> Schmitt freeze, <code>59.1&times;</code> Mode-Reversal, and the live <strong>3.10&times; 3-Slope ADEV Bathtub</strong>.</div>
+          <div class="ch-title">8. Stage 1 v4 Live Silicon Proof</div>
+          <div class="ch-desc"><code>100 MHz</code> v4 (<code>+1.563 ns WNS</code>, <code>53 DSPs</code>): live <code>77.6&times;</code> <code>DRIVE_PHI_TEMPCO</code>, <code>0.0000</code> Schmitt freeze, <code>59.0&times;</code> Mode-Reversal &amp; <code>3.10&times;</code> 3-slope ADEV bathtub.</div>
         </div>
-        <a class="ch-link" href="gyro_land_summary.html" onclick="event.stopPropagation()">Full Summary &rarr;</a>
+        <a class="ch-link" href="gyro_land_summary.html" onclick="event.stopPropagation()">Stage 1 v4 &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="465.30" onclick="seekTo(465.30)">
+        <div class="ch-time">7:45</div>
+        <div class="ch-body">
+          <div class="ch-title">9. Gauss-Newton Tuning &amp; Online LMS on R5F</div>
+          <div class="ch-desc">4-channel <code>BT1/BT2/BX1/BX2</code> LM solver (<code>16.82 Hz &rarr; 0.98 mHz</code> in 3 iters) + C99 4-tap LMS (<code>&minus;126.6 dB</code> 1f, <code>0.0 ms</code> lag, <code>5.1&times;</code> BI gain).</div>
+        </div>
+        <a class="ch-link" href="drg_gauss_newton_tuning.html" onclick="event.stopPropagation()">GN Tuner &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="531.68" onclick="seekTo(531.68)">
+        <div class="ch-time">8:52</div>
+        <div class="ch-body">
+          <div class="ch-title">10. Neural TCN: RTX GPU to INT8 on Live R5F</div>
+          <div class="ch-desc">Causal dilated TCN (<code>83.3%</code> vs poly3) + AI-IMU ESKF (<code>72.8%</code> outage drop) &rarr; <strong>0-LSB INT8/Q6.10</strong> 8-stage time-sliced on R5F (<code>346&ndash;385 &mu;s</code>, Gate 1 sign-off).</div>
+        </div>
+        <a class="ch-link" href="r5f_autonomous_selfcal_gn.html" onclick="event.stopPropagation()">R5F Gate 1 &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="637.14" onclick="seekTo(637.14)">
+        <div class="ch-time">10:37</div>
+        <div class="ch-body">
+          <div class="ch-title">11. 200 MHz 3-Axis Triad &amp; 7-Decade ADEV</div>
+          <div class="ch-desc">Lockstep <code>200 MHz</code> 3-Axis Triad (<code>+0.004 ns WNS</code>, <code>0/74,442</code> failing, <code>174 DSPs</code>, <code>18.69&times; RT</code>) + live 10-min 1 kHz-oversampled 7-decade IEEE 952 ADEV (<code>0.482 dph</code> live / <code>0.209 dph</code> BI).</div>
+        </div>
+        <a class="ch-link" href="hil_imu_ins_startracker.html" onclick="event.stopPropagation()">Triad ADEV &rarr;</a>
+      </div>
+
+      <div class="ch-row" data-sec="716.67" onclick="seekTo(716.67)">
+        <div class="ch-time">11:57</div>
+        <div class="ch-body">
+          <div class="ch-title">12. 7/7 HIL Missions &amp; Pleiades Star-Tracker</div>
+          <div class="ch-desc">84.45-min Schuler, live <code>5.2 cm</code> Walk, <code>17.28 km</code> Malibu Canyon (<code>70.5&times;</code>), 737-800 (<code>420&times;</code>), 7g BQM-167A (<code>1,585&times;</code>) &amp; live J2000 <strong>Pleiades M45</strong> MCI across Quiet, Tripod, Airplane &amp; Helicopter vibration.</div>
+        </div>
+        <a class="ch-link" href="hil_imu_ins_startracker.html" onclick="event.stopPropagation()">HIL Lab &rarr;</a>
       </div>
     </div>
   </section>
 
   <section>
-    <h2><span class="badge green">Reproducible Pipeline</span> How This Video Was Built</h2>
-    <p style="font-size:13.8px; color:#cbd8ec; margin:0;">Rendered programmatically in Python using native <strong>PyCairo</strong> vector animation, <strong>240-DPI Computer Modern LaTeX</strong> equations, <strong>Microsoft Neural TTS</strong> narration synchronized to the exact millisecond per beat, a synthesized warm Dmaj9 ambient pad, and 18-core parallel <code>ffmpeg</code> H.264 encoding (<code>84.7 s</code> full render). All generator scripts live in <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" style="color:#7dd3fc;font-weight:700;"><code>video/</code></a>; the <code>84.1 MB</code> MP4 is hosted via GitHub Releases to keep git history lightweight.</p>
+    <h2><span class="badge green">Primary-Source Pipeline</span> How This Video Was Built &amp; Verified</h2>
+    <p style="font-size:13.8px; color:#cbd8ec; margin:0;">Generated programmatically in Python with native <strong>PyCairo</strong> vector animation, <strong>240-DPI Computer Modern LaTeX</strong>, real <strong>96&times;96 Parula star-field crops</strong>, <strong>Microsoft Neural TTS</strong> bound directly to primary logs via <code>video/build_metrics.py</code>, sidechain-ducked Dmaj9 ambient pad mastered via two-pass <strong>EBU R128 <code>loudnorm</code> (&minus;16 LUFS)</strong>, 18-core parallel <code>ffmpeg</code> H.264 encoding (<code>98.3 s</code>), and gated by <code>video/verify_video.py</code>. All generator scripts live in <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" style="color:#7dd3fc;font-weight:700;"><code>video/</code></a>.</p>
   </section>
 </div>
 

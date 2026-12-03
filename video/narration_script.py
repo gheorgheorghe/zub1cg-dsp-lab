@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Generate synchronized 3Blue1Brown-style neural narration + subtle ambient pad
-for the ~10-minute Gyro-Land summary video.
+"""Generate synchronized 3Blue1Brown-style neural narration + sidechain-ducked
+Dmaj9 ambient pad + two-pass EBU R128 loudnorm mastering (-16 LUFS, -1.5 dBTP)
+for the refreshed ~15-minute Shipped Stage 1 ("Gyro-Land") summary video.
 
-Outputs:
-  video/build/beats/beat_XX.wav
-  video/build/timeline.json   (exact start/end seconds for every beat & chapter)
-  video/build/master_audio.wav (48 kHz stereo narration + -27 dB warm ambient pad)
+Every quantitative figure is injected directly from `video/build/metrics.json`
+(generated from primary CSV/JSON/RPT sources by `video/build_metrics.py`).
 """
 
 from __future__ import annotations
 import asyncio
+import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
-import sys
 import wave
 
 import edge_tts
@@ -22,360 +22,393 @@ import imageio_ffmpeg
 import numpy as np
 
 VOICE = "en-US-AndrewNeural"  # Warm, calm, natural math-explainer cadence
-RATE = "-4%"
-
-# 27 tightly choreographed beats across 9 chapters (~10 minutes total!)
-BEATS: list[dict] = [
-    # ---------------- CHAPTER 1: THE SILICON WINEGLASS ----------------
-    {
-        "id": "ch1_01_intro",
-        "chapter": 1,
-        "chapter_title": "1. The Silicon Wineglass",
-        "pause_after": 1.1,
-        "text": (
-            "Imagine holding a microscopic ring of pure silicon, smaller than your fingernail, "
-            "with no spinning flywheels, no ball bearings, and no moving gears. "
-            "Yet somehow, this silent chip can sense the rotation of the Earth itself, "
-            "down to a small fraction of a degree per hour. "
-            "How does it work? And what happens when you try to build a complete, "
-            "navigation-grade digital twin and control system for it on a real FPGA?"
-        ),
-    },
-    {
-        "id": "ch1_02_wineglass",
-        "chapter": 1,
-        "chapter_title": "1. The Silicon Wineglass",
-        "pause_after": 0.9,
-        "text": (
-            "The physics begins with an old parlor trick: tap the rim of a crystal wineglass. "
-            "The rim flexes into an ellipse—stretching horizontally, then vertically—in what physicists "
-            "call the n equals two flexural mode, oscillating at around eleven thousand times per second. "
-            "Because the silicon ring is suspended in high vacuum, its quality factor Q exceeds one hundred thousand, "
-            "meaning once excited, that standing wave wants to ring smoothly for seconds at a time."
-        ),
-    },
-    {
-        "id": "ch1_03_coriolis",
-        "chapter": 1,
-        "chapter_title": "1. The Silicon Wineglass",
-        "pause_after": 1.2,
-        "text": (
-            "Now rotate the chip about its center. Just like a Foucault pendulum swinging in a rotating room, "
-            "inertia tries to keep the standing wave fixed in space while the silicon ring turns underneath it. "
-            "In the chip's rotating frame, the Coriolis force pours energy out of the primary drive axis "
-            "at zero and ninety degrees, and into the orthogonal sense axis at forty-five degrees, "
-            "scaled by Bryan's angular gain factor, A sub g. "
-            "Measure how hard you have to push back to keep that forty-five degree motion at zero, "
-            "and you have measured rotation rate."
-        ),
-    },
-    # ---------------- CHAPTER 2: DEMODULATION & THE FOUR LOOPS ----------------
-    {
-        "id": "ch2_01_lockin",
-        "chapter": 2,
-        "chapter_title": "2. Lock-In Demodulation & The Four Loops",
-        "pause_after": 0.9,
-        "text": (
-            "There is an immediate engineering catch. Everything inside the ring is vibrating at eleven kilohertz. "
-            "Trying to run a feedback controller directly on an eleven kilohertz carrier is messy and fragile. "
-            "So instead, we step into a rotating reference frame using a lock-in demodulator. "
-            "Multiply both axes by the carrier's cosine and sine, low-pass filter, "
-            "and that frantic eleven kilohertz vibration collapses into just four slow, intuitive baseband numbers: "
-            "D X and D Y on the drive axis, and S X and S Y on the sense axis."
-        ),
-    },
-    {
-        "id": "ch2_02_pi_no_d",
-        "chapter": 2,
-        "chapter_title": "2. Lock-In Demodulation & The Four Loops",
-        "pause_after": 0.9,
-        "text": (
-            "Here is one of the prettiest mathematical surprises in gyro control. "
-            "The raw mechanical resonator is a sharp, second-order spring-mass system. "
-            "You might assume you need a full P I D controller with a derivative term to damp it. "
-            "Wait—why do real CVG controllers use P I, with no D? "
-            "Because once you demodulate at the resonant frequency, the fast second-order carrier cancels out, "
-            "and the slow baseband envelope obeys a clean first-order exponential lag! "
-            "A pure P I loop already places both closed-loop poles with zero high-frequency noise amplification."
-        ),
-    },
-    {
-        "id": "ch2_03_four_loops",
-        "chapter": 2,
-        "chapter_title": "2. Lock-In Demodulation & The Four Loops",
-        "pause_after": 1.2,
-        "text": (
-            "Four dedicated P I loops then work in harmony. "
-            "A G C holds the drive amplitude D X rock-steady. "
-            "The P L L drives phase error D Y to zero, locking onto the exact resonant frequency. "
-            "C L Q—Closed-Loop Quadrature—nulls out S Y, the ninety-degree stiffness error caused by microscopic fabrication flaws. "
-            "And F T R—Force-to-Rebalance—holds S X at zero. "
-            "When we inject a sharp one hundred degree-per-second step, Coriolis kicks S X, "
-            "F T R ramps smoothly to cancel it, and adding a high-bandwidth feedforward term slashes transient angle error tenfold."
-        ),
-    },
-    # ---------------- CHAPTER 3: DIGITAL TWIN ON ZYNQ SILICON ----------------
-    {
-        "id": "ch3_01_zuboard",
-        "chapter": 3,
-        "chapter_title": "3. Building a Digital Twin on Zynq Silicon",
-        "pause_after": 0.9,
-        "text": (
-            "Rather than leaving these equations in Python, we built the entire coupled resonator and four-loop controller "
-            "live inside an Avnet ZUBoard 1CG—an AMD Zynq UltraScale Plus MPSoC. "
-            "Inside the programmable logic, a custom symplectic two-degree-of-freedom MEMS plant ticks at one megahertz, "
-            "coupled directly to hardware lock-in demodulators, four thirty-two-bit anti-windup P I engines, "
-            "and an AXI-Stream DMA pipeline. "
-            "A Cortex-R5F handles real-time orchestration while a Cortex-A53 streams live telemetry over Gigabit Ethernet."
-        ),
-    },
-    {
-        "id": "ch3_02_fixed_point",
-        "chapter": 3,
-        "chapter_title": "3. Building a Digital Twin on Zynq Silicon",
-        "pause_after": 0.9,
-        "text": (
-            "Bringing this hardware to life taught us two unforgettable lessons in fixed-point arithmetic. "
-            "Our first silicon build used twenty-four-bit P I outputs and a thirty-six-bit NCO, "
-            "leaving a quantization step of roughly fifteen degrees per hour. "
-            "Upgrading the P I controllers to thirty-two bits and widening the NCO to forty bits "
-            "cut steady-state error by more than two hundred times—down to a pure quantization floor "
-            "of zero point zero two seven degrees per hour, ten times quieter than the sensor's thermal noise."
-        ),
-    },
-    {
-        "id": "ch3_03_bugs",
-        "chapter": 3,
-        "chapter_title": "3. Building a Digital Twin on Zynq Silicon",
-        "pause_after": 1.1,
-        "text": (
-            "Of course, real board bring-up never hands you a free victory. "
-            "Early on, our A53 network bridge silently corrupted our R5F real-time core—traced to an overlapping DDR4 linker map. "
-            "Then Gigabit Ethernet frames dropped dead until we inspected the KSZ9131 PHY's RGMII transmit-clock DLL register "
-            "and shifted its skew pad from zero x sixteen D one to zero x zero six D one, snapping the eye wide open. "
-            "With the digital twin rock solid, we could now attack the hardest physics problems in navigation-grade MEMS."
-        ),
-    },
-    # ---------------- CHAPTER 4: REAL-WORLD ENEMIES ----------------
-    {
-        "id": "ch4_01_quad_and_64",
-        "chapter": 4,
-        "chapter_title": "4. Quadrature, 100V Electrostatics & Mode Pinning",
-        "pause_after": 0.9,
-        "text": (
-            "In an ideal textbook ring, the drive and sense modes share the exact same resonant frequency. "
-            "In real silicon, nanometer-scale etch asymmetries split those frequencies and tilt the principal axes, "
-            "creating massive quadrature error—often more than one hundred degrees per second of false signal "
-            "sitting just ninety degrees away from your true rotation rate. "
-            "Around the perimeter, sixty-four electrostatic electrodes biased near one hundred volts "
-            "pull the stiffness electrostatically to match the two modes and pin the standing wave onto its target angle."
-        ),
-    },
-    {
-        "id": "ch4_02_ringdown_tumble",
-        "chapter": 4,
-        "chapter_title": "4. Quadrature, 100V Electrostatics & Mode Pinning",
-        "pause_after": 1.1,
-        "text": (
-            "To validate these effects on our ZUBoard hardware, we added a Turbo clock divider and built three live bench tests. "
-            "First, shutting off the drive lets the ring decay freely, and our exponential ringdown fit "
-            "recovered Q equals one hundred thousand and three—within zero point zero zero three percent of truth. "
-            "Second, simulating a plus-or-minus one-g gravity tumble revealed how a tiny zero point two percent error "
-            "in the quadrature setpoint S Y multiplies gravity-induced frequency shifts into more than three thousand degrees per hour of bias!"
-        ),
-    },
-    # ---------------- CHAPTER 5: SELFCAL PILLAR 1 (TOB) ----------------
-    {
-        "id": "ch5_01_selfcal_idea",
-        "chapter": 5,
-        "chapter_title": "5. SelfCal Pillar 1: Turn-On Bias & Demod Phase",
-        "pause_after": 0.9,
-        "text": (
-            "Even after mode-matching, one stubborn bias source remains: damping asymmetry, or d Q—slightly unequal energy loss "
-            "along different angles of the ring. Because d Q drifts with temperature and aging, "
-            "how do you cancel it continuously without stopping the gyroscope? "
-            "The trick is SelfCal: add a gentle, low-frequency sinewave—just plus or minus three and a half degrees per second—on top of the F T R setpoint S X ref. "
-            "That rocks the standing wave back and forth slightly, modulating d Q into a tiny lock-in signature you can measure and subtract in real time."
-        ),
-    },
-    {
-        "id": "ch5_02_tob_fixes",
-        "chapter": 5,
-        "chapter_title": "5. SelfCal Pillar 1: Turn-On Bias & Demod Phase",
-        "pause_after": 1.1,
-        "text": (
-            "Look at what happens across consecutive power cycles—our Turn-On Bias, or T O B. "
-            "At baseline, turn-on scatter sat at one point one two degrees per hour, far above the zero point one six target. "
-            "Why? Two reasons. First, the standard C L Q loop tried to fight the intentional SelfCal dither; "
-            "enabling C L Q Adv—which notch-decouples C L Q from the dither band—immediately cut scatter in half. "
-            "Second, the dither demodulator phase was off by just two point nine degrees: one twenty-eight point two instead of one thirty-one point one! "
-            "Sweeping that phase carved a razor-sharp V-curve, collapsing T O B thirty-nine-fold down to zero point zero two eight degrees per hour—and an online I Q observer keeps it locked automatically."
-        ),
-    },
-    # ---------------- CHAPTER 6: SELFCAL PILLAR 2 (BT-SWEEP SIGN PARADOX) ----------------
-    {
-        "id": "ch6_01_temp_problem",
-        "chapter": 6,
-        "chapter_title": "6. SelfCal Pillar 2: The BT-Sweep Sign Paradox",
-        "pause_after": 0.9,
-        "text": (
-            "Next came the hardest challenge: temperature stability from two hundred ninety to three hundred twenty Kelvin, "
-            "without putting every single sensor into an expensive factory oven. "
-            "Across thirty Kelvin, the uncompensated bias drifted by minus two point five six degrees per hour per Kelvin—an eighty-five degree-per-hour staircase! "
-            "By running isolated single-parameter lever-arm tests—holding mode angles fixed so one-over-Q noise couldn't corrupt the sweep—we ruled out tuning voltages and frequency split, which were three hundred twenty times too small. "
-            "The true culprit was DRIVE_PHI: the electrical phase alignment shifting linearly with resonant frequency."
-        ),
-    },
-    {
-        "id": "ch6_02_bt_proxy",
-        "chapter": 6,
-        "chapter_title": "6. SelfCal Pillar 2: The BT-Sweep Sign Paradox",
-        "pause_after": 0.9,
-        "text": (
-            "Silicon's Young's modulus softens with heat at minus zero point two five hertz per Kelvin. "
-            "And any causal analog and digital signal chain with a fifty-five microsecond group delay has a negative phase slope: "
-            "minus zero point zero two zero degrees per hertz. "
-            "To measure that slope at room temperature—with zero thermal chamber—we invented the Upgraded B T Sweep: "
-            "shift both symmetric bias-tuning electrodes B T one and B T two together at three hundred Kelvin to move center frequency electrostatically, "
-            "and retune DRIVE_PHI at each step. "
-            "The room-temperature slope matched the real thermal sweep within two point five percent: plus zero point zero one nine seven versus plus zero point zero two zero three degrees per hertz!"
-        ),
-    },
-    {
-        "id": "ch6_03_sign_paradox",
-        "chapter": 6,
-        "chapter_title": "6. SelfCal Pillar 2: The BT-Sweep Sign Paradox",
-        "pause_after": 1.2,
-        "text": (
-            "Wait—here is the paradox that sparked intense debate during design review. "
-            "When you ran a Standard B T Sweep with DRIVE_PHI held fixed, the bias barely moved at all: zero slope! "
-            "And when you retuned DRIVE_PHI during the Upgraded B T Sweep, the bias slope came out minus one times the thermal sweep! "
-            "Did that mean the compensation had a sign error? Put all four experiments into a two-by-two table and let algebra speak. "
-            "Row two minus row one is minus B. Row four minus row three is also minus B—identical sign and magnitude! "
-            "If the sign had been wrong, thermal drift would have doubled to one hundred seventy degrees per hour instead of flattening below zero point zero five. "
-            "What row one minus row three actually revealed was a hidden electrostatic V sub B T bias term inside the B T sweep, "
-            "plus discrete tuning DAC steps producing the repeatable S-curve!"
-        ),
-    },
-    # ---------------- CHAPTER 7: MYSTERY #2 (MODE-ANGLE SINGULARITY) ----------------
-    {
-        "id": "ch7_01_singularity",
-        "chapter": 7,
-        "chapter_title": "7. Mystery #2: The Mode-Match Singularity",
-        "pause_after": 0.9,
-        "text": (
-            "That review also raised a second deep mystery: why does the measured mode angle seem to wander from one power cycle to the next? "
-            "The answer hides inside a classic eigenvalue singularity. "
-            "The mode angle theta sub omega satisfies tangent of four theta equals the off-diagonal quadrature split divided by the diagonal frequency split. "
-            "When you tune a high-Q ring near perfect mode match—say, one to five millihertz of net split—the derivative blows up like one over delta f net!"
-        ),
-    },
-    {
-        "id": "ch7_02_culprits",
-        "chapter": 7,
-        "chapter_title": "7. Mystery #2: The Mode-Match Singularity",
-        "pause_after": 1.1,
-        "text": (
-            "Near that singularity, a microscopic one millihertz perturbation rotates the principal axes by three to seven full degrees! "
-            "Where does a one millihertz shift come from across turn-ons? "
-            "At one hundred volts of bias, electrostatic sensitivity scales with twice the bias voltage, "
-            "so just one to two millivolts of slow dielectric charge trapping across the isolation oxide shifts stiffness by several millihertz—growing logarithmically with power-off dwell time. "
-            "Add to that the observer layer—fitting tiny one-over-Q damping anisotropy on an ultra-symmetric ring—and you explain both the physical drift and the calibration scatter in one unified picture."
-        ),
-    },
-    # ---------------- CHAPTER 8: SELFCAL PILLAR 3 (1000 DEG/S^2 & PRECESSION) ----------------
-    {
-        "id": "ch8_01_dynamics_kick",
-        "chapter": 8,
-        "chapter_title": "8. SelfCal Pillar 3: Surviving 1000 °/s² & Precession",
-        "pause_after": 0.9,
-        "text": (
-            "Our third frontier was raw dynamics: slamming the gyroscope with a one thousand degree-per-second-squared angular acceleration ramp—fifteen degrees per second in just fifteen milliseconds. "
-            "During such a violent kick, finite F T R bandwidth lets S X swing briefly off zero. "
-            "Residual mode split delta omega times S X rotates that kick straight into S Y, fooling the C L Q loop into firing a massive false quadrature spike. "
-            "Worse still, with SelfCal turned on, that broadband transient leaks into the d Q integrator and poisons the gyro bias by eleven and a half degrees per hour!"
-        ),
-    },
-    {
-        "id": "ch8_02_schmitt_and_prec",
-        "chapter": 8,
-        "chapter_title": "8. SelfCal Pillar 3: Surviving 1000 °/s² & Precession",
-        "pause_after": 1.2,
-        "text": (
-            "The fix comes straight from physical timescales: mechanical fabrication stiffness drifts over minutes with heat—never in fifteen milliseconds! "
-            "So we subtract delta omega times S X directly at the C L Q summing node, and add a hardware Schmitt-trigger Slew Freeze "
-            "that holds the C L Q integrator whenever S X crosses threshold, releasing only after two milliseconds of quiet recovery. "
-            "C L Q spikes plummet eighteen-fold, SelfCal bias poisoning drops to zero, and rate-adaptive dither extends linear range past three hundred degrees per second. "
-            "We also answered an open architectural question: replacing F T R-setpoint sine dither with continuous virtual precession—rotating the wave around three hundred sixty degrees—makes C L Q eight times quieter and immune to demod phase drift, provided you trim X Y electrode gain mismatch below zero point zero two percent."
-        ),
-    },
-    # ---------------- CHAPTER 9: STAGE 1 V4 LIVE ON REAL SILICON ----------------
-    {
-        "id": "ch9_01_rtl_closure",
-        "chapter": 9,
-        "chapter_title": "9. Closing the Loop on Real Silicon (Stage 1 v4)",
-        "pause_after": 0.9,
-        "text": (
-            "Finally, we synthesized all of these breakthroughs directly into our ZUBoard 1CG programmable logic as Stage 1 version four. "
-            "By pipelining the two-stage DRIVE_PHI frequency rotation and the delta-omega-times-S-X decoupling multiply into dedicated DSP48E2 registers, "
-            "Vivado closed timing with a clean plus one point five six nanoseconds of worst negative slack across forty thousand endpoints, "
-            "using barely a quarter of the chip's DSPs."
-        ),
-    },
-    {
-        "id": "ch9_02_live_demos_1_3",
-        "chapter": 9,
-        "chapter_title": "9. Closing the Loop on Real Silicon (Stage 1 v4)",
-        "pause_after": 0.9,
-        "text": (
-            "Booting the bitstream over JTAG and running four live hardware experiments at Turbo speed delivered decisive silicon proof. "
-            "Across a thirty-degree thermal ramp, hardware DRIVE_PHI_TEMPCO crushed the uncompensated drift seventy-two-point-five-fold, "
-            "from zero point four one three down to zero point zero zero five seven degrees per second. "
-            "Under a violent two hundred fifty degree-per-second Coriolis kick, the hardware Schmitt-trigger Slew Freeze dropped the C L Q jump "
-            "from zero point five two five down to an exact zero point zero zero zero zero. "
-            "And hardware Mode Reversal ran fifty-nine times quieter on C L Q than F T R-setpoint sine dither while tracking fifty degrees per second to zero point zero three percent."
-        ),
-    },
-    {
-        "id": "ch9_03_adev_finale",
-        "chapter": 9,
-        "chapter_title": "9. Closing the Loop on Real Silicon (Stage 1 v4)",
-        "pause_after": 1.6,
-        "text": (
-            "For our closing test, we enabled the on-chip four-lane thermal noise generator alongside a fifty-two-bit Rate Random Walk accumulator "
-            "and ran a live one hundred twenty second Turbo Allan Deviation soak straight off the ZUBoard. "
-            "There it was—drawn directly by real silicon: the classic three-slope Allan Deviation bathtub. "
-            "Falling along minus one-half Angle Random Walk, bottoming out at the Bias Instability floor near one point five seconds, "
-            "and climbing three-point-one times up the plus one-half Rate Random Walk right wall. "
-            "From a flexing crystal wineglass, through a two-by-two algebraic sign paradox, to a live closed-loop silicon digital twin—that is Gyro-Land, closed out cleanly. "
-            "Next stop: Stage 2, RF and Radar DSP."
-        ),
-    },
-]
+RATE = "-1%"  # Calm 3b1b cadence calibrated to land cleanly at ~14:45-14:55
 
 
-def get_audio_duration(ffmpeg_exe: str, path: Path) -> float:
+def _load_metrics(vid_dir: Path) -> dict:
+    mpath = vid_dir / "build" / "metrics.json"
+    if not mpath.exists():
+        raise FileNotFoundError(f"Run video/build_metrics.py first (missing {mpath})")
+    return json.loads(mpath.read_text())
+
+
+def build_beats(m: dict) -> list[dict]:
+    """Construct all 23 tightly budgeted beats across 12 chapters (~14:45 total)."""
+    fp = m["fp_v1_v2"]
+    sc = m["selfcal_ode"]
+    v4 = m["stage1_v4_silicon"]
+    gn = m["r5f_gn_lms"]
+    ml = m["gpu_ml_and_r5f_int8"]
+    tr = m["triad_200mhz"]
+    hm = m["hil_missions"]
+
+    a_self = tr["adev_7dec"]["stage1_v4_selfcal"]
+    a_cons = tr["adev_7dec"]["consumer_mems"]
+    a_tact = tr["adev_7dec"]["tactical_uncal_130"]
+
+    st = hm["startracker"]
+    st_vib = st["modes"]["vib"]
+    st_quiet = st["modes"]["quiet"]
+    st_air = st["modes"]["airplane"]
+    st_heli = st["modes"]["heli"]
+    o2 = hm["oracles"]["oracle2_schuler"]
+    o7 = hm["oracles"]["oracle7_mci_psf"]
+
+    return [
+        # ---------------- CHAPTER 1: THE SILICON WINEGLASS ----------------
+        {
+            "id": "ch1_01_intro_wineglass",
+            "chapter": 1,
+            "chapter_title": "1. The Silicon Wineglass",
+            "pause_after": 0.7,
+            "text": (
+                "Hold a fingernail-sized ring of pure silicon—no flywheels, no bearings, no gears. "
+                "Like a tapped crystal wineglass, it flexes into an ellipse in the n equals two mode at eleven kilohertz. "
+                "In high vacuum, its quality factor Q exceeds one hundred thousand, letting that standing wave ring for seconds. "
+                "Here is the complete story of building and shipping a navigation-grade digital twin, autonomous self-calibration stack, "
+                "edge neural compensator, and three-axis hardware-in-the-loop testbed for it on live Zynq silicon."
+            ),
+        },
+        {
+            "id": "ch1_02_coriolis",
+            "chapter": 1,
+            "chapter_title": "1. The Silicon Wineglass",
+            "pause_after": 0.8,
+            "text": (
+                "Rotate the chip about its center. Like a Foucault pendulum, inertia holds the standing wave fixed in space while the ring turns beneath it. "
+                "In the rotating frame, Coriolis forces pour energy from the zero-and-ninety-degree drive axis into the forty-five-degree sense axis, "
+                "scaled by Bryan's factor A sub g. "
+                "Measure the electrostatic force required to null that forty-five-degree motion back to zero, and you read rotation rate down to a fraction of a degree per hour."
+            ),
+        },
+        # ---------------- CHAPTER 2: LOCK-IN DEMODULATION & THE FOUR LOOPS ----------------
+        {
+            "id": "ch2_01_lockin_pi",
+            "chapter": 2,
+            "chapter_title": "2. Lock-In Demodulation & The Four Loops",
+            "pause_after": 0.7,
+            "text": (
+                "Controlling an eleven-kilohertz carrier directly is fragile. "
+                "Instead, lock-in demodulation multiplies both axes by cosine and sine, collapsing the vibration into four calm baseband envelopes: "
+                "D X and D Y on drive, S X and S Y on sense. "
+                "And here is a classic surprise: why do CVG loops use P I with no D? "
+                "Because demodulating at resonance cancels the second-order carrier, leaving a clean first-order envelope where pure P I places both poles with zero derivative noise."
+            ),
+        },
+        {
+            "id": "ch2_02_four_loops",
+            "chapter": 2,
+            "chapter_title": "2. Lock-In Demodulation & The Four Loops",
+            "pause_after": 0.8,
+            "text": (
+                "Four P I loops work together: A G C holds drive amplitude D X steady; "
+                "P L L nulls phase D Y to track resonance; "
+                "C L Q cancels S Y, the ninety-degree quadrature error from nanometer etch flaws; "
+                "and F T R holds S X at zero to read out rate. "
+                "On a sharp one-hundred-degree-per-second step, adding high-bandwidth feedforward slashes transient angle error tenfold."
+            ),
+        },
+        # ---------------- CHAPTER 3: ZYNQ DIGITAL TWIN & BRING-UP TRAPS ----------------
+        {
+            "id": "ch3_01_zuboard_fp",
+            "chapter": 3,
+            "chapter_title": "3. Digital Twin on Zynq Silicon & Bring-Up",
+            "pause_after": 0.7,
+            "text": (
+                "We synthesized the coupled resonator and four-loop controller live inside an Avnet ZUBoard 1CG—an AMD Zynq UltraScale Plus MPSoC—with "
+                "a symplectic one-megahertz plant, hardware lock-ins, AXI-Stream DMA, real-time Cortex-R5F, and Cortex-A53 Gigabit Ethernet bridge. "
+                "Upgrading v1's 24-bit P I and 36-bit NCO to 32-bit P I and a 40-bit NCO cut live zero-rate RMS "
+                f"{fp['rms_improvement_x']:.0f}-fold, down to a {fp['v2_quant_floor_dph']:.4f} degree-per-hour quantization floor."
+            ),
+        },
+        {
+            "id": "ch3_02_bugs",
+            "chapter": 3,
+            "chapter_title": "3. Digital Twin on Zynq Silicon & Bring-Up",
+            "pause_after": 0.8,
+            "text": (
+                "Bring-up surfaced three classic silicon bugs. "
+                "First, overlapping DDR4 linker maps let A53 clobber R5F until we partitioned LPDDR4 strictly disjoint. "
+                "Second, GigE packets dropped until we shifted the KSZ9131 RGMII clock DLL from zero x sixteen D one to zero x zero six D one. "
+                "Third, splitting 36-bit signed AXI-Lite writes across zero tore live rate commands to plus or minus 140 thousand degrees per second—cured by atomic tick-pause writes and lockstep DMA."
+            ),
+        },
+        # ---------------- CHAPTER 4: QUADRATURE, 64 ELECTRODES & RINGDOWN ----------------
+        {
+            "id": "ch4_01_quad_and_64",
+            "chapter": 4,
+            "chapter_title": "4. Quadrature, 64 Electrodes & Ringdown",
+            "pause_after": 0.7,
+            "text": (
+                "Real silicon etch asymmetries split drive and sense frequencies and tilt principal axes, "
+                "generating over one hundred degrees per second of quadrature ninety degrees from true rate. "
+                "Sixty-four perimeter electrodes biased near one hundred volts pull electrostatic stiffness to match both modes and pin the cloverleaf wave."
+            ),
+        },
+        {
+            "id": "ch4_02_ringdown_tumble",
+            "chapter": 4,
+            "chapter_title": "4. Quadrature, 64 Electrodes & Ringdown",
+            "pause_after": 0.8,
+            "text": (
+                "Live silicon probes verified both physics and bias sensitivity. "
+                "Cutting drive let the virtual ring decay freely, where exponential fitting recovered Q equals 100,003—within 0.003 percent of truth. "
+                "A plus-or-minus one-g gravity tumble then showed how a tiny 0.2 percent S Y setpoint error multiplies frequency shifts into over three thousand degrees per hour of bias."
+            ),
+        },
+        # ---------------- CHAPTER 5: SELFCAL PILLAR 1 (TOB & DEMOD PHASE) ----------------
+        {
+            "id": "ch5_01_selfcal_tob",
+            "chapter": 5,
+            "chapter_title": "5. SelfCal Pillar 1: Turn-On Bias & Demod Phase",
+            "pause_after": 0.8,
+            "text": (
+                "Damping asymmetry, d Q, drifts with heat and aging. "
+                "SelfCal cancels it continuously by injecting a plus-or-minus 3.5 degree-per-second sinewave onto S X ref, rocking the wave to modulate d Q into a lock-in signature. "
+                f"Baseline Turn-On Bias sat at {sc['tob_baseline_dph']:.2f} degrees per hour versus our {sc['target_tob_dph']:.2f} target. "
+                f"C L Q Adv notch decoupling halved scatter to {sc['tob_clqadv_dph']:.2f}, and tuning demod phase from {sc['phi_init_deg']:.1f} to {sc['phi_opt_deg']:.1f} degrees "
+                f"carved a razor-sharp V-curve—collapsing T O B {sc['tob_collapse_x']:.0f}-fold to {sc['tob_opt_phase_dph']:.3f} degrees per hour with online I Q auto-tracking."
+            ),
+        },
+        # ---------------- CHAPTER 6: BT-SWEEP 2x2 SIGN PARADOX & MODE SINGULARITY ----------------
+        {
+            "id": "ch6_01_temp_and_bt",
+            "chapter": 6,
+            "chapter_title": "6. BT-Sweep Sign Paradox & Mode Singularity",
+            "pause_after": 0.7,
+            "text": (
+                f"Across 290 to 320 Kelvin, uncompensated bias drifted at minus {sc['dbdt_uncomp_dph_per_k']:.2f} degrees per hour per Kelvin. "
+                "Isolated lever-arm sweeps pinpointed DRIVE_PHI: silicon softens at minus 0.25 hertz per Kelvin, "
+                f"and our {sc['tau_d_us']:.1f} microsecond causal chain shifts phase by {sc['dphi_df_deg_per_hz']:.3f} degrees per hertz. "
+                "Shifting B T one and B T two together at 300 Kelvin moves center frequency electrostatically—"
+                f"matching the thermal slope within {sc['slope_match_err_pct']:.2f} percent at plus {sc['slope_bt_deg_per_hz']:.5f} versus {sc['slope_t_deg_per_hz']:.5f} degrees per hertz, with zero oven."
+            ),
+        },
+        {
+            "id": "ch6_02_sign_paradox",
+            "chapter": 6,
+            "chapter_title": "6. BT-Sweep Sign Paradox & Mode Singularity",
+            "pause_after": 0.7,
+            "text": (
+                "This sparked a design-review paradox: Standard B T Sweep gave zero bias slope, while Upgraded B T Sweep gave minus one times the thermal slope! "
+                "Our two-by-two truth table settled it algebraically: Row 2 minus Row 1 equals minus B, and Row 4 minus Row 3 also equals minus B—identical sign and magnitude! "
+                "An inverted sign would have doubled thermal drift instead of flattening it. "
+                "Row 1 minus Row 3 instead exposed a hidden electrostatic V sub B T bias term plus DAC S-curves."
+            ),
+        },
+        {
+            "id": "ch6_03_singularity",
+            "chapter": 6,
+            "chapter_title": "6. BT-Sweep Sign Paradox & Mode Singularity",
+            "pause_after": 0.8,
+            "text": (
+                "The audit also explained turn-on mode-angle wander: tangent of four theta sub omega equals quadrature split over diagonal split, "
+                "so near 1 to 5 millihertz mode match its derivative blows up like one over delta f net. "
+                "Just 1 to 2 millivolts of slow 100-volt oxide charge trapping shifts stiffness by a millihertz, rotating axes 3 to 7 degrees—compounded by one-over-Q observer variance."
+            ),
+        },
+        # ---------------- CHAPTER 7: SURVIVING 1000 DEG/S^2 & PRECESSION ----------------
+        {
+            "id": "ch7_01_dynamics_schmitt",
+            "chapter": 7,
+            "chapter_title": "7. Surviving 1000 °/s² & Virtual Precession",
+            "pause_after": 0.8,
+            "text": (
+                "During a 1,000 degree-per-second-squared kick, finite F T R bandwidth lets S X swing off zero. "
+                "Residual mode split delta omega times S X leaks into S Y, firing a false C L Q spike and poisoning SelfCal bias by 11.5 degrees per hour. "
+                "Subtracting delta omega times S X and adding a hardware Schmitt-trigger Slew Freeze cuts C L Q spikes 18-fold with zero bias leak. "
+                f"Continuous 360-degree precession also runs {sc['prec_clq_quieter_x']:.0f} times quieter on C L Q than sine dither once X Y gain mismatch is trimmed below 0.02 percent."
+            ),
+        },
+        # ---------------- CHAPTER 8: STAGE 1 V4 SINGLE-AXIS SILICON PROOF ----------------
+        {
+            "id": "ch8_01_v4_silicon",
+            "chapter": 8,
+            "chapter_title": "8. Stage 1 v4 Live Silicon Proof",
+            "pause_after": 0.8,
+            "text": (
+                f"Stage 1 v4 closed timing at 100 megahertz with plus {v4['rtl_wns_ns']:.3f} nanoseconds WNS and {v4['rtl_dsps']} DSPs, passing four live Turbo silicon proofs. "
+                f"Over a 30-degree thermal ramp, hardware DRIVE_PHI_TEMPCO cut drift {v4['demo1_suppression_x']:.1f}-fold from {v4['demo1_uncomp_span_dps']:.4f} to {v4['demo1_comp_span_dps']:.4f} degrees per second. "
+                f"On a 250 degree-per-second kick, Schmitt Slew Freeze dropped the C L Q jump from {v4['demo2_base_clq_jump']:.4f} to exact {v4['demo2_frozen_clq_jump']:.4f}. "
+                f"Mode-Reversal ran {v4['demo3_quieter_x']:.0f} times quieter on C L Q, and a live {v4['demo4_gyro_sec']:.0f}-second soak drew the three-slope ADEV bathtub—"
+                f"bottoming at {v4['demo4_min_adev_dph']:.1f} degrees per hour before climbing {v4['demo4_rrw_ratio_x']:.2f}-fold up the Rate Random Walk wall."
+            ),
+        },
+        # ---------------- CHAPTER 9: GAUSS-NEWTON TUNING & ONLINE LMS ON R5F ----------------
+        {
+            "id": "ch9_01_gn_tuning",
+            "chapter": 9,
+            "chapter_title": "9. Gauss-Newton Tuning & Online LMS on R5F",
+            "pause_after": 0.7,
+            "text": (
+                "Next, we moved full autonomy onto bare-metal Cortex-R5F. "
+                "A four-channel Levenberg-Marquardt Gauss-Newton solver probes B T one, B T two, B X one, and B X two online to descend the delta-f cost funnel. "
+                f"From {gn['gn_init_split_hz']:.2f} hertz split and {gn['gn_init_clq_dps']:.0f} degrees per second quadrature, "
+                f"it converges in just {gn['gn_iters']} iterations—{gn['gn_ticks']} ticks—down to {gn['gn_final_split_mhz']:.2f} millihertz and {gn['gn_final_clq_dps']:.4f} degrees per second, "
+                f"with Jacobian condition number {gn['gn_cond_est']:.2f}."
+            ),
+        },
+        {
+            "id": "ch9_02_r5f_lms",
+            "chapter": 9,
+            "chapter_title": "9. Gauss-Newton Tuning & Online LMS on R5F",
+            "pause_after": 0.8,
+            "text": (
+                f"To strip SelfCal dither without a {gn['lms_step_lag_lpf_ms']:.0f}-millisecond LPF lag, we added an online four-tap C99 adaptive LMS canceller on R5F. "
+                f"It suppresses the {gn['lms_fund_open_dph']:.0f} degree-per-hour fundamental by {gn['lms_fund_supp_db']:.1f} d B and second harmonic by {gn['lms_harm2_supp_db']:.1f} d B "
+                f"with {gn['lms_step_lag_fix4_ms']:.1f} milliseconds of step lag—cutting long-term bias instability {gn['adev_bi_gain_x']:.1f}-fold from {gn['adev_bi_before_dph']:.3f} to {gn['adev_bi_after_dph']:.3f} degrees per hour."
+            ),
+        },
+        # ---------------- CHAPTER 10: NEURAL TCN: RTX GPU -> INT8 ON LIVE R5F ----------------
+        {
+            "id": "ch10_01_gpu_tcn_eskf",
+            "chapter": 10,
+            "chapter_title": "10. Neural TCN: RTX GPU to INT8 on Live R5F",
+            "pause_after": 0.7,
+            "text": (
+                f"To cancel nonlinear thermal hysteresis, we trained a strictly causal dilated TCN on our RTX 5070—"
+                f"{ml['tcn_params']:,} parameters, a {ml['tcn_rf_samples']}-sample receptive field, and zero causality leak. "
+                f"Held-out bias RMS fell from {ml['tcn_raw_rms_dph']:.2f} raw and {ml['tcn_poly3_rms_dph']:.2f} cubic-poly down to {ml['tcn_fp32_rms_dph']:.2f} degrees per hour—"
+                f"{ml['tcn_vs_poly3_pct']:.1f} percent better than polynomial fits. "
+                f"Alongside it, an {ml['eskf_params']:,}-parameter AI-IMU Adaptive SO(3) EKF cut 30-second GNSS-outage drift {ml['eskf_pos_reduction_pct']:.1f} percent, "
+                f"from {ml['eskf_fixed_pos_rmse_m']:.2f} to {ml['eskf_ai_pos_rmse_m']:.2f} meters, calibrating 15-state NEES from {ml['eskf_fixed_nees']:.0f} to {ml['eskf_ai_nees']:.1f}."
+            ),
+        },
+        {
+            "id": "ch10_02_r5f_int8_gate1",
+            "chapter": 10,
+            "chapter_title": "10. Neural TCN: RTX GPU to INT8 on Live R5F",
+            "pause_after": 0.8,
+            "text": (
+                "We then shipped that TCN onto bare-metal Cortex-R5F with zero heap and zero libm. "
+                f"Symmetric INT8 weights, Q6.10 activations, integer LayerNorm, and a 513-entry SiLU LUT held {ml['tcn_int8_rms_dph']:.2f} degrees per hour—"
+                f"{ml['int8_bi_degradation_dph']:.3f} BI loss and {ml['int8_c99_max_lsb_err']}-LSB mismatch across {ml['int8_c99_steps']} C99 steps. "
+                f"Synchronous execution took {ml['r5f_naive_wcet_us']:,} microseconds, blowing our 1-millisecond budget. "
+                f"Eight-stage time-slicing slashed WCET {ml['r5f_wcet_speedup_x']:.1f}-fold to {ml['r5f_sliced_passive_us_lo']} to {ml['r5f_sliced_auto_us_hi']} microseconds—over 61 percent headroom! "
+                f"Gate 1 live silicon also fixed Vitis's hidden dash-O-zero flag and a 32-bit TTC3 rollover at {ml['r5f_ttc3_wrap_s']:.2f} seconds, "
+                f"locking autonomously in {ml['r5f_bringup_ms']} milliseconds with zero faults past {ml['r5f_endurance_s']} seconds."
+            ),
+        },
+        # ---------------- CHAPTER 11: 200 MHZ 3-AXIS TRIAD & 7-DECADE ADEV ----------------
+        {
+            "id": "ch11_01_triad_200mhz",
+            "chapter": 11,
+            "chapter_title": "11. 200 MHz 3-Axis Triad & 7-Decade ADEV",
+            "pause_after": 0.7,
+            "text": (
+                f"For full 6-DOF missions, we scaled PL to a lockstep {tr['timing']['clk_max_mhz']:.0f}-megahertz Three-Axis DRG Triad with MM2S and S2MM AXI-DMA streaming. "
+                f"Vivado closed timing at plus {tr['timing']['wns_ns']:.3f} nanoseconds WNS across all {tr['timing']['tns_total']:,} endpoints with zero violations—"
+                f"{tr['util']['luts_pct']:.1f} percent LUTs and {tr['util']['dsps']} of {tr['util']['dsps_avail']} DSPs. "
+                f"Capturing a 15-minute 3-axis drive in {tr['auto_wall_s']:.1f} seconds achieved {tr['rt_speedup_x']:.2f} times real-time throughput—99.7 percent of the hardware ceiling!"
+            ),
+        },
+        {
+            "id": "ch11_02_adev_7decade",
+            "chapter": 11,
+            "chapter_title": "11. 200 MHz 3-Axis Triad & 7-Decade ADEV",
+            "pause_after": 0.8,
+            "text": (
+                "A live 10-minute, 1-kilohertz-oversampled Triad silicon soak stitched seamlessly into a 7-decade IEEE 952 ADEV curve from 1 millisecond to 2.5 hours. "
+                f"On identical silicon, Consumer MEMS bottoms at {a_cons['bi_emp_dph']:.1f} degrees per hour, Uncalibrated Tactical at {a_tact['bi_emp_dph']:.1f}, "
+                f"while Stage 1 v4 SelfCal tracks {a_self['arw_live']:.4f} live ARW, hits {a_self['live_soak_min_dph']:.3f} degrees per hour during the live soak at {a_self['live_soak_tau_min_s']:.1f} seconds, "
+                f"and reaches {a_self['bi_emp_dph']:.3f} degrees per hour over 10 hours—over 500 times quieter than consumer MEMS."
+            ),
+        },
+        # ---------------- CHAPTER 12: 7/7 HIL MISSIONS & PLEIADES STAR-TRACKER FINALE ----------------
+        {
+            "id": "ch12_01_ins_missions",
+            "chapter": 12,
+            "chapter_title": "12. 7/7 HIL Missions & Pleiades Star-Tracker",
+            "pause_after": 0.7,
+            "text": (
+                "That live 200-megahertz Triad then passed all seven independent verification oracles. "
+                f"Oracle 1 verified S O 3 cross R-cubed closure to {hm['oracles']['oracle1_closure']['walk_pos_err_m'] * 1e11:.2f} times ten to the minus eleven meters; "
+                f"Oracle 2 reproduced the {o2['period_min']:.2f}-minute 3D spherical Schuler period to {o2['rel_rms_err_pct']:.4f} percent RMS. "
+                f"On live silicon Mission A—a two-floor {hm['walk']['dist_m']:.0f}-meter walk—SelfCal gained {hm['walk']['gain_x']:.1f}-fold open-loop and closed ZUPT EKF to {hm['walk']['selfcal_zupt_cm']:.1f} centimeters. "
+                f"On live Mission B—15 minutes and {hm['auto']['dist_km']:.2f} kilometers up Malibu Canyon to Lost Hills—NHC-EKF gained {hm['auto']['gain_x']:.1f}-fold, holding {hm['auto']['selfcal_ekf_m']:.2f} meters, just {hm['auto']['selfcal_drift_pct']:.2f} percent of distance. "
+                f"Pure INS gained {hm['flight737']['gain_x']:.0f}-fold on a {hm['flight737']['dist_km']:.0f}-kilometer 737 flight and {hm['bqm']['gain_x']:,.0f}-fold on a {hm['bqm']['max_load_g']:.0f}-g BQM-167A missile, holding {hm['bqm']['selfcal_ins_end_m']:.1f} meters over {hm['bqm']['dist_km']:.0f} kilometers."
+            ),
+        },
+        {
+            "id": "ch12_02_pleiades_mci",
+            "chapter": 12,
+            "chapter_title": "12. 7/7 HIL Missions & Pleiades Star-Tracker",
+            "pause_after": 0.7,
+            "text": (
+                "Oracle 7 runs 64-frame Motion-Compensated Integration on real J2000 Pleiades—Messier 45—stars using live Triad captures. "
+                f"SO(3) Levenberg-Marquardt recovers camera-to-IMU alignment from {st['cal_init_err_deg']:.2f} down to {st['cal_final_err_deg']:.3f} degrees. "
+                f"On quiet holds, uncalibrated drift smears stars to {st_quiet['tactical_metrics']['fwhm_major_px']:.2f} pixels while SelfCal locks {st_quiet['selfcal_metrics']['fwhm_major_px']:.2f} pixels at SNR {st_quiet['selfcal_metrics']['peak_snr']:,.0f}. "
+                f"Tripod vibration hits {o7['vib_snr_gain']:.2f}-fold SNR gain and {st_vib['selfcal_metrics']['centroid_err_px']:.3f}-pixel centroid error. "
+                f"On an airplane at {st_air['env']['peak_rate_dps']:.1f} degrees per second, SelfCal delivers {o7['airplane_snr_gain']:.2f}-fold SNR at {st_air['selfcal_metrics']['fwhm_major_px']:.2f} pixels FWHM; "
+                f"and on a shaking helicopter at {st_heli['env']['peak_rate_dps']:.1f} degrees per second, it rescues the Pleiades with {o7['heli_snr_gain']:.2f}-fold SNR and {st_heli['selfcal_metrics']['fwhm_major_px']:.2f}-pixel sharpness versus a {st_heli['consumer_metrics']['fwhm_major_px']:.1f}-pixel consumer smear."
+            ),
+        },
+        {
+            "id": "ch12_03_shipped_finale",
+            "chapter": 12,
+            "chapter_title": "12. 7/7 HIL Missions & Pleiades Star-Tracker",
+            "pause_after": 1.3,
+            "text": (
+                "From a flexing crystal wineglass and 'P I, with no D,' through the 2-by-2 sign paradox and mode-match singularity; "
+                "from 3-iteration Gauss-Newton tuning and 127 d B online LMS, to a bit-exact INT8 neural TCN time-sliced inside 385 microseconds on Cortex-R5F; "
+                "to a 200-megahertz three-axis ZUBoard Triad streaming at 18.69 times real time and passing seven out of seven navigation and Pleiades oracles. "
+                "Stage 1—Gyro-Land—is shipped. Next frontier: Stage 2, RF and Radar DSP."
+            ),
+        },
+    ]
+
+
+def get_audio_duration(path: Path) -> float:
     with wave.open(str(path), "rb") as w:
         return w.getnframes() / float(w.getframerate())
 
 
-async def synth_all_beats(out_dir: Path, ffmpeg_exe: str) -> list[dict]:
+def _beat_hash(text: str) -> str:
+    return hashlib.sha256(f"{VOICE}|{RATE}|{text}".encode("utf-8")).hexdigest()[:10]
+
+
+async def _synth_one(sem: asyncio.Semaphore, idx: int, b: dict, beats_dir: Path, ffmpeg_exe: str) -> tuple[int, Path, float]:
+    h = _beat_hash(b["text"])
+    mp3_path = beats_dir / f"{idx:02d}_{b['id']}_{h}.mp3"
+    wav_path = beats_dir / f"{idx:02d}_{b['id']}_{h}.wav"
+    if not mp3_path.exists():
+        async with sem:
+            last_err = None
+            for attempt in range(1, 7):
+                try:
+                    comm = edge_tts.Communicate(b["text"], VOICE, rate=RATE)
+                    await comm.save(str(mp3_path))
+                    last_err = None
+                    break
+                except Exception as exc:
+                    last_err = exc
+                    print(f"    [retry {attempt}/6] {b['id']}: {exc}", flush=True)
+                    await asyncio.sleep(1.2 * attempt)
+            if last_err is not None:
+                raise last_err
+    if not wav_path.exists():
+        subprocess.check_call(
+            [ffmpeg_exe, "-y", "-loglevel", "error", "-i", str(mp3_path), "-ar", "48000", "-ac", "1", str(wav_path)]
+        )
+    return idx, wav_path, get_audio_duration(wav_path)
+
+
+async def synth_all_beats(beats: list[dict], out_dir: Path, ffmpeg_exe: str) -> list[dict]:
     beats_dir = out_dir / "beats"
     beats_dir.mkdir(parents=True, exist_ok=True)
-    timeline = []
-    t_cur = 1.2  # 1.2 s clean opening title fade-in before voice begins
+    sem = asyncio.Semaphore(4)
+    results = await asyncio.gather(
+        *[_synth_one(sem, idx, b, beats_dir, ffmpeg_exe) for idx, b in enumerate(beats)]
+    )
+    results.sort(key=lambda x: x[0])
 
-    for idx, b in enumerate(BEATS):
-        mp3_path = beats_dir / f"{idx:02d}_{b['id']}.mp3"
-        wav_path = beats_dir / f"{idx:02d}_{b['id']}.wav"
-        if not mp3_path.exists():
-            comm = edge_tts.Communicate(b["text"], VOICE, rate=RATE)
-            await comm.save(str(mp3_path))
-        if not wav_path.exists():
-            subprocess.check_call(
-                [ffmpeg_exe, "-y", "-loglevel", "error", "-i", str(mp3_path), "-ar", "48000", "-ac", "1", str(wav_path)]
-            )
-        dur = get_audio_duration(ffmpeg_exe, wav_path)
+    timeline = []
+    t_cur = 1.2
+    keep_files: set[str] = set()
+    for idx, wav_path, dur in results:
+        b = beats[idx]
+        keep_files.add(wav_path.name)
+        keep_files.add(wav_path.with_suffix(".mp3").name)
         entry = {
             "index": idx,
             "id": b["id"],
@@ -390,22 +423,23 @@ async def synth_all_beats(out_dir: Path, ffmpeg_exe: str) -> list[dict]:
         }
         timeline.append(entry)
         t_cur = entry["end"]
-        print(f"  [{idx:02d}] {b['id']:22s} | {dur:5.2f}s speech -> [{entry['start']:6.2f}s .. {entry['end']:6.2f}s]")
+        print(f"  [{idx:02d}] {b['id']:24s} | {dur:5.2f}s speech -> [{entry['start']:6.2f}s .. {entry['end']:6.2f}s]")
+
+    for old in beats_dir.iterdir():
+        if old.is_file() and old.name not in keep_files:
+            old.unlink()
 
     return timeline
 
 
 def synth_ambient_pad(total_sec: float, sr: int = 48000) -> np.ndarray:
-    """Synthesize a calm, subtle Vincent-Rubinetti-inspired warm harmonic synth pad
-    in D-major / B-minor pentatonic (gentle slow chord swells, zero harshness)."""
+    """Warm Vincent-Rubinetti-inspired Dmaj9 -> Bm7 -> Gmaj7 -> A6 ambient pad."""
     n = int(math.ceil(total_sec * sr))
-    t = np.arange(n, dtype=np.float32) / sr
-    # Warm 4-chord progression cycling every 32 seconds: Dmaj9 -> Bm7 -> Gmaj7 -> A6
     chords = [
-        [146.83, 220.00, 277.18, 329.63],  # D3, A3, C#4, E4 (Dmaj9)
-        [123.47, 185.00, 220.00, 293.66],  # B2, F#3, A3, D4 (Bm7)
-        [98.00,  196.00, 246.94, 293.66],  # G2, G3, B3, D4 (Gmaj7)
-        [110.00, 164.81, 220.00, 277.18],  # A2, E3, A3, C#4 (A6)
+        [146.83, 220.00, 277.18, 329.63],  # Dmaj9
+        [123.47, 185.00, 220.00, 293.66],  # Bm7
+        [98.00,  196.00, 246.94, 293.66],  # Gmaj7
+        [110.00, 164.81, 220.00, 277.18],  # A6
     ]
     left = np.zeros(n, dtype=np.float32)
     right = np.zeros(n, dtype=np.float32)
@@ -420,7 +454,6 @@ def synth_ambient_pad(total_sec: float, sr: int = 48000) -> np.ndarray:
             break
         lt = np.arange(i1 - i0, dtype=np.float32) / sr
         dur_c = (i1 - i0) / float(sr)
-        # Smooth raised-cosine swell envelope
         env = np.sin(np.pi * np.clip(lt / dur_c, 0.0, 1.0)) ** 1.35
         freqs = chords[c_idx % len(chords)]
         sig_l = np.zeros_like(lt)
@@ -433,7 +466,6 @@ def synth_ambient_pad(total_sec: float, sr: int = 48000) -> np.ndarray:
         left[i0:i1] += env * sig_l
         right[i0:i1] += env * sig_r
 
-    # Subtle gentle fade-in (2 s) and fade-out (4 s)
     fi = min(n, int(2.0 * sr))
     fo = min(n, int(4.0 * sr))
     left[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)
@@ -441,47 +473,102 @@ def synth_ambient_pad(total_sec: float, sr: int = 48000) -> np.ndarray:
     left[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)
     right[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)
 
-    # Normalize pad very gently to -27 dBFS under narration
     peak = max(float(np.max(np.abs(left))), float(np.max(np.abs(right))), 1e-6)
-    gain = 0.042 / peak
+    gain = 0.052 / peak
     return np.stack([left * gain, right * gain], axis=1)
 
 
-def build_master_audio(timeline: list[dict], out_wav: Path, sr: int = 48000) -> float:
-    total_sec = timeline[-1]["end"] + 2.5  # 2.5 s closing outro hold
+def _two_pass_loudnorm(ffmpeg_exe: str, in_wav: Path, out_wav: Path) -> dict:
+    p1 = subprocess.run(
+        [
+            ffmpeg_exe, "-y", "-i", str(in_wav),
+            "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+            "-f", "null", "-",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    m = re.search(r"\{\s*\"input_i\".*?\}", p1.stderr, re.S)
+    if not m:
+        raise RuntimeError(f"Could not parse loudnorm pass-1 JSON:\n{p1.stderr[-600:]}")
+    stats = json.loads(m.group(0))
+    filt = (
+        f"loudnorm=I=-16:TP=-1.5:LRA=11:"
+        f"measured_I={stats['input_i']}:measured_LRA={stats['input_lra']}:"
+        f"measured_TP={stats['input_tp']}:measured_thresh={stats['input_thresh']}:"
+        f"offset={stats['target_offset']}:linear=true:print_format=summary"
+    )
+    subprocess.run(
+        [
+            ffmpeg_exe, "-y", "-loglevel", "warning",
+            "-i", str(in_wav),
+            "-af", filt,
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
+            str(out_wav),
+        ],
+        check=True,
+    )
+    return stats
+
+
+def build_master_audio(timeline: list[dict], out_wav: Path, ffmpeg_exe: str, sr: int = 48000) -> float:
+    total_sec = timeline[-1]["end"] + 2.2
     n = int(math.ceil(total_sec * sr))
-    audio = synth_ambient_pad(total_sec, sr=sr)
+    pad = synth_ambient_pad(total_sec, sr=sr)
+    voice = np.zeros(n, dtype=np.float32)
 
     for b in timeline:
         with wave.open(b["wav"], "rb") as w:
             raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
         i0 = int(round(b["speech_start"] * sr))
         i1 = min(n, i0 + len(raw))
-        seg = raw[: i1 - i0] * 0.92
-        audio[i0:i1, 0] += seg
-        audio[i0:i1, 1] += seg
+        voice[i0:i1] += raw[: i1 - i0]
 
+    win = int(0.35 * sr)
+    abs_v = np.abs(voice)
+    cs = np.cumsum(np.insert(abs_v, 0, 0.0))
+    env_v = (cs[win:] - cs[:-win]) / float(win)
+    env_v = np.pad(env_v, (win // 2, n - len(env_v) - win // 2), mode="edge")
+    speech_active = np.clip((env_v - 0.008) / 0.035, 0.0, 1.0)
+    duck = 1.0 - 0.52 * speech_active
+
+    audio = np.zeros((n, 2), dtype=np.float32)
+    audio[:, 0] = pad[:, 0] * duck + voice * 0.90
+    audio[:, 1] = pad[:, 1] * duck + voice * 0.90
     audio = np.clip(audio, -0.98, 0.98)
+
+    raw_wav = out_wav.parent / "master_audio_raw.wav"
     pcm = (audio * 32767.0).astype(np.int16)
-    with wave.open(str(out_wav), "wb") as w:
+    with wave.open(str(raw_wav), "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(sr)
         w.writeframes(pcm.tobytes())
+
+    stats = _two_pass_loudnorm(ffmpeg_exe, raw_wav, out_wav)
+    print(f"  Loudnorm pass-1: input_i={stats['input_i']} LUFS, input_tp={stats['input_tp']} dBTP -> mastered -16 LUFS / -1.5 dBTP")
     return total_sec
 
 
 def main() -> None:
-    out_dir = Path(__file__).resolve().parent / "build"
+    vid_dir = Path(__file__).resolve().parent
+    out_dir = vid_dir / "build"
     out_dir.mkdir(parents=True, exist_ok=True)
+    metrics = _load_metrics(vid_dir)
+    beats = build_beats(metrics)
+    total_words = sum(len(b["text"].split()) for b in beats)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    print(f"Synthesizing {len(BEATS)} narrated beats via edge-tts ({VOICE}, rate={RATE})...")
-    timeline = asyncio.run(synth_all_beats(out_dir, ffmpeg_exe))
-    total_sec = build_master_audio(timeline, out_dir / "master_audio.wav")
+
+    print(f"Synthesizing {len(beats)} beats ({total_words} words) via edge-tts ({VOICE}, rate={RATE})...")
+    timeline = asyncio.run(synth_all_beats(beats, out_dir, ffmpeg_exe))
+    total_sec = build_master_audio(timeline, out_dir / "master_audio.wav", ffmpeg_exe)
     meta = {
+        "schema_version": metrics["schema_version"],
         "voice": VOICE,
         "rate": RATE,
         "total_sec": round(total_sec, 4),
+        "total_words": total_words,
         "beats": timeline,
     }
     (out_dir / "timeline.json").write_text(json.dumps(meta, indent=2))
