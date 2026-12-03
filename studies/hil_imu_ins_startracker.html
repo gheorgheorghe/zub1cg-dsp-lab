@@ -230,8 +230,13 @@
     <h2><span class="badge purple">Gyro Characterization</span> Long-Term Stability (ADEV) &amp; Where Each Sensor Fits</h2>
     <p style="font-size:13.9px; color:var(--text2); margin-top:0;">This Allan Deviation plot shows how accurately each gyroscope holds its true rate as you average over longer and longer time windows &mdash; from one millisecond up to two and a half hours. Solid curves come directly from our live ZUBoard 1CG FPGA (combining fast captures with a 10-minute quiet soak); dashed curves extend the comparison to several hours using the calibrated gyro models.</p>
 
+    <div class="btn-row" id="adevBtns">
+      <button class="mbtn active" data-m="split" onclick="setAdevMode('split')">Split by Device (3 Panels)</button>
+      <button class="mbtn" data-m="combined" onclick="setAdevMode('combined')">Combined Overlay (All 3)</button>
+    </div>
+
     <div class="fig">
-      <div id="pltAdevLong" style="width:100%;height:460px;"></div>
+      <div id="pltAdevLong" style="width:100%;height:430px;"></div>
     </div>
 
     <div class="tbl-wrap">
@@ -462,6 +467,7 @@
 <script>
 let DATA = null;
 let currentTheme = 'light';
+let adevMode = 'split';
 let insMode = 'zupt';
 let autoMode = 'ekf';
 let showAutoDem = true;
@@ -1222,6 +1228,249 @@ function renderPlate3D() {
   }, cfg);
 }
 
+function setAdevMode(mode) {
+  adevMode = mode;
+  document.querySelectorAll('#adevBtns .mbtn').forEach(b => b.classList.toggle('active', b.dataset.m === mode));
+  renderAdevLong();
+}
+
+function spliceLiveAdev(g) {
+  const x = [], y = [];
+  const hasSoak = !!(g.has_live_soak && g.live_soak_taus && g.live_soak_taus.length);
+  const firstSoakTau = hasSoak ? g.live_soak_taus[0] : Infinity;
+  if (g.live_1khz_taus && g.live_1khz_dph) {
+    for (let i = 0; i < g.live_1khz_taus.length; i++) {
+      if (g.live_1khz_taus[i] < firstSoakTau * 0.98) {
+        x.push(g.live_1khz_taus[i]);
+        y.push(g.live_1khz_dph[i]);
+      }
+    }
+  }
+  if (hasSoak) {
+    for (let i = 0; i < g.live_soak_taus.length; i++) {
+      x.push(g.live_soak_taus[i]);
+      y.push(g.live_soak_dph[i]);
+    }
+  }
+  return { x, y, hasSoak };
+}
+
+function renderAdevLong() {
+  if (!DATA || !DATA.gyro_specs || !DATA.gyro_specs.tiers) return;
+  const gs = DATA.gyro_specs.tiers;
+  const c = getThemeColors();
+  const tierMeta = [
+    ['consumer_mems', 'Consumer MEMS', c.red, 2.5],
+    ['tactical_uncal_130', 'Uncal 130 dph DRG', c.amber, 2.5],
+    ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', c.green, 2.9],
+  ];
+  const anyLiveSoak = tierMeta.some(([tk]) => gs[tk].has_live_soak);
+  const gradeShapes = [
+    { y: 100, txt: 'Consumer (~100)', col: c.red },
+    { y: 10,  txt: 'Tactical (~10)', col: c.amber },
+    { y: 1,   txt: 'High-Tactical (1)', col: c.blue },
+    { y: 0.1, txt: 'Nav-Grade (0.1)', col: c.green },
+  ];
+
+  const spliced = {};
+  for (const [tk] of tierMeta) spliced[tk] = spliceLiveAdev(gs[tk]);
+
+  if (adevMode === 'split') {
+    const traces = [];
+    const shapes = [];
+    const annotations = [];
+    const domains = [[0.0, 0.305], [0.347, 0.652], [0.695, 1.0]];
+    const ghostColor = currentTheme === 'dark' ? 'rgba(180,196,216,0.22)' : 'rgba(92,103,120,0.20)';
+    const liveBand = currentTheme === 'dark' ? 'rgba(45,212,191,0.06)' : 'rgba(21,127,91,0.05)';
+
+    tierMeta.forEach(([tk, lbl, col, lw], idx) => {
+      const g = gs[tk];
+      const axNum = idx === 0 ? '' : String(idx + 1);
+      const xaxis = 'x' + axNum;
+      const yaxis = 'y' + axNum;
+      const sp = spliced[tk];
+
+      // Faint ghost reference curves for the other two tiers (locked Y-axis scale context)
+      tierMeta.forEach(([otk]) => {
+        if (otk === tk) return;
+        const osp = spliced[otk];
+        const og = gs[otk];
+        if (osp.x.length) {
+          traces.push({
+            x: osp.x, y: osp.y, xaxis, yaxis,
+            legendgroup: 'ghost',
+            mode: 'lines', line: { color: ghostColor, width: 1.2 },
+            showlegend: false, hoverinfo: 'skip',
+          });
+        }
+        traces.push({
+          x: og.model_10hr_taus, y: og.model_10hr_dph, xaxis, yaxis,
+          legendgroup: 'ghost',
+          mode: 'lines', line: { color: ghostColor, width: 1.0, dash: 'dot' },
+          showlegend: false, hoverinfo: 'skip',
+        });
+      });
+
+      // Foreground 1: Spliced Live FPGA Silicon (1 ms -> 200 s)
+      if (sp.x.length) {
+        traces.push({
+          x: sp.x, y: sp.y, xaxis, yaxis,
+          name: 'Live FPGA Silicon (1 ms → 200 s)',
+          legendgroup: 'live',
+          showlegend: false,
+          mode: 'lines+markers',
+          line: { color: col, width: lw },
+          marker: { size: 4.6, color: col, line: { width: 0.7, color: c.paper } },
+          hovertemplate: `${lbl} — Live FPGA Silicon<br>τ = %{x:.3g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
+        });
+      }
+
+      // Foreground 2: 10-hour calibrated target model (0.1 s -> 2.5 hr)
+      traces.push({
+        x: g.model_10hr_taus, y: g.model_10hr_dph, xaxis, yaxis,
+        name: '10-hr Target Model (0.1 s → 2.5 hr)',
+        legendgroup: 'model',
+        showlegend: false,
+        mode: 'lines',
+        line: { color: col, width: 1.9, dash: 'dash' },
+        opacity: 0.85,
+        hovertemplate: `${lbl} — 10-hr Target Model<br>τ = %{x:.3g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
+      });
+
+      // Shaded Live FPGA window + horizontal grade reference lines per subplot
+      if (anyLiveSoak) {
+        shapes.push({
+          type: 'rect', xref: xaxis, x0: 0.001, x1: 200, yref: yaxis, y0: 0.07, y1: 11200,
+          fillcolor: liveBand, line: { width: 0 }, layer: 'below',
+        });
+      }
+      gradeShapes.forEach(gsLine => {
+        shapes.push({
+          type: 'line', xref: xaxis, x0: 0.0009, x1: 11200, yref: yaxis, y0: gsLine.y, y1: gsLine.y,
+          line: { color: gsLine.col, width: 0.85, dash: 'dot' }, opacity: 0.35,
+        });
+      });
+
+      // Panel title + concise floor callout above each panel
+      const dMid = (domains[idx][0] + domains[idx][1]) / 2;
+      const liveTxt = g.has_live_soak
+        ? `Live floor: ${g.live_soak_min_dph.toFixed(g.live_soak_min_dph < 1 ? 2 : 1)} dph @ ${g.live_soak_tau_min_s.toFixed(0)} s`
+        : `Live 1 kHz`;
+      const modTau = g.tau_min_s >= 60 ? `${(g.tau_min_s/60).toFixed(0)} min` : `${g.tau_min_s} s`;
+      annotations.push({
+        xref: 'paper', yref: 'paper', x: dMid, y: 1.075, xanchor: 'center', yanchor: 'bottom',
+        text: `<b>${lbl}</b>`, showarrow: false, font: { size: 11.8, color: col },
+      });
+      annotations.push({
+        xref: 'paper', yref: 'paper', x: dMid, y: 1.015, xanchor: 'center', yanchor: 'bottom',
+        text: `${liveTxt} · Model: ${g.bi_min_dph} dph @ ${modTau}`,
+        showarrow: false, font: { size: 9.6, color: c.muted },
+      });
+    });
+
+    // Grade labels neatly along right edge of Panel 3 only
+    gradeShapes.forEach(gsLine => {
+      annotations.push({
+        xref: 'x3', x: Math.log10(9500), xanchor: 'right',
+        yref: 'y3', y: Math.log10(gsLine.y), yshift: 7,
+        text: gsLine.txt, showarrow: false, font: { size: 8.6, color: gsLine.col },
+      });
+    });
+
+    // Clean 3-item shared style key in bottom legend (linked via legendgroup!)
+    const keyInk = c.ink;
+    traces.push(
+      { x: [null], y: [null], legendgroup: 'live', mode: 'lines+markers', name: 'Solid: Live ZUBoard 1CG Silicon (1 ms → 200 s)', line: { color: keyInk, width: 2.6 }, marker: { size: 5, color: keyInk }, showlegend: true },
+      { x: [null], y: [null], legendgroup: 'model', mode: 'lines', name: 'Dashed: 10-hr Offline Target Model', line: { color: keyInk, width: 2.0, dash: 'dash' }, showlegend: true },
+      { x: [null], y: [null], legendgroup: 'ghost', mode: 'lines', name: 'Gray: Other Tiers (Scale Reference)', line: { color: c.muted, width: 1.4 }, opacity: 0.55, showlegend: true },
+    );
+
+    const mkX = (dom, title) => ({
+      domain: dom, type: 'log', range: [-3.05, 4.05], title: title ? { text: title, font: { size: 10.5 } } : undefined,
+      gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 9.5 },
+    });
+    const mkY = (showLabels) => ({
+      type: 'log', range: [-1.15, 4.05],
+      title: showLabels ? { text: 'Allan Deviation σ(τ) (°/hr)', font: { size: 11 } } : undefined,
+      showticklabels: showLabels,
+      gridcolor: c.grid, zerolinecolor: c.zero, tickfont: { size: 9.5 },
+    });
+
+    Plotly.react('pltAdevLong', traces, {
+      paper_bgcolor: c.paper, plot_bgcolor: c.plot,
+      font: { family: 'Inter, system-ui, sans-serif', color: c.ink, size: 11 },
+      margin: { t: 54, r: 16, b: 82, l: 62 },
+      xaxis:  mkX(domains[0], ''),
+      xaxis2: mkX(domains[1], 'Averaging Time τ (s, Log)'),
+      xaxis3: mkX(domains[2], ''),
+      yaxis:  Object.assign(mkY(true),  { anchor: 'x' }),
+      yaxis2: Object.assign(mkY(false), { anchor: 'x2', matches: 'y' }),
+      yaxis3: Object.assign(mkY(false), { anchor: 'x3', matches: 'y' }),
+      shapes, annotations,
+      legend: { orientation: 'h', y: -0.22, x: 0.5, xanchor: 'center', font: { size: 10.2, color: c.ink } },
+      hovermode: 'closest',
+    }, cfg);
+    return;
+  }
+
+  // Combined Overlay mode (decluttered: 6 traces total, merged Live Silicon + 10-hr Model)
+  const longTraces = [];
+  for (const [tk, lbl, col, lw] of tierMeta) {
+    const g = gs[tk];
+    const sp = spliced[tk];
+    if (sp.x.length) {
+      longTraces.push({
+        x: sp.x, y: sp.y,
+        name: `${lbl} (Live FPGA)`,
+        mode: 'lines+markers',
+        line: { color: col, width: lw },
+        marker: { size: 4.8, color: col, line: { width: 0.8, color: c.paper } },
+        hovertemplate: `${lbl} — Live FPGA Silicon<br>τ = %{x:.3g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
+      });
+    }
+    longTraces.push({
+      x: g.model_10hr_taus, y: g.model_10hr_dph,
+      name: `${lbl} (10-hr Model)`,
+      mode: 'lines',
+      line: { color: col, width: 1.8, dash: 'dash' },
+      opacity: 0.82,
+      hovertemplate: `${lbl} — 10-hr Target Model<br>τ = %{x:.3g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
+    });
+  }
+
+  Plotly.react('pltAdevLong', longTraces, lay(
+    'Combined ADEV Comparison: Live ZUBoard 1CG Silicon (Solid) vs. 10-Hour Target Models (Dashed)',
+    'Averaging Time τ (s, Log)', 'Allan Deviation σ(τ) (°/hr, Log)',
+    {
+      xaxis: { title: 'Averaging Time τ (s, Log)', type: 'log', range: [-3.05, 4.05], gridcolor: c.grid, zerolinecolor: c.zero },
+      yaxis: { title: 'Allan Deviation σ(τ) (°/hr, Log)', type: 'log', range: [-1.15, 4.05], gridcolor: c.grid, zerolinecolor: c.zero },
+      legend: { orientation: 'h', y: -0.22, x: 0.5, xanchor: 'center', font: { size: 10.0, color: c.ink } },
+      margin: { t: 40, r: 22, b: 86, l: 64 },
+      shapes: [
+        ...gradeShapes.map(g => ({
+          type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: g.y, y1: g.y,
+          line: { color: g.col, width: 0.9, dash: 'dot' }, opacity: 0.4,
+        })),
+        ...(anyLiveSoak ? [{
+          type: 'rect', xref: 'x', x0: 0.001, x1: 200, yref: 'paper', y0: 0, y1: 1,
+          fillcolor: currentTheme === 'dark' ? 'rgba(45,212,191,0.06)' : 'rgba(21,127,91,0.05)', line: { width: 0 }, layer: 'below',
+        }] : []),
+      ],
+      annotations: [
+        ...gradeShapes.map(g => ({
+          xref: 'paper', x: 0.995, xanchor: 'right', yref: 'y', y: Math.log10(g.y), yshift: 8,
+          text: g.txt + ' dph', showarrow: false, font: { size: 9.0, color: g.col },
+        })),
+        ...(anyLiveSoak ? [{
+          xref: 'x', x: Math.log10(0.45), yref: 'paper', y: 0.985, yanchor: 'top',
+          text: 'LIVE ZUBOARD 1CG SILICON (1 ms → 200 s)', showarrow: false,
+          font: { size: 9.2, color: c.green },
+        }] : []),
+      ],
+    }
+  ), cfg);
+}
+
 function renderStatic2DPlots() {
   if (!DATA) return;
   const d = DATA;
@@ -1246,7 +1495,9 @@ function renderStatic2DPlots() {
     { x: s2.t_min, y: s2.p_num_m, name: `3D SO(3) Spherical Strapdown (${s2.rel_rms_err_pct.toFixed(4)}% RMS)`, line: { color: c.amber, width: 2, dash: 'dot' } },
   ], lay('Oracle 2: 3D SO(3) Spherical-Earth Schuler Invariant (1.0 dph · Tilted R₀)', 'Time (min)', 'Great-Circle Horizontal Error (m)'), cfg);
 
-  // 7-Decade Long-Tau IEEE Std 952 ADEV (1 ms -> 2.5 hr)
+  // 7-Decade Long-Tau IEEE Std 952 ADEV (1 ms -> 2.5 hr): Split 3-panel or Combined Overlay
+  renderAdevLong();
+
   const gs = d.gyro_specs && d.gyro_specs.tiers;
   if (gs) {
     const tierMeta = [
@@ -1254,108 +1505,6 @@ function renderStatic2DPlots() {
       ['tactical_uncal_130', 'Uncal 130 dph DRG', c.amber, 2.5],
       ['stage1_v4_selfcal', 'Stage 1 v4 SelfCal DRG', c.green, 3.1],
     ];
-    const longTraces = [];
-    const anyLiveSoak = tierMeta.some(([tk]) => gs[tk].has_live_soak);
-    for (const [tk, lbl, col, lw] of tierMeta) {
-      const g = gs[tk];
-      // 1. Live 10-min (600 s @ 20 Hz) XCZU1CG 200 MHz Triad quiet silicon soak (0.05 s -> 200 s) — Hero foreground!
-      if (g.has_live_soak && g.live_soak_taus && g.live_soak_taus.length) {
-        longTraces.push({
-          x: g.live_soak_taus,
-          y: g.live_soak_dph,
-          name: `${lbl} — Live ${(g.live_soak_dur_s/60).toFixed(0)}-min Silicon (min ${g.live_soak_min_dph.toFixed(2)} dph @ ${g.live_soak_tau_min_s.toFixed(0)} s)`,
-          mode: 'lines+markers',
-          line: { color: col, width: lw },
-          marker: { size: 5.5, color: col, line: { width: 0.9, color: '#FFFFFF' } },
-          hovertemplate: `${lbl} (Live ${(g.live_soak_dur_s/60).toFixed(0)}-min XCZU1CG Triad Silicon)<br>τ = %{x:.3g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
-        });
-      }
-      // 2. Live 1 kHz XCZU1CG quiet silicon captures (1 ms -> 0.5 s)
-      longTraces.push({
-        x: g.live_1khz_taus,
-        y: g.live_1khz_dph,
-        name: `${lbl} — Live 1 kHz Silicon`,
-        mode: 'markers+lines',
-        line: { color: col, width: 1.5, dash: 'dot' },
-        marker: { symbol: 'diamond', size: 5.2, color: col, line: { width: 0.8, color: '#FFFFFF' } },
-        showlegend: true,
-        hovertemplate: `${lbl} (Live 1 kHz XCZU1CG Silicon)<br>τ = %{x:.4g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
-      });
-      // 3. 10-hour calibrated model continuation (0.1 s -> 9,000 s)
-      longTraces.push({
-        x: g.model_10hr_taus,
-        y: g.model_10hr_dph,
-        name: `${lbl} — 10-hr Model (BI ${g.bi_min_dph} dph @ ${g.tau_min_s >= 60 ? (g.tau_min_s/60).toFixed(0)+' min' : g.tau_min_s+' s'})`,
-        mode: 'lines',
-        line: { color: col, width: anyLiveSoak ? 1.8 : lw, dash: anyLiveSoak ? 'dash' : 'solid' },
-        opacity: anyLiveSoak ? 0.78 : 1.0,
-        hovertemplate: `${lbl} (10-hr Offline Target Model)<br>τ = %{x:.3g} s<br>ADEV = %{y:.3g} °/hr<extra></extra>`,
-      });
-      // 4. Subtle IEEE 952 closed-form analytical continuation
-      longTraces.push({
-        x: g.fit_taus,
-        y: g.fit_dph,
-        name: `${lbl} — IEEE 952 Analytic`,
-        mode: 'lines',
-        line: { color: col, width: 1.0, dash: 'dot' },
-        opacity: 0.35,
-        showlegend: false,
-        hoverinfo: 'skip',
-      });
-    }
-    if (!anyLiveSoak) {
-      // Fallback: Live 15-min XCZU1CG Triad silicon residual for SelfCal (10 s -> 225 s)
-      const gSc = gs.stage1_v4_selfcal;
-      longTraces.push({
-        x: gSc.live_15m_auto_taus,
-        y: gSc.live_15m_auto_dph,
-        name: `SelfCal — Live 15-min Triad Silicon (${gSc.live_auto_min_dph} dph @ ${gSc.live_auto_tau_min_s} s)`,
-        mode: 'markers+lines',
-        line: { color: c.teal, width: 2.0 },
-        marker: { symbol: 'star', size: 8, color: c.teal, line: { width: 0.8, color: '#FFFFFF' } },
-        hovertemplate: 'SelfCal Live 15-min Triad Silicon (Auto Resid)<br>τ = %{x:.1f} s<br>ADEV = %{y:.2f} °/hr<extra></extra>',
-      });
-    }
-
-    const gradeShapes = [
-      { y: 100, txt: 'Consumer (~100 dph)', col: c.red },
-      { y: 10,  txt: 'Tactical (~10 dph)', col: c.amber },
-      { y: 1,   txt: 'High-Tactical (1 dph)', col: c.blue },
-      { y: 0.1, txt: 'Nav-Grade (0.1 dph)', col: c.green },
-    ];
-    Plotly.react('pltAdevLong', longTraces, lay(
-      '7-Decade IEEE Std 952 Overlapping ADEV: Live XCZU1CG Triad Silicon (1 ms → 200 s) vs. 10-Hour Offline Target Models',
-      'Averaging Time τ (s, Log)', 'Allan Deviation σ(τ) (°/hr, Log)',
-      {
-        xaxis: { title: 'Cluster Averaging Time τ (s)', type: 'log', range: [-3.05, 4.05], gridcolor: c.grid, zerolinecolor: c.zero },
-        yaxis: { title: 'Allan Deviation σ(τ) (°/hr)', type: 'log', range: [-1.15, 4.05], gridcolor: c.grid, zerolinecolor: c.zero },
-        legend: { orientation: 'h', y: -0.22, x: 0.5, xanchor: 'center', font: { size: 9.6, color: c.ink } },
-        margin: { t: 40, r: 22, b: 112, l: 64 },
-        shapes: [
-          ...gradeShapes.map(g => ({
-            type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: g.y, y1: g.y,
-            line: { color: g.col, width: 1.0, dash: 'dot' }, opacity: 0.45,
-          })),
-          ...(anyLiveSoak ? [{
-            type: 'rect', xref: 'x', x0: 0.001, x1: 200, yref: 'paper', y0: 0, y1: 1,
-            fillcolor: 'rgba(21, 127, 91, 0.045)', line: { width: 0 }, layer: 'below',
-          }] : []),
-        ],
-        annotations: [
-          ...gradeShapes.map(g => ({
-            xref: 'paper', x: 0.995, xanchor: 'right', yref: 'y', y: Math.log10(g.y), yshift: 8,
-            text: g.txt, showarrow: false, font: { size: 9.2, color: g.col },
-          })),
-          ...(anyLiveSoak ? [{
-            xref: 'x', x: Math.log10(0.45), yref: 'paper', y: 0.985, yanchor: 'top',
-            text: 'LIVE XCZU1CG 200 MHz TRIAD SILICON (1 ms → 200 s)', showarrow: false,
-            font: { size: 9.2, color: c.green },
-          }] : []),
-          { xref: 'x', x: Math.log10(0.05), yref: 'y', y: Math.log10(38), text: '← −1/2 ARW Slope', showarrow: false, font: { size: 9.5, color: c.muted } },
-          { xref: 'x', x: Math.log10(1600), yref: 'y', y: Math.log10(1300), text: '+1/2 RRW Right Wall →', showarrow: false, font: { size: 9.5, color: c.muted } },
-        ],
-      }
-    ), cfg);
 
     // Compact Mission A companion ADEV (Live 1 kHz + Live 10-min silicon + 10-hr model across 1 ms -> 9,000 s!)
     const miniAdevTraces = [
