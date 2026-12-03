@@ -636,7 +636,8 @@ function renderOraclePanels(d) {
       metric: `${o.oracle1_closure.max_pos_err_m.toExponential(1)} m max · ${o.oracle1_closure.max_att_err_deg}° att`,
       detail: 'Integrates noiseless ground-truth IMU streams across all four kinematic trajectories (flat-Earth for Walk & Auto; spherical-Earth for 737 & BQM) to verify that the Bortz rotation-vector mechanization itself introduces negligible drift.',
       rule: 'With ideal zero-noise sensor data, the integrator must stay within 0.01 mm (10 µm) of the true path and 0.00001° of true orientation across all four routes.',
-      meta: `Measured: Walk ${o.oracle1_closure.walk_pos_err_m.toExponential(2)} m · Auto ${o.oracle1_closure.auto_pos_err_m.toExponential(2)} m · 737 ${o.oracle1_closure.flight737_pos_err_m.toExponential(2)} m · BQM ${o.oracle1_closure.bqm_pos_err_m.toExponential(2)} m`,
+      resultLabel: 'Measured',
+      meta: `Zero-noise position error stayed below ${(o.oracle1_closure.max_pos_err_m * 1e6).toFixed(2)} µm across all four routes (Walk ${o.oracle1_closure.walk_pos_err_m.toExponential(2)} m, Auto ${o.oracle1_closure.auto_pos_err_m.toExponential(2)} m, 737 ${o.oracle1_closure.flight737_pos_err_m.toExponential(2)} m, Target Drone ${o.oracle1_closure.bqm_pos_err_m.toExponential(2)} m).`,
     },
     {
       accent: 'var(--blue)',
@@ -645,7 +646,8 @@ function renderOraclePanels(d) {
       metric: `${o.oracle2_schuler.rel_rms_err_pct.toFixed(4)}% RMS · T = ${o.oracle2_schuler.period_min.toFixed(2)} min`,
       detail: 'Runs the full nonlinear 3D SO(3) strapdown integrator in spherical-Earth mode over 180 min (>2 Schuler cycles) from a tilted attitude R₀ = [25°, −15°, 40°] with an off-axis 1.0 dph body-frame gyro bias, verifying both horizontal waveform accuracy and empirically measured period.',
       rule: 'The 3-hour Earth-curvature oscillation must match the exact textbook curve within 0.1% RMS and hit the 84.45-minute cycle period within 3 seconds (0.05 min).',
-      meta: `Measured: T_meas = ${o.oracle2_schuler.period_min.toFixed(4)} min (exact ${o.oracle2_schuler.period_exact_min.toFixed(4)} min) · max horizontal arc residual = ${o.oracle2_schuler.max_abs_err_m} m over 315.7 km (undamped radial +2g/R_E alt drift = ${(o.oracle2_schuler.alt_drift_m / 1000).toFixed(2)} km)`,
+      resultLabel: 'Measured',
+      meta: `Measured cycle period was ${o.oracle2_schuler.period_min.toFixed(4)} min vs. exact ${o.oracle2_schuler.period_exact_min.toFixed(4)} min (off by ${(Math.abs(o.oracle2_schuler.period_min - o.oracle2_schuler.period_exact_min) * 60).toFixed(2)} s), with at most ${o.oracle2_schuler.max_abs_err_m} m horizontal difference over 315.7 km; without an altimeter, vertical altitude naturally grows by ${(o.oracle2_schuler.alt_drift_m / 1000).toFixed(2)} km.`,
     },
     {
       accent: 'var(--amber)',
@@ -654,7 +656,8 @@ function renderOraclePanels(d) {
       metric: `${o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio}× OL gain · ${wt.stage1_v4_selfcal.zupt_end_err_m.toFixed(3)} m ZUPT`,
       detail: '50 s, 79 m two-story indoor patrol with 9 corridor turns, staircase climb (+3.7 m peak), and ~3 g heel-strike impulses comparing uncorrected open-loop drift and 15-state ZUPT ES-EKF closure across all three sensor tiers (synthetic accelerometers).',
       rule: 'SelfCal must drift at least 5× less than Consumer MEMS without aiding, and finish the 79 m two-story patrol within 2.0 m of the start when using footstep-stop (ZUPT) updates.',
-      meta: `Measured: SelfCal open-loop ${wt.stage1_v4_selfcal.ol_end_err_m.toFixed(2)} m vs. Consumer ${wt.consumer_mems.ol_end_err_m.toFixed(2)} m · ZUPT RMSE ${wt.stage1_v4_selfcal.zupt_rmse_m.toFixed(3)} m`,
+      resultLabel: 'Measured (live silicon gyros)',
+      meta: `Without aiding, SelfCal drifted ${wt.stage1_v4_selfcal.ol_end_err_m.toFixed(2)} m vs. ${wt.consumer_mems.ol_end_err_m.toFixed(2)} m for Consumer MEMS (${o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio}× better). With footstep-stop updates, SelfCal finished ${(wt.stage1_v4_selfcal.zupt_end_err_m * 100).toFixed(1)} cm from the start (${(wt.stage1_v4_selfcal.zupt_rmse_m * 100).toFixed(1)} cm average error).`,
     },
     {
       accent: 'var(--teal)',
@@ -663,16 +666,18 @@ function renderOraclePanels(d) {
       metric: `${o.oracle4_auto_nhc.selfcal_ekf_end_err_m.toFixed(1)} m (${o.oracle4_auto_nhc.selfcal_drift_pct}% dist) · ${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}× gain`,
       detail: '17.28 km PCH → Malibu Canyon Tunnel → McDonald’s Lost Hills drive fused with 10 Hz Non-Holonomic Constraints and wheel-speed odometry; heading remains unobservable without GPS, exposing gyro yaw bias and cornering g-sensitivity.',
       rule: 'SelfCal must beat Consumer MEMS by at least 5× (both raw and wheel-odometry aided) and finish the 17.3 km GPS-denied drive with under 0.5% distance error (< 86 m).',
-      meta: `Measured: SelfCal ${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m (${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}° yaw) vs. Consumer ${fmtDist(at.consumer_mems.ekf_end_err_m)} (${at.consumer_mems.max_hdg_err_deg.toFixed(1)}° yaw)`,
+      resultLabel: 'Measured (live silicon gyros)',
+      meta: `With wheel odometry and zero GPS, SelfCal finished ${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m from the Lost Hills destination (${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}° max heading drift), compared to ${fmtDist(at.consumer_mems.ekf_end_err_m)} off-course (${at.consumer_mems.max_hdg_err_deg.toFixed(1)}° heading drift) for Consumer MEMS.`,
     },
     {
       accent: 'var(--blue)',
       pass: o.oracle5_flight737.pass,
       title: 'Oracle 5 · Mission C — Boeing 737-800 Flight (Offline 0.06 dph DRG Model)',
       metric: `${o.oracle5_flight737.selfcal_ins_end_err_km.toFixed(1)} km (${o.oracle5_flight737.selfcal_ins_drift_pct}% dist) · ${o.oracle5_flight737.selfcal_vs_consumer_ins_ratio}× gain`,
-      detail: '48 min, 567.4 km non-rotating spherical-Earth coastal flight at 462 kt (Mach 0.80 ISA, Earth rotation 15.04 dph omitted) under GPS denial using the offline 0.06 dph target DRG model. Counterfactual below tests sensitivity to uncompensated live 10-min silicon soak bias.',
+      detail: '48 min, 567.4 km non-rotating spherical-Earth coastal flight at 462 kt (Mach 0.80 ISA, Earth rotation 15.04 dph omitted) under GPS denial using the offline 0.06 dph target DRG model. The sensitivity check below tests what happens if the current uncompensated live 10-min silicon bias is left in.',
       rule: 'SelfCal must reach SFO within 20 km (~11 nm) on pure barometer-damped INS with zero GPS, beating Consumer MEMS by at least 100× (and at least 10× when airspeed-aided).',
-      meta: `Model: SelfCal Baro-INS ${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(2)} km · ADC-EKF ${ft.stage1_v4_selfcal.adc_end_err_km.toFixed(2)} km (1.5 m/s wind)  |  Live-soak bias CF: ${o.oracle5_flight737.live_soak_cf_ins_end_err_km != null ? o.oracle5_flight737.live_soak_cf_ins_end_err_km.toFixed(1) + ' km (FAILS <20 km)' : 'N/A'}`,
+      resultLabel: 'Model result',
+      meta: `SelfCal arrived ${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(2)} km from SFO on pure barometer-damped INS and ${ft.stage1_v4_selfcal.adc_end_err_km.toFixed(2)} km with airspeed aiding (at 1.5 m/s wind). Live-chip sensitivity check: if the uncompensated 10-minute silicon bias were left in, drift would grow to ${o.oracle5_flight737.live_soak_cf_ins_end_err_km != null ? o.oracle5_flight737.live_soak_cf_ins_end_err_km.toFixed(1) + ' km (failing the < 20 km goal)' : 'N/A'}.`,
     },
     {
       accent: 'var(--red)',
@@ -681,16 +686,18 @@ function renderOraclePanels(d) {
       metric: `${o.oracle6_bqm_missile.selfcal_ins_end_err_m.toFixed(0)} m (${o.oracle6_bqm_missile.selfcal_ins_drift_pct}% range) · ${o.oracle6_bqm_missile.selfcal_vs_consumer_ins_ratio}× gain`,
       detail: '9.5 min, 165.4 km Point Mugu Sea Range flight test (7.13g RATO launch, Mach 0.87 sea-skim, three 76°-banked S-turns up to 5.63g, 991 m climb, and Mach 0.92 descent to recovery zone) using the offline 0.06 dph target DRG model (Earth rotation omitted).',
       rule: 'After a 9.5-minute, 165 km high-g flight with zero GPS, SelfCal must arrive inside the 1,000 m offshore recovery corridor on radar-altimeter INS and beat Consumer MEMS by at least 100×.',
-      meta: `Model: SelfCal ${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(1)} m (${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}° att) vs. Uncal 130 ${fmtDist(bt.tactical_uncal_130.ins_end_err_m)}  |  Live-soak bias CF: ${o.oracle6_bqm_missile.live_soak_cf_ins_end_err_m != null ? fmtDist(o.oracle6_bqm_missile.live_soak_cf_ins_end_err_m) + ' (FAILS <1 km)' : 'N/A'}`,
+      resultLabel: 'Model result',
+      meta: `SelfCal arrived ${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(1)} m from the recovery point (${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}° max tilt error), compared to ${fmtDist(bt.tactical_uncal_130.ins_end_err_m)} for the uncalibrated 130 dph gyro. Live-chip sensitivity check: if the uncompensated 10-minute silicon bias were left in, drift would rise to ${o.oracle6_bqm_missile.live_soak_cf_ins_end_err_m != null ? fmtDist(o.oracle6_bqm_missile.live_soak_cf_ins_end_err_m) + ' (failing the < 1,000 m goal)' : 'N/A'}.`,
     },
     {
       accent: 'var(--purple)',
       pass: o.oracle7_mci_psf.pass,
       title: 'Oracle 7 · Mission E — 64-Frame MCI Star-Tracker & SO(3) q_{I→C} Alignment (Live Silicon)',
       metric: `${o.oracle7_mci_psf.vib_snr_gain}× SNR · Vib ${o.oracle7_mci_psf.vib_selfcal_fwhm_px} px · q_IC ${o.oracle7_mci_psf.q_ic_err_arcsec}"`,
-      detail: 'Live XCZU1CG 1 kHz IMU captures deblurring 64-frame photon-shot star stacks (52"/px; 1.32 px diffraction limit) paired with SO(3) Levenberg-Marquardt extrinsic calibration. Pass gate evaluates Tripod Vib & Quiet; severe Airplane & Helicopter broadband shake are reported ungated below.',
+      detail: 'Live XCZU1CG 1 kHz IMU captures deblurring 64-frame photon-shot star stacks (52"/px; 1.32 px diffraction limit) paired with 3D camera-to-IMU mounting calibration. The pass rule checks Tripod Vibration and Quiet Hold; the harsher Airplane and Helicopter shake tests are reported separately below.',
       rule: 'Auto-calibration must recover the 3D camera-to-IMU mounting angle within 0.5° (1,800"); under tripod shake, SelfCal must boost star SNR by more than 5.5× and sharpen Alcyone below 1.85 px width (while uncalibrated 130 dph smears quiet stars at least 1.4× wider).',
-      meta: `Measured: Quiet Uncal ${o.oracle7_mci_psf.quiet_uncal_fwhm_px} px vs. SelfCal ${o.oracle7_mci_psf.quiet_selfcal_fwhm_px} px · Airplane SelfCal ${o.oracle7_mci_psf.airplane_selfcal_fwhm_px} px (${o.oracle7_mci_psf.airplane_snr_gain}×) · Heli SelfCal ${o.oracle7_mci_psf.heli_selfcal_fwhm_px} px (${o.oracle7_mci_psf.heli_snr_gain}×, residual-limited)`,
+      resultLabel: 'Measured (live silicon gyros)',
+      meta: `On quiet frames, uncalibrated 130 dph smeared stars to ${o.oracle7_mci_psf.quiet_uncal_fwhm_px} px wide vs. ${o.oracle7_mci_psf.quiet_selfcal_fwhm_px} px for SelfCal. On the harsher airplane and helicopter vibration tests below, SelfCal sharpened Alcyone to ${o.oracle7_mci_psf.airplane_selfcal_fwhm_px} px (${o.oracle7_mci_psf.airplane_snr_gain}× SNR boost) on the airplane and ${o.oracle7_mci_psf.heli_selfcal_fwhm_px} px (${o.oracle7_mci_psf.heli_snr_gain}× SNR boost) under 36 Hz rotor shake.`,
     },
   ];
   document.getElementById('oracleList').innerHTML = panels.map(p => `
@@ -704,7 +711,7 @@ function renderOraclePanels(d) {
       </div>
       <p class="oracle-detail">${p.detail}</p>
       <div class="oracle-meta" style="font-family:inherit;color:var(--text2);"><strong style="color:var(--text);">Pass rule:</strong> ${p.rule}</div>
-      <div class="oracle-meta">${p.meta}</div>
+      <div class="oracle-meta" style="font-family:inherit;color:var(--text2);"><strong style="color:var(--text);">${p.resultLabel}:</strong> ${p.meta}</div>
     </div>
   `).join('');
 }
