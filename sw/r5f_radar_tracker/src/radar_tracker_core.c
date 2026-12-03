@@ -167,6 +167,7 @@ void radar_tracker_default_cfg(radar_tracker_cfg_t *cfg) {
     cfg->gate_chi2      = 25.0f;
     cfg->sigma_a_mps2   = 12.0f;
     cfg->cluster_radius = 1U;
+    cfg->mti_notch_mps  = RADAR_DEFAULT_MTI_NOTCH_MPS;
 }
 
 void radar_tracker_init(radar_tracker_ctx_t *ctx, const radar_tracker_cfg_t *cfg) {
@@ -190,6 +191,9 @@ void radar_tracker_init(radar_tracker_ctx_t *ctx, const radar_tracker_cfg_t *cfg
     if (ctx->cfg.gate_chi2 <= 0.0f) {
         ctx->cfg.gate_chi2 = 25.0f;
     }
+    if (ctx->cfg.mti_notch_mps < 0.0f) {
+        ctx->cfg.mti_notch_mps = 0.0f;
+    }
     ctx->next_track_id = 1U;
 }
 
@@ -197,6 +201,15 @@ void radar_tracker_set_profiler(radar_tracker_ctx_t *ctx, radar_tick_fn_t fn, ui
     if (!ctx) return;
     ctx->tick_fn       = fn;
     ctx->ticks_per_sec = (ticks_per_sec > 0U) ? ticks_per_sec : 100000000U;
+}
+
+void radar_tracker_set_mti_notch(radar_tracker_ctx_t *ctx, float mps) {
+    if (!ctx) return;
+    ctx->cfg.mti_notch_mps = (mps > 0.0f) ? mps : 0.0f;
+}
+
+uint32_t radar_tracker_clutter_notched_count(const radar_tracker_ctx_t *ctx) {
+    return ctx ? ctx->clutter_notched_count : 0U;
 }
 
 void radar_decode_fifo_entry(uint32_t meta, uint32_t pow, uint32_t noise, radar_raw_det_t *out) {
@@ -702,14 +715,39 @@ void radar_tracker_step_cpi(
     float q01 = 0.50f * dt3 * sa2;
     float q11 = dt2 * sa2;
 
-    /* 1. Cluster raw CFAR detections -> physical measurements */
+    /* 1. Zero-Doppler MTI clutter-notch gate + adjacent-hit clustering */
     if (n_raw > RADAR_MAX_RAW_DETS) {
         n_raw = RADAR_MAX_RAW_DETS;
     }
     ctx->last_raw_count = n_raw;
 
+    radar_raw_det_t filtered_dets[RADAR_MAX_RAW_DETS];
+    uint32_t n_filt = 0U;
+    uint32_t n_notched = 0U;
+    const float mti_notch = ctx->cfg.mti_notch_mps;
+
+    if (raw_dets && n_raw > 0U) {
+        if (mti_notch > 0.0f) {
+            for (uint32_t i = 0U; i < n_raw; ++i) {
+                float v_r = 0.0f;
+                radar_bin_to_phys(&ctx->cfg, (float)raw_dets[i].range_bin,
+                                  (float)raw_dets[i].doppler_bin, NULL, &v_r);
+                if (rt_fabsf(v_r) < mti_notch) {
+                    n_notched++;
+                } else {
+                    filtered_dets[n_filt++] = raw_dets[i];
+                }
+            }
+        } else {
+            memcpy(filtered_dets, raw_dets, (size_t)n_raw * sizeof(radar_raw_det_t));
+            n_filt = n_raw;
+        }
+    }
+    ctx->last_clutter_notched_count = n_notched;
+    ctx->clutter_notched_count     += n_notched;
+
     radar_meas_t meas[RADAR_MAX_CLUST_DETS];
-    uint32_t n_meas = radar_cluster_detections(&ctx->cfg, raw_dets, n_raw, meas, RADAR_MAX_CLUST_DETS);
+    uint32_t n_meas = radar_cluster_detections(&ctx->cfg, filtered_dets, n_filt, meas, RADAR_MAX_CLUST_DETS);
     ctx->last_clust_count = n_meas;
 
     /* 2. Predict all active tracks & partition Confirmed/Coasting vs Tentative */

@@ -66,6 +66,7 @@ extern "C" {
 #define RADAR_MAX_CLUST_DETS    32U
 #define RADAR_DEFAULT_N_RANGE   256U
 #define RADAR_DEFAULT_M_PULSES  64U
+#define RADAR_DEFAULT_MTI_NOTCH_MPS 8.0f  /* +/-1.5 Doppler bins @ 5.17 m/s/bin (0.0f = MTI off) */
 
 /* Raw CFAR detection popped from AXI-Lite mailbox (0x90/0x94/0x98) */
 typedef struct {
@@ -96,9 +97,10 @@ typedef struct {
     uint8_t  m_confirm;       /* M-of-N confirmation hits (default 2) */
     uint8_t  n_confirm;       /* M-of-N confirmation window (default 3) */
     uint8_t  max_coast;       /* Max consecutive missed CPIs before delete (default 5) */
-    float    gate_chi2;       /* 2-DOF Mahalanobis^2 association gate (default 16.0) */
+    float    gate_chi2;       /* 2-DOF Mahalanobis^2 association gate (default 25.0) */
     float    sigma_a_mps2;    /* Process accel std dev for reference CV-KF (default 12.0) */
     uint8_t  cluster_radius;  /* Bin radius for adjacent-hit merging (default 1) */
+    float    mti_notch_mps;   /* Zero-Doppler MTI clutter notch |v_r| < mps (default 8.0, 0.0=off) */
 } radar_tracker_cfg_t;
 
 /* Optional hardware cycle/tick counter callback for profiling Split-KalmanNet */
@@ -153,6 +155,8 @@ typedef struct {
     uint32_t               fifo_overflows;
     uint32_t               knet_calls;
     uint32_t               last_raw_count;
+    uint32_t               last_clutter_notched_count;
+    uint32_t               clutter_notched_count;
     uint32_t               last_clust_count;
     uint32_t               last_knet_ticks;
     uint32_t               last_knet_us;
@@ -170,6 +174,12 @@ void radar_tracker_init(radar_tracker_ctx_t *ctx, const radar_tracker_cfg_t *cfg
 
 /* Attach optional hardware tick counter (e.g. Cortex-R5F 100 MHz TTC) for latency profiling. */
 void radar_tracker_set_profiler(radar_tracker_ctx_t *ctx, radar_tick_fn_t fn, uint32_t ticks_per_sec);
+
+/* Configure zero-Doppler MTI clutter-notch half-width in m/s (0.0f disables MTI filtering). */
+void radar_tracker_set_mti_notch(radar_tracker_ctx_t *ctx, float mps);
+
+/* Return cumulative raw CFAR hits suppressed by the zero-Doppler MTI clutter notch. */
+uint32_t radar_tracker_clutter_notched_count(const radar_tracker_ctx_t *ctx);
 
 /* Decode packed 32-bit PL DET_FIFO_META + POW + NOISE into radar_raw_det_t. */
 void radar_decode_fifo_entry(uint32_t meta, uint32_t pow, uint32_t noise, radar_raw_det_t *out);

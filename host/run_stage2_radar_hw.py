@@ -124,6 +124,7 @@ class ScenarioDef:
     seed: int
     targets: list[TargetTrajectoryDef]
     events: list[dict[str, Any]]
+    mti_notch_mps: float = 8.0
 
 
 def build_scenarios() -> list[ScenarioDef]:
@@ -186,11 +187,19 @@ def build_scenarios() -> list[ScenarioDef]:
         ],
     )
 
-    # 3) Low-SNR + Heavy Zero-Doppler Clutter Stress Case (36 CPIs, dt=0.10s)
-    s3 = ScenarioDef(
+    # 3A) Low-SNR + Heavy Zero-Doppler Clutter Stress — MTI ON (+/-8.0 m/s notch)
+    s3_targets = [
+        TargetTrajectoryDef("Strong-A (+82 m/s)", 1380.0, +82.0, 0.24, az_deg=-22.0, el_deg=9.0),
+        TargetTrajectoryDef("Mid-B (-54 m/s)", 2760.0, -54.0, 0.16, az_deg=4.0, el_deg=12.0),
+        TargetTrajectoryDef("LowSNR-C (+44 m/s)", 3720.0, +44.0, 0.007, az_deg=26.0, el_deg=15.0),
+    ]
+    s3_events = [
+        {"cpi": 1, "label": "Heavy Zero-Doppler Clutter Ridge (v_r = 0 m/s)", "range_m": 2500.0, "type": "clutter"},
+    ]
+    s3_on = ScenarioDef(
         key="low_snr_clutter",
-        title="Low-SNR + Zero-Doppler Clutter Stress",
-        subtitle="Elevated AWGN + un-notched v_r=0 clutter ridge testing low-SNR coast recovery and exposing pre-MTI clutter false tracks",
+        title="Low-SNR + Clutter (MTI ON +/-8.0 m/s)",
+        subtitle="Elevated AWGN + heavy v_r=0 clutter ridge with C99 zero-Doppler MTI notch (+/-8.0 m/s): 0 clutter false tracks, 100% moving-target custody",
         n_cpis=36,
         dt_s=0.10,
         snapshot_cpi=20,
@@ -198,16 +207,28 @@ def build_scenarios() -> list[ScenarioDef]:
         clutter_amp=1600,
         alpha_cfar=11.5,
         seed=0x20263003,
-        targets=[
-            TargetTrajectoryDef("Strong-A (+82 m/s)", 1380.0, +82.0, 0.24, az_deg=-22.0, el_deg=9.0),
-            TargetTrajectoryDef("Mid-B (-54 m/s)", 2760.0, -54.0, 0.16, az_deg=4.0, el_deg=12.0),
-            TargetTrajectoryDef("LowSNR-C (+44 m/s)", 3720.0, +44.0, 0.007, az_deg=26.0, el_deg=15.0),
-        ],
-        events=[
-            {"cpi": 1, "label": "Heavy Zero-Doppler Clutter Ridge (v_r = 0 m/s)", "range_m": 2500.0, "type": "clutter"},
-        ],
+        targets=s3_targets,
+        events=s3_events,
+        mti_notch_mps=8.0,
     )
-    return [s1, s2, s3]
+
+    # 3B) Honest Pre-MTI Baseline on Identical Scenario 3 Stream (MTI OFF = 0.0 m/s)
+    s3_off = ScenarioDef(
+        key="low_snr_clutter_mti_off",
+        title="Low-SNR + Clutter (MTI OFF Baseline)",
+        subtitle="Identical Scenario 3 stream with MTI notch disabled (0.0 m/s): exposes 5 stationary v_r=0 clutter false tracks",
+        n_cpis=36,
+        dt_s=0.10,
+        snapshot_cpi=20,
+        sigma_norm=0.145,
+        clutter_amp=1600,
+        alpha_cfar=11.5,
+        seed=0x20263003,
+        targets=s3_targets,
+        events=s3_events,
+        mti_notch_mps=0.0,
+    )
+    return [s1, s2, s3_on, s3_off]
 
 
 # =============================================================================
@@ -273,10 +294,13 @@ def run_scenario(
             gate_chi2=25.0,
             sigma_a_mps2=12.0,
             cluster_radius=1,
+            mti_notch_mps=scen.mti_notch_mps,
         )
         if live_client is None
         else None
     )
+    if tracker is not None:
+        tracker.set_mti_notch(scen.mti_notch_mps)
     echo_cfg = RadarEchoConfig(
         n_range=n_range,
         m_pulses=m_pulses,
@@ -300,6 +324,7 @@ def run_scenario(
     cpi_us_cpi: list[int] = []
     det_raw_cpi: list[int] = []
     det_clust_cpi: list[int] = []
+    clutter_notched_cpi: list[int] = []
     active_cnt_cpi: list[int] = []
     conf_cnt_cpi: list[int] = []
 
@@ -330,6 +355,8 @@ def run_scenario(
     seqlock_ok_all = True
     total_fifo_overflows = 0
     max_unmatched_confirmed = 0
+    max_clutter_false_tracks = 0
+    max_awgn_false_tracks = 0
     unmatched_confirmed_cpi: list[int] = []
 
     for cpi in range(1, scen.n_cpis + 1):
@@ -413,6 +440,7 @@ def run_scenario(
         cpi_us_cpi.append(mb.cpi_exec_us)
         det_raw_cpi.append(mb.det_raw_count)
         det_clust_cpi.append(mb.det_clust_count)
+        clutter_notched_cpi.append(tracker.last_clutter_notched_count if tracker is not None else 0)
         active_cnt_cpi.append(mb.num_active)
         conf_cnt_cpi.append(mb.num_confirmed)
 
@@ -538,9 +566,14 @@ def run_scenario(
                 ):
                     vanish_dropped_cpi = cpi
 
-        unmatched_conf = sum(1 for trk in conf_trks if trk.track_id not in used_tids)
+        unmatched_trks = [trk for trk in conf_trks if trk.track_id not in used_tids]
+        unmatched_conf = len(unmatched_trks)
+        clut_false = sum(1 for trk in unmatched_trks if abs(trk.vel_mps) < 8.0)
+        awgn_false = unmatched_conf - clut_false
         unmatched_confirmed_cpi.append(unmatched_conf)
         max_unmatched_confirmed = max(max_unmatched_confirmed, unmatched_conf)
+        max_clutter_false_tracks = max(max_clutter_false_tracks, clut_false)
+        max_awgn_false_tracks = max(max_awgn_false_tracks, awgn_false)
 
         knet_r_err_cpi.append(round(float(np.mean(frame_kr)), 2) if frame_kr else None)
         knet_v_err_cpi.append(round(float(np.mean(frame_kv)), 2) if frame_kv else None)
@@ -639,6 +672,10 @@ def run_scenario(
         "seqlock_all_coherent": bool(seqlock_ok_all),
         "fifo_overflows": int(total_fifo_overflows),
         "max_false_confirmed_tracks": int(max_unmatched_confirmed),
+        "max_clutter_false_tracks": int(max_clutter_false_tracks),
+        "max_awgn_false_tracks": int(max_awgn_false_tracks),
+        "mti_notch_mps": round(float(scen.mti_notch_mps), 2),
+        "clutter_notched_total": int(tracker.clutter_notched_count if tracker is not None else 0),
         "vanish_coast_cpis": int(vanish_coast_cpis),
         "vanish_dropped_cpi": vanish_dropped_cpi,
     }
@@ -658,6 +695,7 @@ def run_scenario(
             "sqnr_complex_db": sqnr_complex_cpi,
             "det_raw": det_raw_cpi,
             "det_clust": det_clust_cpi,
+            "clutter_notched": clutter_notched_cpi,
             "num_active": active_cnt_cpi,
             "num_confirmed": conf_cnt_cpi,
             "knet_us": knet_us_cpi,
@@ -711,13 +749,16 @@ def run_null_control_check() -> dict[str, Any]:
     }
 
 
-def inspect_vitis_elfs() -> dict[str, Any]:
-    """Measure verified Vitis 2024.2 ELF footprints via `size` from `sw/build/ws_stage2_radar`."""
-    ws = _REPO_ROOT / "sw" / "build" / "ws_stage2_radar"
+def inspect_vitis_elfs(
+    ws_name: str = "ws_stage2_radar",
+    plat_name: str = "zub1cg_stage2_radar_plat",
+) -> dict[str, Any]:
+    """Measure verified Vitis 2024.2 ELF footprints via `size` from `sw/build/<ws_name>`."""
+    ws = _REPO_ROOT / "sw" / "build" / ws_name
     targets = {
         "r5f_realtime": ws / "r5f_realtime" / "build" / "r5f_realtime.elf",
         "a53_net_bridge": ws / "a53_net_bridge" / "build" / "a53_net_bridge.elf",
-        "fsbl": ws / "zub1cg_stage2_radar_plat" / "zynqmp_fsbl" / "build" / "fsbl.elf",
+        "fsbl": ws / plat_name / "zynqmp_fsbl" / "build" / "fsbl.elf",
     }
     out: dict[str, Any] = {}
     for key, path in targets.items():
@@ -785,7 +826,9 @@ def collect_provenance_receipt(mode: str, scenarios: list[ScenarioDef]) -> dict[
             "studies/stage2_radar_ai_coexistence_summary.json",
             "studies/stage2_radar_rdm_cfar_bench.json",
             "sw/build/ws_stage2_radar/{r5f_realtime,a53_net_bridge}/build/*.elf",
+            "sw/build/ws_stage2_radar_ai/{r5f_realtime,a53_net_bridge}/build/*.elf",
             "sw/r5f_radar_tracker/src/radar_tracker_core.c",
+            "sw/r5f_radar_tracker/src/tbd_2p1d_hw.c",
         ],
         "provenance_tiers": provenance_tiers,
     }
@@ -799,10 +842,12 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     viv = metrics_doc["vivado_silicon"]
     rtl = metrics_doc["rtl_cocotb"]
     elfs = metrics_doc["vitis_elfs"]
+    elfs_ai = metrics_doc.get("vitis_elfs_ai", {})
     rec = metrics_doc["receipt"]
     s_nom = metrics_doc["scenarios"]["nominal_4target"]
     s_crs = metrics_doc["scenarios"]["crossing_coast_drop"]
     s_low = metrics_doc["scenarios"]["low_snr_clutter"]
+    s_low_off = metrics_doc["scenarios"]["low_snr_clutter_mti_off"]
     null_chk = metrics_doc["falsification_checks"]["null_noise_control"]
     abi_chk = metrics_doc["falsification_checks"]["c99_mailbox_abi"]
 
@@ -823,7 +868,38 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     r5f_elf = elfs.get("r5f_realtime", {})
     a53_elf = elfs.get("a53_net_bridge", {})
     fsbl_elf = elfs.get("fsbl", {})
+    r5f_ai_elf = elfs_ai.get("r5f_realtime", {})
+    a53_ai_elf = elfs_ai.get("a53_net_bridge", {})
+    fsbl_ai_elf = elfs_ai.get("fsbl", {})
     coex = metrics_doc.get("coexistence_ai")
+
+    ai_elf_rows_html = ""
+    if r5f_ai_elf:
+        ai_elf_rows_html = f"""
+        <tr>
+          <td><strong>Phase 2B R5F Tracker + Neural Driver (<code>stage2_radar_ai/r5f_realtime.elf</code>)</strong></td>
+          <td><span class="badge purple">silicon-firmware-build</span></td>
+          <td class="num"><span data-metric="vitis_elfs_ai.r5f_realtime.text_bytes">{r5f_ai_elf.get('text_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.r5f_realtime.data_bytes">{r5f_ai_elf.get('data_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.r5f_realtime.bss_bytes">{r5f_ai_elf.get('bss_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.r5f_realtime.total_image_bytes">{r5f_ai_elf.get('total_image_bytes',0):,}</span> B</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 2B A53 UDP Bridge (<code>stage2_radar_ai/a53_net_bridge.elf</code>)</strong></td>
+          <td><span class="badge purple">silicon-firmware-build</span></td>
+          <td class="num"><span data-metric="vitis_elfs_ai.a53_net_bridge.text_bytes">{a53_ai_elf.get('text_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.a53_net_bridge.data_bytes">{a53_ai_elf.get('data_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.a53_net_bridge.bss_bytes">{a53_ai_elf.get('bss_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.a53_net_bridge.total_image_bytes">{a53_ai_elf.get('total_image_bytes',0):,}</span> B</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 2B ZynqMP FSBL (<code>stage2_radar_ai/fsbl.elf</code>)</strong></td>
+          <td><span class="badge purple">silicon-firmware-build</span></td>
+          <td class="num"><span data-metric="vitis_elfs_ai.fsbl.text_bytes">{fsbl_ai_elf.get('text_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.fsbl.data_bytes">{fsbl_ai_elf.get('data_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.fsbl.bss_bytes">{fsbl_ai_elf.get('bss_bytes',0):,}</span> B</td>
+          <td class="num"><span data-metric="vitis_elfs_ai.fsbl.total_image_bytes">{fsbl_ai_elf.get('total_image_bytes',0):,}</span> B</td>
+        </tr>"""
 
     coex_section_html = ""
     if coex:
@@ -1179,11 +1255,22 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num">OK / <span data-metric="scenarios.crossing_coast_drop.fifo_overflows">{s_crs['fifo_overflows']}</span></td>
         </tr>
         <tr>
-          <td><strong>3. Low-SNR + Zero-Doppler Clutter</strong></td>
+          <td><strong>3A. Low-SNR + Clutter (MTI OFF Baseline)</strong></td>
           <td><span class="badge gold">c99-bit-exact-sim</span></td>
-          <td class="num"><span data-metric="scenarios.low_snr_clutter.custody_ratio">{s_low['custody_ratio']*100:.1f}%</span></td>
+          <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.custody_ratio">{s_low_off['custody_ratio']*100:.1f}%</span></td>
+          <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.id_swaps">{s_low_off['id_swaps']}</span></td>
+          <td class="num" style="color:var(--accent-2);font-weight:700;"><span data-metric="scenarios.low_snr_clutter_mti_off.max_clutter_false_tracks">{s_low_off['max_clutter_false_tracks']}</span> (v_r&approx;0)</td>
+          <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.knet_range_rmse_m">{s_low_off['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter_mti_off.knet_vel_rmse_mps">{s_low_off['knet_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.cv_range_rmse_m">{s_low_off['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter_mti_off.cv_vel_rmse_mps">{s_low_off['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.mean_rdm_complex_sqnr_db">{s_low_off['mean_rdm_complex_sqnr_db']:.2f}</span> dB</td>
+          <td class="num">OK / <span data-metric="scenarios.low_snr_clutter_mti_off.fifo_overflows">{s_low_off['fifo_overflows']}</span></td>
+        </tr>
+        <tr>
+          <td><strong>3B. Low-SNR + Clutter (MTI ON &plusmn;<span data-metric="scenarios.low_snr_clutter.mti_notch_mps">{s_low['mti_notch_mps']:.1f}</span> m/s)</strong></td>
+          <td><span class="badge ok">c99-bit-exact-sim</span></td>
+          <td class="num" style="color:var(--ok);font-weight:700;"><span data-metric="scenarios.low_snr_clutter.custody_ratio">{s_low['custody_ratio']*100:.1f}%</span></td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter.id_swaps">{s_low['id_swaps']}</span></td>
-          <td class="num" style="color:var(--accent-2);font-weight:700;"><span data-metric="scenarios.low_snr_clutter.max_false_confirmed_tracks">{s_low['max_false_confirmed_tracks']}</span> (v_r&approx;0)</td>
+          <td class="num" style="color:var(--ok);font-weight:700;"><span data-metric="scenarios.low_snr_clutter.max_clutter_false_tracks">{s_low['max_clutter_false_tracks']}</span> (<span data-metric="scenarios.low_snr_clutter.clutter_notched_total">{s_low['clutter_notched_total']}</span> notched; <span data-metric="scenarios.low_snr_clutter.max_awgn_false_tracks">{s_low['max_awgn_false_tracks']}</span> AWGN)</td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter.knet_range_rmse_m">{s_low['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter.knet_vel_rmse_mps">{s_low['knet_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter.cv_range_rmse_m">{s_low['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter.cv_vel_rmse_mps">{s_low['cv_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter.mean_rdm_complex_sqnr_db">{s_low['mean_rdm_complex_sqnr_db']:.2f}</span> dB</td>
@@ -1203,7 +1290,8 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       <div class="btn-row" id="scenarioBtns">
         <button class="pill-btn active" data-scen="nominal_4target" type="button">1. Nominal 4-Target</button>
         <button class="pill-btn" data-scen="crossing_coast_drop" type="button">2. Crossing @ CPI 15 + Coast/Drop</button>
-        <button class="pill-btn" data-scen="low_snr_clutter" type="button">3. Low-SNR + Clutter Stress</button>
+        <button class="pill-btn" data-scen="low_snr_clutter" type="button">3A. Low-SNR + Clutter (MTI ON &plusmn;8 m/s)</button>
+        <button class="pill-btn" data-scen="low_snr_clutter_mti_off" type="button">3B. Low-SNR + Clutter (MTI OFF Baseline)</button>
       </div>
       <div id="scenarioSubtitle" style="font-size:13px;color:var(--ink-muted);"></div>
     </div>
@@ -1301,7 +1389,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num"><span data-metric="vitis_elfs.fsbl.data_bytes">{fsbl_elf.get('data_bytes',0):,}</span> B</td>
           <td class="num"><span data-metric="vitis_elfs.fsbl.bss_bytes">{fsbl_elf.get('bss_bytes',0):,}</span> B</td>
           <td class="num"><span data-metric="vitis_elfs.fsbl.total_image_bytes">{fsbl_elf.get('total_image_bytes',0):,}</span> B</td>
-        </tr>
+        </tr>{ai_elf_rows_html}
       </tbody>
     </table>
     </div>
@@ -1370,10 +1458,17 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       <strong>Honest Failure Modes &amp; Assumptions:</strong>
       (1) <em>Grid scaling vs. canonical 2048&times;1024:</em> XCZU1CG has 108 BRAM36K tiles (3.80 Mb), so live silicon runs a
       <code>256&times;64</code> RDM (19.5 m range bin, 5.17 m/s velocity bin) rather than 2048&times;1024 (which needs 16 MB corner-turn).
-      (2) <em>Zero-Doppler clutter blind zone &amp; false tracks:</em> Without a Moving Target Indicator (MTI) notch filter prior to CA-CFAR,
-      targets with <code>|v_r| &lt; 6 m/s</code> overlap the stationary ground clutter ridge, AND in Scenario 3 (<code>clutter_amp=1600</code>)
-      the un-notched zero-Doppler ridge itself spawns up to <strong>{s_low['max_false_confirmed_tracks']} false confirmed clutter tracks</strong>
-      at <code>v_r &approx; 0 m/s</code> (filling the 8-slot tracker table alongside the 3 moving targets) &mdash; directly motivating an MTI clutter notch in Stage 3.
+      (2) <em>Zero-Doppler clutter blind zone &amp; MTI notch ablation:</em> With MTI disabled (Scenario 3A, <code>mti_notch_mps = 0.0</code>),
+      the heavy <code>v_r &approx; 0 m/s</code> clutter ridge (<code>clutter_amp=1600</code>) spawns up to
+      <strong><span data-metric="scenarios.low_snr_clutter_mti_off.max_clutter_false_tracks">{s_low_off['max_clutter_false_tracks']}</span> false confirmed clutter tracks</strong>
+      filling the 8-slot tracker table alongside the 3 moving targets. Enabling the bare-metal C99 zero-Doppler MTI clutter-notch gate
+      (Scenario 3B, <code>&plusmn;<span data-metric="scenarios.low_snr_clutter.mti_notch_mps">{s_low['mti_notch_mps']:.1f}</span> m/s</code>, &plusmn;1.5 Doppler bins before clustering)
+      suppresses <strong><span data-metric="scenarios.low_snr_clutter.clutter_notched_total">{s_low['clutter_notched_total']}</span> stationary clutter hits</strong>,
+      cutting stationary clutter false tracks from <strong>{s_low_off['max_clutter_false_tracks']} &rarr; <span data-metric="scenarios.low_snr_clutter.max_clutter_false_tracks">{s_low['max_clutter_false_tracks']}</span></strong>
+      while maintaining <strong><span data-metric="scenarios.low_snr_clutter.custody_ratio">{s_low['custody_ratio']*100:.1f}%</span> moving-target custody</strong> and
+      <strong><span data-metric="scenarios.low_snr_clutter.id_swaps">{s_low['id_swaps']}</span> ID swaps</strong>
+      (a single transient high-Doppler thermal noise false alarm at <code>v_r &approx; &minus;142 m/s</code> under lowered <code>&alpha;<sub>CFAR</sub>=11.5</code> coasts 5 CPIs and self-deletes).
+      <em>Honest residual trade-off:</em> any genuinely slow or tangential target with <code>|v_r| &lt; 8.0 m/s</code> also falls inside the velocity notch and requires multi-CPI space-time clutter suppression or the co-hosted <code>(2+1)D</code> Neural Track-Before-Detect accelerator.
       (3) <em>Low-SNR margin:</em> In Scenario 3, weak targets near the CFAR threshold (~12&ndash;14 dB post-FFT SNR) exhibit sporadic misses and coasting;
       Split-KalmanNet was trained on 3D spherical maneuvers (<code>sigma_r = 4 m</code>) whereas 256&times;64 integer bin quantization has
       <code>dr/2 &approx; 9.8 m</code>, so Classical CV-KF remains highly competitive on pure constant-velocity trajectories.
@@ -1387,7 +1482,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       Command: {rec['command']}<br/>
       Toolchain: Python {rec['python_version']} | {rec['gcc_version']} | {viv['tool_version']}<br/>
       Host: {rec['host_platform']} | Seeds: {json.dumps(rec['seeds'])}<br/>
-      Sources: studies/stage2_radar_vivado_summary.json, studies/stage2_radar_ai_coexistence_summary.json, studies/stage2_radar_rdm_cfar_bench.json, sw/build/ws_stage2_radar/*.elf, sw/r5f_radar_tracker/src/radar_tracker_core.c
+      Sources: studies/stage2_radar_vivado_summary.json, studies/stage2_radar_ai_coexistence_summary.json, studies/stage2_radar_rdm_cfar_bench.json, sw/build/ws_stage2_radar/*.elf, sw/build/ws_stage2_radar_ai/*.elf, sw/r5f_radar_tracker/src/radar_tracker_core.c, sw/r5f_radar_tracker/src/tbd_2p1d_hw.c
     </div>
   </section>
 </div>
@@ -1909,7 +2004,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "radar_physics": rtl_bench_full["radar_physics"],
         "metrics": rtl_bench_full["metrics"],
     }
-    vitis_elfs = inspect_vitis_elfs()
+    vitis_elfs = inspect_vitis_elfs("ws_stage2_radar", "zub1cg_stage2_radar_plat")
+    vitis_elfs_ai = inspect_vitis_elfs("ws_stage2_radar_ai", "zub1cg_stage2_radar_ai_plat")
     receipt = collect_provenance_receipt(mode, scenarios)
 
     metrics_doc: dict[str, Any] = {
@@ -1917,6 +2013,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         "receipt": receipt,
         "vivado_silicon": vivado_summary,
         "vitis_elfs": vitis_elfs,
+        "vitis_elfs_ai": vitis_elfs_ai,
         "rtl_cocotb": rtl_bench_compact,
         "falsification_checks": {
             "null_noise_control": null_ctrl,

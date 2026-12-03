@@ -27,6 +27,9 @@
 #include "xiltimer.h"
 
 #include "radar_tracker_core.h"
+#ifdef STAGE2_RADAR_AI
+#include "tbd_2p1d_hw.h"
+#endif
 
 static inline uint32_t reg_rd(uint32_t off) {
     return Xil_In32(S2_DSP_SLOT_BASEADDR + off);
@@ -56,6 +59,9 @@ static inline void data_sync_barrier(void) {
 static radar_tracker_ctx_t   g_tracker;
 static radar_raw_det_t       g_raw_dets[RADAR_MAX_RAW_DETS];
 static radar_track_mailbox_t g_mb_stage __attribute__((aligned(64)));
+#ifdef STAGE2_RADAR_AI
+static tbd_2p1d_hw_t         g_tbd_hw;
+#endif
 
 /*
  * Publish 640-byte Track Telemetry Mailbox to shared DDR4 (0x3FE0_0000)
@@ -133,6 +139,16 @@ int main(void) {
     }
     radar_tracker_init(&g_tracker, &cfg);
     radar_tracker_set_profiler(&g_tracker, get_time_u32, (uint32_t)COUNTS_PER_SECOND);
+    xil_printf("[R5F-S2] Zero-Doppler MTI clutter notch: +/-%u.%u m/s\r\n",
+               (unsigned)cfg.mti_notch_mps,
+               (unsigned)((cfg.mti_notch_mps - (float)(unsigned)cfg.mti_notch_mps) * 10.0f));
+#ifdef STAGE2_RADAR_AI
+    tbd_2p1d_hw_init_default(&g_tbd_hw);
+    xil_printf("[R5F-S2] Phase 2B tbd_2p1d_0 driver ready @ CTRL=0x%08X ARGS=0x%08X (idle=%u)\r\n",
+               (unsigned)g_tbd_hw.ctrl_base,
+               (unsigned)g_tbd_hw.control_base,
+               tbd_2p1d_is_idle(&g_tbd_hw) ? 1U : 0U);
+#endif
 
     const float nom_cpi_dt_s = (float)cfg.m_pulses / cfg.prf_hz;
     uint32_t mb_seq = 0U;
@@ -180,11 +196,12 @@ int main(void) {
         if ((now_t - last_log_t) >= (uint32_t)COUNTS_PER_SECOND) {
             last_log_t = now_t;
             log_sec++;
-            xil_printf("[R5F-S2] t=%us cpi=%u dets=%u/%u trk=%u/%u | knet=%uus cpi=%uus max=%uus calls=%u\r\n",
+            xil_printf("[R5F-S2] t=%us cpi=%u dets=%u/%u notch=%u trk=%u/%u | knet=%uus cpi=%uus max=%uus calls=%u\r\n",
                        log_sec,
                        g_tracker.last_cpi_count,
                        g_tracker.last_raw_count,
                        g_tracker.last_clust_count,
+                       g_tracker.clutter_notched_count,
                        radar_tracker_count_active(&g_tracker),
                        radar_tracker_count_confirmed(&g_tracker),
                        g_tracker.last_knet_us,

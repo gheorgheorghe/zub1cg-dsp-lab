@@ -252,6 +252,34 @@ def test_c99_r5f_tracker_to_client_binary_pipeline() -> None:
     assert abs(trk.range_q10 / 1024.0 - trk.range_m) < 0.01
 
 
+def test_c99_r5f_mti_clutter_notch_api() -> None:
+    """Verify HostR5FRadarTracker.set_mti_notch(mps) rejects zero-Doppler clutter hits."""
+    dets = [
+        {"range_bin": 90, "doppler_bin": 10, "cut_power": 800_000, "noise_est": 500},  # moving (~-51.7 m/s)
+        {"range_bin": 140, "doppler_bin": 0, "cut_power": 900_000, "noise_est": 500},  # stationary clutter (0 m/s)
+        {"range_bin": 180, "doppler_bin": 1, "cut_power": 850_000, "noise_est": 500},  # near-zero clutter (-5.17 m/s)
+    ]
+
+    trk_off = HostR5FRadarTracker(n_range=256, m_pulses=64)
+    trk_off.set_mti_notch(0.0)
+    mb_off = None
+    for cpi in range(1, 6):
+        mb_off, _ = trk_off.step(cpi, dets, 0.10)
+    assert mb_off is not None
+    assert mb_off.num_confirmed == 3
+    assert trk_off.clutter_notched_count == 0
+
+    trk_on = HostR5FRadarTracker(n_range=256, m_pulses=64)
+    trk_on.set_mti_notch(8.0)
+    mb_on = None
+    for cpi in range(1, 6):
+        mb_on, _ = trk_on.step(cpi, dets, 0.10)
+    assert mb_on is not None
+    assert mb_on.num_confirmed == 1
+    assert trk_on.clutter_notched_count == 10
+    assert abs(mb_on.confirmed_tracks[0].vel_mps) > 40.0
+
+
 def test_stage2_register_and_fifo_helpers() -> None:
     """Verify configure_radar_targets, capture_radar_rdm, and pop_cfar_mailbox in mock mode."""
     client = ZUBoardClient(mock=True)
@@ -322,14 +350,25 @@ def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:
     assert loaded["falsification_checks"]["null_noise_control"]["passed"] is True
     assert loaded["falsification_checks"]["c99_mailbox_abi"]["sizeof_mailbox"] == 640
 
-    # All 3 concrete scenarios must pass with 0 ID swaps and coherent seqlocks
-    for key in ("nominal_4target", "crossing_coast_drop", "low_snr_clutter"):
+    # All scenarios must pass with 0 ID swaps and coherent seqlocks
+    for key in ("nominal_4target", "crossing_coast_drop", "low_snr_clutter", "low_snr_clutter_mti_off"):
         sc = loaded["scenarios"][key]
         assert sc["id_swaps"] == 0, f"{key} had {sc['id_swaps']} ID swaps"
         assert sc["custody_ratio"] >= 0.95, f"{key} custody too low: {sc['custody_ratio']}"
         assert sc["seqlock_all_coherent"] is True
         assert sc["fifo_overflows"] == 0
         assert sc["mean_rdm_complex_sqnr_db"] >= 34.0
+
+    # Scenario 3 MTI ablation: MTI OFF confirms 5 clutter tracks vs. MTI ON (8.0 m/s) -> 0 clutter tracks
+    s3_off = loaded["scenarios"]["low_snr_clutter_mti_off"]
+    s3_on = loaded["scenarios"]["low_snr_clutter"]
+    assert s3_off["mti_notch_mps"] == 0.0
+    assert s3_off["max_clutter_false_tracks"] == 5
+    assert s3_off["clutter_notched_total"] == 0
+    assert s3_on["mti_notch_mps"] == 8.0
+    assert s3_on["max_clutter_false_tracks"] == 0
+    assert s3_on["clutter_notched_total"] >= 100
+    assert s3_on["custody_ratio"] == 1.0
 
     # Scenario 2 coast/drop check (Vanish-C active 1..22 -> coasts 5 CPIs -> dropped at CPI 28)
     s2 = loaded["scenarios"]["crossing_coast_drop"]

@@ -7,10 +7,11 @@ Builds:
      - Cortex-R5F domain (`standalone`)
   2. Application `a53_net_bridge` (lwIP UDP <-> AXI-Lite & AXI-DMA bridge)
   3. Application `r5f_realtime`   (Stage 1: 1 kHz CVG supervisor;
-                                   Stage 2: Split-KalmanNet multi-target radar tracker)
+                                   Stage 2: Split-KalmanNet multi-target radar tracker +
+                                            optional Phase 2B tbd_2p1d_0 HLS driver)
 
 Usage:
-  vitis -s sw/build_vitis.py [stage2_radar|stage1_mems|stage0]
+  vitis -s sw/build_vitis.py [stage2_radar_ai|stage2_radar|stage1_mems|stage0]
 """
 
 import os
@@ -29,9 +30,6 @@ def main() -> None:
         raise FileNotFoundError(f"Missing XSA: {xsa_path}. Run 'make bit PROJECT={project}' first.")
 
     ws_dir = repo_root / "sw" / "build" / f"ws_{project}"
-    if ws_dir.exists():
-        shutil.rmtree(ws_dir)
-    ws_dir.mkdir(parents=True, exist_ok=True)
 
     plat_name = f"{proj_name}_plat"
     a53_dom_name = "standalone_psu_cortexa53_0"
@@ -41,8 +39,17 @@ def main() -> None:
     print(f"  XSA       : {xsa_path}")
     print(f"  Workspace : {ws_dir}")
 
+    # Prevent corporate/sandbox HTTP proxies from breaking local Vitis gRPC connections
+    for proxy_var in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        os.environ.pop(proxy_var, None)
+    os.environ["NO_PROXY"] = "localhost,127.0.0.1"
+    os.environ["no_proxy"] = "localhost,127.0.0.1"
+
     client = vitis.create_client()
     try:
+        if ws_dir.exists():
+            shutil.rmtree(ws_dir)
+        ws_dir.mkdir(parents=True, exist_ok=True)
         client.set_workspace(path=str(ws_dir))
 
         platform = client.create_platform_component(
@@ -224,7 +231,10 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
         app_a53.build()
 
         # Cortex-R5F Real-Time Firmware (auto-selected by PROJECT)
-        if project == "stage2_radar":
+        is_stage2_radar = project in ("stage2_radar", "stage2_radar_ai")
+        if project == "stage2_radar_ai":
+            print("Building r5f_realtime (Stage 2 Phase 2B Radar Tracker + tbd_2p1d_0 HLS Driver)...")
+        elif project == "stage2_radar":
             print("Building r5f_realtime (Stage 2 Split-KalmanNet Radar Tracker)...")
         else:
             print("Building r5f_realtime (Stage 0/1 MEMS Supervisor)...")
@@ -233,17 +243,20 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
             platform=str(xpfm_path),
             domain=r5f_dom_name,
         )
-        if project == "stage2_radar":
+        if is_stage2_radar:
+            r5f_files = [
+                "main.c",
+                "radar_tracker_core.h",
+                "radar_tracker_core.c",
+                "zu1cg_split_kalmannet.h",
+                "zu1cg_split_kalmannet_weights.h",
+                "zu1cg_split_kalmannet.c",
+            ]
+            if project == "stage2_radar_ai":
+                r5f_files.extend(["tbd_2p1d_hw.h", "tbd_2p1d_hw.c"])
             app_r5f.import_files(
                 from_loc=str(repo_root / "sw" / "r5f_radar_tracker" / "src"),
-                files=[
-                    "main.c",
-                    "radar_tracker_core.h",
-                    "radar_tracker_core.c",
-                    "zu1cg_split_kalmannet.h",
-                    "zu1cg_split_kalmannet_weights.h",
-                    "zu1cg_split_kalmannet.c",
-                ],
+                files=r5f_files,
                 dest_dir_in_cmp="src",
             )
             app_r5f.import_files(
@@ -287,13 +300,27 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
         cfg_txt = r5f_cfg.read_text()
         if "set(USER_COMPILE_OPTIMIZATION_LEVEL -O0)" not in cfg_txt:
             raise RuntimeError("Expected USER_COMPILE_OPTIMIZATION_LEVEL -O0 in R5F UserConfig.cmake")
-        r5f_cfg.write_text(
-            cfg_txt.replace(
-                "set(USER_COMPILE_OPTIMIZATION_LEVEL -O0)",
-                "set(USER_COMPILE_OPTIMIZATION_LEVEL -O2)",
-                1,
-            )
+        cfg_txt = cfg_txt.replace(
+            "set(USER_COMPILE_OPTIMIZATION_LEVEL -O0)",
+            "set(USER_COMPILE_OPTIMIZATION_LEVEL -O2)",
+            1,
         )
+        if project == "stage2_radar_ai":
+            if 'set(USER_COMPILE_DEFINITIONS\n""\n)' in cfg_txt:
+                cfg_txt = cfg_txt.replace(
+                    'set(USER_COMPILE_DEFINITIONS\n""\n)',
+                    'set(USER_COMPILE_DEFINITIONS\n"STAGE2_RADAR_AI=1"\n)',
+                    1,
+                )
+            elif "set(USER_COMPILE_DEFINITIONS\n)" in cfg_txt:
+                cfg_txt = cfg_txt.replace(
+                    "set(USER_COMPILE_DEFINITIONS\n)",
+                    'set(USER_COMPILE_DEFINITIONS\n"STAGE2_RADAR_AI=1"\n)',
+                    1,
+                )
+            else:
+                raise RuntimeError("Failed to inject STAGE2_RADAR_AI=1 into R5F UserConfig.cmake")
+        r5f_cfg.write_text(cfg_txt)
         app_r5f.build()
 
         a53_elf = ws_dir / "a53_net_bridge" / "build" / "a53_net_bridge.elf"

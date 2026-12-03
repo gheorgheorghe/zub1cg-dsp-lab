@@ -1,18 +1,19 @@
 {
   "project": "zub1cg_stage2_radar_soc",
   "receipt": {
-    "timestamp": "2026-12-03T01:35:08Z",
-    "generated_utc": "2026-12-03T01:35:08Z",
+    "timestamp": "2026-12-03T01:50:59Z",
+    "generated_utc": "2026-12-03T01:50:59Z",
     "mode": "mock",
     "command": "python host/run_stage2_radar_hw.py --mock",
-    "git_commit": "3353602",
+    "git_commit": "fb0b646",
     "python_version": "3.12.3",
     "gcc_version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
     "host_platform": "Linux x86_64",
     "seeds": {
       "nominal_4target": "0x20261001",
       "crossing_coast_drop": "0x20262002",
-      "low_snr_clutter": "0x20263003"
+      "low_snr_clutter": "0x20263003",
+      "low_snr_clutter_mti_off": "0x20263003"
     },
     "provenance": "c99-bit-exact-sim (256x64 bit-exact fixed-point R2SDF/CFAR + host-compiled C99 R5F firmware)",
     "data_source": [
@@ -20,7 +21,9 @@
       "studies/stage2_radar_ai_coexistence_summary.json",
       "studies/stage2_radar_rdm_cfar_bench.json",
       "sw/build/ws_stage2_radar/{r5f_realtime,a53_net_bridge}/build/*.elf",
-      "sw/r5f_radar_tracker/src/radar_tracker_core.c"
+      "sw/build/ws_stage2_radar_ai/{r5f_realtime,a53_net_bridge}/build/*.elf",
+      "sw/r5f_radar_tracker/src/radar_tracker_core.c",
+      "sw/r5f_radar_tracker/src/tbd_2p1d_hw.c"
     ],
     "provenance_tiers": {
       "pl_utilization_and_timing": "silicon-synthesis (Vivado 2024.2 post-route xczu1cg-sbva484-1-e)",
@@ -285,11 +288,11 @@
   "vitis_elfs": {
     "r5f_realtime": {
       "path": "sw/build/ws_stage2_radar/r5f_realtime/build/r5f_realtime.elf",
-      "file_bytes": 388648,
-      "text_bytes": 93935,
-      "data_bytes": 612,
-      "bss_bytes": 27520,
-      "total_image_bytes": 122067
+      "file_bytes": 391236,
+      "text_bytes": 94363,
+      "data_bytes": 608,
+      "bss_bytes": 27536,
+      "total_image_bytes": 122507
     },
     "a53_net_bridge": {
       "path": "sw/build/ws_stage2_radar/a53_net_bridge/build/a53_net_bridge.elf",
@@ -306,6 +309,32 @@
       "data_bytes": 3704,
       "bss_bytes": 87904,
       "total_image_bytes": 179463
+    }
+  },
+  "vitis_elfs_ai": {
+    "r5f_realtime": {
+      "path": "sw/build/ws_stage2_radar_ai/r5f_realtime/build/r5f_realtime.elf",
+      "file_bytes": 421252,
+      "text_bytes": 96873,
+      "data_bytes": 608,
+      "bss_bytes": 27552,
+      "total_image_bytes": 125033
+    },
+    "a53_net_bridge": {
+      "path": "sw/build/ws_stage2_radar_ai/a53_net_bridge/build/a53_net_bridge.elf",
+      "file_bytes": 925624,
+      "text_bytes": 120408,
+      "data_bytes": 9376,
+      "bss_bytes": 6312816,
+      "total_image_bytes": 6442600
+    },
+    "fsbl": {
+      "path": "sw/build/ws_stage2_radar_ai/zub1cg_stage2_radar_ai_plat/zynqmp_fsbl/build/fsbl.elf",
+      "file_bytes": 491832,
+      "text_bytes": 87899,
+      "data_bytes": 3704,
+      "bss_bytes": 87904,
+      "total_image_bytes": 179507
     }
   },
   "rtl_cocotb": {
@@ -381,12 +410,16 @@
       "cv_vel_rmse_mps": 1.84,
       "mean_rdm_complex_sqnr_db": 37.92,
       "min_rdm_complex_sqnr_db": 37.84,
-      "host_c99_mean_knet_us": 13.94,
-      "host_c99_mean_cpi_us": 69.22,
-      "host_c99_max_cpi_us": 85,
+      "host_c99_mean_knet_us": 11.94,
+      "host_c99_mean_cpi_us": 57.0,
+      "host_c99_max_cpi_us": 66,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 0,
+      "max_clutter_false_tracks": 0,
+      "max_awgn_false_tracks": 0,
+      "mti_notch_mps": 8.0,
+      "clutter_notched_total": 3,
       "vanish_coast_cpis": 0,
       "vanish_dropped_cpi": null
     },
@@ -401,12 +434,16 @@
       "cv_vel_rmse_mps": 1.79,
       "mean_rdm_complex_sqnr_db": 37.85,
       "min_rdm_complex_sqnr_db": 37.14,
-      "host_c99_mean_knet_us": 14.9,
-      "host_c99_mean_cpi_us": 61.55,
-      "host_c99_max_cpi_us": 97,
+      "host_c99_mean_knet_us": 12.2,
+      "host_c99_mean_cpi_us": 51.35,
+      "host_c99_max_cpi_us": 63,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 0,
+      "max_clutter_false_tracks": 0,
+      "max_awgn_false_tracks": 0,
+      "mti_notch_mps": 8.0,
+      "clutter_notched_total": 6,
       "vanish_coast_cpis": 5,
       "vanish_dropped_cpi": 28
     },
@@ -421,12 +458,40 @@
       "cv_vel_rmse_mps": 1.62,
       "mean_rdm_complex_sqnr_db": 35.07,
       "min_rdm_complex_sqnr_db": 34.96,
-      "host_c99_mean_knet_us": 99.83,
-      "host_c99_mean_cpi_us": 161.22,
-      "host_c99_max_cpi_us": 3057,
+      "host_c99_mean_knet_us": 12.69,
+      "host_c99_mean_cpi_us": 41.58,
+      "host_c99_max_cpi_us": 60,
+      "seqlock_all_coherent": true,
+      "fifo_overflows": 0,
+      "max_false_confirmed_tracks": 1,
+      "max_clutter_false_tracks": 0,
+      "max_awgn_false_tracks": 1,
+      "mti_notch_mps": 8.0,
+      "clutter_notched_total": 157,
+      "vanish_coast_cpis": 0,
+      "vanish_dropped_cpi": null
+    },
+    "low_snr_clutter_mti_off": {
+      "n_cpis": 36,
+      "dt_s": 0.1,
+      "custody_ratio": 1.0,
+      "id_swaps": 0,
+      "knet_range_rmse_m": 1.77,
+      "knet_vel_rmse_mps": 1.59,
+      "cv_range_rmse_m": 1.77,
+      "cv_vel_rmse_mps": 1.62,
+      "mean_rdm_complex_sqnr_db": 35.07,
+      "min_rdm_complex_sqnr_db": 34.96,
+      "host_c99_mean_knet_us": 12.14,
+      "host_c99_mean_cpi_us": 59.03,
+      "host_c99_max_cpi_us": 108,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 5,
+      "max_clutter_false_tracks": 5,
+      "max_awgn_false_tracks": 1,
+      "mti_notch_mps": 0.0,
+      "clutter_notched_total": 0,
       "vanish_coast_cpis": 0,
       "vanish_dropped_cpi": null
     }

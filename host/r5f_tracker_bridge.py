@@ -83,7 +83,8 @@ void host_r5f_init(
     uint8_t max_coast,
     float gate_chi2,
     float sigma_a_mps2,
-    uint8_t cluster_radius
+    uint8_t cluster_radius,
+    float mti_notch_mps
 ) {
     radar_tracker_ctx_t *ctx = (radar_tracker_ctx_t *)ctx_buf;
     radar_tracker_cfg_t cfg;
@@ -96,9 +97,23 @@ void host_r5f_init(
     if (gate_chi2 > 0.0f) cfg.gate_chi2 = gate_chi2;
     if (sigma_a_mps2 > 0.0f) cfg.sigma_a_mps2 = sigma_a_mps2;
     cfg.cluster_radius = cluster_radius;
+    cfg.mti_notch_mps = (mti_notch_mps > 0.0f) ? mti_notch_mps : 0.0f;
 
     radar_tracker_init(ctx, &cfg);
     radar_tracker_set_profiler(ctx, host_100mhz_ticks, 100000000U);
+}
+
+void host_r5f_set_mti_notch(void *ctx_buf, float mps) {
+    radar_tracker_set_mti_notch((radar_tracker_ctx_t *)ctx_buf, mps);
+}
+
+uint32_t host_r5f_clutter_notched_count(const void *ctx_buf) {
+    return radar_tracker_clutter_notched_count((const radar_tracker_ctx_t *)ctx_buf);
+}
+
+uint32_t host_r5f_last_clutter_notched(const void *ctx_buf) {
+    const radar_tracker_ctx_t *ctx = (const radar_tracker_ctx_t *)ctx_buf;
+    return ctx ? ctx->last_clutter_notched_count : 0U;
 }
 
 void host_r5f_step_and_export(
@@ -202,7 +217,13 @@ def load_r5f_tracker_lib() -> ctypes.CDLL:
         ctypes.c_float,
         ctypes.c_float,
         ctypes.c_uint8,
+        ctypes.c_float,
     ]
+    lib.host_r5f_set_mti_notch.argtypes = [ctypes.c_void_p, ctypes.c_float]
+    lib.host_r5f_clutter_notched_count.argtypes = [ctypes.c_void_p]
+    lib.host_r5f_clutter_notched_count.restype = ctypes.c_uint32
+    lib.host_r5f_last_clutter_notched.argtypes = [ctypes.c_void_p]
+    lib.host_r5f_last_clutter_notched.restype = ctypes.c_uint32
     lib.host_r5f_step_and_export.argtypes = [
         ctypes.c_void_p,
         ctypes.c_uint32,
@@ -259,6 +280,7 @@ class HostR5FRadarTracker:
         gate_chi2: float = 25.0,
         sigma_a_mps2: float = 12.0,
         cluster_radius: int = 1,
+        mti_notch_mps: float = 8.0,
     ) -> None:
         self._lib = load_r5f_tracker_lib()
         ctx_sz = int(self._lib.host_r5f_ctx_size())
@@ -275,7 +297,22 @@ class HostR5FRadarTracker:
             float(gate_chi2),
             float(sigma_a_mps2),
             int(cluster_radius),
+            float(mti_notch_mps),
         )
+
+    def set_mti_notch(self, mps: float) -> None:
+        """Configure zero-Doppler MTI clutter-notch half-width in m/s (0.0 disables)."""
+        self._lib.host_r5f_set_mti_notch(self._ctx, float(mps))
+
+    @property
+    def clutter_notched_count(self) -> int:
+        """Total cumulative raw CFAR hits suppressed by the zero-Doppler MTI notch."""
+        return int(self._lib.host_r5f_clutter_notched_count(self._ctx))
+
+    @property
+    def last_clutter_notched_count(self) -> int:
+        """Raw CFAR hits suppressed by the zero-Doppler MTI notch in the most recent CPI."""
+        return int(self._lib.host_r5f_last_clutter_notched(self._ctx))
 
     def step_raw_bytes(
         self,

@@ -6,6 +6,10 @@
  *           with clutter false alarms, adjacent-hit clustering, M-of-N (2-of-3),
  *           exact Hungarian GNN (0 ID swaps across range crossing), finite INT8
  *           Split-KalmanNet estimates, and coast/drop when Target 3 vanishes.
+ *   Test 3: Zero-Doppler MTI clutter-notch ablation (MTI OFF vs. MTI ON 8.0 m/s)
+ *           verifying MTI OFF confirms stationary clutter ridge false tracks while
+ *           MTI ON rejects 100% of zero-Doppler clutter (0 false tracks) with
+ *           100% moving-target custody and 0 ID swaps.
  *
  * Build & run (strict C99, zero libm):
  *   gcc -std=c99 -Wall -Wextra -Werror -O2 \
@@ -389,6 +393,156 @@ static int run_test2_multitarget_tracker(void) {
     return 0;
 }
 
+typedef struct {
+    int      max_false_confirmed;
+    int      id_swaps;
+    int      eval_total;
+    int      eval_covered;
+    uint32_t clutter_notched;
+    uint32_t final_confirmed;
+} mti_ablation_res_t;
+
+static mti_ablation_res_t run_mti_pass(float mti_notch_mps, uint32_t *expected_clutter_out) {
+    radar_tracker_cfg_t cfg;
+    radar_tracker_default_cfg(&cfg);
+    cfg.n_range   = 256U;
+    cfg.m_pulses  = 64U;
+    cfg.m_confirm = 2U;
+    cfg.n_confirm = 3U;
+    cfg.max_coast = 5U;
+
+    radar_tracker_init(&g_tracker, &cfg);
+    radar_tracker_set_mti_notch(&g_tracker, mti_notch_mps);
+
+    /* 3 moving targets matching Stage 2 Scenario 3 kinematics */
+    const float r0[3] = { 1380.0f, 2760.0f, 3720.0f };
+    const float v0[3] = {  +82.0f,  -54.0f,  +44.0f };
+    /* 5 persistent zero-Doppler clutter ridge cells (bins 0, 1, 63 -> 0, -5.17, +5.17 m/s) */
+    const uint16_t clut_r_bins[5] = { 36U, 82U, 128U, 174U, 220U };
+    const uint16_t clut_d_bins[5] = {  0U,  0U,   1U,   0U,  63U };
+
+    const float dt_s   = 0.10f;
+    const int   n_cpis = 30;
+    const int   warmup = 3;
+
+    uint32_t locked_ids[3] = { 0U, 0U, 0U };
+    mti_ablation_res_t res;
+    memset(&res, 0, sizeof(res));
+    uint32_t total_clutter_injected = 0U;
+
+    for (int cpi = 0; cpi < n_cpis; ++cpi) {
+        float t = (float)cpi * dt_s;
+        float true_r[3], true_v[3];
+        radar_raw_det_t raw[RADAR_MAX_RAW_DETS];
+        uint32_t n_raw = 0U;
+
+        /* Inject 3 moving targets */
+        for (int i = 0; i < 3; ++i) {
+            true_r[i] = r0[i] + v0[i] * t;
+            true_v[i] = v0[i];
+            uint16_t rb = 0U, db = 0U;
+            phys_to_bins(&cfg, true_r[i], true_v[i], &rb, &db);
+            uint32_t meta = pack_fifo_meta((uint8_t)cpi, db, rb);
+            radar_decode_fifo_entry(meta, 450000U + (uint32_t)i * 20000U, 2000U, &raw[n_raw++]);
+        }
+
+        /* Inject 5 persistent zero-Doppler clutter ridge hits */
+        for (int c = 0; c < 5; ++c) {
+            uint32_t meta = pack_fifo_meta((uint8_t)cpi, clut_d_bins[c], clut_r_bins[c]);
+            radar_decode_fifo_entry(meta, 620000U + (uint32_t)c * 5000U, 2000U, &raw[n_raw++]);
+            total_clutter_injected++;
+        }
+
+        radar_tracker_step_cpi(&g_tracker, (uint32_t)(cpi + 1), 0U, raw, n_raw, dt_s);
+
+        radar_track_mailbox_t mb;
+        radar_tracker_export_mailbox(&g_tracker, 0U, (uint32_t)((cpi + 1) * 2), &mb);
+
+        int unmatched_confirmed = 0;
+        bool tgt_matched[3] = { false, false, false };
+
+        for (uint32_t s = 0U; s < RADAR_MAX_TRACKS; ++s) {
+            const radar_track_slot_t *sl = &mb.tracks[s];
+            if (sl->status != RADAR_TRK_CONFIRMED && sl->status != RADAR_TRK_COASTING) {
+                continue;
+            }
+            int best_i = -1;
+            float best_sc = 1.0e9f;
+            for (int i = 0; i < 3; ++i) {
+                float dr = absf_test(sl->range_m - true_r[i]);
+                float dv = absf_test(sl->vel_mps - true_v[i]);
+                if (dr <= 65.0f && dv <= 12.0f) {
+                    float sc = dr + dv * 5.0f;
+                    if (sc < best_sc) {
+                        best_sc = sc;
+                        best_i = i;
+                    }
+                }
+            }
+            if (best_i < 0) {
+                unmatched_confirmed++;
+            } else {
+                tgt_matched[best_i] = true;
+                if (cpi >= warmup) {
+                    if (locked_ids[best_i] == 0U) {
+                        locked_ids[best_i] = sl->track_id;
+                    } else if (locked_ids[best_i] != sl->track_id) {
+                        res.id_swaps++;
+                        locked_ids[best_i] = sl->track_id;
+                    }
+                }
+            }
+        }
+
+        if (unmatched_confirmed > res.max_false_confirmed) {
+            res.max_false_confirmed = unmatched_confirmed;
+        }
+        if (cpi >= warmup) {
+            for (int i = 0; i < 3; ++i) {
+                res.eval_total++;
+                if (tgt_matched[i]) {
+                    res.eval_covered++;
+                }
+            }
+        }
+    }
+
+    res.clutter_notched = radar_tracker_clutter_notched_count(&g_tracker);
+    res.final_confirmed = radar_tracker_count_confirmed(&g_tracker);
+    if (expected_clutter_out) {
+        *expected_clutter_out = total_clutter_injected;
+    }
+    return res;
+}
+
+static int run_test3_mti_clutter_ablation(void) {
+    uint32_t expected_clutter = 0U;
+    mti_ablation_res_t off = run_mti_pass(0.0f, &expected_clutter);
+    mti_ablation_res_t on  = run_mti_pass(RADAR_DEFAULT_MTI_NOTCH_MPS, &expected_clutter);
+
+    double off_custody = 100.0 * (double)off.eval_covered / (double)(off.eval_total > 0 ? off.eval_total : 1);
+    double on_custody  = 100.0 * (double)on.eval_covered  / (double)(on.eval_total  > 0 ? on.eval_total  : 1);
+
+    printf("[TEST 3] Zero-Doppler MTI Clutter-Notch Ablation (30 CPIs, 3 moving + 5 clutter ridge):\n");
+    printf("         MTI OFF (0.0 m/s): false_conf=%d | notched=%u/%u | custody=%.1f%% | swaps=%d | final_conf=%u\n",
+           off.max_false_confirmed, off.clutter_notched, expected_clutter,
+           off_custody, off.id_swaps, off.final_confirmed);
+    printf("         MTI ON  (8.0 m/s): false_conf=%d | notched=%u/%u | custody=%.1f%% | swaps=%d | final_conf=%u\n",
+           on.max_false_confirmed, on.clutter_notched, expected_clutter,
+           on_custody, on.id_swaps, on.final_confirmed);
+
+    if (off.max_false_confirmed < 5 || off.clutter_notched != 0U) {
+        fprintf(stderr, "FAIL: Test 3 MTI-OFF baseline expected >=5 clutter false tracks & 0 notched!\n");
+        return 1;
+    }
+    if (on.max_false_confirmed != 0 || on.clutter_notched != expected_clutter ||
+        on.eval_covered != on.eval_total || on.id_swaps != 0 || on.final_confirmed != 3U) {
+        fprintf(stderr, "FAIL: Test 3 MTI-ON failed clutter rejection or moving-target custody!\n");
+        return 1;
+    }
+    return 0;
+}
+
 int main(void) {
     printf("=== ZUBoard 1CG Stage 2 Cortex-R5F Radar Tracker Host C99 Suite ===\n");
     printf("ABI Check: sizeof(split_knet_state_t)=%zu, sizeof(radar_track_slot_t)=%zu, sizeof(radar_track_mailbox_t)=%zu\n",
@@ -396,7 +550,8 @@ int main(void) {
 
     if (run_test1_knet_parity() != 0) return 1;
     if (run_test2_multitarget_tracker() != 0) return 1;
+    if (run_test3_mti_clutter_ablation() != 0) return 1;
 
-    printf("ALL HOST C99 TESTS PASSED!\n");
+    printf("ALL HOST C99 TESTS PASSED (3/3)!\n");
     return 0;
 }
