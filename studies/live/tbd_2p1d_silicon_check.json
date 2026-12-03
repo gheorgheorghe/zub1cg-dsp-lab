@@ -7,6 +7,6 @@
     {"stack": 1, "mismatches": 0, "elems": 4096, "max_abs_err_lsb": 0, "ap_ctrl_final": "0x0000000e"},
     {"stack": 2, "mismatches": 0, "elems": 4096, "max_abs_err_lsb": 0, "ap_ctrl_final": "0x0000000e"}
   ],
-  "latency_note": "<=679 ms wall per inference is a JTAG-polling upper bound, NOT core latency; measure with R5F/A53 timer",
-  "firmware_integration": "NOT integrated: no firmware path calls tbd_2p1d_start(); live tracking does not use the AI core"
+  "latency_note": "Separate on-chip Cortex-R5F 100 MHz TTC live benchmark measured ~669 ms (668.5-670.6 ms, ~66.9M ticks @100 MHz) across live 8-CPI RDM stacks on stage2_radar_ai (1.52x slower than the 439.73 ms Vivado HLS C-sim estimate and 10.1x slower than the 65.95 ms MAC-only lower bound, due to 32-bit S_AXI_HP1_FPD LPDDR4 5.44 MB workspace bandwidth).",
+  "firmware_integration": "Integrated non-blockingly in sw/r5f_radar_tracker/src/main.c (#ifdef STAGE2_RADAR_AI) fed by A53 shared 8x64x64 Q6.10 RDM ring buffer (0x3FE10000); telemetry exported via radar_track_mailbox_t.reserved_tail[0..7]."
 }

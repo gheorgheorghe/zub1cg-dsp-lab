@@ -107,12 +107,59 @@ typedef struct {
     uint32_t cpi_dropped;      /* 0x244: Skipped CPIs if PL outran R5F */
     uint32_t fifo_overflows;   /* 0x248: Cumulative PL det_fifo_overflow events */
     uint32_t knet_calls;       /* 0x24C: Cumulative split_knet_step_q10 calls */
-    uint32_t reserved_tail[12];/* 0x250..0x27F: Reserved (0) */
+    uint32_t reserved_tail[12];/* 0x250..0x27F: Phase 2B TBD telemetry [0..7], spare [8..11] */
 } radar_track_mailbox_t;
+
+/*
+ * Phase 2B `tbd_2p1d_0` telemetry packed into `reserved_tail[0..7]` (preserves exact
+ * 640-byte mailbox ABI for both Stage 2 200 MHz and Phase 2B 100 MHz bitstreams):
+ *   [0] flags: bit0=present (STAGE2_RADAR_AI), bit1=busy, bit2=boot_selftest_ok
+ *   [1] runs : cumulative completed tbd_2p1d_0 hardware inferences (including boot test)
+ *   [2] last_us   : last R5F 100 MHz TTC-measured hardware inference latency (us)
+ *   [3] max_us    : peak R5F 100 MHz TTC-measured hardware inference latency (us)
+ *   [4] last_ticks: raw 100 MHz TTC ticks for last hardware inference (10 ns/tick)
+ *   [5] peak_logit_q10: signed int32 max Q6.10 logit across 64x64 output map
+ *   [6] peak_rc_cells : (det_cells[15:0] << 16) | (peak_r64[7:0] << 8) | peak_d64[7:0]
+ *   [7] last_cpi  : PL CPI_COUNT of latest completed live 8-CPI RDM stack (0 = boot test)
+ */
+#define RADAR_MB_TAIL_TBD_FLAGS       0U
+#define RADAR_MB_TAIL_TBD_RUNS        1U
+#define RADAR_MB_TAIL_TBD_LAST_US     2U
+#define RADAR_MB_TAIL_TBD_MAX_US      3U
+#define RADAR_MB_TAIL_TBD_LAST_TICKS  4U
+#define RADAR_MB_TAIL_TBD_PEAK_LOGIT  5U
+#define RADAR_MB_TAIL_TBD_PEAK_CELLS  6U
+#define RADAR_MB_TAIL_TBD_LAST_CPI    7U
+
+#define RADAR_TBD_FLAG_PRESENT        (1U << 0)
+#define RADAR_TBD_FLAG_BUSY           (1U << 1)
+#define RADAR_TBD_FLAG_BOOT_OK        (1U << 2)
+
+/*
+ * Shared A53 -> R5F 8-CPI 64x64 Q6.10 RDM Ring Buffer in unused portion of the
+ * 1 MB Shared IPC LPDDR4 window (0x3FE0_0000..0x3FEF_FFFF):
+ *   - 0x3FE0_0000 .. 0x3FE0_027F (  640 B): radar_track_mailbox_t (R5F -> A53)
+ *   - 0x3FE1_0000 .. 0x3FE2_003F (65,600 B): radar_tbd_ring_t      (A53 -> R5F)
+ */
+#define RADAR_TBD_RING_ADDR           0x3FE10000U
+#define RADAR_TBD_RING_MAGIC          0x54424438U /* 'TBD8' */
+#define RADAR_TBD_RING_SLOTS          8U
+#define RADAR_TBD_RING_H              64U
+#define RADAR_TBD_RING_W              64U
+#define RADAR_TBD_RING_FRAME_ELEMS    (RADAR_TBD_RING_H * RADAR_TBD_RING_W) /* 4096 */
+
+typedef struct {
+    uint32_t magic;            /* 0x00: RADAR_TBD_RING_MAGIC */
+    uint32_t write_seq;        /* 0x04: Monotonic frame count published by A53 */
+    uint32_t last_cpi;         /* 0x08: PL CPI_COUNT of latest frame */
+    uint32_t reserved[13];     /* 0x0C..0x3F: Pad header to 64 bytes (1 cache line) */
+    int16_t  frames[RADAR_TBD_RING_SLOTS][RADAR_TBD_RING_FRAME_ELEMS]; /* 64 KB */
+} radar_tbd_ring_t;
 
 /* ISO C99 compile-time ABI assertions */
 typedef char radar_track_slot_size_check[(sizeof(radar_track_slot_t) == 64U) ? 1 : -1];
 typedef char radar_track_mailbox_size_check[(sizeof(radar_track_mailbox_t) == 640U) ? 1 : -1];
+typedef char radar_tbd_ring_hdr_check[(sizeof(radar_tbd_ring_t) == (64U + 65536U)) ? 1 : -1];
 
 #ifdef __cplusplus
 }

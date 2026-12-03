@@ -205,6 +205,67 @@ class RadarTrackMailbox:
     def confirmed_tracks(self) -> list[RadarTrackSlot]:
         return [t for t in self.tracks if t.is_confirmed]
 
+    # Phase 2B `tbd_2p1d_0` hardware telemetry packed into `reserved_tail[0..7]`
+    @property
+    def tbd_flags(self) -> int:
+        return int(self.reserved_tail[0]) if len(self.reserved_tail) > 0 else 0
+
+    @property
+    def tbd_present(self) -> bool:
+        return bool(self.tbd_flags & 0x1)
+
+    @property
+    def tbd_busy(self) -> bool:
+        return bool(self.tbd_flags & 0x2)
+
+    @property
+    def tbd_boot_ok(self) -> bool:
+        return bool(self.tbd_flags & 0x4)
+
+    @property
+    def tbd_runs(self) -> int:
+        return int(self.reserved_tail[1]) if len(self.reserved_tail) > 1 else 0
+
+    @property
+    def tbd_last_us(self) -> int:
+        return int(self.reserved_tail[2]) if len(self.reserved_tail) > 2 else 0
+
+    @property
+    def tbd_max_us(self) -> int:
+        return int(self.reserved_tail[3]) if len(self.reserved_tail) > 3 else 0
+
+    @property
+    def tbd_last_ticks(self) -> int:
+        return int(self.reserved_tail[4]) if len(self.reserved_tail) > 4 else 0
+
+    @property
+    def tbd_peak_logit_q10(self) -> int:
+        raw = int(self.reserved_tail[5]) if len(self.reserved_tail) > 5 else 0
+        return raw - 0x100000000 if raw >= 0x80000000 else raw
+
+    @property
+    def tbd_peak_logit(self) -> float:
+        return self.tbd_peak_logit_q10 / 1024.0
+
+    @property
+    def tbd_det_cells(self) -> int:
+        packed = int(self.reserved_tail[6]) if len(self.reserved_tail) > 6 else 0
+        return (packed >> 16) & 0xFFFF
+
+    @property
+    def tbd_peak_r64(self) -> int:
+        packed = int(self.reserved_tail[6]) if len(self.reserved_tail) > 6 else 0
+        return (packed >> 8) & 0xFF
+
+    @property
+    def tbd_peak_d64(self) -> int:
+        packed = int(self.reserved_tail[6]) if len(self.reserved_tail) > 6 else 0
+        return packed & 0xFF
+
+    @property
+    def tbd_last_cpi(self) -> int:
+        return int(self.reserved_tail[7]) if len(self.reserved_tail) > 7 else 0
+
 
 def parse_track_mailbox(payload: bytes, strict: bool = True) -> RadarTrackMailbox:
     """Unpack and validate a 640-byte `radar_track_mailbox_t` binary payload."""
@@ -489,12 +550,26 @@ class ZUBoardClient:
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
             self.sock.settimeout(timeout)
 
+    def _recv_expected(self, expected_rsp: int, bufsize: int = 2048, max_skip: int = 64) -> bytes:
+        """Receive UDP datagram matching `expected_rsp`, discarding late stray DMA chunks."""
+        assert self.sock is not None
+        for _ in range(max_skip):
+            data, _ = self.sock.recvfrom(bufsize)
+            if len(data) >= 4:
+                (rsp,) = struct.unpack("<I", data[:4])
+                if rsp == expected_rsp:
+                    return data
+                if rsp in (RSP_DMA_CAP, RSP_DMA_STREAM):
+                    continue  # discard late duplicate/stray DMA chunk from prior capture
+                return data
+        raise TimeoutError(f"Did not receive expected UDP response 0x{expected_rsp:02x} after skipping {max_skip} packets")
+
     def reg_read(self, offset: int) -> int:
         if self.mock:
             return self._mock_regs.get(offset, 0)
         assert self.sock is not None
         self.sock.sendto(struct.pack("<II", CMD_REG_READ, offset), (self.host, self.port))
-        data, _ = self.sock.recvfrom(64)
+        data = self._recv_expected(RSP_REG_READ, bufsize=2048)
         rsp, val = struct.unpack("<II", data[:8])
         assert rsp == 0x81, f"Unexpected REG_READ response: 0x{rsp:02x}"
         return val
@@ -505,7 +580,7 @@ class ZUBoardClient:
             return self._mock_regs[offset]
         assert self.sock is not None
         self.sock.sendto(struct.pack("<III", CMD_REG_WRITE, offset, value & 0xFFFFFFFF), (self.host, self.port))
-        data, _ = self.sock.recvfrom(64)
+        data = self._recv_expected(RSP_REG_WRITE, bufsize=2048)
         rsp, val = struct.unpack("<II", data[:8])
         assert rsp == 0x82, f"Unexpected REG_WRITE response: 0x{rsp:02x}"
         return val
@@ -662,7 +737,7 @@ class ZUBoardClient:
         last_err: Exception | None = None
         for _ in range(max(1, retries)):
             self.sock.sendto(struct.pack("<II", CMD_TRACK_READ, 0), (self.host, self.port))
-            data, _ = self.sock.recvfrom(2048)
+            data = self._recv_expected(RSP_TRACK_READ, bufsize=2048)
             if len(data) < 8 + RADAR_TRACK_MAILBOX_BYTES:
                 last_err = ValueError(f"Short CMD_TRACK_READ packet: {len(data)} bytes")
                 continue

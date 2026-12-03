@@ -141,6 +141,102 @@ static uint32_t read_s2mm_actual_words(uint32_t max_words) {
     return actual_words;
 }
 
+/* Zero-libm IEEE-754 ln(y) for y >= 1.0f (< 0.02% max error via Padé/atanh series) */
+static float fast_ln_ge1(float y) {
+    if (y <= 1.0f) return 0.0f;
+    uint32_t u = 0U;
+    memcpy(&u, &y, sizeof(u));
+    int32_t e = (int32_t)((u >> 23) & 0xFFU) - 127;
+    uint32_t um = (u & 0x007FFFFFU) | 0x3F800000U;
+    float m = 1.0f;
+    memcpy(&m, &um, sizeof(m));
+    float t = (m - 1.0f) / (m + 1.0f);
+    float t2 = t * t;
+    float ln_m = 2.0f * t * (1.0f + t2 * (0.33333334f + t2 * 0.2f));
+    return (float)e * 0.69314718f + ln_m;
+}
+
+/*
+ * Downsample a live Stage 2 256x64 linear-power RDM in dma_rx_buf into a 64x64
+ * fftshifted Q6.10 log-power slice (matching 02_radar_rdm_tbd_3dcnn.py preprocessing:
+ * x = (log1p(P / noise_floor) - 0.85) / 1.2) and publish to shared DDR4 ring
+ * RADAR_TBD_RING_ADDR (0x3FE1_0000) for Cortex-R5F + tbd_2p1d_0 HLS inference.
+ */
+static void reset_tbd_ring(void) {
+    volatile radar_tbd_ring_t *ring =
+        (volatile radar_tbd_ring_t *)(UINTPTR)RADAR_TBD_RING_ADDR;
+    ring->magic     = RADAR_TBD_RING_MAGIC;
+    ring->write_seq = 0U;
+    ring->last_cpi  = 0U;
+    __asm__ __volatile__("dsb sy" ::: "memory");
+    Xil_DCacheFlushRange((INTPTR)RADAR_TBD_RING_ADDR, 64U);
+}
+
+static void publish_tbd_rdm_slice(uint32_t cpi_count) {
+    static uint32_t pool64[RADAR_TBD_RING_FRAME_ELEMS];
+    uint64_t sum_all = 0ULL;
+
+    /* 1. 4x1 range max-pool (256 -> 64) + Doppler fftshift (DC bin 0 -> bin 32) */
+    for (uint32_t r64 = 0U; r64 < RADAR_TBD_RING_H; ++r64) {
+        uint32_t r0 = r64 << 2;
+        for (uint32_t d = 0U; d < RADAR_TBD_RING_W; ++d) {
+            uint32_t d_raw = (d + 32U) & 63U;
+            uint32_t p0 = dma_rx_buf[(r0 + 0U) * 64U + d_raw];
+            uint32_t p1 = dma_rx_buf[(r0 + 1U) * 64U + d_raw];
+            uint32_t p2 = dma_rx_buf[(r0 + 2U) * 64U + d_raw];
+            uint32_t p3 = dma_rx_buf[(r0 + 3U) * 64U + d_raw];
+            uint32_t pmax = p0;
+            if (p1 > pmax) pmax = p1;
+            if (p2 > pmax) pmax = p2;
+            if (p3 > pmax) pmax = p3;
+            pool64[r64 * RADAR_TBD_RING_W + d] = pmax;
+            sum_all += (uint64_t)pmax;
+        }
+    }
+
+    /* 2. Robust trimmed-mean noise floor (rejects strong targets & clutter spikes) */
+    uint32_t mean_all = (uint32_t)(sum_all / (uint64_t)RADAR_TBD_RING_FRAME_ELEMS);
+    uint64_t thresh = (uint64_t)mean_all * 2ULL;
+    if (thresh < 4ULL) thresh = 4ULL;
+    uint64_t sum_bg = 0ULL;
+    uint32_t cnt_bg = 0U;
+    for (uint32_t i = 0U; i < RADAR_TBD_RING_FRAME_ELEMS; ++i) {
+        if ((uint64_t)pool64[i] <= thresh) {
+            sum_bg += (uint64_t)pool64[i];
+            cnt_bg++;
+        }
+    }
+    float noise_floor = (cnt_bg > 0U) ? ((float)sum_bg / (float)cnt_bg) : (float)mean_all;
+    if (noise_floor < 1.0f) noise_floor = 1.0f;
+    float inv_noise = 1.0f / noise_floor;
+
+    /* 3. Write Q6.10 log-compressed slice into shared ring slot and flush caches */
+    radar_tbd_ring_t *ring = (radar_tbd_ring_t *)(UINTPTR)RADAR_TBD_RING_ADDR;
+    if (ring->magic != RADAR_TBD_RING_MAGIC) {
+        ring->magic     = RADAR_TBD_RING_MAGIC;
+        ring->write_seq = 0U;
+    }
+    uint32_t seq  = ring->write_seq;
+    uint32_t slot = seq & (RADAR_TBD_RING_SLOTS - 1U);
+    int16_t *dst  = ring->frames[slot];
+
+    for (uint32_t i = 0U; i < RADAR_TBD_RING_FRAME_ELEMS; ++i) {
+        float p_norm = (float)pool64[i] * inv_noise;
+        float x = (fast_ln_ge1(1.0f + p_norm) - 0.85f) * (1024.0f / 1.2f);
+        int32_t q = (x >= 0.0f) ? (int32_t)(x + 0.5f) : (int32_t)(x - 0.5f);
+        if (q > 32767) q = 32767;
+        if (q < -32768) q = -32768;
+        dst[i] = (int16_t)q;
+    }
+
+    __asm__ __volatile__("dsb sy" ::: "memory");
+    Xil_DCacheFlushRange((INTPTR)dst, RADAR_TBD_RING_FRAME_ELEMS * sizeof(int16_t));
+    ring->last_cpi  = cpi_count;
+    ring->write_seq = seq + 1U;
+    __asm__ __volatile__("dsb sy" ::: "memory");
+    Xil_DCacheFlushRange((INTPTR)RADAR_TBD_RING_ADDR, 64U);
+}
+
 static void handle_track_read(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port) {
     radar_track_mailbox_t snap;
     const uint32_t mb_bytes = (uint32_t)sizeof(radar_track_mailbox_t);
@@ -219,6 +315,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         uint32_t rst_mask = (ver_stage == 0x02U) ? 0x10U : 0x20U;
         if (offset == 0x00U && (val & rst_mask)) {
             reset_dma_s2mm();
+            if (ver_stage == 0x02U) {
+                reset_tbd_ring();
+            }
         }
         uint32_t rsp[2] = {0x82U, Xil_In32(DSP_SLOT_BASEADDR + offset)};
         send_udp_words(pcb, addr, port, rsp, 2);
@@ -309,6 +408,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             }
             uint32_t out_words = (ver_stage == 0x02U) ? read_s2mm_actual_words(n_words) : n_words;
             Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, out_words * (uint32_t)sizeof(uint32_t));
+            if (ver_stage == 0x02U && out_words == 16384U) {
+                publish_tbd_rdm_slice(Xil_In32(DSP_SLOT_BASEADDR + 0x84U));
+            }
             stream_rx_udp(pcb, addr, port, 0x83U, out_words);
         }
 
@@ -378,6 +480,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             }
             uint32_t out_words = (ver_stage == 0x02U) ? read_s2mm_actual_words(rx_words) : rx_words;
             Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, out_words * (uint32_t)sizeof(uint32_t));
+            if (ver_stage == 0x02U && out_words == 16384U) {
+                publish_tbd_rdm_slice(Xil_In32(DSP_SLOT_BASEADDR + 0x84U));
+            }
             stream_rx_udp(pcb, addr, port, 0x85U, out_words);
         } else {
             xil_printf("WARN: AXI-DMA STREAM start failed (rx=%d, tx=%d)\r\n", st_rx, st_tx);
@@ -399,9 +504,10 @@ int main(void) {
     xil_printf("DSP Slot Version: 0x%08X\r\n", ver);
     if (stage == 0x02U) {
         uint32_t grid = Xil_In32(DSP_SLOT_BASEADDR + 0x8CU);
-        xil_printf("Stage 2 Radar Grid: %ux%u | Track Mailbox @ 0x%08X (CMD 0x06)\r\n",
+        reset_tbd_ring();
+        xil_printf("Stage 2 Radar Grid: %ux%u | Track Mailbox @ 0x%08X (CMD 0x06) | TBD Ring @ 0x%08X\r\n",
                    (unsigned)((grid >> 16) & 0xFFFFU), (unsigned)(grid & 0xFFFFU),
-                   RADAR_TRACK_MAILBOX_ADDR);
+                   RADAR_TRACK_MAILBOX_ADDR, RADAR_TBD_RING_ADDR);
     }
 
     if (init_dma() != XST_SUCCESS) {
