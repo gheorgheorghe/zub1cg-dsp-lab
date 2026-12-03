@@ -28,7 +28,7 @@ help:
 	@echo "  make sim-radar     Run Stage 2 Radar 2D FFT + Corner-Turn + CA-CFAR sim"
 	@echo "  make sim-radar-echo Run Stage 2 Radar Echo Generator + RDM/CFAR wiring sim"
 	@echo "  make sim-radar-axis Run Stage 2 Radar AXI4-Lite + AXI4-Stream slot wrap sim"
-	@echo "  make bd            Generate Vivado 2024.2 BD (PROJECT=stage0|stage1_mems|stage2_radar)"
+	@echo "  make bd            Generate Vivado 2024.2 BD (PROJECT=stage0|stage1_mems|stage2_radar|stage2_radar_ai)"
 	@echo "  make bit           Full Vivado synth/impl/bitstream + .xsa (PROJECT=$(PROJECT))"
 	@echo "  make mock-host     Run host UDP client in offline --mock mode"
 	@echo "  make clean         Remove simulation and Vivado build outputs"
@@ -142,12 +142,12 @@ plot-space-hrg:
 
 bd:
 	mkdir -p hw/build
-	PROJECT=$(PROJECT) PL_CLK_MHZ=$(PL_CLK_MHZ) BOARD_REPO=$(BOARD_REPO) $(VIVADO) -mode batch -source hw/scripts/create_bd.tcl \
+	PROJECT=$(PROJECT) PL_CLK_MHZ=$(PL_CLK_MHZ) BOARD_REPO=$(BOARD_REPO) HLS_IP_REPO=$(HLS_IP_REPO) $(VIVADO) -mode batch -source hw/scripts/create_bd.tcl \
 		-log hw/build/create_bd_$(PROJECT).log -journal hw/build/create_bd_$(PROJECT).jou
 
 bit:
 	mkdir -p hw/build
-	PROJECT=$(PROJECT) PL_CLK_MHZ=$(PL_CLK_MHZ) BOARD_REPO=$(BOARD_REPO) JOBS=$(JOBS) $(VIVADO) -mode batch -source hw/scripts/build_bit.tcl \
+	PROJECT=$(PROJECT) PL_CLK_MHZ=$(PL_CLK_MHZ) BOARD_REPO=$(BOARD_REPO) HLS_IP_REPO=$(HLS_IP_REPO) JOBS=$(JOBS) $(VIVADO) -mode batch -source hw/scripts/build_bit.tcl \
 		-log hw/build/build_bit_$(PROJECT).log -journal hw/build/build_bit_$(PROJECT).jou
 
 sw:

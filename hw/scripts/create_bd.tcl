@@ -1,9 +1,10 @@
 # ============================================================================
 # Vivado 2024.2 Reproducible Block Design Script for Avnet ZUBoard 1CG
 # Supports monorepo PROJECT selection:
-#   PROJECT=stage0       -> Stage 0 NCO + Loopback Shell  (zub1cg_stage0)
-#   PROJECT=stage1_mems  -> Stage 1 48-bit DRG/HRG HIL    (zub1cg_stage1_mems)
-#   PROJECT=stage2_radar -> Stage 2 Pulse-Doppler Radar   (zub1cg_stage2_radar)
+#   PROJECT=stage0          -> Stage 0 NCO + Loopback Shell        (zub1cg_stage0)
+#   PROJECT=stage1_mems     -> Stage 1 48-bit DRG/HRG HIL          (zub1cg_stage1_mems)
+#   PROJECT=stage2_radar    -> Stage 2 Pulse-Doppler Radar         (zub1cg_stage2_radar)
+#   PROJECT=stage2_radar_ai -> Stage 2 Radar + (2+1)D Neural TBD   (zub1cg_stage2_radar_ai)
 # ============================================================================
 set script_dir [file dirname [file normalize [info script]]]
 set repo_root  [file normalize "$script_dir/../.."]
@@ -13,6 +14,8 @@ set project_sel "stage0"
 if {[info exists ::env(PROJECT)] && $::env(PROJECT) ne ""} {
     set project_sel $::env(PROJECT)
 }
+
+set enable_tbd_ai 0
 
 if {$project_sel eq "stage0"} {
     set proj_name   "zub1cg_stage0"
@@ -36,8 +39,13 @@ if {$project_sel eq "stage0"} {
         "$repo_root/rtl/mems_hil/mems_hil_axis_wrap.sv" \
         "$repo_root/rtl/mems_hil/stage1_bd_wrap.v" \
     ]
-} elseif {$project_sel eq "stage2_radar"} {
-    set proj_name   "zub1cg_stage2_radar"
+} elseif {$project_sel eq "stage2_radar" || $project_sel eq "stage2_radar_ai"} {
+    if {$project_sel eq "stage2_radar_ai"} {
+        set proj_name     "zub1cg_stage2_radar_ai"
+        set enable_tbd_ai 1
+    } else {
+        set proj_name     "zub1cg_stage2_radar"
+    }
     set slot_module "stage2_bd_wrap"
     set rtl_files [list \
         "$repo_root/rtl/radar_rf/sv_fft_radix2.sv" \
@@ -49,7 +57,7 @@ if {$project_sel eq "stage0"} {
         "$repo_root/rtl/radar_rf/stage2_bd_wrap.v" \
     ]
 } else {
-    error "Unknown PROJECT='$project_sel'. Valid options: stage0, stage1_mems, stage2_radar"
+    error "Unknown PROJECT='$project_sel'. Valid options: stage0, stage1_mems, stage2_radar, stage2_radar_ai"
 }
 
 puts "INFO: Building ZUBoard 1CG Block Design for PROJECT=$project_sel ($proj_name)"
@@ -91,6 +99,30 @@ add_files -norecurse $rtl_files
 add_files -fileset constrs_1 -norecurse "$repo_root/hw/constraints/zub1cg_base.xdc"
 update_compile_order -fileset sources_1
 
+# Attach Vitis HLS (2+1)D Neural TBD IP catalog repository for stage2_radar_ai
+if {$enable_tbd_ai} {
+    set hls_ip_repo ""
+    if {[info exists ::env(HLS_IP_REPO)] && $::env(HLS_IP_REPO) ne ""} {
+        set hls_ip_repo $::env(HLS_IP_REPO)
+    } else {
+        foreach cand [list \
+            "$repo_root/hw/build/hls_ip_tbd_2p1d" \
+            "/gemini/gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d/prj_zu1cg_tbd_2p1d_u16/sol_xczu1cg_u16/impl/ip" \
+        ] {
+            if {[file exists "$cand/component.xml"]} {
+                set hls_ip_repo $cand
+                break
+            }
+        }
+    }
+    if {$hls_ip_repo eq "" || ![file exists "$hls_ip_repo/component.xml"]} {
+        error "HLS IP repo for zu1cg_tbd_2p1d not found! Set HLS_IP_REPO or export impl/ip first."
+    }
+    puts "INFO: Attaching Vitis HLS Neural TBD IP repo: $hls_ip_repo"
+    set_property ip_repo_paths [list $hls_ip_repo] [current_project]
+    update_ip_catalog
+}
+
 # Create Block Design
 create_bd_design "zub1cg_bd"
 
@@ -118,6 +150,14 @@ set_property -dict [list \
     CONFIG.PSU__FPGA_PL0_ENABLE {1} \
     CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ {100} \
 ] [get_bd_cells zynq_ps]
+
+if {$enable_tbd_ai} {
+    # Enable dedicated S_AXI_HP1_FPD (32-bit matched to HLS m_axi_GMEM_IO/WS) for Neural TBD IP
+    set_property -dict [list \
+        CONFIG.PSU__USE__S_AXI_GP3 {1} \
+        CONFIG.PSU__SAXIGP3__DATA_WIDTH {32} \
+    ] [get_bd_cells zynq_ps]
+}
 
 # 2. PL Clocking & Processor System Reset
 create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 rst_pl_100m
@@ -161,14 +201,16 @@ create_bd_cell -type module -reference $slot_module dsp_slot_0
 
 # 5. Interconnects (SmartConnect for AXI-Lite control and HP0 DDR data)
 create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smc_ctrl
-set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {2}] [get_bd_cells smc_ctrl]
+set ctrl_num_mi [expr {$enable_tbd_ai ? 4 : 2}]
+set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI $ctrl_num_mi] [get_bd_cells smc_ctrl]
 
 create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smc_dma
 set_property -dict [list CONFIG.NUM_SI {2} CONFIG.NUM_MI {1}] [get_bd_cells smc_dma]
 
-# Interrupt concat (MM2S + S2MM -> PS IRQ0)
+# Interrupt concat (MM2S + S2MM [+ TBD AI done] -> PS IRQ0)
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 xlconcat_irq
-set_property -dict [list CONFIG.NUM_PORTS {2}] [get_bd_cells xlconcat_irq]
+set irq_num_ports [expr {$enable_tbd_ai ? 3 : 2}]
+set_property -dict [list CONFIG.NUM_PORTS $irq_num_ports] [get_bd_cells xlconcat_irq]
 
 # Clocks & Resets
 foreach clk_pin [list \
@@ -212,12 +254,61 @@ connect_bd_net [get_bd_pins axi_dma_0/mm2s_introut] [get_bd_pins xlconcat_irq/In
 connect_bd_net [get_bd_pins axi_dma_0/s2mm_introut] [get_bd_pins xlconcat_irq/In1]
 connect_bd_net [get_bd_pins xlconcat_irq/dout]      [get_bd_pins zynq_ps/pl_ps_irq0]
 
+# 6. Optional Co-Hosted Vitis HLS INT8 (2+1)D Neural Radar Track-Before-Detect IP (stage2_radar_ai)
+if {$enable_tbd_ai} {
+    create_bd_cell -type ip -vlnv zub1cg_lab:radar_tbd:tbd_2p1d_infer_q10_hls:1.0 tbd_2p1d_0
+    create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smc_tbd
+    set_property -dict [list CONFIG.NUM_SI {2} CONFIG.NUM_MI {1}] [get_bd_cells smc_tbd]
+
+    foreach clk_pin [list \
+        zynq_ps/saxihp1_fpd_aclk \
+        tbd_2p1d_0/ap_clk \
+        smc_tbd/aclk \
+    ] {
+        connect_bd_net $pl_clk_src [get_bd_pins $clk_pin]
+    }
+    foreach rst_pin [list \
+        tbd_2p1d_0/ap_rst_n \
+        smc_tbd/aresetn \
+    ] {
+        connect_bd_net [get_bd_pins rst_pl_100m/peripheral_aresetn] [get_bd_pins $rst_pin]
+    }
+
+    # AXI-Lite Control Plane: ap_ctrl/IRQ at 0x8002_0000, DDR pointer args at 0x8003_0000
+    connect_bd_intf_net [get_bd_intf_pins smc_ctrl/M02_AXI] [get_bd_intf_pins tbd_2p1d_0/s_axi_CTRL]
+    connect_bd_intf_net [get_bd_intf_pins smc_ctrl/M03_AXI] [get_bd_intf_pins tbd_2p1d_0/s_axi_control]
+
+    # Dedicated HP1 LPDDR4 Data Plane (isolated from Radar AXI-DMA on HP0)
+    connect_bd_intf_net [get_bd_intf_pins tbd_2p1d_0/m_axi_GMEM_IO] [get_bd_intf_pins smc_tbd/S00_AXI]
+    connect_bd_intf_net [get_bd_intf_pins tbd_2p1d_0/m_axi_GMEM_WS] [get_bd_intf_pins smc_tbd/S01_AXI]
+    connect_bd_intf_net [get_bd_intf_pins smc_tbd/M00_AXI]           [get_bd_intf_pins zynq_ps/S_AXI_HP1_FPD]
+
+    # Neural TBD Done Interrupt -> PS IRQ0[2]
+    connect_bd_net [get_bd_pins tbd_2p1d_0/interrupt] [get_bd_pins xlconcat_irq/In2]
+}
+
 # Assign Addresses (deterministic map matching sw/ firmware headers)
-assign_bd_address
-set_property offset 0x80000000 [get_bd_addr_segs {zynq_ps/Data/*axi_dma_0*}]
-set_property range  64K        [get_bd_addr_segs {zynq_ps/Data/*axi_dma_0*}]
-set_property offset 0x80010000 [get_bd_addr_segs {zynq_ps/Data/*dsp_slot_0*}]
-set_property range  4K         [get_bd_addr_segs {zynq_ps/Data/*dsp_slot_0*}]
+if {$enable_tbd_ai} {
+    assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs axi_dma_0/S_AXI_LITE/Reg]     -offset 0x80000000 -range 64K
+    assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs dsp_slot_0/s_axi/reg0]        -offset 0x80010000 -range 4K
+    assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs tbd_2p1d_0/s_axi_CTRL/Reg]    -offset 0x80020000 -range 64K
+    assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs tbd_2p1d_0/s_axi_control/Reg] -offset 0x80030000 -range 64K
+    assign_bd_address
+    puts "INFO: Assigned BD address segments:"
+    foreach seg [get_bd_addr_segs -hierarchical] {
+        set off [get_property -quiet OFFSET $seg]
+        set rng [get_property -quiet RANGE $seg]
+        if {$off ne ""} {
+            puts "  $seg  offset=$off  range=$rng"
+        }
+    }
+} else {
+    assign_bd_address
+    set_property offset 0x80000000 [get_bd_addr_segs {zynq_ps/Data/*axi_dma_0*}]
+    set_property range  64K        [get_bd_addr_segs {zynq_ps/Data/*axi_dma_0*}]
+    set_property offset 0x80010000 [get_bd_addr_segs {zynq_ps/Data/*dsp_slot_0*}]
+    set_property range  4K         [get_bd_addr_segs {zynq_ps/Data/*dsp_slot_0*}]
+}
 
 validate_bd_design
 save_bd_design
