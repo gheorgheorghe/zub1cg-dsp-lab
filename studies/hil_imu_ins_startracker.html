@@ -172,15 +172,25 @@
   .src-pill.mod { background: rgba(95,164,248,0.14); color: var(--blue); border: 1px solid rgba(95,164,248,0.32); }
   a.dl { color: var(--blue); font-weight: 700; text-decoration: none; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.2px; }
   a.dl:hover { text-decoration: underline; }
-  .sensor-cell { display: flex; align-items: center; gap: 11px; }
+  .sensor-cell { display: flex; align-items: center; gap: 13px; }
+  .sensor-card {
+    flex: 0 0 144px; width: 144px;
+    background: #FFFFFF; border: 1px solid var(--border); border-radius: 10px;
+    padding: 6px 6px 5px; box-shadow: 0 1px 5px rgba(15, 23, 42, 0.07);
+    text-align: center;
+  }
   .sensor-thumb {
-    width: 72px; height: 72px; flex: 0 0 72px;
+    display: block; width: 130px; height: 96px; margin: 0 auto;
     object-fit: contain; background: #FFFFFF;
-    border: 1px solid var(--border); border-radius: 10px; padding: 4px;
-    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
     transition: transform 0.16s ease;
   }
-  .sensor-thumb:hover { transform: scale(1.08); }
+  .sensor-card:hover .sensor-thumb { transform: scale(1.06); }
+  .sensor-ruler {
+    margin-top: 5px; padding-top: 4px; border-top: 1px dashed #E2DFD7;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .sensor-ruler svg { display: block; overflow: visible; }
+  .sensor-dim { font-size: 10px; font-weight: 700; color: #334155; font-family: "SFMono-Regular", Menlo, Consolas, monospace; line-height: 1.2; }
   .photo-credit { font-size: 11.2px; color: var(--muted); margin: 4px 0 8px; }
 </style>
 </head>
@@ -221,11 +231,11 @@
       <table>
         <thead>
           <tr>
-            <th style="width:24%;">Representative Sensor &amp; Grade</th>
-            <th style="width:12%;">Turn-On Bias<br/><span style="font-weight:500;">(Model / Live 10m)</span></th>
-            <th style="width:16%;">Bias Instability Floor<br/><span style="font-weight:500;">Live SIL / 10-hr Model</span></th>
+            <th style="width:29%;">Representative Sensor &amp; Scale</th>
+            <th style="width:11%;">Turn-On Bias<br/><span style="font-weight:500;">(Model / Live 10m)</span></th>
+            <th style="width:15%;">Bias Instability Floor<br/><span style="font-weight:500;">Live SIL / 10-hr Model</span></th>
             <th style="width:13%;">ARW &amp; g-Sens<br/><span style="font-weight:500;">Short-Term Noise</span></th>
-            <th style="width:35%;">Typical Real-World Applications &amp; Operating Envelope</th>
+            <th style="width:32%;">Typical Real-World Applications &amp; Operating Envelope</th>
           </tr>
         </thead>
         <tbody id="gyroSpecsTableBody"></tbody>
@@ -1476,21 +1486,50 @@ fetch('hil_imu_missions_data.json')
           '<strong>Best for:</strong> GNSS-denied automotive/urban-canyon INS, airborne/subsea dead reckoning, helicopter/jet star-tracker MCI deblurring, and static north-finding (gyrocompassing).<br/>' +
           '<span style="color:var(--muted);font-size:12px;"><strong>Trade-off:</strong> Requires closed-loop self-calibration / mode reversal and paired low-bias accelerometers (<code>~0.1 mg</code>) for hour-scale pure INS.</span>',
       };
+      // Build a crisp calibrated millimeter/centimeter graduated ruler SVG scaled to each sensor photo
+      const makeRulerSvg = (barPx, nMajor, subPerMajor, endLabel) => {
+        const padL = 6, padR = 32, w = Math.round(barPx + padL + padR), h = 21;
+        const totalSubs = nMajor * subPerMajor;
+        let ticks = `<rect x="${padL}" y="2" width="${barPx}" height="4" fill="#F1EFEA" stroke="#475569" stroke-width="0.9"/>`;
+        for (let i = 0; i < nMajor; i++) {
+          if (i % 2 === 0) {
+            const x0 = padL + (i / nMajor) * barPx;
+            ticks += `<rect x="${x0.toFixed(1)}" y="2" width="${(barPx / nMajor).toFixed(1)}" height="4" fill="#1E293B"/>`;
+          }
+        }
+        for (let s = 0; s <= totalSubs; s++) {
+          const x = padL + (s / totalSubs) * barPx;
+          const isMaj = (s % subPerMajor === 0);
+          ticks += `<line x1="${x.toFixed(1)}" y1="2" x2="${x.toFixed(1)}" y2="${isMaj ? 10 : 7.5}" stroke="#1E293B" stroke-width="${isMaj ? 1.0 : 0.7}"/>`;
+        }
+        ticks += `<text x="${padL}" y="19" font-size="8.5" font-family="monospace" font-weight="700" fill="#334155" text-anchor="middle">0</text>`;
+        ticks += `<text x="${(padL + barPx).toFixed(1)}" y="19" font-size="8.5" font-family="monospace" font-weight="700" fill="#1E293B" text-anchor="start" dx="3">${endLabel}</text>`;
+        return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-label="Scale ruler: ${endLabel}">${ticks}</svg>`;
+      };
       const sensorThumbs = {
         consumer_mems: {
           src: 'thumbs/sensor_consumer_mpu6050.jpg',
           alt: 'InvenSense MPU-6050 6-axis consumer MEMS IMU QFN chip',
-          ex: 'e.g. InvenSense MPU-6050 / Bosch BMI',
+          ex: 'e.g. InvenSense MPU-6050',
+          dim: '4 × 4 × 0.9 mm QFN',
+          // 96px tall square photo -> chip diag 73.3px = 5.66mm -> 12.96 px/mm -> 5 mm bar = 65 px
+          ruler: makeRulerSvg(65, 5, 2, '5 mm'),
         },
         tactical_uncal_130: {
           src: 'thumbs/sensor_tactical_xsens_mti.jpg',
           alt: 'Xsens MTi-G industrial/tactical MEMS IMU enclosure',
-          ex: 'e.g. Xsens MTi / Tactical MEMS IMU',
+          ex: 'e.g. Xsens MTi-G IMU',
+          dim: '58 × 58 × 22 mm box',
+          // 130px wide photo -> housing ~85px = ~66mm -> 1.29 px/mm -> 50 mm (5 cm) bar = 65 px
+          ruler: makeRulerSvg(65, 5, 2, '50 mm'),
         },
         stage1_v4_selfcal: {
           src: 'thumbs/sensor_nav_hrg_sagem.jpg',
           alt: 'Sagem Hemispherical Resonator Gyroscope (quartz wine-glass CVG)',
-          ex: 'e.g. Quartz HRG / SelfCal MEMS DRG',
+          ex: 'e.g. Quartz HRG / SelfCal DRG',
+          dim: 'Ø20 mm dome · ~32 mm base',
+          // 96px tall photo (100px wide) -> flange diag 92px = ~44mm -> 2.09 px/mm -> 30 mm (3 cm) bar = 63 px
+          ruler: makeRulerSvg(63, 3, 2, '30 mm'),
         },
       };
       document.getElementById('gyroSpecsTableBody').innerHTML = labels.map(([k, name, cls]) => {
@@ -1503,7 +1542,7 @@ fetch('hil_imu_missions_data.json')
           : `<strong>${g.bi_min_dph.toFixed(2)} dph</strong> @ ${fmtTau(g.tau_min_s)}`;
         const arwStr = `<strong>${g.arw_deg_rt_hr.toFixed(2)} &deg;/&radic;hr</strong><br/><span style="color:var(--muted);font-size:11.5px;">${g.sy_setpoint_pct > 0 ? `g-sens ON (SY ${g.sy_setpoint_pct}%)` : 'g-immune (SY 0% · SelfCal)'}</span>`;
         return `<tr>
-          <td><div class="sensor-cell"><a href="${th.src}" target="_blank" rel="noopener"><img class="sensor-thumb" src="${th.src}" alt="${th.alt}" loading="lazy"/></a><div><strong>${name}</strong><br/><span style="color:var(--muted);font-size:11.5px;">${g.grade}</span><br/><span style="color:var(--muted);font-size:11px;font-style:italic;">${th.ex}</span></div></div></td>
+          <td><div class="sensor-cell"><div class="sensor-card"><a href="${th.src}" target="_blank" rel="noopener"><img class="sensor-thumb" src="${th.src}" alt="${th.alt}" loading="lazy"/></a><div class="sensor-ruler">${th.ruler}<span class="sensor-dim">${th.dim}</span></div></div><div><strong>${name}</strong><br/><span style="color:var(--muted);font-size:11.5px;">${g.grade}</span><br/><span style="color:var(--muted);font-size:11px;font-style:italic;">${th.ex}</span></div></div></td>
           <td class="${cls}">${tobStr}</td>
           <td class="${cls}">${biStr}</td>
           <td class="${cls}">${arwStr}</td>
