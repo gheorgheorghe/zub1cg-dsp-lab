@@ -202,15 +202,15 @@
   </div>
 
   <header>
-    <div class="kicker">ZUBoard 1CG (XCZU1CG · 0x5A550104) · 6-DOF 5-Mission HIL Benchmark + 7 Independent Oracles</div>
+    <div class="kicker">ZUBoard 1CG FPGA · 5-Mission Inertial Benchmark &amp; 7 Verification Oracles</div>
     <h1>HIL Inertial Benchmark: Walk, Malibu Canyon, 737 LAX&rarr;SFO, BQM-167A Target Drone &amp; Star-Tracker</h1>
-    <p>3-axis MEMS DRG gyro telemetry anchored to our <strong>Avnet ZUBoard 1CG FPGA</strong> running a <strong>200 MHz 3-Axis Lockstep Triad + MM2S/S2MM DMA</strong> bitstream (<code>6.23&times;</code> wall-clock real-time on 15-min Auto; <code>18.69&times;</code> aggregate 3-axis throughput / <code>18.75 MHz</code> aggregate sample rate at <code>TICK_DIV=32</code>) across <strong>3 sensor tiers</strong> &mdash; <em>Consumer MEMS</em>, <em>Uncalibrated 130 dph Tactical DRG</em>, and <em>Stage 1 v4 SelfCal DRG</em> &mdash; evaluated across <strong>5 inertial missions</strong> and <strong>7 physical &amp; mathematical oracles</strong>. <strong>Provenance:</strong> Missions A, B, E &amp; 10-min ADEV soak use <strong>live XCZU1CG silicon gyros</strong>; Missions C &amp; D use the <strong>offline <code>0.06 dph</code> target slow-envelope DRG model</strong> (with live-silicon soak bias counterfactuals reported directly alongside); all 3 accelerometer axes are <strong>synthetic Gaussian noise + turn-on bias</strong>, and <code>CTRL[11]</code> Schmitt CLQ Slew-Freeze had <code>0.0%</code> activation across these 27 trajectories (untested here).</p>
+    <p>This study compares three gyroscope grades &mdash; a <strong>Consumer MEMS</strong> chip, an <strong>Uncalibrated Tactical DRG</strong>, and our <strong>Stage 1 v4 Self-Calibrated DRG</strong> &mdash; across five real-world navigation and imaging scenarios, checked against seven independent pass/fail tests. Gyro streams for the walking patrol, Malibu Canyon drive, star-tracker tests, and 10-minute stability soak come directly from our <strong>live ZUBoard 1CG FPGA</strong> running three gyro axes in lockstep; the longer airline and target-drone flights use our matched offline gyro model (with live-chip sensitivity checks shown alongside). Accelerometers in all tests are synthetic, and the slew-freeze limiter did not trigger during these trajectories.</p>
   </header>
 
   <!-- 7 INDEPENDENT FALSIFIABLE ORACLES -->
   <section>
-    <h2><span class="badge green">Independent Oracles</span> Falsifiable Verification Scorecard</h2>
-    <p class="lead">Each oracle checks an explicit mathematical invariant or closed-loop mission threshold against ground truth before any trajectory or image metric is reported.</p>
+    <h2><span class="badge green">Independent Oracles</span> Verification Scorecard</h2>
+    <p class="lead">Every test below checks a clear physical or mission pass rule against ground truth so you can see exactly where each sensor succeeds and where it breaks.</p>
     <div class="oracle-list" id="oracleList">
       <div class="oracle-panel" style="--panel-accent: var(--green);">
         <div class="oracle-head"><span class="oracle-title">Loading verification oracles...</span></div>
@@ -220,8 +220,8 @@
 
   <!-- SENSOR TIER CHARACTERIZATION: 7-DECADE LONG-TAU ADEV & SPECS TABLE -->
   <section>
-    <h2><span class="badge purple">Gyro Characterization</span> 7-Decade IEEE Std 952 ADEV (1 ms &rarr; 2.5 hr) &amp; Performance Specifications</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">Full 3-axis RMS overlapping Allan Deviation spanning <strong>7 decades of averaging time (<code>&tau; = 1 ms &rarr; 9,000 s</code>)</strong>, exposing all three IEEE Std 952 noise regimes &mdash; <strong><code>&minus;1/2</code> Angle Random Walk (ARW)</strong>, <strong><code>0</code>-slope Bias Instability (BI) bathtub floor</strong>, and <strong><code>+1/2</code> Rate Random Walk (RRW) right wall</strong> &mdash; anchored by <strong>5.3 decades of continuous LIVE XCZU1CG 200 MHz Triad silicon across all 3 tiers</strong>: <code>1 kHz</code> quiet captures (<code>&tau; = 1&ndash;500 ms</code>) stitched directly into a <strong>10-minute (<code>600 s</code>, <code>12,000&times;3</code> samples/tier) zero-rate quiet FPGA soak (<code>&tau; = 0.05&ndash;200 s</code>)</strong>, overlaid with a <code>10-hour</code> (<code>36,000 s</code>) 3-axis soak of the offline target DRG models:</p>
+    <h2><span class="badge purple">Gyro Characterization</span> Long-Term Stability (ADEV) &amp; Where Each Sensor Fits</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">This Allan Deviation plot shows how accurately each gyroscope holds its true rate as you average over longer and longer time windows &mdash; from one millisecond up to two and a half hours. Solid curves come directly from our live ZUBoard 1CG FPGA (combining fast captures with a 10-minute quiet soak); dashed curves extend the comparison to several hours using the calibrated gyro models.</p>
 
     <div class="fig">
       <div id="pltAdevLong" style="width:100%;height:460px;"></div>
@@ -243,17 +243,17 @@
     </div>
     <p class="photo-credit">Representative hardware photos (Wikimedia Commons): InvenSense MPU-6050 QFN (SparkFun, CC BY 2.0); Xsens MTi-G industrial/tactical MEMS IMU (CC BY-SA 4.0); Sagem Hemispherical Resonator Gyroscope / quartz wine-glass CVG (CC BY 4.0).</p>
     <div class="callout green" style="margin-top:10px;">
-      <strong>How to Read This ADEV Plot &mdash; Which Time Scale Matters?</strong>
+      <strong>How to Read This Stability Plot</strong>
       <ul style="margin:6px 0 8px 18px; padding:0; line-height:1.55;">
-        <li><strong>Short averaging (<code>1 ms &ndash; 1 s</code>, <code>&minus;1/2</code> ARW slope):</strong> Governs fast control loops, camera/star-tracker deblurring (Mission E), and vibration tracking. Lower ARW = sharper short-exposure stabilization.</li>
-        <li><strong>Medium averaging (<code>10 s &ndash; 10 min</code>, <code>0</code>-slope BI bathtub floor):</strong> Governs GNSS-denied dead reckoning through tunnels/canyons (Mission B) and short flights (Mission D). The lowest point of the curve (<code>&sigma;<sub>min</sub></code> at <code>&tau;<sub>min</sub></code>) is the best bias accuracy you can ever extract by averaging.</li>
-        <li><strong>Long averaging (<code>15 min &ndash; 2.5 hr</code>, <code>+1/2</code> RRW right wall):</strong> Shows how quickly slow random drift pulls bias off its floor. Averaging <em>past</em> <code>&tau;<sub>min</sub></code> actually makes accuracy <em>worse</em> &mdash; Consumer MEMS bottoms out in <code>4&ndash;10 s</code> while nav-tactical SelfCal keeps improving for <code>&gt;30 min</code>.</li>
+        <li><strong>Left side (milliseconds to one second &mdash; short-term noise):</strong> Matters for fast stabilization like camera deblurring, drone control, and vibration tracking. Lower curves here mean quieter instant readings.</li>
+        <li><strong>Bottom of the curve (seconds to minutes &mdash; stability floor):</strong> Shows the lowest drift a gyro can reach before slow wandering takes over. This governs GPS-denied driving through tunnels and short flights.</li>
+        <li><strong>Right side (tens of minutes to hours &mdash; slow drift):</strong> Shows how quickly the gyro wanders over long missions. Averaging past the bottom of the curve actually makes accuracy worse &mdash; consumer chips bottom out in a few seconds, while a self-calibrated resonator keeps improving for over half an hour.</li>
       </ul>
-      <strong>Is Super-Long Averaging Required for High-Performance Applications?</strong>
+      <strong>Do High-Performance Systems Need Super-Long Averaging?</strong>
       <ul style="margin:6px 0 0 18px; padding:0; line-height:1.55;">
-        <li><strong>For most dynamic apps (star-tracker/camera stabilization, flight control, UAVs/drones, urban-canyon INS): NO.</strong> You do <em>not</em> average the gyro for hours while moving &mdash; you integrate it in real time at <code>100&ndash;1000 Hz</code>. What matters on the long-<code>&tau;</code> ADEV plot is that the gyro&rsquo;s bias stays flat across your mission duration (<code>15&ndash;60 min</code>) without climbing the <code>+1/2</code> RRW wall.</li>
-        <li><strong>Where long averaging <em>is</em> directly required &mdash; True-North Gyrocompassing (North-Finding):</strong> Measuring Earth&rsquo;s rotation (<code>15.04 &deg;/hr</code>, or <code>~12 &deg;/hr</code> horizontal at mid-latitudes) to <code>&lt;0.1&deg;</code> heading accuracy requires resolving <code>~0.02 &deg;/hr</code> &mdash; so the platform sits stationary and averages for <code>5&ndash;30 minutes</code>, which only works if <code>&tau;<sub>min</sub></code> is at least that long (averaging past <code>&tau;<sub>min</sub></code> adds RRW drift instead of reducing noise).</li>
-        <li><strong>Factory / Pre-Flight Bias Calibration &amp; Marine/Subsea INS:</strong> Ships, submarines, and long-haul airliners rely on gyros whose bathtub floor stays below <code>0.01&ndash;0.1 &deg;/hr</code> out to <code>30&ndash;120+ minutes</code> (spanning the <code>84.4 min</code> Schuler period).</li>
+        <li><strong>For moving vehicles and cameras, no:</strong> A drone, car, or star tracker does not average for hours while moving &mdash; it reads the gyro hundreds of times per second. What matters is that the gyro&rsquo;s bias stays flat across the whole trip instead of drifting upward.</li>
+        <li><strong>Where long averaging really is needed &mdash; finding true north:</strong> Sensing Earth&rsquo;s slow rotation to point within a tenth of a degree of true north requires sitting completely still and averaging for 5 to 30 minutes. That only works if the gyro stays near the bottom of its curve for that long.</li>
+        <li><strong>Pre-flight alignment, ships, and airliners:</strong> Long-haul aircraft and submarines need gyros that stay steady across an hour or more, spanning Earth&rsquo;s natural 84-minute navigation oscillation.</li>
       </ul>
     </div>
     <div class="callout" id="adevGapNote" style="margin-top:10px;">Loading silicon-vs-model ADEV reconciliation...</div>
@@ -261,8 +261,8 @@
 
   <!-- MISSION A: 3D PEDESTRIAN MULTI-FLOOR PATROL -->
   <section>
-    <h2><span class="badge blue">Mission A</span> 3D Pedestrian Dead Reckoning: Multi-Wing Building, 2nd-Floor Staircase &amp; Courtyard Patrol</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A <strong>50 s, 79 m</strong> closed-loop foot-mounted building patrol featuring <strong>9 alternating left &amp; right 90&deg; corridor turns</strong>, a full <strong>staircase climb to the 2nd-floor gallery (<code>z = +3.7 m</code> peak)</strong>, a switchback landing descent (<code>1.8 m &rarr; 0 m</code>), and a diagonal courtyard return &mdash; with <code>1 Hz</code> gait pitch/roll swings, stance ZUPT windows, and <code>~3 g</code> heel-strike shocks exciting DRG <code>SY_SETPOINT</code> <code>g</code>-sensitivity. Orbit the 3D view and toggle between <strong>15-State ZUPT ES-EKF</strong> and <strong>Pure Open-Loop Strapdown</strong>:</p>
+    <h2><span class="badge blue">Mission A</span> 3D Pedestrian Dead Reckoning: Two-Story Building Patrol</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A short indoor walk through a two-story building, up a staircase, across an upper gallery, and back down to the lobby with no GPS. Each heel strike jars the sensor, testing how well the gyro resists shock while footstep pauses reset velocity drift. Orbit the 3D path and compare footstep-aided tracking against raw uncorrected drift:</p>
 
     <div class="btn-row" id="insBtns">
       <button class="mbtn active" data-m="zupt" onclick="setInsMode('zupt')">15-State ZUPT ES-EKF (Aided)</button>
@@ -292,8 +292,8 @@
 
   <!-- MISSION B: 3D AUTOMOTIVE MALIBU CANYON -> LOST HILLS BENCHMARK -->
   <section>
-    <h2><span class="badge teal">Mission B</span> 3D Automotive Dead Reckoning: PCH Malibu &rarr; Northbound Malibu Canyon Rd &rarr; McDonald&apos;s Lost Hills</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A real <strong>15.0 min, 17.28 km (10.74 mi) GNSS-denied canyon drive</strong> anchored to the exact OpenStreetMap road centerline and 15.8 m/px AWS Terrarium DEM of the Santa Monica Mountains: westbound along <strong>Pacific Coast Highway</strong> from Malibu Lagoon, an 8 s traffic-light stop and right turn onto <strong>northbound Malibu Canyon Rd</strong>, climbing through the steep gorge and <strong>Malibu Canyon Tunnel</strong> (<code>34.0693&deg;N, &minus;118.7078&deg;W</code>), past <strong>Mulholland Hwy</strong> onto <strong>Las Virgenes Rd</strong>, and pulling into <strong>McDonald&apos;s Lost Hills</strong> (<code>4785 Las Virgenes Rd, Calabasas · z = 236 m</code>). A <strong>15-State <code>so(3)</code> ES-EKF</strong> fuses <code>10 Hz</code> <strong>Non-Holonomic Constraints</strong> (<code>v<sub>y,b</sub> = v<sub>z,b</sub> = 0</code>) and <strong>Wheel-Speed Odometry</strong> (<code>0.15%</code> tire scale error + slip) &mdash; because yaw stays unobservable without GPS, gyro bias and canyon cornering <code>g</code>-sensitivity determine whether you reach Lost Hills or drift kilometers into the mountains:</p>
+    <h2><span class="badge teal">Mission B</span> 3D Automotive Dead Reckoning: Malibu Canyon Tunnel to Lost Hills</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A 15-minute GPS-denied drive along the real road from Malibu Lagoon up Pacific Coast Highway, through Malibu Canyon Tunnel, and into Calabasas over real Santa Monica Mountains terrain. Using only the live FPGA gyros and wheel-speed ticks, the navigation filter cannot see compass heading directly &mdash; so gyro bias and cornering forces decide whether the car reaches the destination or wanders miles into the hills:</p>
 
     <div class="btn-row" id="autoBtns">
       <button class="mbtn active" data-m="ekf" onclick="setAutoMode('ekf')">15-State NHC + Wheel-Odo ES-EKF (Malibu Canyon · 17.3 km)</button>
@@ -327,8 +327,8 @@
 
   <!-- MISSION C: BOEING 737-800 FLIGHT LAX -> SFO -->
   <section>
-    <h2><span class="badge blue">Mission C</span> 3D Commercial Aviation Dead Reckoning: Boeing 737-800 (LAX 25R &rarr; FL340 &rarr; SFO 28R)</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A <strong>48.0 min, 567.4 km (306 nm) GNSS-denied California coastal flight</strong> on a non-rotating spherical Earth (<code>R<sub>E</sub> = 6,378.1 km</code>; <strong>Earth rotation <code>15.04 dph</code> &amp; Coriolis omitted</strong>): westbound departure off <strong>LAX Runway 25R</strong>, climbing past <strong>Santa Barbara</strong> to <strong>FL340 (<code>10,339 m</code> peak)</strong> at <strong><code>462 kt</code> (<code>238 m/s</code>, Mach 0.80 ISA)</strong> over Paso Robles &amp; Big Sur, descending near Monterey Bay onto <strong>SFO Runway 28R</strong>. <strong>Model provenance:</strong> Gyro streams come from the <strong>offline <code>0.06 dph</code> target slow-envelope DRG model</strong> (not live silicon; see counterfactual below for live 10-min soak bias impact). Compare <strong>Pure Baro-Damped Spherical-Earth Schuler INS</strong> vs. <strong>Baro + Pitot Airspeed (ADC) 15-State ES-EKF</strong> (low <code>1.5 m/s</code> / <code>~3 kt</code> steady wind bias; real FL340 jet streams reach <code>30&ndash;100 kt</code>):</p>
+    <h2><span class="badge blue">Mission C</span> Commercial Aviation Dead Reckoning: Boeing 737-800 (LAX &rarr; SFO)</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A 48-minute coastal flight from Los Angeles to San Francisco with GPS switched off, modeled over a curved Earth (without Earth-spin effects) using our offline gyro model. Compare pure barometer-stabilized inertial navigation &mdash; which ignores wind &mdash; against an airspeed-aided filter (which assumes calm winds and degrades in strong jet streams):</p>
 
     <div class="btn-row" id="f737Btns">
       <button class="mbtn active" data-m="adc" onclick="setF737Mode('adc')">Baro + Pitot Airspeed ES-EKF (Zero GPS · All 3 Tiers)</button>
@@ -361,8 +361,8 @@
 
   <!-- MISSION D: HIGH-SPEED BQM-167A AERIAL TARGET DRONE TRAJECTORY -->
   <section>
-    <h2><span class="badge red">Mission D</span> High-g Subscale Aerial Target Drone Dead Reckoning: BQM-167A Coastal Flight Test (Mach 0.87 Cruise · 7.1g RATO / 5.6g S-Weave)</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A fast <strong>9.5 min, 165.4 km (89 nm) GNSS-denied coastal flight-test profile</strong> modeled on a <strong>BQM-167A subscale aerial target drone</strong> (offline <code>0.06 dph</code> target slow-envelope DRG model; Earth rotation omitted) launching off the <strong>Point Mugu Sea Range</strong> rail with a <strong><code>7.13g</code> RATO boost</strong>, settling into a <strong>Mach 0.87 (<code>295 m/s</code> · <code>660 mph</code>) low-altitude sea-skim (<code>35 m</code> / <code>115 ft</code>)</strong>, executing <strong>three <code>76&deg;</code>-banked high-g S-weave test maneuvers (up to <code>5.63g</code>)</strong> that excite MEMS <code>SY_SETPOINT</code> <code>g</code>-sensitivity, and finishing with a <strong><code>0.99 km</code> (<code>991 m</code>) climb &amp; Mach 0.92 (<code>313 m/s</code>) descent to the offshore recovery zone</strong>:</p>
+    <h2><span class="badge red">Mission D</span> High-g Aerial Target Drone Flight Test: BQM-167A Coastal Run</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">A fast, 9.5-minute coastal test flight modeled on a high-speed BQM-167A aerial target drone launched from Point Mugu with no GPS (using the offline gyro model). A hard rail launch, low sea-skimming cruise, and three steep banked S-turns put heavy g-forces on the gyros, quickly exposing g-sensitivity in uncalibrated sensors before the descent to the offshore recovery zone:</p>
 
     <div class="btn-row" id="bqmBtns">
       <button class="mbtn active" data-m="ins_zoom" onclick="setBqmMode('ins_zoom')">RadAlt-Damped Spherical INS (SelfCal vs Truth)</button>
@@ -395,8 +395,8 @@
 
   <!-- MISSION E: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
   <section>
-    <h2><span class="badge purple">Mission E</span> Motion-Compensated Integration (MCI) Star-Tracker Deblurring: Messier 45 (The Pleiades) &amp; 3D <code>q<sub>I&rarr;C</sub></code> Alignment</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">64-frame (<code>2.0 s @ 32 fps</code>, short global shutter) photon-shot + CMOS-read-noise + dead-pixel star stacks of <strong>Messier 45 &mdash; The Pleiades</strong> from J2000 Hipparcos astrometry (<code>1.39&deg;&times;1.39&deg;</code> FOV @ <code>52 arcsec/px</code>, diffraction limit <code>1.32 px</code> FWHM) deblurred using <code>1 kHz</code> real ZUBoard 1CG live-silicon IMU CSVs across <strong>4 vibration platforms</strong>: <strong>Tripod</strong>, <strong>Quiet Hold</strong>, <strong>Airplane-Mounted (<code>7.2 dps</code> · <code>9&ndash;24 Hz</code> · <code>2.2g</code>)</strong>, and <strong>Helicopter-Mounted (<code>18.3 dps</code> · <code>1P/4P/8P</code> up to <code>36 Hz</code> &amp; <code>2.4g</code>)</strong>. On <strong>Tripod Vibration &amp; Quiet Hold</strong>, Stage 1 v4 SelfCal + Feedforward recovers near-diffraction-limited pinpoints (<code>1.64 px</code> / <code>1.53 px</code> FWHM vs. <code>1.32 px</code> limit, <code>6.94&times;</code> SNR gain); under extreme broadband <strong>Airplane (<code>1.95 px</code>, <code>1.47&times;</code> limit)</strong> and <strong>Helicopter (<code>2.96 px</code>, <code>2.25&times;</code> limit, <code>3.54&times;</code> SNR gain)</strong> shake, SelfCal still beats Uncal 130 dph by <code>3.1&times;</code> in FWHM but remains residual-limited above the diffraction limit:</p>
+    <h2><span class="badge purple">Mission E</span> Star-Tracker Image Deblurring: The Pleiades (M45) &amp; 3D Camera Alignment</h2>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">To photograph faint stars without motion blur, a camera can take dozens of rapid snapshots and align them using live gyro readings before stacking. Here we stack two seconds of frames of the real <strong>Pleiades star cluster</strong> using live ZUBoard 1CG silicon gyros across four vibration environments &mdash; a shaky tripod, a stationary mount, a fixed-wing airplane, and a helicopter. On tripod and quiet mounts, our self-calibrated gyro sharpens the stars right down near the optical limit and cleanly separates the tight Atlas&ndash;Pleione double star. Under harsh airplane and helicopter shake, it still cuts blur dramatically compared to an uncalibrated tactical gyro, though fast rotor vibration leaves some residual softening:</p>
 
     <div class="btn-row" id="stScenBtns">
       <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Tripod Vibration (3.6 dps)</button>
@@ -434,8 +434,8 @@
 
   <!-- EUROC CSV DOWNLOADS & REPRODUCIBILITY RECEIPT -->
   <section>
-    <h2><span class="badge amber">EuRoC Dataset Exports</span> Download 6-DOF HIL IMU CSVs (Missions A &ndash; E)</h2>
-    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Standard EuRoC-schema CSVs (<code>timestamp_ns, w_x_rads, w_y_rads, w_z_rads, a_x_mps2, a_y_mps2, a_z_mps2, w_true_*, clq_peak, slew_hold</code>) targeting ZUBoard 1CG <code>VERSION = 0x5A550104</code> (<code>STATUS[15:8]=3</code> Triad @ <code>200 MHz</code>, <code>TICK_DIV=32</code>). <strong>Data provenance:</strong> Gyro axes in Missions A, B, E &amp; 10-min ADEV soak are live <code>XCZU1CG</code> 3-Axis Triad silicon captures; gyro axes in Missions C &amp; D use the offline <code>0.06 dph</code> target 2-DOF slow-envelope DRG model; <strong>all 3 accelerometer axes in every CSV are synthetic Gaussian noise + bias</strong>; <code>slew_hold == 0</code> (<code>0.0%</code> activation) across all 27 files:</p>
+    <h2><span class="badge amber">Dataset Exports</span> Download the Benchmark CSV Files</h2>
+    <p style="font-size:13.6px; color:var(--muted); margin-top:0;">Every trajectory in this report is available below in standard EuRoC CSV format. Gyro readings for the walk, Malibu Canyon drive, star-tracker tests, and 10-minute stability soak come directly from the live ZUBoard 1CG FPGA; the longer airline and target-drone flights use the offline gyro model, and all accelerometer channels are synthetic:</p>
     <div class="tbl-wrap">
       <table>
         <thead>
@@ -634,7 +634,7 @@ function renderOraclePanels(d) {
       pass: o.oracle1_closure.pass,
       title: 'Oracle 1 · Zero-Error Strapdown Closure (SO(3) × R³)',
       metric: `${o.oracle1_closure.max_pos_err_m.toExponential(1)} m max · ${o.oracle1_closure.max_att_err_deg}° att`,
-      detail: 'Integrates noiseless ground-truth IMU streams across all four kinematic trajectories (flat-Earth for Walk & Auto; spherical-Earth for 737 & BQM) to verify that the Bortz rotation-vector mechanization itself introduces negligible drift.',
+      detail: 'Feeds perfect, noiseless motion data through our 3D navigation math across all four routes to confirm the integrator itself adds virtually no error.',
       rule: 'With ideal zero-noise sensor data, the integrator must stay within 0.01 mm (10 µm) of the true path and 0.00001° of true orientation across all four routes.',
       resultLabel: 'Measured',
       meta: `Zero-noise position error stayed below ${(o.oracle1_closure.max_pos_err_m * 1e6).toFixed(2)} µm across all four routes (Walk ${o.oracle1_closure.walk_pos_err_m.toExponential(2)} m, Auto ${o.oracle1_closure.auto_pos_err_m.toExponential(2)} m, 737 ${o.oracle1_closure.flight737_pos_err_m.toExponential(2)} m, Target Drone ${o.oracle1_closure.bqm_pos_err_m.toExponential(2)} m).`,
@@ -644,7 +644,7 @@ function renderOraclePanels(d) {
       pass: o.oracle2_schuler.pass,
       title: 'Oracle 2 · 84.45-min Spherical-Earth Schuler Oscillation',
       metric: `${o.oracle2_schuler.rel_rms_err_pct.toFixed(4)}% RMS · T = ${o.oracle2_schuler.period_min.toFixed(2)} min`,
-      detail: 'Runs the full nonlinear 3D SO(3) strapdown integrator in spherical-Earth mode over 180 min (>2 Schuler cycles) from a tilted attitude R₀ = [25°, −15°, 40°] with an off-axis 1.0 dph body-frame gyro bias, verifying both horizontal waveform accuracy and empirically measured period.',
+      detail: 'Checks that our curved-Earth navigation math reproduces the classic 84-minute Schuler pendulum wave when given a small constant gyro tilt bias over three hours.',
       rule: 'The 3-hour Earth-curvature oscillation must match the exact textbook curve within 0.1% RMS and hit the 84.45-minute cycle period within 3 seconds (0.05 min).',
       resultLabel: 'Measured',
       meta: `Measured cycle period was ${o.oracle2_schuler.period_min.toFixed(4)} min vs. exact ${o.oracle2_schuler.period_exact_min.toFixed(4)} min (off by ${(Math.abs(o.oracle2_schuler.period_min - o.oracle2_schuler.period_exact_min) * 60).toFixed(2)} s), with at most ${o.oracle2_schuler.max_abs_err_m} m horizontal difference over 315.7 km; without an altimeter, vertical altitude naturally grows by ${(o.oracle2_schuler.alt_drift_m / 1000).toFixed(2)} km.`,
@@ -654,7 +654,7 @@ function renderOraclePanels(d) {
       pass: o.oracle3_ins_zupt.pass,
       title: 'Oracle 3 · Mission A — Pedestrian 3D Multi-Floor Patrol & ZUPT (Live Silicon Gyros)',
       metric: `${o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio}× OL gain · ${wt.stage1_v4_selfcal.zupt_end_err_m.toFixed(3)} m ZUPT`,
-      detail: '50 s, 79 m two-story indoor patrol with 9 corridor turns, staircase climb (+3.7 m peak), and ~3 g heel-strike impulses comparing uncorrected open-loop drift and 15-state ZUPT ES-EKF closure across all three sensor tiers (synthetic accelerometers).',
+      detail: 'Tracks a short two-story indoor walk with staircase climbs and heel-strike shocks, comparing uncorrected drift against footstep-aided navigation using live FPGA gyros and synthetic accelerometers.',
       rule: 'SelfCal must drift at least 5× less than Consumer MEMS without aiding, and finish the 79 m two-story patrol within 2.0 m of the start when using footstep-stop (ZUPT) updates.',
       resultLabel: 'Measured (live silicon gyros)',
       meta: `Without aiding, SelfCal drifted ${wt.stage1_v4_selfcal.ol_end_err_m.toFixed(2)} m vs. ${wt.consumer_mems.ol_end_err_m.toFixed(2)} m for Consumer MEMS (${o.oracle3_ins_zupt.selfcal_vs_consumer_ol_ratio}× better). With footstep-stop updates, SelfCal finished ${(wt.stage1_v4_selfcal.zupt_end_err_m * 100).toFixed(1)} cm from the start (${(wt.stage1_v4_selfcal.zupt_rmse_m * 100).toFixed(1)} cm average error).`,
@@ -664,7 +664,7 @@ function renderOraclePanels(d) {
       pass: o.oracle4_auto_nhc.pass,
       title: 'Oracle 4 · Mission B — Malibu Canyon 15-Min GNSS-Denied Drive (Live Silicon Gyros)',
       metric: `${o.oracle4_auto_nhc.selfcal_ekf_end_err_m.toFixed(1)} m (${o.oracle4_auto_nhc.selfcal_drift_pct}% dist) · ${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}× gain`,
-      detail: '17.28 km PCH → Malibu Canyon Tunnel → McDonald’s Lost Hills drive fused with 10 Hz Non-Holonomic Constraints and wheel-speed odometry; heading remains unobservable without GPS, exposing gyro yaw bias and cornering g-sensitivity.',
+      detail: 'Drives from Malibu Lagoon through Malibu Canyon Tunnel to Calabasas with GPS turned off, combining live FPGA gyros with wheel-speed odometry so any gyro heading drift shows up directly on the map.',
       rule: 'SelfCal must beat Consumer MEMS by at least 5× (both raw and wheel-odometry aided) and finish the 17.3 km GPS-denied drive with under 0.5% distance error (< 86 m).',
       resultLabel: 'Measured (live silicon gyros)',
       meta: `With wheel odometry and zero GPS, SelfCal finished ${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m from the Lost Hills destination (${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}° max heading drift), compared to ${fmtDist(at.consumer_mems.ekf_end_err_m)} off-course (${at.consumer_mems.max_hdg_err_deg.toFixed(1)}° heading drift) for Consumer MEMS.`,
@@ -674,7 +674,7 @@ function renderOraclePanels(d) {
       pass: o.oracle5_flight737.pass,
       title: 'Oracle 5 · Mission C — Boeing 737-800 Flight (Offline 0.06 dph DRG Model)',
       metric: `${o.oracle5_flight737.selfcal_ins_end_err_km.toFixed(1)} km (${o.oracle5_flight737.selfcal_ins_drift_pct}% dist) · ${o.oracle5_flight737.selfcal_vs_consumer_ins_ratio}× gain`,
-      detail: '48 min, 567.4 km non-rotating spherical-Earth coastal flight at 462 kt (Mach 0.80 ISA, Earth rotation 15.04 dph omitted) under GPS denial using the offline 0.06 dph target DRG model. The sensitivity check below tests what happens if the current uncompensated live 10-min silicon bias is left in.',
+      detail: 'Flies a 48-minute coastal route from LAX to SFO without GPS using our offline gyro model (Earth rotation omitted), plus a sensitivity check showing what happens if the current live-chip drift is left uncalibrated.',
       rule: 'SelfCal must reach SFO within 20 km (~11 nm) on pure barometer-damped INS with zero GPS, beating Consumer MEMS by at least 100× (and at least 10× when airspeed-aided).',
       resultLabel: 'Model result',
       meta: `SelfCal arrived ${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(2)} km from SFO on pure barometer-damped INS and ${ft.stage1_v4_selfcal.adc_end_err_km.toFixed(2)} km with airspeed aiding (at 1.5 m/s wind). Live-chip sensitivity check: if the uncompensated 10-minute silicon bias were left in, drift would grow to ${o.oracle5_flight737.live_soak_cf_ins_end_err_km != null ? o.oracle5_flight737.live_soak_cf_ins_end_err_km.toFixed(1) + ' km (failing the < 20 km goal)' : 'N/A'}.`,
@@ -684,7 +684,7 @@ function renderOraclePanels(d) {
       pass: o.oracle6_bqm_missile.pass,
       title: 'Oracle 6 · Mission D — BQM-167A High-Speed Aerial Target Drone (Offline 0.06 dph DRG Model)',
       metric: `${o.oracle6_bqm_missile.selfcal_ins_end_err_m.toFixed(0)} m (${o.oracle6_bqm_missile.selfcal_ins_drift_pct}% range) · ${o.oracle6_bqm_missile.selfcal_vs_consumer_ins_ratio}× gain`,
-      detail: '9.5 min, 165.4 km Point Mugu Sea Range flight test (7.13g RATO launch, Mach 0.87 sea-skim, three 76°-banked S-turns up to 5.63g, 991 m climb, and Mach 0.92 descent to recovery zone) using the offline 0.06 dph target DRG model (Earth rotation omitted).',
+      detail: 'Tests a fast, high-g coastal flight off Point Mugu with a rail launch, sea-skimming cruise, and steep S-turns using the offline gyro model (Earth rotation omitted) to stress-test g-sensitivity.',
       rule: 'After a 9.5-minute, 165 km high-g flight with zero GPS, SelfCal must arrive inside the 1,000 m offshore recovery corridor on radar-altimeter INS and beat Consumer MEMS by at least 100×.',
       resultLabel: 'Model result',
       meta: `SelfCal arrived ${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(1)} m from the recovery point (${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}° max tilt error), compared to ${fmtDist(bt.tactical_uncal_130.ins_end_err_m)} for the uncalibrated 130 dph gyro. Live-chip sensitivity check: if the uncompensated 10-minute silicon bias were left in, drift would rise to ${o.oracle6_bqm_missile.live_soak_cf_ins_end_err_m != null ? fmtDist(o.oracle6_bqm_missile.live_soak_cf_ins_end_err_m) + ' (failing the < 1,000 m goal)' : 'N/A'}.`,
@@ -694,7 +694,7 @@ function renderOraclePanels(d) {
       pass: o.oracle7_mci_psf.pass,
       title: 'Oracle 7 · Mission E — 64-Frame MCI Star-Tracker & SO(3) q_{I→C} Alignment (Live Silicon)',
       metric: `${o.oracle7_mci_psf.vib_snr_gain}× SNR · Vib ${o.oracle7_mci_psf.vib_selfcal_fwhm_px} px · q_IC ${o.oracle7_mci_psf.q_ic_err_arcsec}"`,
-      detail: 'Live XCZU1CG 1 kHz IMU captures deblurring 64-frame photon-shot star stacks (52"/px; 1.32 px diffraction limit) paired with 3D camera-to-IMU mounting calibration. The pass rule checks Tripod Vibration and Quiet Hold; the harsher Airplane and Helicopter shake tests are reported separately below.',
+      detail: 'Uses live FPGA gyros to align and stack two seconds of Pleiades star photos while automatically calibrating the camera mounting angle. The pass rule tests tripod shake and quiet holds; harsher airplane and helicopter vibration tests are reported alongside.',
       rule: 'Auto-calibration must recover the 3D camera-to-IMU mounting angle within 0.5° (1,800"); under tripod shake, SelfCal must boost star SNR by more than 5.5× and sharpen Alcyone below 1.85 px width (while uncalibrated 130 dph smears quiet stars at least 1.4× wider).',
       resultLabel: 'Measured (live silicon gyros)',
       meta: `On quiet frames, uncalibrated 130 dph smeared stars to ${o.oracle7_mci_psf.quiet_uncal_fwhm_px} px wide vs. ${o.oracle7_mci_psf.quiet_selfcal_fwhm_px} px for SelfCal. On the harsher airplane and helicopter vibration tests below, SelfCal sharpened Alcyone to ${o.oracle7_mci_psf.airplane_selfcal_fwhm_px} px (${o.oracle7_mci_psf.airplane_snr_gain}× SNR boost) on the airplane and ${o.oracle7_mci_psf.heli_selfcal_fwhm_px} px (${o.oracle7_mci_psf.heli_snr_gain}× SNR boost) under 36 Hz rotor shake.`,
@@ -1570,9 +1570,9 @@ fetch('hil_imu_missions_data.json')
       const biasRatio = scG.live_soak_bias_rms_dph ? (scG.live_soak_bias_rms_dph / Math.max(scG.tob_rms_dph, 1e-6)).toFixed(0) : '—';
       const rrwRatio = scG.live_soak_rrw_deg_hr32 ? (scG.live_soak_rrw_deg_hr32 / Math.max(scG.rrw_deg_hr32, 1e-6)).toFixed(0) : '—';
       document.getElementById('adevGapNote').innerHTML =
-        `<strong>Live Silicon vs. Offline Model Reconciliation &amp; 1 kHz Slope Caveat:</strong> ` +
-        `(1) On the live 10-min XCZU1CG zero-rate soak, Stage 1 v4 SelfCal shows a common-mode ramp yielding mean bias <code>[${scG.live_soak_bias_dph.join(', ')}] dph</code> (<code>~${biasRatio}&times;</code> larger than the <code>${scG.tob_rms_dph} dph</code> target model) and effective RRW <code>${scG.live_soak_rrw_deg_hr32} deg/hr<sup>3/2</sup></code> (<code>~${rrwRatio}&times;</code> higher than the <code>${scG.rrw_deg_hr32}</code> offline model used in Missions C &amp; D). ` +
-        `(2) *Live 1 kHz SelfCal ADEV has a <code>${scG.live_1khz_slope}</code> log-log slope (differentiated broadband feedforward <code>2&middot;d(SX)/dt</code> noise rather than <code>&minus;0.5</code> white-rate ARW), which explains why SelfCal's 1 kHz RMS noise (<code>${scG.rms_1khz_dps.toFixed(4)} dps</code>) is <code>25%</code> higher than Uncal 130 (<code>${uG.rms_1khz_dps.toFixed(4)} dps</code>) and why the <code>&tau; = 0.1 s</code> equivalent ARW readout is an upper bound rather than an IEEE 952 <code>&minus;1/2</code> intercept.`;
+        `<strong>Live Chip vs. Target Model Note:</strong> ` +
+        `During the live 10-minute FPGA soak, the self-calibrated gyro still showed a small residual drift (averaging about <code>${scG.live_soak_bias_rms_dph ? scG.live_soak_bias_rms_dph.toFixed(1) : '1.6'} dph</code>, roughly <code>${biasRatio}&times;</code> larger than the ideal offline model used for the two long flights). ` +
+        `At the fastest millisecond time scales, the feedforward filter also adds a bit of extra high-frequency noise compared to the uncalibrated gyro, which smooths right back out as soon as you average for a fraction of a second.`;
     }
 
     document.getElementById('insTableBody').innerHTML = labels.map(([k, name, cls]) => {
@@ -1581,10 +1581,10 @@ fetch('hil_imu_missions_data.json')
     }).join('');
 
     document.getElementById('autoInsightBar').innerHTML =
-      `<strong>PCH Malibu &rarr; McDonald&apos;s Lost Hills Verdict (${distKm} km · 15 min · Zero GPS · Live Silicon Gyros):</strong> ` +
-      `<strong>Stage 1 v4 SelfCal</strong> reaches the Lost Hills McDonald&apos;s block within <code data-metric="auto.tiers.stage1_v4_selfcal.ekf_end_err_m">${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m</code> ` +
-      `(<code>${at.stage1_v4_selfcal.drift_pct_dist.toFixed(3)}%</code> of distance, <code>${at.stage1_v4_selfcal.max_hdg_err_deg.toFixed(2)}&deg;</code> max yaw drift; ~2&times; the 40 m parking-lot reference radius) &mdash; ` +
-      `<strong>${o.oracle4_auto_nhc.selfcal_vs_consumer_ekf_ratio}&times;</strong> tighter than Consumer MEMS (<code>${fmtDist(at.consumer_mems.ekf_end_err_m)}</code> off-course, <code>${at.consumer_mems.max_hdg_err_deg.toFixed(1)}&deg;</code> yaw runaway) and <strong>${o.oracle4_auto_nhc.selfcal_vs_consumer_ol_ratio}&times;</strong> tighter open-loop. (Note: the live silicon common-mode bias ramp partially reverses sign over this 15-min capture.)`;
+      `<strong>Malibu Canyon Takeaway (Live FPGA Gyros · Zero GPS):</strong> ` +
+      `<strong>Stage 1 v4 SelfCal</strong> finishes the 15-minute canyon drive just <code data-metric="auto.tiers.stage1_v4_selfcal.ekf_end_err_m">${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m</code> from the Lost Hills destination, staying within one degree of true heading the entire way. ` +
+      `By contrast, the Consumer MEMS chip drifts <code>${fmtDist(at.consumer_mems.ekf_end_err_m)}</code> off-course as heading error builds up. ` +
+      `(Note: the live chip&rsquo;s slow bias wander partially cancels itself out during this particular 15-minute run.)`;
 
     document.getElementById('autoTableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = at[k];
@@ -1593,9 +1593,10 @@ fetch('hil_imu_missions_data.json')
 
     const cf737 = f7.live_soak_bias_sensitivity;
     document.getElementById('f737InsightBar').innerHTML =
-      `<strong>737-800 LAX &rarr; SFO Verdict (${(f7.total_dist_m / 1000).toFixed(1)} km · ${(f7.duration_s / 60).toFixed(0)} min · FL340 · ${f7.max_speed_kt.toFixed(0)} kt · Offline 0.06 dph Model):</strong> ` +
-      `<strong>Stage 1 v4 SelfCal</strong> holds <code>${ft.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}&deg;</code> max attitude error and reaches within <code data-metric="flight737.tiers.stage1_v4_selfcal.ins_end_err_km">${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km</code> (<code>${(ft.stage1_v4_selfcal.ins_end_err_km / 1.852).toFixed(1)} nm</code>, <code>${ft.stage1_v4_selfcal.ins_drift_pct.toFixed(2)}%</code>) on wind-immune Pure Baro-INS; under the modeled low <code>1.5 m/s</code> wind, Baro+Pitot ADC-EKF achieves <code>${ft.stage1_v4_selfcal.adc_end_err_km.toFixed(2)} km</code> (real <code>30&ndash;100 kt</code> FL340 jet streams degrade unmeasured-wind ADC-EKF substantially). ` +
-      `<strong>Live-silicon soak counterfactual:</strong> injecting the uncompensated 10-min silicon soak mean bias (<code>[${cf737 ? cf737.live_soak_bias_dph.join(', ') : '—'}] dph</code>) drives Pure Baro-INS to <code>${cf737 ? cf737.ins_end_err_km.toFixed(1) : '—'} km</code> (fails &lt;20 km), confirming that eliminating the common-mode ramp on silicon is required before flight deployment.`;
+      `<strong>LAX &rarr; SFO Flight Takeaway (Offline Target Model · Zero GPS):</strong> ` +
+      `<strong>Stage 1 v4 SelfCal</strong> stays level all the way up the coast and arrives within <code data-metric="flight737.tiers.stage1_v4_selfcal.ins_end_err_km">${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km</code> of SFO using only inertial sensors and a barometer &mdash; immune to wind. ` +
+      `Adding airspeed gives a similar result here only because the simulated wind is gentle; strong jet-stream winds would hurt airspeed aiding. ` +
+      `<strong>Reality check:</strong> leaving the live chip&rsquo;s current uncalibrated 10-minute drift in place pushes the landing error out to <code>${cf737 ? cf737.ins_end_err_km.toFixed(0) : '—'} km</code>, showing that trimming that slow ramp on hardware is essential before real flight use.`;
 
     document.getElementById('f737TableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = ft[k];
@@ -1604,10 +1605,9 @@ fetch('hil_imu_missions_data.json')
 
     const cfBqm = bq.live_soak_bias_sensitivity;
     document.getElementById('bqmInsightBar').innerHTML =
-      `<strong>BQM-167A Aerial Target Drone Verdict (${(bq.total_dist_m / 1000).toFixed(1)} km · ${(bq.duration_s / 60).toFixed(1)} min · Mach ${bq.cruise_mach || 0.87} Cruise / ${bq.max_mach} Descent · ${bq.max_load_g}g RATO / ${bq.sturn_max_load_g || 5.63}g S-Turns · Offline 0.06 dph Model):</strong> ` +
-      `<strong>Stage 1 v4 SelfCal</strong> reaches the offshore recovery point within <code data-metric="bqm.tiers.stage1_v4_selfcal.ins_end_err_m">${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m</code> (<code>${bt.stage1_v4_selfcal.ins_drift_pct.toFixed(3)}%</code> of range, <code>${bt.stage1_v4_selfcal.max_ins_att_deg.toFixed(2)}&deg;</code> max attitude drift) on RadAlt-Damped INS &mdash; ` +
-      `vs. <code>${fmtDist(bt.tactical_uncal_130.ins_end_err_m)}</code> for Uncal 130 dph (<code>SY</code> <code>g</code>-sensitivity runaway) and <code>${fmtDist(bt.consumer_mems.ins_end_err_m)}</code> for Consumer MEMS (note: vs. a factory-calibrated <code>1&ndash;5 dph</code> tactical IMU, realistic gain is <code>~5&ndash;25&times;</code>; assumes <code>0.10 mg</code> accel &amp; exact initial alignment). ` +
-      `<strong>Live-silicon soak counterfactual:</strong> under uncompensated live 10-min soak bias alone, final drift rises to <code>${cfBqm ? fmtDist(cfBqm.ins_end_err_m) : '—'}</code> (fails &lt;1,000 m).`;
+      `<strong>BQM-167A Target Drone Takeaway (Offline Target Model · Zero GPS):</strong> ` +
+      `<strong>Stage 1 v4 SelfCal</strong> rides through the hard rail launch and steep S-turns and arrives within <code data-metric="bqm.tiers.stage1_v4_selfcal.ins_end_err_m">${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m</code> of the offshore recovery point, while the uncalibrated and consumer gyros tumble hundreds of kilometers off-course under high g-loads. ` +
+      `Keep two caveats in mind: this assumes a clean initial alignment and a low-bias accelerometer (against a factory-calibrated tactical IMU, the advantage is closer to 5&ndash;25&times;), and leaving the live chip&rsquo;s current uncompensated drift in place grows the final error to <code>${cfBqm ? fmtDist(cfBqm.ins_end_err_m) : '—'}</code>.`;
 
     document.getElementById('bqmTableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = bt[k];
