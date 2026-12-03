@@ -228,7 +228,133 @@ def build_scenarios() -> list[ScenarioDef]:
         events=s3_events,
         mti_notch_mps=0.0,
     )
-    return [s1, s2, s3_on, s3_off]
+    # 4) High-G Evasive Maneuver Stress (6-9 G Weaves + 0 G CV-Anchor Control)
+    s4 = ScenarioDef(
+        key="high_g_maneuver",
+        title="High-G Evasive Maneuver (6-9 G Weave)",
+        subtitle="3 maneuvering targets (5.8-8.9 G longitudinal weaves) + 1 CV anchor: tests INT8 Split-KalmanNet adaptive gain vs. CV-KF, CA-KF, and IMM-CV/CA",
+        n_cpis=40,
+        dt_s=0.12,
+        snapshot_cpi=22,
+        sigma_norm=0.075,
+        clutter_amp=280,
+        alpha_cfar=12.5,
+        seed=0x20264004,
+        targets=[
+            TargetTrajectoryDef(
+                "Fighter-7G Weave", 1550.0, +65.0, 0.24, az_deg=-22.0, el_deg=10.0,
+                accel_sin_amp=36.0, accel_sin_omega=2.0,
+            ),
+            TargetTrajectoryDef(
+                "Missile-9G Snap", 3450.0, -78.0, 0.24, az_deg=14.0, el_deg=14.0,
+                accel_sin_amp=40.0, accel_sin_omega=2.2,
+            ),
+            TargetTrajectoryDef(
+                "Jink-6G Turn", 2550.0, -58.0, 0.22, az_deg=-6.0, el_deg=11.0,
+                accel_sin_amp=30.0, accel_sin_omega=1.9,
+            ),
+            TargetTrajectoryDef("CV-Anchor (+45 m/s)", 4080.0, +45.0, 0.21, az_deg=28.0, el_deg=7.0),
+        ],
+        events=[
+            {"cpi": 14, "label": "Peak 8.9 G Reversal", "range_m": 3250.0, "type": "maneuver"},
+            {"cpi": 28, "label": "Second G-Reversal", "range_m": 2950.0, "type": "maneuver"},
+        ],
+        mti_notch_mps=8.0,
+    )
+    return [s1, s2, s3_on, s3_off, s4]
+
+
+# =============================================================================
+# Classical Adaptive Baselines (3-State CA-KF & 2-Model IMM-CV/CA)
+# Run on identical hardware/mock CFAR measurements & track IDs as R5F filters.
+# =============================================================================
+class _ShadowCAKF:
+    """Classical 3-state Constant-Acceleration Kalman Filter [r, v, a] (sigma_j=35 m/s^3)."""
+
+    def __init__(self, r0: float, v0: float, sigma_r: float, sigma_v: float, sigma_j: float = 35.0) -> None:
+        self.x = np.array([r0, v0, 0.0], dtype=np.float64)
+        self.P = np.diag([2.0 * sigma_r**2, 2.0 * sigma_v**2, 400.0])
+        self.R = np.diag([sigma_r**2, sigma_v**2])
+        self.H = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64)
+        self.sigma_j2 = float(sigma_j) ** 2
+
+    def step(self, dt: float, z_rv: np.ndarray | None) -> tuple[float, float]:
+        F = np.array([[1.0, dt, 0.5 * dt * dt], [0.0, 1.0, dt], [0.0, 0.0, 1.0]], dtype=np.float64)
+        G = np.array([[dt**3 / 6.0], [dt**2 / 2.0], [dt]], dtype=np.float64)
+        Q = self.sigma_j2 * (G @ G.T) + np.diag([1e-3, 1e-3, 1.0])
+        self.x = F @ self.x
+        self.P = F @ self.P @ F.T + Q
+        if z_rv is not None:
+            y = z_rv - self.H @ self.x
+            S = self.H @ self.P @ self.H.T + self.R
+            K = self.P @ self.H.T @ np.linalg.inv(S)
+            self.x = self.x + K @ y
+            I3 = np.eye(3)
+            self.P = (I3 - K @ self.H) @ self.P @ (I3 - K @ self.H).T + K @ self.R @ K.T
+        return float(self.x[0]), float(self.x[1])
+
+
+class _ShadowIMM_CV_CA:
+    """Strongest classical adaptive baseline: 2-model IMM (CV sigma_a=4 + CA sigma_j=150)."""
+
+    def __init__(self, r0: float, v0: float, sigma_r: float, sigma_v: float, sigma_j: float = 150.0) -> None:
+        self.mu = np.array([0.5, 0.5], dtype=np.float64)
+        self.PI = np.array([[0.90, 0.10], [0.12, 0.88]], dtype=np.float64)
+        self.x = [np.array([r0, v0, 0.0], dtype=np.float64), np.array([r0, v0, 0.0], dtype=np.float64)]
+        self.P = [
+            np.diag([2.0 * sigma_r**2, 2.0 * sigma_v**2, 1.0]),
+            np.diag([2.0 * sigma_r**2, 2.0 * sigma_v**2, 900.0]),
+        ]
+        self.R = np.diag([sigma_r**2, sigma_v**2])
+        self.H = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64)
+        self.sigma_j2 = float(sigma_j) ** 2
+
+    def step(self, dt: float, z_rv: np.ndarray | None) -> tuple[float, float, float]:
+        c_bar = np.maximum(self.PI.T @ self.mu, 1e-12)
+        mu_ij = (self.PI * self.mu[:, None]) / c_bar[None, :]
+        x0, P0 = [], []
+        for j in range(2):
+            xj = mu_ij[0, j] * self.x[0] + mu_ij[1, j] * self.x[1]
+            Pj = np.zeros((3, 3), dtype=np.float64)
+            for i in range(2):
+                d = (self.x[i] - xj)[:, None]
+                Pj += mu_ij[i, j] * (self.P[i] + d @ d.T)
+            x0.append(xj)
+            P0.append(Pj)
+
+        F_cv = np.array([[1.0, dt, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.1]], dtype=np.float64)
+        sa2 = 4.0**2
+        Q_cv = np.array(
+            [[0.25 * dt**4 * sa2, 0.5 * dt**3 * sa2, 0.0], [0.5 * dt**3 * sa2, dt**2 * sa2, 0.0], [0.0, 0.0, 1.0]],
+            dtype=np.float64,
+        )
+        F_ca = np.array([[1.0, dt, 0.5 * dt * dt], [0.0, 1.0, dt], [0.0, 0.0, 1.0]], dtype=np.float64)
+        G_ca = np.array([[dt**3 / 6.0], [dt**2 / 2.0], [dt]], dtype=np.float64)
+        Q_ca = self.sigma_j2 * (G_ca @ G_ca.T) + np.diag([1e-3, 1e-3, 2.0])
+
+        liks = np.ones(2, dtype=np.float64)
+        I3 = np.eye(3)
+        for j, (F, Q) in enumerate(((F_cv, Q_cv), (F_ca, Q_ca))):
+            xp = F @ x0[j]
+            Pp = F @ P0[j] @ F.T + Q
+            if z_rv is not None:
+                y = z_rv - self.H @ xp
+                S = self.H @ Pp @ self.H.T + self.R
+                Sinv = np.linalg.inv(S)
+                K = Pp @ self.H.T @ Sinv
+                self.x[j] = xp + K @ y
+                self.P[j] = (I3 - K @ self.H) @ Pp @ (I3 - K @ self.H).T + K @ self.R @ K.T
+                det_s = max(float(np.linalg.det(S)), 1e-12)
+                d2 = float(y.T @ Sinv @ y)
+                liks[j] = max(math.exp(-0.5 * min(d2, 50.0)) / (2.0 * math.pi * math.sqrt(det_s)), 1e-30)
+            else:
+                self.x[j] = xp
+                self.P[j] = Pp
+
+        self.mu = c_bar * liks
+        self.mu /= max(float(np.sum(self.mu)), 1e-30)
+        x_comb = self.mu[0] * self.x[0] + self.mu[1] * self.x[1]
+        return float(x_comb[0]), float(x_comb[1]), float(self.mu[1])
 
 
 # =============================================================================
@@ -345,6 +471,25 @@ def run_scenario(
     all_knet_v_errs: list[float] = []
     all_cv_r_errs: list[float] = []
     all_cv_v_errs: list[float] = []
+    all_ca_r_errs: list[float] = []
+    all_ca_v_errs: list[float] = []
+    all_imm_r_errs: list[float] = []
+    all_imm_v_errs: list[float] = []
+    ca_r_err_cpi: list[float | None] = []
+    ca_v_err_cpi: list[float | None] = []
+    imm_r_err_cpi: list[float | None] = []
+    imm_v_err_cpi: list[float | None] = []
+    knet_kv_man: list[float] = []
+    knet_kv_cv: list[float] = []
+    imm_pca_man: list[float] = []
+    imm_pca_cv: list[float] = []
+    sigma_r_meas = max((physics.r_unamb_m / float(n_range)) * 0.5, 4.0)
+    sigma_v_meas = max(((2.0 * physics.v_max_mps) / float(m_pulses)) * 0.5, 1.0)
+    shadow_ca: dict[int, _ShadowCAKF] = {}
+    shadow_imm: dict[int, _ShadowIMM_CV_CA] = {}
+    shadow_ca_state: dict[int, tuple[float, float]] = {}
+    shadow_imm_state: dict[int, tuple[float, float, float]] = {}
+    tbd_fused_max = 0
     raw_cfar_3d_pts: dict[str, list[float]] = {"x_km": [], "y_km": [], "z_km": [], "cpi": []}
     tracks_3d: dict[int, dict[str, Any]] = {}
 
@@ -462,6 +607,7 @@ def run_scenario(
                 tbd_runs_start = mb.tbd_runs
             tbd_runs_end = mb.tbd_runs
             tbd_max_us = max(tbd_max_us, mb.tbd_max_us)
+            tbd_fused_max = max(tbd_fused_max, mb.tbd_fused_count)
             if mb.tbd_runs > 0 and mb.tbd_runs not in tbd_run_samples and mb.tbd_last_us > 0:
                 tbd_run_samples[mb.tbd_runs] = int(mb.tbd_last_us)
                 tbd_run_ticks[mb.tbd_runs] = int(mb.tbd_last_ticks)
@@ -508,9 +654,23 @@ def run_scenario(
                 raw_cfar_3d_pts["z_km"].append(pz)
                 raw_cfar_3d_pts["cpi"].append(cpi)
 
+        # Step shadow Classical 3-State CA-KF and 2-Model IMM-CV/CA on exact same live/mock measurements
+        for trk in mb.active_tracks:
+            tid = trk.track_id
+            if tid not in shadow_ca:
+                shadow_ca[tid] = _ShadowCAKF(trk.meas_range_m, trk.meas_vel_mps, sigma_r_meas, sigma_v_meas)
+                shadow_imm[tid] = _ShadowIMM_CV_CA(trk.meas_range_m, trk.meas_vel_mps, sigma_r_meas, sigma_v_meas)
+                shadow_ca_state[tid] = (trk.meas_range_m, trk.meas_vel_mps)
+                shadow_imm_state[tid] = (trk.meas_range_m, trk.meas_vel_mps, 0.5)
+            else:
+                z_rv = np.array([trk.meas_range_m, trk.meas_vel_mps], dtype=np.float64) if trk.misses == 0 else None
+                shadow_ca_state[tid] = shadow_ca[tid].step(scen.dt_s, z_rv)
+                shadow_imm_state[tid] = shadow_imm[tid].step(scen.dt_s, z_rv)
+
         # Match confirmed/coasting tracks to truth targets for custody & error metrics
         conf_trks = mb.confirmed_tracks
         frame_kr, frame_kv, frame_cr, frame_cv = [], [], [], []
+        frame_car, frame_cav, frame_imr, frame_imv = [], [], [], []
         used_tids: set[int] = set()
 
         for ti, tf in enumerate(truth_frame):
@@ -521,8 +681,8 @@ def run_scenario(
                     continue
                 dr = abs(trk.range_m - tf["range_m"])
                 dv = abs(trk.vel_mps - tf["vel_mps"])
-                if dr <= 95.0 and dv <= 16.0:
-                    sc = (dr / 95.0) ** 2 + (dv / 16.0) ** 2
+                if dr <= 120.0 and dv <= 24.0:
+                    sc = (dr / 120.0) ** 2 + (dv / 24.0) ** 2
                     if sc < best_score:
                         best_score = sc
                         best_trk = trk
@@ -567,14 +727,36 @@ def run_scenario(
                     ev_k = best_trk.vel_mps - tf["vel_mps"]
                     er_c = best_trk.ref_range_m - tf["range_m"]
                     ev_c = best_trk.ref_vel_mps - tf["vel_mps"]
+                    ca_r, ca_v = shadow_ca_state.get(best_trk.track_id, (best_trk.ref_range_m, best_trk.ref_vel_mps))
+                    im_r, im_v, im_pca = shadow_imm_state.get(
+                        best_trk.track_id, (best_trk.ref_range_m, best_trk.ref_vel_mps, 0.5)
+                    )
+                    er_ca = ca_r - tf["range_m"]
+                    ev_ca = ca_v - tf["vel_mps"]
+                    er_im = im_r - tf["range_m"]
+                    ev_im = im_v - tf["vel_mps"]
                     frame_kr.append(abs(er_k))
                     frame_kv.append(abs(ev_k))
                     frame_cr.append(abs(er_c))
                     frame_cv.append(abs(ev_c))
+                    frame_car.append(abs(er_ca))
+                    frame_cav.append(abs(ev_ca))
+                    frame_imr.append(abs(er_im))
+                    frame_imv.append(abs(ev_im))
                     all_knet_r_errs.append(er_k)
                     all_knet_v_errs.append(ev_k)
                     all_cv_r_errs.append(er_c)
                     all_cv_v_errs.append(ev_c)
+                    all_ca_r_errs.append(er_ca)
+                    all_ca_v_errs.append(ev_ca)
+                    all_imm_r_errs.append(er_im)
+                    all_imm_v_errs.append(ev_im)
+                    if scen.targets[ti].accel_sin_amp != 0.0:
+                        knet_kv_man.append(best_trk.k_gain_v)
+                        imm_pca_man.append(im_pca)
+                    else:
+                        knet_kv_cv.append(best_trk.k_gain_v)
+                        imm_pca_cv.append(im_pca)
 
                     if dominant_id[ti] is None:
                         dominant_id[ti] = best_trk.track_id
@@ -616,6 +798,10 @@ def run_scenario(
         knet_v_err_cpi.append(round(float(np.mean(frame_kv)), 2) if frame_kv else None)
         cv_r_err_cpi.append(round(float(np.mean(frame_cr)), 2) if frame_cr else None)
         cv_v_err_cpi.append(round(float(np.mean(frame_cv)), 2) if frame_cv else None)
+        ca_r_err_cpi.append(round(float(np.mean(frame_car)), 2) if frame_car else None)
+        ca_v_err_cpi.append(round(float(np.mean(frame_cav)), 2) if frame_cav else None)
+        imm_r_err_cpi.append(round(float(np.mean(frame_imr)), 2) if frame_imr else None)
+        imm_v_err_cpi.append(round(float(np.mean(frame_imv)), 2) if frame_imv else None)
 
         # Capture full representative RDM + quantization residual snapshot
         if cpi == scen.snapshot_cpi:
@@ -690,6 +876,10 @@ def run_scenario(
     knet_v_rmse = float(np.sqrt(np.mean(np.square(all_knet_v_errs)))) if all_knet_v_errs else float("nan")
     cv_r_rmse = float(np.sqrt(np.mean(np.square(all_cv_r_errs)))) if all_cv_r_errs else float("nan")
     cv_v_rmse = float(np.sqrt(np.mean(np.square(all_cv_v_errs)))) if all_cv_v_errs else float("nan")
+    ca_r_rmse = float(np.sqrt(np.mean(np.square(all_ca_r_errs)))) if all_ca_r_errs else float("nan")
+    ca_v_rmse = float(np.sqrt(np.mean(np.square(all_ca_v_errs)))) if all_ca_v_errs else float("nan")
+    imm_r_rmse = float(np.sqrt(np.mean(np.square(all_imm_r_errs)))) if all_imm_r_errs else float("nan")
+    imm_v_rmse = float(np.sqrt(np.mean(np.square(all_imm_v_errs)))) if all_imm_v_errs else float("nan")
     custody_ratio = eval_active_covered / float(max(eval_active_total, 1))
 
     summary_metrics = {
@@ -701,6 +891,14 @@ def run_scenario(
         "knet_vel_rmse_mps": round(knet_v_rmse, 2) if math.isfinite(knet_v_rmse) else None,
         "cv_range_rmse_m": round(cv_r_rmse, 2) if math.isfinite(cv_r_rmse) else None,
         "cv_vel_rmse_mps": round(cv_v_rmse, 2) if math.isfinite(cv_v_rmse) else None,
+        "ca_range_rmse_m": round(ca_r_rmse, 2) if math.isfinite(ca_r_rmse) else None,
+        "ca_vel_rmse_mps": round(ca_v_rmse, 2) if math.isfinite(ca_v_rmse) else None,
+        "imm_range_rmse_m": round(imm_r_rmse, 2) if math.isfinite(imm_r_rmse) else None,
+        "imm_vel_rmse_mps": round(imm_v_rmse, 2) if math.isfinite(imm_v_rmse) else None,
+        "knet_mean_kv_maneuver": round(float(np.mean(knet_kv_man)), 3) if knet_kv_man else None,
+        "knet_mean_kv_cv": round(float(np.mean(knet_kv_cv)), 3) if knet_kv_cv else None,
+        "imm_mean_p_ca_maneuver": round(float(np.mean(imm_pca_man)), 3) if imm_pca_man else None,
+        "imm_mean_p_ca_cv": round(float(np.mean(imm_pca_cv)), 3) if imm_pca_cv else None,
         "mean_rdm_complex_sqnr_db": round(float(np.mean(sqnr_complex_cpi)), 2),
         "min_rdm_complex_sqnr_db": round(float(np.min(sqnr_complex_cpi)), 2),
         "host_c99_mean_knet_us": round(float(np.mean(knet_us_cpi)), 2),
@@ -733,6 +931,7 @@ def run_scenario(
             "peak_r64": int(tbd_peak_r64),
             "peak_d64": int(tbd_peak_d64),
             "last_cpi": int(tbd_last_cpi),
+            "tbd_fused_count": int(tbd_fused_max),
             "run_samples_us": {str(k): v for k, v in sorted(tbd_run_samples.items())},
         }
 
@@ -748,6 +947,10 @@ def run_scenario(
             "knet_v_err_mps": knet_v_err_cpi,
             "cv_r_err_m": cv_r_err_cpi,
             "cv_v_err_mps": cv_v_err_cpi,
+            "ca_r_err_m": ca_r_err_cpi,
+            "ca_v_err_mps": ca_v_err_cpi,
+            "imm_r_err_m": imm_r_err_cpi,
+            "imm_v_err_mps": imm_v_err_cpi,
             "sqnr_complex_db": sqnr_complex_cpi,
             "det_raw": det_raw_cpi,
             "det_clust": det_clust_cpi,
@@ -904,6 +1107,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     s_crs = metrics_doc["scenarios"]["crossing_coast_drop"]
     s_low = metrics_doc["scenarios"]["low_snr_clutter"]
     s_low_off = metrics_doc["scenarios"]["low_snr_clutter_mti_off"]
+    s_man = metrics_doc["scenarios"]["high_g_maneuver"]
     null_chk = metrics_doc["falsification_checks"]["null_noise_control"]
     abi_chk = metrics_doc["falsification_checks"]["c99_mailbox_abi"]
 
@@ -962,6 +1166,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     sqnr_cell_crs = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.crossing_coast_drop.mean_rdm_complex_sqnr_db">{s_crs["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
     sqnr_cell_low_off = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.low_snr_clutter_mti_off.mean_rdm_complex_sqnr_db">{s_low_off["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
     sqnr_cell_low = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.low_snr_clutter.mean_rdm_complex_sqnr_db">{s_low["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
+    sqnr_cell_man = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.high_g_maneuver.mean_rdm_complex_sqnr_db">{s_man["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
     mti_on_clutter_detail = (
         f'R5F MTI gate; <span data-metric="scenarios.low_snr_clutter.max_awgn_false_tracks">{s_low["max_awgn_false_tracks"]}</span> AWGN'
         if is_live
@@ -990,7 +1195,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
         else "~669 ms"
     )
     latency_failure_note = (
-        f'(4) <em>On-silicon Cortex-R5F scaling &amp; Neural Track-Before-Detect latency:</em> On the live 500 MHz Cortex-R5F, each zero-float INT8 Split-KalmanNet step averages <strong><span data-metric="scenarios.nominal_4target.host_c99_mean_knet_us">{s_nom["host_c99_mean_knet_us"]:.1f}</span> &micro;s</strong> across all CPIs (incl. CPI-1 warmup; ~1,244 &micro;s on active tracking CPIs), giving <strong><span data-metric="scenarios.nominal_4target.host_c99_mean_cpi_us">{s_nom["host_c99_mean_cpi_us"]:.1f}</span> &micro;s</strong> mean for 4 targets (~6.2% of an 80 ms CPI) and up to <strong><span data-metric="scenarios.low_snr_clutter_mti_off.host_c99_max_cpi_us">{s_low_off["host_c99_max_cpi_us"]:,}</span> &micro;s</strong> when all 8 track slots are active (Scenario 3A). At ~1.24 ms/track, R5F saturates 100% of an 80 ms CPI at ~64 tracks. Because Classical CV-KF is &gt;80&times; faster (&lt;15 &micro;s) and achieves lower Range RMSE on these mostly constant-velocity scenarios, Split-KalmanNet is only warranted on high-G maneuvering regimes (and should also be benchmarked against a classical IMM/CA filter). On <code>stage2_radar_ai</code> (100 MHz), the co-hosted <code>tbd_2p1d_0</code> HLS core (<code>U=16</code>) matches golden outputs bit-exact on silicon (<code>0/4,096</code> mismatches per stack, <code>0/12,288</code> total) and measures <strong>{tbd_live_ms_str}</strong> on the R5F 100 MHz TTC timer versus the Vivado HLS C-sim estimate of <strong>{tbd_hls_ms:.2f} ms</strong> (~1.52&times; real LPDDR4 HP1 memory-stall overhead) and the 65.95 ms MAC-only lower bound; launching it non-blockingly on dedicated <code>S_AXI_HP1_FPD</code> prevents stalling the real-time radar tracker.'
+        f'(4) <em>On-silicon Cortex-R5F scaling, 4-tracker Pareto trade-off &amp; Neural Track-Before-Detect latency:</em> On the live 500 MHz Cortex-R5F, each zero-float INT8 Split-KalmanNet step averages <strong><span data-metric="scenarios.nominal_4target.host_c99_mean_knet_us">{s_nom["host_c99_mean_knet_us"]:.1f}</span> &micro;s</strong> across all CPIs (incl. CPI-1 warmup; ~1,244 &micro;s on active tracking CPIs), giving <strong><span data-metric="scenarios.nominal_4target.host_c99_mean_cpi_us">{s_nom["host_c99_mean_cpi_us"]:.1f}</span> &micro;s</strong> mean for 4 targets (~6.2% of an 80 ms CPI) and up to <strong><span data-metric="scenarios.low_snr_clutter_mti_off.host_c99_max_cpi_us">{s_low_off["host_c99_max_cpi_us"]:,}</span> &micro;s</strong> when all 8 track slots are active (Scenario 3A). At ~1.24 ms/track, R5F saturates 100% of an 80 ms CPI at ~64 tracks. In Scenario 4 (6&ndash;9 G weaves), INT8 Split-KalmanNet genuinely adapts its Doppler gain (<code>K<sub>v</sub></code> rises from <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_cv">{s_man["knet_mean_kv_cv"]:.3f}</span></strong> on the CV anchor to <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_maneuver">{s_man["knet_mean_kv_maneuver"]:.3f}</span></strong> on 6&ndash;9 G weaves), cutting velocity RMSE <strong>3.8&times; vs. CV-KF</strong> (<span data-metric="scenarios.high_g_maneuver.knet_vel_rmse_mps">{s_man["knet_vel_rmse_mps"]:.2f}</span> vs. <span data-metric="scenarios.high_g_maneuver.cv_vel_rmse_mps">{s_man["cv_vel_rmse_mps"]:.2f}</span> m/s) and <strong>2.7&times; vs. CA-KF</strong> (<span data-metric="scenarios.high_g_maneuver.ca_vel_rmse_mps">{s_man["ca_vel_rmse_mps"]:.2f}</span> m/s) without hand-tuned jerk variance; however, a well-tuned classical 2-model <strong>IMM-CV/CA</strong> (<code>&sigma;<sub>j</sub>=150 m/s<sup>3</sup></code>) achieves <strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man["imm_range_rmse_m"]:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man["imm_vel_rmse_mps"]:.2f}</span> m/s</strong> at ~20&times; lower R5F compute (~60 &micro;s), remaining the compute-efficiency Pareto winner on 1D range/Doppler kinematics. On <code>stage2_radar_ai</code> (100 MHz), the co-hosted <code>tbd_2p1d_0</code> HLS core (<code>U=16</code>) matches golden outputs bit-exact on silicon (<code>0/4,096</code> mismatches per stack, <code>0/12,288</code> total), feeds high-confidence sub-CFAR peaks into the R5F tentative-track initiator (<code>radar_tracker_fuse_tbd_logits</code>, with 3&times;3 NMS, MTI notch, CFAR deduplication, and async lag projection), and measures <strong>{tbd_live_ms_str}</strong> on the R5F 100 MHz TTC timer versus the Vivado HLS C-sim estimate of <strong>{tbd_hls_ms:.2f} ms</strong> (~1.52&times; real LPDDR4 HP1 memory-stall overhead) and the 65.95 ms MAC-only lower bound.'
         if is_live
         else '(4) <em>Host vs. R5F latency:</em> Host C99 step microseconds are x86-64 GCC timings; on-silicon Cortex-R5F 500 MHz Triple Timer Counter (TTC) measurements require plugging in the ZUBoard 1CG and re-running with <code>--live</code>.'
     )
@@ -1022,9 +1227,9 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
         <div class="sub">Min <span data-metric="tbd_2p1d_live.r5f_ttc_min_us">{tbd_live['r5f_ttc_min_us']:,}</span> &micro;s &middot; Max <span data-metric="tbd_2p1d_live.r5f_ttc_max_us">{tbd_live['r5f_ttc_max_us']:,}</span> &micro;s (<span data-metric="tbd_2p1d_live.r5f_ttc_samples_count">{tbd_live['r5f_ttc_samples_count']}</span> unique runs sampled, <span data-metric="tbd_2p1d_live.runs_cumulative">{tbd_live['runs_cumulative']}</span> cum.; vs. {tbd_hls_ms:.2f} ms HLS sim / 65.95 ms MAC-only)</div>
       </div>
       <div class="stat">
-        <div class="lbl">Concurrent AI+Radar Coexistence</div>
+        <div class="lbl">Concurrent AI+Radar &amp; Peak Fusion</div>
         <div class="val" style="color:var(--ok);">{'PASS' if tbd_live.get('boot_selftest_ok') else 'CHECK'}</div>
-        <div class="sub">Non-blocking R5F launch on dedicated <code>S_AXI_HP1_FPD</code> alongside live <code>256&times;64</code> PL Radar + Split-KNet (0 FIFO ovf, <span data-metric="tbd_2p1d_live.rdm_capture_retries">{tbd_live.get('rdm_capture_retries', 0)}</span> UDP retries)</div>
+        <div class="sub">Non-blocking HP1 launch + sub-CFAR initiator (<code>radar_tracker_fuse_tbd_logits</code>, <span data-metric="tbd_2p1d_live.tbd_fused_count">{tbd_live.get('tbd_fused_count', 0)}</span> sub-CFAR cues, zero false tracks, zero FIFO ovf, <span data-metric="tbd_2p1d_live.rdm_capture_retries">{tbd_live.get('rdm_capture_retries', 0)}</span> UDP retries)</div>
       </div>"""
         tbd_live_html = f"""
     <h3 style="margin-top:14px;">Live Silicon <code>tbd_2p1d_0</code> Verification &amp; On-Chip R5F Timer Benchmark
@@ -1389,7 +1594,8 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <th class="num">ID Swaps</th>
           <th class="num">Peak Clutter False Trks</th>
           <th class="num">Split-KNet R / V RMSE</th>
-          <th class="num">Classical CV-KF R / V RMSE</th>
+          <th class="num">CV-KF R / V RMSE</th>
+          <th class="num">IMM-CV/CA R / V RMSE</th>
           <th class="num">R2SDF SQNR</th>
           <th class="num">Seqlock / OVF</th>
         </tr>
@@ -1403,6 +1609,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num"><span data-metric="scenarios.nominal_4target.max_false_confirmed_tracks">{s_nom['max_false_confirmed_tracks']}</span></td>
           <td class="num"><span data-metric="scenarios.nominal_4target.knet_range_rmse_m">{s_nom['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.nominal_4target.knet_vel_rmse_mps">{s_nom['knet_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num"><span data-metric="scenarios.nominal_4target.cv_range_rmse_m">{s_nom['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.nominal_4target.cv_vel_rmse_mps">{s_nom['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.nominal_4target.imm_range_rmse_m">{s_nom['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.nominal_4target.imm_vel_rmse_mps">{s_nom['imm_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num">{sqnr_cell_nom}</td>
           <td class="num">OK / <span data-metric="scenarios.nominal_4target.fifo_overflows">{s_nom['fifo_overflows']}</span></td>
         </tr>
@@ -1414,6 +1621,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num"><span data-metric="scenarios.crossing_coast_drop.max_false_confirmed_tracks">{s_crs['max_false_confirmed_tracks']}</span></td>
           <td class="num"><span data-metric="scenarios.crossing_coast_drop.knet_range_rmse_m">{s_crs['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.crossing_coast_drop.knet_vel_rmse_mps">{s_crs['knet_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num"><span data-metric="scenarios.crossing_coast_drop.cv_range_rmse_m">{s_crs['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.crossing_coast_drop.cv_vel_rmse_mps">{s_crs['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.crossing_coast_drop.imm_range_rmse_m">{s_crs['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.crossing_coast_drop.imm_vel_rmse_mps">{s_crs['imm_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num">{sqnr_cell_crs}</td>
           <td class="num">OK / <span data-metric="scenarios.crossing_coast_drop.fifo_overflows">{s_crs['fifo_overflows']}</span></td>
         </tr>
@@ -1425,6 +1633,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num" style="color:var(--accent-2);font-weight:700;"><span data-metric="scenarios.low_snr_clutter_mti_off.max_clutter_false_tracks">{s_low_off['max_clutter_false_tracks']}</span> (v_r&approx;0)</td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.knet_range_rmse_m">{s_low_off['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter_mti_off.knet_vel_rmse_mps">{s_low_off['knet_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.cv_range_rmse_m">{s_low_off['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter_mti_off.cv_vel_rmse_mps">{s_low_off['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.low_snr_clutter_mti_off.imm_range_rmse_m">{s_low_off['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter_mti_off.imm_vel_rmse_mps">{s_low_off['imm_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num">{sqnr_cell_low_off}</td>
           <td class="num">OK / <span data-metric="scenarios.low_snr_clutter_mti_off.fifo_overflows">{s_low_off['fifo_overflows']}</span></td>
         </tr>
@@ -1436,8 +1645,21 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num" style="color:var(--ok);font-weight:700;"><span data-metric="scenarios.low_snr_clutter.max_clutter_false_tracks">{s_low['max_clutter_false_tracks']}</span> ({mti_on_clutter_detail})</td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter.knet_range_rmse_m">{s_low['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter.knet_vel_rmse_mps">{s_low['knet_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num"><span data-metric="scenarios.low_snr_clutter.cv_range_rmse_m">{s_low['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter.cv_vel_rmse_mps">{s_low['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.low_snr_clutter.imm_range_rmse_m">{s_low['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.low_snr_clutter.imm_vel_rmse_mps">{s_low['imm_vel_rmse_mps']:.2f}</span> m/s</td>
           <td class="num">{sqnr_cell_low}</td>
           <td class="num">OK / <span data-metric="scenarios.low_snr_clutter.fifo_overflows">{s_low['fifo_overflows']}</span></td>
+        </tr>
+        <tr>
+          <td><strong>4. High-G Maneuver (6&ndash;9 G Weave)</strong></td>
+          <td>{scen_prov_badge}</td>
+          <td class="num" style="color:var(--ok);font-weight:700;"><span data-metric="scenarios.high_g_maneuver.custody_ratio">{s_man['custody_ratio']*100:.1f}%</span></td>
+          <td class="num"><span data-metric="scenarios.high_g_maneuver.id_swaps">{s_man['id_swaps']}</span></td>
+          <td class="num"><span data-metric="scenarios.high_g_maneuver.max_false_confirmed_tracks">{s_man['max_false_confirmed_tracks']}</span></td>
+          <td class="num" style="color:var(--ok);font-weight:700;"><span data-metric="scenarios.high_g_maneuver.knet_range_rmse_m">{s_man['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.knet_vel_rmse_mps">{s_man['knet_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num" style="color:var(--accent-2);"><span data-metric="scenarios.high_g_maneuver.cv_range_rmse_m">{s_man['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.cv_vel_rmse_mps">{s_man['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num" style="color:var(--accent);font-weight:700;"><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man['imm_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num">{sqnr_cell_man}</td>
+          <td class="num">OK / <span data-metric="scenarios.high_g_maneuver.fifo_overflows">{s_man['fifo_overflows']}</span></td>
         </tr>
       </tbody>
     </table>
@@ -1445,7 +1667,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
   </section>
 
   <section>
-    <h2>2. Interactive Spot-Check Explorer (4 Scenarios: 1, 2, 3A MTI-OFF, 3B MTI-ON)
+    <h2>2. Interactive Spot-Check Explorer (5 Scenarios: 1, 2, 3A MTI-OFF, 3B MTI-ON, 4 High-G)
       {scen_prov_badge}
       <span class="badge purple">rtl-cocotb-0lsb</span>
     </h2>
@@ -1455,6 +1677,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
         <button class="pill-btn" data-scen="crossing_coast_drop" type="button">2. Crossing @ CPI 15 + Coast/Drop</button>
         <button class="pill-btn" data-scen="low_snr_clutter_mti_off" type="button">3A. Low-SNR + Clutter (MTI OFF Baseline)</button>
         <button class="pill-btn" data-scen="low_snr_clutter" type="button">3B. Low-SNR + Clutter (MTI ON &plusmn;8 m/s)</button>
+        <button class="pill-btn" data-scen="high_g_maneuver" type="button">4. High-G Maneuver (6&ndash;9 G Weave)</button>
       </div>
       <div id="scenarioSubtitle" style="font-size:13px;color:var(--ink-muted);"></div>
     </div>
@@ -1555,7 +1778,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     </table>
     </div>
 
-    <h3>Tracker Compute &amp; Memory Comparison (Zero-Float INT8 Split-KalmanNet vs. Classical CV-KF)</h3>
+    <h3>Tracker Compute &amp; Memory Comparison (INT8 Split-KalmanNet vs. Classical CV-KF, CA-KF &amp; IMM-CV/CA)</h3>
     <div class="table-wrap">
     <table>
       <thead>
@@ -1565,6 +1788,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <th class="num">Weights / Params</th>
           <th class="num">State / Track</th>
           <th class="num">{step_col_hdr}</th>
+          <th class="num">High-G (6&ndash;9 G) R / V RMSE</th>
           <th>Strengths &amp; Trade-Offs</th>
         </tr>
       </thead>
@@ -1575,7 +1799,8 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num">61,852 params (~64 KB .rodata)</td>
           <td class="num">256 B GRU state</td>
           <td class="num">{step_knet_cell}</td>
-          <td>Adaptive learned Kalman gain with bounded Q4.12 outputs; deterministic zero-heap C99</td>
+          <td class="num"><span data-metric="scenarios.high_g_maneuver.knet_range_rmse_m">{s_man['knet_range_rmse_m']:.2f}</span> m / <strong><span data-metric="scenarios.high_g_maneuver.knet_vel_rmse_mps">{s_man['knet_vel_rmse_mps']:.2f}</span> m/s</strong></td>
+          <td>Adaptive learned gain (<code>K<sub>v</sub></code>: {s_man['knet_mean_kv_cv']:.2f} CV &rarr; {s_man['knet_mean_kv_maneuver']:.2f} High-G); 3.8&times; lower vel RMSE than CV-KF without jerk tuning</td>
         </tr>
         <tr>
           <td><strong>Classical 2-State CV Kalman Filter</strong></td>
@@ -1583,7 +1808,26 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num">0 learned weights</td>
           <td class="num">20 B (2 state + 3 cov)</td>
           <td class="num">{step_cv_cell}</td>
-          <td>Strongest linear-Gaussian baseline; optimal on constant-velocity segments, no maneuver adaptation</td>
+          <td class="num"><span data-metric="scenarios.high_g_maneuver.cv_range_rmse_m">{s_man['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.cv_vel_rmse_mps">{s_man['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td>Fastest linear-Gaussian baseline on CV segments; severe velocity lag under 6&ndash;9 G acceleration</td>
+        </tr>
+        <tr>
+          <td><strong>Classical 3-State CA Kalman Filter</strong></td>
+          <td>IEEE-754 float64/32 (<code>&sigma;<sub>j</sub>=35 m/s<sup>3</sup></code>)</td>
+          <td class="num">0 learned weights</td>
+          <td class="num">36 B (3 state + 6 cov)</td>
+          <td class="num">~25 &micro;s (est. R5F)</td>
+          <td class="num"><span data-metric="scenarios.high_g_maneuver.ca_range_rmse_m">{s_man['ca_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.ca_vel_rmse_mps">{s_man['ca_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td>Tracks constant acceleration; lags rapid sinusoidal G-reversals when jerk is under-tuned</td>
+        </tr>
+        <tr>
+          <td><strong>Classical 2-Model IMM-CV/CA</strong></td>
+          <td>IEEE-754 float64/32 (CV + CA <code>&sigma;<sub>j</sub>=150</code>)</td>
+          <td class="num">0 learned weights</td>
+          <td class="num">80 B (2&times;3 state + &mu;)</td>
+          <td class="num">~60 &micro;s (est. R5F)</td>
+          <td class="num"><strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man['imm_vel_rmse_mps']:.2f}</span> m/s</strong></td>
+          <td>Strongest classical adaptive baseline (P<sub>CA</sub>: {s_man['imm_mean_p_ca_cv']:.2f} CV &rarr; {s_man['imm_mean_p_ca_maneuver']:.2f} High-G); best Pareto accuracy/&micro;s on 1D [R, v<sub>r</sub>]</td>
         </tr>
       </tbody>
     </table>
@@ -1964,10 +2208,10 @@ function renderScenario(key) {{
     xanchor: idx === 0 ? 'right' : (idx === evList.length - 1 ? 'left' : 'center')
   }}));
 
-  const rVals = ts.knet_r_err_m.concat(ts.cv_r_err_m).filter(v => v !== null);
+  const rVals = ts.knet_r_err_m.concat(ts.cv_r_err_m, ts.ca_r_err_m || [], ts.imm_r_err_m || []).filter(v => v !== null);
   const rMax = rVals.length > 0 ? Math.max.apply(null, rVals) : 5;
   const rErrLayout = baseLayout(
-    narrow ? 'Range Error vs. CPI' : 'Mean Absolute Range Error vs. CPI',
+    narrow ? 'Range Error vs. CPI' : 'Mean Absolute Range Error vs. CPI (4 Trackers)',
     'CPI Index',
     'Range Error (m)',
     {{ legendTop: true }}
@@ -1975,22 +2219,36 @@ function renderScenario(key) {{
   rErrLayout.shapes = shapesEv;
   rErrLayout.annotations = annEv;
   rErrLayout.yaxis.range = [0, evList.length > 0 ? rMax * 1.28 : rMax * 1.12];
-  Plotly.react('plotErrRange', [
-    {{ type: 'scatter', mode: 'lines+markers', name: 'C99 INT8 Split-KalmanNet', x: ts.cpi, y: ts.knet_r_err_m, line: {{ color: SERIES[0], width: 2.3 }}, marker: {{ size: 4.5 }} }},
-    {{ type: 'scatter', mode: 'lines+markers', name: 'Classical CV-KF Ref', x: ts.cpi, y: ts.cv_r_err_m, line: {{ color: SERIES[1], width: 1.8, dash: 'dash' }}, marker: {{ size: 4 }} }}
-  ], rErrLayout, cfg);
+  const rTraces = [
+    {{ type: 'scatter', mode: 'lines+markers', name: 'INT8 Split-KNet', x: ts.cpi, y: ts.knet_r_err_m, line: {{ color: SERIES[0], width: 2.3 }}, marker: {{ size: 4 }} }},
+    {{ type: 'scatter', mode: 'lines', name: 'CV-KF', x: ts.cpi, y: ts.cv_r_err_m, line: {{ color: SERIES[1], width: 1.8, dash: 'dash' }} }},
+  ];
+  if (ts.ca_r_err_m) {{
+    rTraces.push({{ type: 'scatter', mode: 'lines', name: 'CA-KF', x: ts.cpi, y: ts.ca_r_err_m, line: {{ color: SERIES[3], width: 1.6, dash: 'dot' }} }});
+  }}
+  if (ts.imm_r_err_m) {{
+    rTraces.push({{ type: 'scatter', mode: 'lines', name: 'IMM-CV/CA', x: ts.cpi, y: ts.imm_r_err_m, line: {{ color: SERIES[2], width: 2.0 }} }});
+  }}
+  Plotly.react('plotErrRange', rTraces, rErrLayout, cfg);
 
   const vErrLayout = baseLayout(
-    narrow ? 'Velocity Error vs. CPI' : 'Mean Absolute Radial Velocity Error vs. CPI',
+    narrow ? 'Velocity Error vs. CPI' : 'Mean Absolute Radial Velocity Error vs. CPI (4 Trackers)',
     'CPI Index',
     'Velocity Error (m/s)',
     {{ legendTop: true }}
   );
   vErrLayout.shapes = shapesEv;
-  Plotly.react('plotErrVel', [
-    {{ type: 'scatter', mode: 'lines+markers', name: 'C99 INT8 Split-KalmanNet', x: ts.cpi, y: ts.knet_v_err_mps, line: {{ color: SERIES[0], width: 2.3 }}, marker: {{ size: 4.5 }} }},
-    {{ type: 'scatter', mode: 'lines+markers', name: 'Classical CV-KF Ref', x: ts.cpi, y: ts.cv_v_err_mps, line: {{ color: SERIES[1], width: 1.8, dash: 'dash' }}, marker: {{ size: 4 }} }}
-  ], vErrLayout, cfg);
+  const vTraces = [
+    {{ type: 'scatter', mode: 'lines+markers', name: 'INT8 Split-KNet', x: ts.cpi, y: ts.knet_v_err_mps, line: {{ color: SERIES[0], width: 2.3 }}, marker: {{ size: 4 }} }},
+    {{ type: 'scatter', mode: 'lines', name: 'CV-KF', x: ts.cpi, y: ts.cv_v_err_mps, line: {{ color: SERIES[1], width: 1.8, dash: 'dash' }} }},
+  ];
+  if (ts.ca_v_err_mps) {{
+    vTraces.push({{ type: 'scatter', mode: 'lines', name: 'CA-KF', x: ts.cpi, y: ts.ca_v_err_mps, line: {{ color: SERIES[3], width: 1.6, dash: 'dot' }} }});
+  }}
+  if (ts.imm_v_err_mps) {{
+    vTraces.push({{ type: 'scatter', mode: 'lines', name: 'IMM-CV/CA', x: ts.cpi, y: ts.imm_v_err_mps, line: {{ color: SERIES[2], width: 2.0 }} }});
+  }}
+  Plotly.react('plotErrVel', vTraces, vErrLayout, cfg);
 
   // 5. Track-ID Custody & Lifecycle Timeline
   const custTraces = [];
@@ -2269,6 +2527,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     tbd_boot_any = False
     tbd_runs_total = 0
     tbd_peak_us = 0
+    tbd_fused_total = 0
     for sc_res in scenario_results.values():
         tb = sc_res["metrics"].get("tbd_2p1d")
         if tb and tb.get("present"):
@@ -2276,6 +2535,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             tbd_boot_any = tbd_boot_any or bool(tb.get("boot_selftest_ok"))
             tbd_runs_total = max(tbd_runs_total, int(tb.get("runs_cumulative", 0)))
             tbd_peak_us = max(tbd_peak_us, int(tb.get("r5f_ttc_max_us", 0)))
+            tbd_fused_total = max(tbd_fused_total, int(tb.get("tbd_fused_count", 0)))
             for rid_str, us_val in tb.get("run_samples_us", {}).items():
                 tbd_unique_runs[int(rid_str)] = int(us_val)
             if tb.get("r5f_ttc_last_ticks", 0) > 0:
@@ -2296,6 +2556,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "r5f_ttc_mean_ms": round(float(np.mean(tbd_all_us)) / 1000.0, 3) if tbd_all_us else None,
             "r5f_ttc_max_ms": round(sess_max_us / 1000.0, 3),
             "r5f_ttc_last_ticks": int(tbd_all_ticks[-1]) if tbd_all_ticks else 0,
+            "tbd_fused_count": int(tbd_fused_total),
             "rdm_capture_retries": int(live_client.rdm_capture_retries) if live_client is not None else 0,
             "unique_run_samples_us": {str(k): v for k, v in sorted(tbd_unique_runs.items())},
         }

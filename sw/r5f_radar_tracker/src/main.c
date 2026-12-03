@@ -82,6 +82,7 @@ typedef struct {
 } r5f_tbd_state_t;
 
 static r5f_tbd_state_t       g_tbd;
+static float                 g_last_dt_s = 0.08f;
 
 static void tbd_scan_output(void) {
     tbd_2p1d_finish_output_cache(&g_tbd_hw, (uint64_t)(UINTPTR)g_tbd_y_out);
@@ -189,6 +190,7 @@ static void publish_mailbox(uint32_t pl_status, uint32_t *seq_counter) {
     g_mb_stage.reserved_tail[RADAR_MB_TAIL_TBD_PEAK_LOGIT] = (uint32_t)g_tbd.peak_logit_q10;
     g_mb_stage.reserved_tail[RADAR_MB_TAIL_TBD_PEAK_CELLS] = g_tbd.peak_rc_cells;
     g_mb_stage.reserved_tail[RADAR_MB_TAIL_TBD_LAST_CPI]   = g_tbd.last_cpi;
+    g_mb_stage.reserved_tail[RADAR_MB_TAIL_TBD_FUSED]      = g_tracker.tbd_fused_inits + g_tracker.tbd_fused_reinforces;
 #endif
     g_mb_stage.seq_begin = seq_odd;
     memcpy((void *)(UINTPTR)RADAR_TRACK_MAILBOX_ADDR, &g_mb_stage, sizeof(radar_track_mailbox_t));
@@ -215,6 +217,12 @@ static void tbd_service_nonblocking(uint32_t *mb_seq) {
             uint32_t ticks_per_us = (uint32_t)COUNTS_PER_SECOND / 1000000U;
             uint32_t dt_us = (ticks_per_us > 0U) ? (dt_ticks / ticks_per_us) : 0U;
             tbd_scan_output();
+            /* Fuse high-confidence sub-CFAR neural peaks (logit >= +2.0 Q6.10 = 2048)
+             * into the R5F tracker's TENTATIVE initiator, forward-projecting for async lag. */
+            uint32_t delta_cpis = (g_tracker.last_cpi_count >= g_tbd.launch_cpi)
+                                ? (g_tracker.last_cpi_count - g_tbd.launch_cpi) : 0U;
+            float lag_s = (float)delta_cpis * g_last_dt_s;
+            (void)radar_tracker_fuse_tbd_logits(&g_tracker, g_tbd_y_out, (int16_t)2048, g_last_dt_s, lag_s);
             g_tbd.runs++;
             g_tbd.last_ticks = dt_ticks;
             g_tbd.last_us    = dt_us;
@@ -392,6 +400,9 @@ int main(void) {
             uint32_t pl_status = reg_rd(S2_REG_STATUS);
             uint32_t n_raw = drain_cfar_fifo(g_raw_dets, RADAR_MAX_RAW_DETS);
 
+#ifdef STAGE2_RADAR_AI
+            g_last_dt_s = dt_s;
+#endif
             radar_tracker_step_cpi(&g_tracker, cpi_now, pl_status, g_raw_dets, n_raw, dt_s);
             publish_mailbox(pl_status, &mb_seq);
             last_cpi = cpi_now;

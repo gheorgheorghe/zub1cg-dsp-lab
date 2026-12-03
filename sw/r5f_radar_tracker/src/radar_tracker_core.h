@@ -115,6 +115,7 @@ typedef struct {
     uint8_t  misses;
     uint8_t  age;
     uint8_t  recent_mask;     /* Bitmask of last N CPIs (bit 0 = most recent) */
+    uint8_t  tbd_seeded;      /* Non-zero if initiated by Phase 2B tbd_2p1d_0 neural peak */
 
     /* Classical 2-state CV Kalman reference [r, v] + symmetric 2x2 P */
     float    ref_r;
@@ -163,6 +164,8 @@ typedef struct {
     uint32_t               last_knet_us;
     uint32_t               last_cpi_us;
     uint32_t               max_cpi_us;
+    uint32_t               tbd_fused_inits;
+    uint32_t               tbd_fused_reinforces;
     uint32_t               ticks_per_sec;
     radar_tick_fn_t        tick_fn;
 } radar_tracker_ctx_t;
@@ -218,6 +221,23 @@ void radar_tracker_step_cpi(
     const radar_raw_det_t *raw_dets,
     uint32_t n_raw,
     float dt_s
+);
+
+/*
+ * Phase 2B Neural Track-Before-Detect Peak Fusion (Sub-CFAR Track Initiator):
+ * Extracts 3x3 NMS local maxima above `logit_thresh_q10` (Q6.10, e.g. 2048 = +2.0)
+ * from a 64x64 `tbd_2p1d_0` output logit map (fftshifted Doppler, DC=32), applies
+ * the active MTI clutter notch, forward-projects by async pipeline `latency_s`,
+ * deduplicates against all existing tracks, and initiates (or reinforces) TENTATIVE
+ * tracks for sub-CFAR low-SNR targets missed by single-CPI 2D CA-CFAR.
+ * Returns the number of newly initiated + reinforced tracks.
+ */
+uint32_t radar_tracker_fuse_tbd_logits(
+    radar_tracker_ctx_t *ctx,
+    const int16_t y_logits_q10[4096],
+    int16_t logit_thresh_q10,
+    float dt_s,
+    float latency_s
 );
 
 /* Pack live tracker state into a 640-byte shared DDR4 telemetry mailbox struct. */

@@ -943,6 +943,208 @@ void radar_tracker_step_cpi(
 }
 
 /* ============================================================================
+ * 6B. Phase 2B Neural Track-Before-Detect Peak Fusion (Sub-CFAR Initiator)
+ * ============================================================================ */
+
+typedef struct {
+    uint8_t r64;
+    uint8_t d64;
+    int16_t logit_q10;
+} tbd_peak_cand_t;
+
+uint32_t radar_tracker_fuse_tbd_logits(
+    radar_tracker_ctx_t *ctx,
+    const int16_t y_logits_q10[4096],
+    int16_t logit_thresh_q10,
+    float dt_s,
+    float latency_s
+) {
+    if (!ctx || !y_logits_q10) {
+        return 0U;
+    }
+    if (dt_s <= 1.0e-5f) {
+        dt_s = (float)ctx->cfg.m_pulses / ctx->cfg.prf_hz;
+    }
+    float lag_s = rt_clampf(latency_s, 0.0f, 2.0f);
+
+    float r_unamb = 0.0f, v_span = 0.0f, v_max = 0.0f;
+    rt_get_physics(&ctx->cfg, &r_unamb, &v_span, &v_max);
+    (void)v_max;
+    float dr_bin = r_unamb / (float)ctx->cfg.n_range;
+    float dv_bin = v_span  / (float)ctx->cfg.m_pulses;
+    float sigma_r_pool = dr_bin * 2.0f; /* 4x range-bin pooling uncertainty */
+    float sigma_v = dv_bin * 0.5f;
+    if (sigma_v < 1.0f) sigma_v = 1.0f;
+
+    /* 1. Extract up to RADAR_MAX_TRACKS strongest 3x3 NMS local maxima above threshold */
+    tbd_peak_cand_t cands[RADAR_MAX_TRACKS];
+    uint32_t n_cands = 0U;
+
+    for (uint32_t r = 0U; r < 64U; ++r) {
+        for (uint32_t d = 0U; d < 64U; ++d) {
+            int16_t v = y_logits_q10[r * 64U + d];
+            if (v < logit_thresh_q10) {
+                continue;
+            }
+            bool is_max = true;
+            for (int dr = -1; dr <= 1 && is_max; ++dr) {
+                int rr = (int)r + dr;
+                if (rr < 0 || rr >= 64) continue;
+                for (int dd = -1; dd <= 1; ++dd) {
+                    if (dr == 0 && dd == 0) continue;
+                    uint32_t d_nb = (uint32_t)(((int)d + dd + 64) & 63);
+                    int16_t nb = y_logits_q10[(uint32_t)rr * 64U + d_nb];
+                    /* Strict tie-break by index so plateaus yield one peak */
+                    if (nb > v || (nb == v && ((uint32_t)rr * 64U + d_nb) < (r * 64U + d))) {
+                        is_max = false;
+                        break;
+                    }
+                }
+            }
+            if (!is_max) {
+                continue;
+            }
+            /* Insert into top-K sorted descending by logit_q10 */
+            uint32_t pos = n_cands;
+            if (n_cands < RADAR_MAX_TRACKS) {
+                n_cands++;
+            } else if (v <= cands[RADAR_MAX_TRACKS - 1U].logit_q10) {
+                continue;
+            } else {
+                pos = RADAR_MAX_TRACKS - 1U;
+            }
+            while (pos > 0U && cands[pos - 1U].logit_q10 < v) {
+                cands[pos] = cands[pos - 1U];
+                pos--;
+            }
+            cands[pos].r64       = (uint8_t)r;
+            cands[pos].d64       = (uint8_t)d;
+            cands[pos].logit_q10 = v;
+        }
+    }
+
+    /* 2. Project, apply MTI notch, deduplicate, and initiate/reinforce TENTATIVE tracks */
+    uint32_t actions = 0U;
+    const float mti_notch = ctx->cfg.mti_notch_mps;
+    const float dedup_r_m = 160.0f;
+    const float dedup_v_m = 14.0f;
+
+    for (uint32_t c = 0U; c < n_cands; ++c) {
+        float r_bin256 = (float)cands[c].r64 * 4.0f + 1.5f;
+        uint32_t d_raw = ((uint32_t)cands[c].d64 + 32U) & 63U; /* undo fftshift (DC=32 -> 0) */
+        float r_m = 0.0f, v_mps = 0.0f;
+        radar_bin_to_phys(&ctx->cfg, r_bin256, (float)d_raw, &r_m, &v_mps);
+
+        if (mti_notch > 0.0f && rt_fabsf(v_mps) < mti_notch) {
+            continue;
+        }
+
+        float r_proj = rt_clampf(r_m + v_mps * lag_s, 0.0f, r_unamb);
+        float logit_f = (float)cands[c].logit_q10 * (1.0f / 1024.0f);
+
+        /* Check against all existing active tracks (CFAR or neural) */
+        int match_slot = -1;
+        float best_score = 1.0e9f;
+        for (uint32_t s = 0U; s < RADAR_MAX_TRACKS; ++s) {
+            const radar_track_internal_t *trk = &ctx->tracks[s];
+            if (trk->status == RADAR_TRK_FREE) continue;
+            float dr = rt_fabsf(r_proj - trk->knet_r);
+            float dv = rt_fabsf(v_mps  - trk->knet_v);
+            if (dr <= dedup_r_m && dv <= dedup_v_m) {
+                float sc = (dr / dedup_r_m) + (dv / dedup_v_m);
+                if (sc < best_score) {
+                    best_score = sc;
+                    match_slot = (int)s;
+                }
+            }
+        }
+
+        if (match_slot >= 0) {
+            radar_track_internal_t *trk = &ctx->tracks[match_slot];
+            /* Only reinforce neural-seeded TENTATIVE tracks; never disturb CFAR-tracked targets */
+            if (trk->status == RADAR_TRK_TENTATIVE && trk->tbd_seeded != 0U) {
+                trk->ref_r            = r_proj;
+                trk->ref_v            = v_mps;
+                trk->knet_r_prev      = trk->knet_r;
+                trk->knet_v_prev      = trk->knet_v;
+                trk->knet_r           = r_proj;
+                trk->knet_v           = v_mps;
+                trk->meas_r           = r_proj;
+                trk->meas_v           = v_mps;
+                trk->snr_db           = logit_f;
+                trk->last_range_bin   = (uint16_t)(cands[c].r64 * 4U + 1U);
+                trk->last_doppler_bin = (uint16_t)d_raw;
+                if (trk->hits < 255U) trk->hits++;
+                trk->misses = 0U;
+                push_recent_hit(trk, 1U, ctx->cfg.n_confirm);
+                if (rt_popcount_u8(trk->recent_mask) >= ctx->cfg.m_confirm) {
+                    trk->status = RADAR_TRK_CONFIRMED;
+                }
+                ctx->tbd_fused_reinforces++;
+                actions++;
+            }
+            continue;
+        }
+
+        /* Unmatched sub-CFAR neural peak -> initiate TENTATIVE track in a free slot */
+        int free_slot = -1;
+        for (uint32_t s = 0U; s < RADAR_MAX_TRACKS; ++s) {
+            if (ctx->tracks[s].status == RADAR_TRK_FREE) {
+                free_slot = (int)s;
+                break;
+            }
+        }
+        if (free_slot < 0) {
+            break;
+        }
+
+        radar_track_internal_t *trk = &ctx->tracks[free_slot];
+        memset(trk, 0, sizeof(*trk));
+        split_knet_reset(&trk->knet);
+
+        trk->track_id = ctx->next_track_id++;
+        if (ctx->next_track_id == 0U) {
+            ctx->next_track_id = 1U;
+        }
+        trk->status      = (ctx->cfg.m_confirm <= 1U) ? RADAR_TRK_CONFIRMED : RADAR_TRK_TENTATIVE;
+        trk->hits        = 1U;
+        trk->misses      = 0U;
+        trk->age         = 1U;
+        trk->recent_mask = 1U;
+        trk->tbd_seeded  = 1U;
+
+        trk->ref_r = r_proj;
+        trk->ref_v = v_mps;
+        trk->p00   = sigma_r_pool * sigma_r_pool * 2.0f;
+        trk->p01   = 0.0f;
+        trk->p11   = sigma_v * sigma_v * 2.0f;
+
+        trk->knet_r           = r_proj;
+        trk->knet_v           = v_mps;
+        trk->knet_r_prev      = rt_clampf(r_proj - v_mps * dt_s, 0.0f, r_unamb);
+        trk->knet_v_prev      = v_mps;
+        trk->knet_dr_upd_prev = 0.0f;
+        trk->knet_dv_upd_prev = 0.0f;
+
+        trk->meas_r           = r_proj;
+        trk->meas_v           = v_mps;
+        trk->snr_db           = logit_f;
+        trk->innov_norm       = 0.0f;
+        trk->k_gain_r         = 0.0f;
+        trk->k_gain_v         = 0.0f;
+        trk->last_range_bin   = (uint16_t)(cands[c].r64 * 4U + 1U);
+        trk->last_doppler_bin = (uint16_t)d_raw;
+        trk->k_los_r_q12      = 0;
+        trk->k_los_v_q12      = 0;
+
+        ctx->tbd_fused_inits++;
+        actions++;
+    }
+
+    return actions;
+}
+
+/* ============================================================================
  * 7. Track Counting & Shared DDR4 Telemetry Mailbox Export
  * ============================================================================ */
 

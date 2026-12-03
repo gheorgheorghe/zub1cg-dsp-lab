@@ -266,6 +266,10 @@ class RadarTrackMailbox:
     def tbd_last_cpi(self) -> int:
         return int(self.reserved_tail[7]) if len(self.reserved_tail) > 7 else 0
 
+    @property
+    def tbd_fused_count(self) -> int:
+        return int(self.reserved_tail[8]) if len(self.reserved_tail) > 8 else 0
+
 
 def parse_track_mailbox(payload: bytes, strict: bool = True) -> RadarTrackMailbox:
     """Unpack and validate a 640-byte `radar_track_mailbox_t` binary payload."""

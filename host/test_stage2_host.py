@@ -351,13 +351,20 @@ def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:
     assert loaded["falsification_checks"]["c99_mailbox_abi"]["sizeof_mailbox"] == 640
 
     # All scenarios must pass with 0 ID swaps and coherent seqlocks
-    for key in ("nominal_4target", "crossing_coast_drop", "low_snr_clutter", "low_snr_clutter_mti_off"):
+    for key in ("nominal_4target", "crossing_coast_drop", "low_snr_clutter", "low_snr_clutter_mti_off", "high_g_maneuver"):
         sc = loaded["scenarios"][key]
         assert sc["id_swaps"] == 0, f"{key} had {sc['id_swaps']} ID swaps"
         assert sc["custody_ratio"] >= 0.95, f"{key} custody too low: {sc['custody_ratio']}"
         assert sc["seqlock_all_coherent"] is True
         assert sc["fifo_overflows"] == 0
         assert sc["mean_rdm_complex_sqnr_db"] >= 34.0
+
+    # Scenario 4 High-G Maneuver: Split-KalmanNet adapts K_v and beats CV-KF & CA-KF on Vel RMSE
+    s4 = loaded["scenarios"]["high_g_maneuver"]
+    assert s4["knet_vel_rmse_mps"] < 0.5 * s4["cv_vel_rmse_mps"]
+    assert s4["knet_vel_rmse_mps"] < s4["ca_vel_rmse_mps"]
+    assert s4["imm_vel_rmse_mps"] < 0.5 * s4["cv_vel_rmse_mps"]
+    assert s4["knet_mean_kv_maneuver"] > 2.0 * s4["knet_mean_kv_cv"]
 
     # Scenario 3 MTI ablation: MTI OFF confirms 5 clutter tracks vs. MTI ON (8.0 m/s) -> 0 clutter tracks
     s3_off = loaded["scenarios"]["low_snr_clutter_mti_off"]

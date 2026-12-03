@@ -121,6 +121,7 @@ typedef struct {
  *   [5] peak_logit_q10: signed int32 max Q6.10 logit across 64x64 output map
  *   [6] peak_rc_cells : (det_cells[15:0] << 16) | (peak_r64[7:0] << 8) | peak_d64[7:0]
  *   [7] last_cpi  : PL CPI_COUNT of latest completed live 8-CPI RDM stack (0 = boot test)
+ *   [8] tbd_fused : cumulative sub-CFAR tracks initiated/reinforced by tbd_2p1d_0 peaks
  */
 #define RADAR_MB_TAIL_TBD_FLAGS       0U
 #define RADAR_MB_TAIL_TBD_RUNS        1U
@@ -130,6 +131,7 @@ typedef struct {
 #define RADAR_MB_TAIL_TBD_PEAK_LOGIT  5U
 #define RADAR_MB_TAIL_TBD_PEAK_CELLS  6U
 #define RADAR_MB_TAIL_TBD_LAST_CPI    7U
+#define RADAR_MB_TAIL_TBD_FUSED       8U
 
 #define RADAR_TBD_FLAG_PRESENT        (1U << 0)
 #define RADAR_TBD_FLAG_BUSY           (1U << 1)

@@ -543,6 +543,63 @@ static int run_test3_mti_clutter_ablation(void) {
     return 0;
 }
 
+static int run_test4_tbd_peak_fusion(void) {
+    radar_tracker_cfg_t cfg;
+    radar_tracker_default_cfg(&cfg);
+    radar_tracker_init(&g_tracker, &cfg);
+
+    /* 1. Seed 1 strong CFAR-confirmed target at R=1500 m, V=+62 m/s (r64=19, d64=20) */
+    const float dt_s = 0.08f;
+    for (int cpi = 1; cpi <= 3; ++cpi) {
+        float r = 1500.0f + 62.0f * (float)(cpi - 1) * dt_s;
+        uint16_t rb = 0U, db = 0U;
+        phys_to_bins(&cfg, r, +62.0f, &rb, &db);
+        radar_raw_det_t det;
+        radar_decode_fifo_entry(pack_fifo_meta((uint8_t)cpi, db, rb), 500000U, 2000U, &det);
+        radar_tracker_step_cpi(&g_tracker, (uint32_t)cpi, 0U, &det, 1U, dt_s);
+    }
+    if (radar_tracker_count_confirmed(&g_tracker) != 1U) {
+        fprintf(stderr, "FAIL: Test 4 expected 1 CFAR confirmed track before fusion\n");
+        return 1;
+    }
+
+    /* 2. Build 64x64 Q6.10 neural logit map with 3 peaks:
+     *    (a) Duplicate on existing CFAR target (r64=19, d64=20 -> ~1512 m, +62 m/s) -> MUST deduplicate!
+     *    (b) Zero-Doppler clutter peak (r64=30, d64=32 -> v_r=0 m/s) -> MUST be MTI-notched!
+     *    (c) Sub-CFAR low-SNR moving target (r64=40, d64=44 -> ~3152 m, -62 m/s) -> MUST initiate TENTATIVE!
+     */
+    static int16_t y_map[4096];
+    for (int i = 0; i < 4096; ++i) y_map[i] = (int16_t)-4096;
+    y_map[19 * 64 + 20] = (int16_t)8192;  /* +8.0 logit on existing CFAR target */
+    y_map[30 * 64 + 32] = (int16_t)7168;  /* +7.0 logit on v_r=0 clutter */
+    y_map[40 * 64 + 44] = (int16_t)5120;  /* +5.0 logit on sub-CFAR target */
+    y_map[40 * 64 + 43] = (int16_t)3072;  /* adjacent shoulder -> NMS must suppress */
+
+    uint32_t act1 = radar_tracker_fuse_tbd_logits(&g_tracker, y_map, (int16_t)2048, dt_s, 0.67f);
+    uint32_t active_after_1 = radar_tracker_count_active(&g_tracker);
+    uint32_t conf_after_1   = radar_tracker_count_confirmed(&g_tracker);
+
+    /* 3. Second neural pass after 0.67s lag reinforces sub-CFAR target -> promotes to CONFIRMED */
+    for (int i = 0; i < 4096; ++i) y_map[i] = (int16_t)-4096;
+    y_map[39 * 64 + 44] = (int16_t)5632;  /* +5.5 logit shifted ~1 r64 bin inbound */
+    uint32_t act2 = radar_tracker_fuse_tbd_logits(&g_tracker, y_map, (int16_t)2048, dt_s, 0.0f);
+    uint32_t conf_after_2 = radar_tracker_count_confirmed(&g_tracker);
+
+    printf("[TEST 4] Phase 2B tbd_2p1d_0 Sub-CFAR Peak Fusion (3x3 NMS + MTI + Dedup + Lag Proj):\n");
+    printf("         Pass 1: actions=%u active=%u conf=%u (expected 1, 2, 1) | Pass 2: actions=%u conf=%u (expected 1, 2)\n",
+           act1, active_after_1, conf_after_1, act2, conf_after_2);
+    printf("         inits=%u reinforces=%u (deduped CFAR target + notched v_r=0 clutter)\n",
+           g_tracker.tbd_fused_inits, g_tracker.tbd_fused_reinforces);
+
+    if (act1 != 1U || active_after_1 != 2U || conf_after_1 != 1U ||
+        act2 != 1U || conf_after_2 != 2U ||
+        g_tracker.tbd_fused_inits != 1U || g_tracker.tbd_fused_reinforces != 1U) {
+        fprintf(stderr, "FAIL: Test 4 neural peak fusion assertions failed!\n");
+        return 1;
+    }
+    return 0;
+}
+
 int main(void) {
     printf("=== ZUBoard 1CG Stage 2 Cortex-R5F Radar Tracker Host C99 Suite ===\n");
     printf("ABI Check: sizeof(split_knet_state_t)=%zu, sizeof(radar_track_slot_t)=%zu, sizeof(radar_track_mailbox_t)=%zu\n",
@@ -551,7 +608,8 @@ int main(void) {
     if (run_test1_knet_parity() != 0) return 1;
     if (run_test2_multitarget_tracker() != 0) return 1;
     if (run_test3_mti_clutter_ablation() != 0) return 1;
+    if (run_test4_tbd_peak_fusion() != 0) return 1;
 
-    printf("ALL HOST C99 TESTS PASSED (3/3)!\n");
+    printf("ALL HOST C99 TESTS PASSED (4/4)!\n");
     return 0;
 }
