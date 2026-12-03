@@ -172,6 +172,16 @@
   .src-pill.mod { background: rgba(95,164,248,0.14); color: var(--blue); border: 1px solid rgba(95,164,248,0.32); }
   a.dl { color: var(--blue); font-weight: 700; text-decoration: none; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.2px; }
   a.dl:hover { text-decoration: underline; }
+  .sensor-cell { display: flex; align-items: center; gap: 11px; }
+  .sensor-thumb {
+    width: 72px; height: 72px; flex: 0 0 72px;
+    object-fit: contain; background: #FFFFFF;
+    border: 1px solid var(--border); border-radius: 10px; padding: 4px;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+    transition: transform 0.16s ease;
+  }
+  .sensor-thumb:hover { transform: scale(1.08); }
+  .photo-credit { font-size: 11.2px; color: var(--muted); margin: 4px 0 8px; }
 </style>
 </head>
 <body>
@@ -211,16 +221,17 @@
       <table>
         <thead>
           <tr>
-            <th style="width:18%;">Sensor Tier / Grade</th>
-            <th style="width:13%;">Turn-On Bias<br/><span style="font-weight:500;">(Model / Live 10m)</span></th>
+            <th style="width:24%;">Representative Sensor &amp; Grade</th>
+            <th style="width:12%;">Turn-On Bias<br/><span style="font-weight:500;">(Model / Live 10m)</span></th>
             <th style="width:16%;">Bias Instability Floor<br/><span style="font-weight:500;">Live SIL / 10-hr Model</span></th>
-            <th style="width:14%;">ARW &amp; g-Sens<br/><span style="font-weight:500;">Short-Term Noise</span></th>
-            <th style="width:39%;">Typical Real-World Applications &amp; Operating Envelope</th>
+            <th style="width:13%;">ARW &amp; g-Sens<br/><span style="font-weight:500;">Short-Term Noise</span></th>
+            <th style="width:35%;">Typical Real-World Applications &amp; Operating Envelope</th>
           </tr>
         </thead>
         <tbody id="gyroSpecsTableBody"></tbody>
       </table>
     </div>
+    <p class="photo-credit">Representative hardware photos (Wikimedia Commons): InvenSense MPU-6050 QFN (SparkFun, CC BY 2.0); Xsens MTi-G industrial/tactical MEMS IMU (CC BY-SA 4.0); Sagem Hemispherical Resonator Gyroscope / quartz wine-glass CVG (CC BY 4.0).</p>
     <div class="callout green" style="margin-top:10px;">
       <strong>How to Read This ADEV Plot &mdash; Which Time Scale Matters?</strong>
       <ul style="margin:6px 0 0 18px; padding:0; line-height:1.55;">
@@ -1459,8 +1470,26 @@ fetch('hil_imu_missions_data.json')
           '<strong>Best for:</strong> GNSS-denied automotive/urban-canyon INS, airborne/subsea dead reckoning, helicopter/jet star-tracker MCI deblurring, and static north-finding (gyrocompassing).<br/>' +
           '<span style="color:var(--muted);font-size:12px;"><strong>Trade-off:</strong> Requires closed-loop self-calibration / mode reversal and paired low-bias accelerometers (<code>~0.1 mg</code>) for hour-scale pure INS.</span>',
       };
+      const sensorThumbs = {
+        consumer_mems: {
+          src: 'thumbs/sensor_consumer_mpu6050.jpg',
+          alt: 'InvenSense MPU-6050 6-axis consumer MEMS IMU QFN chip',
+          ex: 'e.g. InvenSense MPU-6050 / Bosch BMI',
+        },
+        tactical_uncal_130: {
+          src: 'thumbs/sensor_tactical_xsens_mti.jpg',
+          alt: 'Xsens MTi-G industrial/tactical MEMS IMU enclosure',
+          ex: 'e.g. Xsens MTi / Tactical MEMS IMU',
+        },
+        stage1_v4_selfcal: {
+          src: 'thumbs/sensor_nav_hrg_sagem.jpg',
+          alt: 'Sagem Hemispherical Resonator Gyroscope (quartz wine-glass CVG)',
+          ex: 'e.g. Quartz HRG / SelfCal MEMS DRG',
+        },
+      };
       document.getElementById('gyroSpecsTableBody').innerHTML = labels.map(([k, name, cls]) => {
         const g = gs[k];
+        const th = sensorThumbs[k];
         const liveBiasRms = g.live_soak_bias_rms_dph != null ? `${g.live_soak_bias_rms_dph.toFixed(1)} dph` : '—';
         const tobStr = `<strong>${g.tob_rms_dph >= 10 ? g.tob_rms_dph.toFixed(0) : g.tob_rms_dph.toFixed(2)} dph</strong><br/><span style="color:var(--muted);font-size:11.5px;">Live 10m RMS: ${liveBiasRms}</span>`;
         const biStr = g.has_live_soak
@@ -1468,7 +1497,7 @@ fetch('hil_imu_missions_data.json')
           : `<strong>${g.bi_min_dph.toFixed(2)} dph</strong> @ ${fmtTau(g.tau_min_s)}`;
         const arwStr = `<strong>${g.arw_deg_rt_hr.toFixed(2)} &deg;/&radic;hr</strong><br/><span style="color:var(--muted);font-size:11.5px;">${g.sy_setpoint_pct > 0 ? `g-sens ON (SY ${g.sy_setpoint_pct}%)` : 'g-immune (SY 0% · SelfCal)'}</span>`;
         return `<tr>
-          <td><strong>${name}</strong><br/><span style="color:var(--muted);font-size:11.5px;">${g.grade}</span></td>
+          <td><div class="sensor-cell"><a href="${th.src}" target="_blank" rel="noopener"><img class="sensor-thumb" src="${th.src}" alt="${th.alt}" loading="lazy"/></a><div><strong>${name}</strong><br/><span style="color:var(--muted);font-size:11.5px;">${g.grade}</span><br/><span style="color:var(--muted);font-size:11px;font-style:italic;">${th.ex}</span></div></div></td>
           <td class="${cls}">${tobStr}</td>
           <td class="${cls}">${biStr}</td>
           <td class="${cls}">${arwStr}</td>
