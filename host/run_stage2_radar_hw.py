@@ -760,6 +760,7 @@ def collect_provenance_receipt(mode: str, scenarios: list[ScenarioDef]) -> dict[
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     provenance_tiers = {
         "pl_utilization_and_timing": "silicon-synthesis (Vivado 2024.2 post-route xczu1cg-sbva484-1-e)",
+        "coexistence_ai_pl": "silicon-synthesis (Vivado 2024.2 post-route xczu1cg-sbva484-1-e, PROJECT=stage2_radar_ai)",
         "vitis_elf_footprints": "silicon-firmware-build (Vitis 2024.2 armr5/aarch64-none-eabi)",
         "rtl_cocotb_parity": "rtl-cocotb-0lsb (Verilator + cocotb 0-LSB RDM & CA-CFAR)",
         "tracking_and_rdm_scenarios": (
@@ -781,6 +782,7 @@ def collect_provenance_receipt(mode: str, scenarios: list[ScenarioDef]) -> dict[
         "provenance": provenance_tiers["tracking_and_rdm_scenarios"],
         "data_source": [
             "studies/stage2_radar_vivado_summary.json",
+            "studies/stage2_radar_ai_coexistence_summary.json",
             "studies/stage2_radar_rdm_cfar_bench.json",
             "sw/build/ws_stage2_radar/{r5f_realtime,a53_net_bridge}/build/*.elf",
             "sw/r5f_radar_tracker/src/radar_tracker_core.c",
@@ -821,6 +823,99 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     r5f_elf = elfs.get("r5f_realtime", {})
     a53_elf = elfs.get("a53_net_bridge", {})
     fsbl_elf = elfs.get("fsbl", {})
+    coex = metrics_doc.get("coexistence_ai")
+
+    coex_section_html = ""
+    if coex:
+        cu = coex["utilization_total"]
+        cc = coex["clock"]
+        cp = coex["power_routed"]
+        cs = coex["signoff"]
+        nm = coex["cohosted_pl_cores"]["neural_tbd"]["model_metrics"]
+        coex_section_html = f"""
+    <h3>3B. Phase 2B Single-Bitstream Full-PL AI + Radar Coexistence (<code>PROJECT=stage2_radar_ai</code>)
+      <span class="badge ok">silicon-synthesis</span>
+    </h3>
+    <p>
+      Post-route Vivado 2024.2 sign-off proving that the full <code>256&times;64</code> II=1 Radar DSP pipeline
+      (<code>dsp_slot_0</code>) and the distilled INT8 <code>(2+1)D</code> Neural Track-Before-Detect HLS accelerator
+      (<code>U=16</code>, ROC-AUC <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.roc_auc">{nm['roc_auc']:.5f}</span>,
+      <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.pd_at_1e4_pct">{nm['pd_at_1e4_pct']:.2f}%</span> P<sub>d</sub>@10<sup>&minus;4</sup>,
+      <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.c99_parity_lsb_error">{nm['c99_parity_lsb_error']}</span> LSB C99 parity)
+      coexist inside a <strong>single <code>XCZU1CG</code> bitstream</strong> alongside the bare-metal Cortex-R5F
+      zero-float INT8 Split-KalmanNet tracker (<code>make bit PROJECT=stage2_radar_ai PL_CLK_MHZ=100</code>).
+    </p>
+    <div class="kpi-grid">
+      <div class="stat">
+        <div class="lbl">Coexistence PL Timing</div>
+        <div class="val" style="color:var(--ok);">+<span data-metric="coexistence_ai.clock.wns_ns">{cc['wns_ns']:.3f}</span> ns</div>
+        <div class="sub">WNS @ <span data-metric="coexistence_ai.clock.target_pl_clk_mhz">{cc['target_pl_clk_mhz']:.0f}</span> MHz &middot; Fmax <span data-metric="coexistence_ai.clock.effective_fmax_mhz">{cc['effective_fmax_mhz']:.2f}</span> MHz &middot; <span data-metric="coexistence_ai.signoff.errors">{cs['errors']}</span> Err / <span data-metric="coexistence_ai.signoff.critical_warnings">{cs['critical_warnings']}</span> CW</div>
+      </div>
+      <div class="stat">
+        <div class="lbl">Combined PL LUTs</div>
+        <div class="val" style="color:var(--accent);"><span data-metric="coexistence_ai.utilization_total.clb_luts.pct">{cu['clb_luts']['pct']:.2f}%</span></div>
+        <div class="sub"><span data-metric="coexistence_ai.utilization_total.clb_luts.used">{cu['clb_luts']['used']:,}</span>/<span data-metric="coexistence_ai.utilization_total.clb_luts.available">{cu['clb_luts']['available']:,}</span> LUTs &middot; <span data-metric="coexistence_ai.utilization_total.clb_luts.headroom_pct">{cu['clb_luts']['headroom_pct']:.1f}%</span> LUT headroom</div>
+      </div>
+      <div class="stat">
+        <div class="lbl">Combined DSP &amp; BRAM</div>
+        <div class="val" style="color:var(--accent);"><span data-metric="coexistence_ai.utilization_total.dsp48e2.used">{cu['dsp48e2']['used']}</span>/<span data-metric="coexistence_ai.utilization_total.dsp48e2.available">{cu['dsp48e2']['available']}</span> DSP</div>
+        <div class="sub"><span data-metric="coexistence_ai.utilization_total.dsp48e2.pct">{cu['dsp48e2']['pct']:.2f}%</span> DSP (<span data-metric="coexistence_ai.utilization_total.dsp48e2.headroom_pct">{cu['dsp48e2']['headroom_pct']:.1f}%</span> free) &middot; <span data-metric="coexistence_ai.utilization_total.bram36k_tiles.used">{cu['bram36k_tiles']['used']:.1f}</span>/<span data-metric="coexistence_ai.utilization_total.bram36k_tiles.available">{cu['bram36k_tiles']['available']:.0f}</span> BRAM (<span data-metric="coexistence_ai.utilization_total.bram36k_tiles.pct">{cu['bram36k_tiles']['pct']:.2f}%</span>)</div>
+      </div>
+      <div class="stat">
+        <div class="lbl">Post-Route Power &amp; T<sub>j</sub></div>
+        <div class="val" style="color:var(--ok);"><span data-metric="coexistence_ai.power_routed.total_on_chip_w">{cp['total_on_chip_w']:.3f}</span> W</div>
+        <div class="sub">T<sub>j</sub> <span data-metric="coexistence_ai.power_routed.junction_temp_c">{cp['junction_temp_c']:.1f}</span> &deg;C &middot; PL dyn <span data-metric="coexistence_ai.power_routed.pl_dynamic_w">{cp['pl_dynamic_w']:.3f}</span> W &middot; <span data-metric="coexistence_ai.utilization_total.bram36k_tiles.headroom_pct">{cu['bram36k_tiles']['headroom_pct']:.1f}%</span> BRAM free</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Signed-Off XCZU1CG Bitstream</th>
+          <th>PL + PS Partition</th>
+          <th class="num">CLB LUTs</th>
+          <th class="num">DSP48E2</th>
+          <th class="num">BRAM36K</th>
+          <th class="num">WNS / Fmax</th>
+          <th class="num">Radar CPI / Power</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong><code>stage2_radar</code></strong><br><span class="badge ok">200 MHz Radar-Only</span></td>
+          <td>200 MHz <code>256&times;64</code> Radar DSP PL + R5F INT8 Split-KalmanNet + A53 GbE</td>
+          <td class="num"><span data-metric="vivado_silicon.utilization_total.clb_luts.used">{viv['utilization_total']['clb_luts']['used']:,}</span> (<span data-metric="vivado_silicon.utilization_total.clb_luts.pct">{viv['utilization_total']['clb_luts']['pct']:.1f}%</span>)</td>
+          <td class="num"><span data-metric="vivado_silicon.utilization_total.dsp48e2.used">{viv['utilization_total']['dsp48e2']['used']}</span>/<span data-metric="vivado_silicon.utilization_total.dsp48e2.available">{viv['utilization_total']['dsp48e2']['available']}</span> (<span data-metric="vivado_silicon.utilization_total.dsp48e2.pct">{viv['utilization_total']['dsp48e2']['pct']:.1f}%</span>)</td>
+          <td class="num"><span data-metric="vivado_silicon.utilization_total.bram36k_tiles.used">{viv['utilization_total']['bram36k_tiles']['used']:.1f}</span>/<span data-metric="vivado_silicon.utilization_total.bram36k_tiles.available">{viv['utilization_total']['bram36k_tiles']['available']}</span> (<span data-metric="vivado_silicon.utilization_total.bram36k_tiles.pct">{viv['utilization_total']['bram36k_tiles']['pct']:.1f}%</span>)</td>
+          <td class="num">+<span data-metric="vivado_silicon.clock.wns_ns">{viv['clock']['wns_ns']:.3f}</span> ns / <span data-metric="vivado_silicon.clock.effective_fmax_mhz">{viv['clock']['effective_fmax_mhz']:.2f}</span> MHz</td>
+          <td class="num"><span data-metric="vivado_silicon.clock.cpi_streaming_latency_us">{viv['clock']['cpi_streaming_latency_us']:.2f}</span> &micro;s/CPI</td>
+        </tr>
+        <tr>
+          <td><strong><code>stage2_radar_ai</code></strong><br><span class="badge purple">100 MHz AI+Radar</span></td>
+          <td>100 MHz Radar DSP + INT8 <code>(2+1)D</code> Neural Track-Before-Detect HLS (<code>U=16</code>) + R5F Split-KalmanNet</td>
+          <td class="num"><span data-metric="coexistence_ai.utilization_total.clb_luts.used">{cu['clb_luts']['used']:,}</span> (<span data-metric="coexistence_ai.utilization_total.clb_luts.pct">{cu['clb_luts']['pct']:.2f}%</span>)</td>
+          <td class="num"><span data-metric="coexistence_ai.utilization_total.dsp48e2.used">{cu['dsp48e2']['used']}</span>/<span data-metric="coexistence_ai.utilization_total.dsp48e2.available">{cu['dsp48e2']['available']}</span> (<span data-metric="coexistence_ai.utilization_total.dsp48e2.pct">{cu['dsp48e2']['pct']:.2f}%</span>)</td>
+          <td class="num"><span data-metric="coexistence_ai.utilization_total.bram36k_tiles.used">{cu['bram36k_tiles']['used']:.1f}</span>/<span data-metric="coexistence_ai.utilization_total.bram36k_tiles.available">{cu['bram36k_tiles']['available']:.0f}</span> (<span data-metric="coexistence_ai.utilization_total.bram36k_tiles.pct">{cu['bram36k_tiles']['pct']:.2f}%</span>)</td>
+          <td class="num">+<span data-metric="coexistence_ai.clock.wns_ns">{cc['wns_ns']:.3f}</span> ns / <span data-metric="coexistence_ai.clock.effective_fmax_mhz">{cc['effective_fmax_mhz']:.2f}</span> MHz</td>
+          <td class="num"><span data-metric="coexistence_ai.clock.radar_cpi_streaming_latency_us">{cc['radar_cpi_streaming_latency_us']:.2f}</span> &micro;s &middot; <span data-metric="coexistence_ai.power_routed.total_on_chip_w">{cp['total_on_chip_w']:.3f}</span> W (T<sub>j</sub> <span data-metric="coexistence_ai.power_routed.junction_temp_c">{cp['junction_temp_c']:.1f}</span> &deg;C)</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="note">
+      <strong>Coexistence Headroom (<code>stage2_radar_ai</code>):</strong> Closes post-route with
+      <span data-metric="coexistence_ai.signoff.errors">{cs['errors']}</span> errors,
+      <span data-metric="coexistence_ai.signoff.critical_warnings">{cs['critical_warnings']}</span> critical warnings, and
+      <span data-metric="coexistence_ai.signoff.check_timing_unconstrained">{cs['check_timing_unconstrained']}</span> unconstrained paths,
+      retaining <strong><span data-metric="coexistence_ai.utilization_total.clb_luts.headroom_pct">{cu['clb_luts']['headroom_pct']:.1f}%</span> LUTs</strong>
+      (<span data-metric="coexistence_ai.utilization_total.clb_luts.headroom">{cu['clb_luts']['headroom']:,}</span> free),
+      <strong><span data-metric="coexistence_ai.utilization_total.dsp48e2.headroom_pct">{cu['dsp48e2']['headroom_pct']:.1f}%</span> DSP48E2</strong>
+      (<span data-metric="coexistence_ai.utilization_total.dsp48e2.headroom">{cu['dsp48e2']['headroom']}</span> free), and
+      <strong><span data-metric="coexistence_ai.utilization_total.bram36k_tiles.headroom_pct">{cu['bram36k_tiles']['headroom_pct']:.1f}%</span> BRAM36K</strong>
+      (<span data-metric="coexistence_ai.utilization_total.bram36k_tiles.headroom">{cu['bram36k_tiles']['headroom']:.1f}</span> tiles free)
+      for future Stage 3 MTI clutter cancellation and real RF/IMU interfaces.
+    </div>
+"""
 
     html = f"""<!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -1244,6 +1339,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       </tbody>
     </table>
     </div>
+{coex_section_html}
   </section>
 
   <section>
@@ -1291,7 +1387,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       Command: {rec['command']}<br/>
       Toolchain: Python {rec['python_version']} | {rec['gcc_version']} | {viv['tool_version']}<br/>
       Host: {rec['host_platform']} | Seeds: {json.dumps(rec['seeds'])}<br/>
-      Sources: studies/stage2_radar_vivado_summary.json, studies/stage2_radar_rdm_cfar_bench.json, sw/build/ws_stage2_radar/*.elf, sw/r5f_radar_tracker/src/radar_tracker_core.c
+      Sources: studies/stage2_radar_vivado_summary.json, studies/stage2_radar_ai_coexistence_summary.json, studies/stage2_radar_rdm_cfar_bench.json, sw/build/ws_stage2_radar/*.elf, sw/r5f_radar_tracker/src/radar_tracker_core.c
     </div>
   </section>
 </div>
@@ -1800,8 +1896,14 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     )
 
     vivado_path = _REPO_ROOT / "studies" / "stage2_radar_vivado_summary.json"
+    coex_path = _REPO_ROOT / "studies" / "stage2_radar_ai_coexistence_summary.json"
     rtl_bench_path = _REPO_ROOT / "studies" / "stage2_radar_rdm_cfar_bench.json"
     vivado_summary = json.loads(vivado_path.read_text(encoding="utf-8"))
+    coexistence_ai = (
+        {"provenance": "silicon-synthesis", **json.loads(coex_path.read_text(encoding="utf-8"))}
+        if coex_path.exists()
+        else None
+    )
     rtl_bench_full = json.loads(rtl_bench_path.read_text(encoding="utf-8"))
     rtl_bench_compact = {
         "radar_physics": rtl_bench_full["radar_physics"],
@@ -1810,7 +1912,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     vitis_elfs = inspect_vitis_elfs()
     receipt = collect_provenance_receipt(mode, scenarios)
 
-    metrics_doc = {
+    metrics_doc: dict[str, Any] = {
         "project": "zub1cg_stage2_radar_soc",
         "receipt": receipt,
         "vivado_silicon": vivado_summary,
@@ -1822,6 +1924,8 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         },
         "scenarios": {k: v["metrics"] for k, v in scenario_results.items()},
     }
+    if coexistence_ai is not None:
+        metrics_doc["coexistence_ai"] = coexistence_ai
 
     study_payload = {
         "receipt": receipt,

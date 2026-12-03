@@ -15,7 +15,7 @@ All engineering explainers, interactive browser simulators, hardware bring-up po
 | Topic | Live Interactive Page | Source |
 |---|---|---|
 | **Start Here — Gyro-Land Master Summary** | [Stage 0 & Stage 1 Executive Summary](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/gyro_land_summary.html) | [studies/gyro_land_summary.html](studies/gyro_land_summary.html) |
-| **Stage 2 Radar SoC Sign-Off & INT8 Split-KalmanNet** | [256×64 II=1 R2SDF + CA-CFAR + R5F INT8 Tracker (200 MHz / 217.37 MHz Fmax, +0.400 ns WNS, 81.92 µs/CPI)](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_soc_study.html) | [studies/stage2_radar_soc_study.html](studies/stage2_radar_soc_study.html) |
+| **Stage 2 Radar SoC Sign-Off & INT8 Split-KalmanNet** | [256×64 II=1 R2SDF + CA-CFAR + R5F INT8 Tracker (200 MHz / 217.37 MHz Fmax, 81.92 µs/CPI) + Phase 2B AI+Radar Coexistence](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_soc_study.html) | [studies/stage2_radar_soc_study.html](studies/stage2_radar_soc_study.html) |
 | **Stage 2 Radar RTL Pipeline (RDM + CA-CFAR)** | [SystemVerilog 2D FFT, BRAM Corner-Turn & 2D CA-CFAR](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_rdm_cfar_rtl.html) | [studies/stage2_radar_rdm_cfar_rtl.html](studies/stage2_radar_rdm_cfar_rtl.html) |
 | **CVG Crash Course (Newcomer Primer)** | [2D Wineglass Physics, DX/DY/SX/SY & ADEV Intuition](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/cvg_crash_course.html) | [studies/cvg_crash_course.html](studies/cvg_crash_course.html) |
 | **64-Probe Cloverleaf Mode Pinning** | [64-ADC Die Station: Cloverleaf Ring-Up & Fab Pinning](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/cloverleaf_64probe_pinning.html) | [studies/cloverleaf_64probe_pinning.html](studies/cloverleaf_64probe_pinning.html) |
@@ -88,6 +88,8 @@ make sim
 
 Verified end-to-end on `XCZU1CG` (`Vivado 2024.2`: `200 MHz` PL closure, `217.37 MHz` effective $F_{\max}$, `+0.400 ns` WNS, `81.92 µs/CPI`, `14,451` LUTs, `42` DSP48E2, `42.0` BRAM36K, `1` MMCM, `0` errors / `0` critical warnings; `Vitis 2024.2`: zero-float C99 `INT8 Split-KalmanNet` on Cortex-R5F + `lwip220` UDP bridge on Cortex-A53).
 
+**Phase 2B Single-Bitstream AI+Radar Coexistence (`PROJECT=stage2_radar_ai`):** Co-hosts the full `256×64` Radar DSP pipeline and the INT8 `(2+1)D` Neural Track-Before-Detect HLS core (`U=16`) in one `XCZU1CG` bitstream (`100 MHz`, `+1.433 ns` WNS, `116.72 MHz` $F_{\max}$, `25,433` LUTs `67.93%`, `113/216` DSP `52.31%`, `75.5/108` BRAM36K `69.91%`, `1.605 W`, `0` errors / `0` critical warnings).
+
 ```bash
 # 1. Verilator lint + bit-exact Python radar golden model + cocotb RTL regression
 make lint
@@ -96,8 +98,9 @@ make sim-radar
 make sim-radar-echo
 make sim-radar-axis
 
-# 2. Build Stage 2 Radar Vivado 2024.2 bitstream/.xsa & Vitis 2024.2 R5F/A53 ELFs
+# 2. Build Stage 2 Radar (200 MHz) or Phase 2B AI+Radar Coexistence (100 MHz) bitstream/.xsa & Vitis ELFs
 make bit PROJECT=stage2_radar
+make bit PROJECT=stage2_radar_ai PL_CLK_MHZ=100
 make sw PROJECT=stage2_radar
 
 # 3. Host verification, interactive PPI GUI & full study/metrics runner (offline --mock)
