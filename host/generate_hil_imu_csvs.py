@@ -3,23 +3,30 @@
 
 Streams physically realistic 6-DOF rigid-body angular-rate trajectories (exact SO(3) x R^3)
 across all 3 axes (X, Y, Z) through REAL XCZU1CG programmable-logic MEMS DRG silicon
-at Turbo TICK_DIV=58 (1.724x real-time) — or, when --offline-model is passed while the
-board is powered off, through the matched closed-loop 2-DOF slow-envelope DRG model
-calibrated directly to the live ZUBoard 1CG 1 kHz quiet captures — for 3 sensor tiers:
+using the 200 MHz 3-Axis Lockstep Triad (default TICK_DIV=32, 6.23x wall-clock real-time
+on 15-min Auto; 18.69x aggregate 3-axis throughput) — or, when --offline-model is passed,
+through an offline 2-DOF slow-envelope DRG model (for long-duration Missions C & D) —
+for 3 sensor tiers:
   1. consumer_mems      : High thermal PRNG + RRW + 450 dph bias + 0.25% SY g-sens + no freeze
-  2. tactical_uncal_130 : 130 dph fixed bias (Lost Hills 2-yr IMU!) + 0.15% SY g-sens + no freeze
+  2. tactical_uncal_130 : 130 dph fixed bias (Lost Hills 2-yr IMU) + 0.15% SY g-sens + no freeze
   3. stage1_v4_selfcal  : Stage 1 v4 DRIVE_PHI_TEMPCO + Schmitt CLQ Freeze (CTRL[11]) + SelfCal
 
+Note: All 3 accelerometer axes (a_x_mps2, a_y_mps2, a_z_mps2) are synthetic Gaussian noise +
+configured turn-on bias (seeded deterministically via SHA-256 of dataset + tier name).
+
 Exports standard EuRoC-compatible CSV datasets directly into studies/hil_datasets/:
-  - walk_*     (Mission A: 45 s multi-wing building + 2nd-floor staircase + courtyard loop, 100 Hz)
-  - auto_*     (Mission B: 60 s GNSS-denied urban canyon + banked overpass + tunnel, 100 Hz)
-  - st_vib_*   (Mission C: 2 s tripod vibration star-tracker, 1000 Hz)
-  - st_quiet_* (Mission C: 2 s quiet-hold star-tracker, 1000 Hz)
+  - walk_*      (Mission A: 50 s multi-floor indoor patrol + ZUPT, 100 Hz)
+  - auto_*      (Mission B: 900 s / 17.28 km PCH -> Malibu Canyon -> Lost Hills, 20 Hz)
+  - flight737_* (Mission C: 2880 s / 567 km Boeing 737 LAX -> SFO, offline DRG model, 2 Hz)
+  - bqm_*       (Mission D: 570 s / 166 km BQM-167A cruise missile, offline DRG model, 20 Hz)
+  - st_*        (Mission E: 2 s tripod/quiet/airplane/heli star-tracker captures, 1000 Hz)
+  - adev_soak_* (600 s live XCZU1CG zero-rate 3-axis ADEV soak, 20 Hz)
 """
 
 from __future__ import annotations
 import argparse
 import csv
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -1323,7 +1330,8 @@ def main() -> None:
                     clq_all[:, ax] = co
                     hold_all[:, ax] = ho
 
-            rng = np.random.default_rng(abs(hash((name, tier_key))) % (2**31))
+            accel_seed = int(hashlib.sha256(f"{name}:{tier_key}".encode("utf-8")).hexdigest()[:8], 16) % (2**31)
+            rng = np.random.default_rng(accel_seed)
             f_meas = tr["f_b"] + np.array(tier_cfg["accel_bias_mps2"]) + rng.normal(0.0, tier_cfg["accel_noise_mps2"], tr["f_b"].shape)
 
             csv_path = out_dir / f"{name}_{tier_key}.csv"

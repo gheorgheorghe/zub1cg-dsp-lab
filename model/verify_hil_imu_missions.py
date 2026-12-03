@@ -15,9 +15,12 @@ Saves compact JSON payload -> studies/hil_imu_missions_data.json for interactive
 
 from __future__ import annotations
 import csv
+import datetime as _dt
+import hashlib
 import json
 import math
 from pathlib import Path
+import subprocess
 import numpy as np
 from scipy.ndimage import map_coordinates
 from scipy.optimize import least_squares
@@ -256,10 +259,11 @@ def run_automotive_nhc_odo_esekf(
     stop_mask: np.ndarray,
     sig_g: float,
     sig_a: float,
+    bg0_std_rads: float | None = None,
     seed: int = 303,
 ) -> dict:
-    """15-State so(3) Error-State EKF with 20 Hz Non-Holonomic Constraints (NHC: v_yb=0, v_zb=0)
-    + Wheel-Speed Odometry (v_xb with 0.25% tire-scale error + 0.08 m/s slip noise) + ZUPT at stops.
+    """15-State so(3) Error-State EKF with 10 Hz Non-Holonomic Constraints (NHC: v_yb=0, v_zb=0)
+    + Wheel-Speed Odometry (v_xb with 0.15% tire-scale error + 0.08 m/s slip noise) + ZUPT at stops.
 
     Crucial GNC property: NHC + Wheel-Odo keep roll, pitch, and forward speed bounded,
     but yaw/heading remains unobservable during a GNSS outage — directly exposing gyro Z-bias,
@@ -285,7 +289,8 @@ def run_automotive_nhc_odo_esekf(
     bg = np.zeros(3)
     g_w = np.array([0.0, 0.0, G0])
 
-    P_bg0 = (sig_g * 0.02) ** 2
+    bg0_std = bg0_std_rads if bg0_std_rads is not None else (sig_g * 0.02)
+    P_bg0 = bg0_std ** 2
     P = np.diag([1e-4]*3 + [1e-4]*3 + [1e-6]*3 + [2e-4]*3 + [P_bg0]*3)
     pos[0], vel[0], Rmats[0] = p, v, R
     P_pos_std[0] = np.sqrt(np.diag(P[:3, :3]))
@@ -465,6 +470,7 @@ def run_airdata_spherical_esekf(
     v0: np.ndarray,
     R0: np.ndarray,
     v_b_true: np.ndarray,
+    R_wb_true: np.ndarray,
     alt_meas: np.ndarray,
     sig_g: float,
     sig_a: float,
@@ -476,8 +482,10 @@ def run_airdata_spherical_esekf(
 ) -> dict:
     """15-State Spherical-Earth ES-EKF fusing Baro/RadAlt altitude + Pitot True Airspeed (zero GPS!).
 
-    Models realistic unmeasured steady aloft wind + pitot noise. Bounding body-frame airspeed
-    prevents Schuler tilt runaway on lower-grade MEMS, isolating yaw drift & aloft wind error.
+    Models an unmeasured steady low-wind bias (default 1.5 m/s; note FL340 jet streams can be
+    30-100 kt) + pitot noise in the TRUE body frame: v_air_b = v_b_true - R_wb_true^T * wind_w.
+    The filter assumes zero wind (z = [v_tas, 0, 0, alt]), so unmodeled aloft wind enters
+    physically as a persistent airspeed/sideslip bias rather than leaking through estimated R.
     """
     n = len(t)
     rng = np.random.default_rng(seed)
@@ -487,7 +495,9 @@ def run_airdata_spherical_esekf(
 
     wind_w = rng.normal(0.0, wind_bias_mps, 3)
     wind_w[2] = 0.0
-    v_tas_meas = v_b_true[:, 0] + rng.normal(0.0, airspeed_noise, n)
+    # True airspeed vector in true body frame: v_air = v_ground - wind
+    wind_b_true = np.einsum("nji,j->ni", R_wb_true, wind_w)
+    v_tas_meas = (v_b_true[:, 0] - wind_b_true[:, 0]) + rng.normal(0.0, airspeed_noise, n)
 
     pos = np.zeros((n, 3))
     vel = np.zeros((n, 3))
@@ -549,8 +559,7 @@ def run_airdata_spherical_esekf(
             u_cur = r_cur / rn_cur
             alt_hat = rn_cur - R_EARTH
             v_b_hat = R.T @ v
-            wind_b = R.T @ wind_w
-            z_meas = np.array([v_tas_meas[i + 1] + wind_b[0], wind_b[1], 0.0, alt_meas[i + 1]])
+            z_meas = np.array([v_tas_meas[i + 1], 0.0, 0.0, alt_meas[i + 1]])
             y_res = z_meas - np.array([v_b_hat[0], v_b_hat[1], v_b_hat[2], alt_hat])
             H = np.zeros((4, 15))
             H[0:3, 3:6] = R.T
@@ -626,7 +635,11 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
         w_q_dps = dq["w_b"] * RAD2DEG
         t_live_1k, a_live_1k = overlapping_adev_3ax(w_q_dps, 1000.0, n_pts=20)
         rms_1khz_dps = float(np.sqrt(np.mean(np.var(w_q_dps, axis=0))))
-        # Live 1 kHz silicon ARW read from -1/2 slope around tau = 0.1 s
+        # Measure actual log-log slope over 5-500 ms (white-rate ARW expects -0.5; differentiated blue/quant noise -> -1.0)
+        m_1k = (t_live_1k >= 0.005) & (t_live_1k <= 0.5)
+        live_1khz_slope = float(np.polyfit(np.log10(t_live_1k[m_1k]), np.log10(a_live_1k[m_1k]), 1)[0]) if np.sum(m_1k) >= 3 else -0.5
+        live_1khz_is_arw_slope = bool(abs(live_1khz_slope + 0.5) <= 0.15)
+        # Equivalent ARW upper-bound evaluated at tau = 0.1 s (strictly valid only when slope ~ -0.5)
         live_arw_deg_rt_hr = float(np.interp(0.1, t_live_1k, a_live_1k) * math.sqrt(0.1) / 60.0)
 
         # 2. Calibrated long-tau model soak: 400 s @ 10 Hz (tau=0.1..100s) + 36,000 s @ 1 Hz (tau=1..9,000s)
@@ -682,12 +695,17 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
         live_soak_adev_1s = None
         live_soak_adev_10s = None
         live_soak_adev_100s = None
+        live_soak_adev_200s = None
+        live_soak_slope_long = None
+        live_soak_rrw_deg_hr32 = None
+        live_soak_bias_rms_dph = None
         if has_live_soak:
             ds_sk = load_euroc_csv(soak_path)
             fs_sk = round(1.0 / float(np.median(np.diff(ds_sk["t"]))), 3)
             live_soak_dur_s = round(float(ds_sk["t"][-1] - ds_sk["t"][0]) + 1.0 / fs_sk, 1)
             w_sk_dps = ds_sk["w_b"] * RAD2DEG
             live_soak_bias_dph = [round(float(x), 2) for x in (np.mean(w_sk_dps, axis=0) * 3600.0)]
+            live_soak_bias_rms_dph = round(float(math.sqrt(sum(x * x for x in live_soak_bias_dph) / 3.0)), 2)
             live_soak_taus, live_soak_dph = overlapping_adev_3ax(w_sk_dps, fs_sk, n_pts=30, max_div=3)
             idx_sk_min = int(np.argmin(live_soak_dph))
             live_soak_min_dph = round(float(live_soak_dph[idx_sk_min]), 3)
@@ -695,6 +713,12 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
             live_soak_adev_1s = round(float(np.interp(1.0, live_soak_taus, live_soak_dph)), 2)
             live_soak_adev_10s = round(float(np.interp(10.0, live_soak_taus, live_soak_dph)), 2)
             live_soak_adev_100s = round(float(np.interp(100.0, live_soak_taus, live_soak_dph)), 2)
+            live_soak_adev_200s = round(float(np.interp(200.0, live_soak_taus, live_soak_dph)), 3)
+            m_sk_long = live_soak_taus >= 30.0
+            if np.sum(m_sk_long) >= 3:
+                live_soak_slope_long = round(float(np.polyfit(np.log10(live_soak_taus[m_sk_long]), np.log10(live_soak_dph[m_sk_long]), 1)[0]), 3)
+                # Equivalent RRW at tau=200s via sigma(tau) = K*sqrt(tau/3)
+                live_soak_rrw_deg_hr32 = round(float(live_soak_adev_200s * math.sqrt(3.0 / 200.0) * 60.0), 2)
 
         # 4. Live 15-min XCZU1CG Triad silicon `auto` residual ADEV (cross-check during dynamics)
         da = load_euroc_csv(ds_dir / f"auto_{tk}.csv")
@@ -715,6 +739,8 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
             "tob_rms_dph": round(tob_rms_dph, 2),
             "arw_deg_rt_hr": round(arw_deg_rt_hr, 4),
             "live_arw_deg_rt_hr": round(live_arw_deg_rt_hr, 4),
+            "live_1khz_slope": round(live_1khz_slope, 3),
+            "live_1khz_is_arw_slope": live_1khz_is_arw_slope,
             "noise_density_mdps_rt_hz": round(arw_dps_rt_hz * 1000.0, 2),
             "rms_1khz_dps": round(rms_1khz_dps, 4),
             "bi_min_dph": round(sigma_min_analytic, 3),
@@ -729,11 +755,15 @@ def build_long_tau_gyro_specs(ds_dir: Path, tier_order: list[str]) -> dict:
             "has_live_soak": has_live_soak,
             "live_soak_dur_s": live_soak_dur_s,
             "live_soak_bias_dph": live_soak_bias_dph,
+            "live_soak_bias_rms_dph": live_soak_bias_rms_dph,
             "live_soak_min_dph": live_soak_min_dph,
             "live_soak_tau_min_s": live_soak_tau_min_s,
             "live_soak_adev_1s_dph": live_soak_adev_1s,
             "live_soak_adev_10s_dph": live_soak_adev_10s,
             "live_soak_adev_100s_dph": live_soak_adev_100s,
+            "live_soak_adev_200s_dph": live_soak_adev_200s,
+            "live_soak_slope_long": live_soak_slope_long,
+            "live_soak_rrw_deg_hr32": live_soak_rrw_deg_hr32,
             "live_soak_taus": live_soak_taus.round(3).tolist(),
             "live_soak_dph": live_soak_dph.round(3).tolist(),
             "live_auto_min_dph": round(float(np.min(a_auto_sil)), 2),
@@ -911,16 +941,52 @@ def fit_star_psf_and_snr(img: np.ndarray, x_guess: float | None = None, y_guess:
         return (mod - patch).ravel()
 
     res = least_squares(resid, [amp0, px0, py0, 0.8, 0.8, 0.0], bounds=([1.0, x0, y0, 0.25, 0.25, -math.pi], [1e6, x1, y1, 12.0, 12.0, math.pi]))
-    amp, mx, my, sx, sy, _ = res.x
+    amp, mx, my, sx, sy, th = res.x
     fwhm_major = 2.35482 * max(sx, sy)
     fwhm_minor = 2.35482 * min(sx, sy)
+    cent_err = float(math.hypot(mx - x_guess, my - y_guess))
+    # Compute Gaussian goodness-of-fit R^2 to catch severely smeared trails where a narrow
+    # Gaussian latches onto one bright speckle (giving bogus sub-diffraction FWHM).
+    ss_res = float(np.sum(res.fun ** 2))
+    ss_tot = float(np.sum((patch - np.mean(patch)) ** 2))
+    r2 = 1.0 - ss_res / max(ss_tot, 1e-12)
+    fwhm_method = "gaussian_2d"
+    diff_limit_px = 2.35482 * PSF_SIGMA_PX
+    if r2 < 0.65 or (cent_err > 2.5 and fwhm_major < diff_limit_px * 1.15):
+        # Fall back to intensity-weighted 2nd-moment equivalent FWHM over a wider trail patch
+        rw = 24
+        wx0, wx1 = max(0, int(x_guess) - rw), min(IMG_N, int(x_guess) + rw + 1)
+        wy0, wy1 = max(0, int(y_guess) - rw), min(IMG_N, int(y_guess) + rw + 1)
+        wpatch = img[wy0:wy1, wx0:wx1] - bg
+        wyy, wxx = np.mgrid[wy0:wy1, wx0:wx1].astype(np.float64)
+        thresh = max(2.5 * noise_std, 0.12 * float(np.max(wpatch)))
+        wmask = wpatch > thresh
+        if int(np.sum(wmask)) >= 4:
+            w = wpatch[wmask]
+            wsum = float(np.sum(w))
+            mx = float(np.sum(w * wxx[wmask]) / wsum)
+            my = float(np.sum(w * wyy[wmask]) / wsum)
+            dxm = wxx[wmask] - mx
+            dym = wyy[wmask] - my
+            cov = np.array([
+                [float(np.sum(w * dxm * dxm) / wsum), float(np.sum(w * dxm * dym) / wsum)],
+                [float(np.sum(w * dxm * dym) / wsum), float(np.sum(w * dym * dym) / wsum)],
+            ])
+            eigvals = np.maximum(np.linalg.eigvalsh(cov), PSF_SIGMA_PX ** 2)
+            fwhm_minor = 2.35482 * math.sqrt(float(eigvals[0]))
+            fwhm_major = 2.35482 * math.sqrt(float(eigvals[1]))
+            cent_err = float(math.hypot(mx - x_guess, my - y_guess))
+            amp = float(np.max(wpatch))
+            fwhm_method = "second_moment_smeared"
+
     snr = float(amp / max(noise_std, 1e-6))
     return {
         "centroid_x": round(float(mx), 3),
         "centroid_y": round(float(my), 3),
-        "centroid_err_px": round(float(math.hypot(mx - x_guess, my - y_guess)), 3),
+        "centroid_err_px": round(cent_err, 3),
         "fwhm_major_px": round(float(fwhm_major), 3),
         "fwhm_minor_px": round(float(fwhm_minor), 3),
+        "fwhm_method": fwhm_method,
         "peak_snr": round(snr, 2),
     }
 
@@ -941,12 +1007,17 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
     traj_eul = []
     R_cur = R_ic_init.copy()
     init_err_deg = float(Rotation.from_matrix(R_cur.T @ R_ic_true).magnitude() * RAD2DEG)
-    traj_eul.append({"eul_deg": [round(float(x), 3) for x in Rotation.from_matrix(R_cur).as_euler("xyz", degrees=True)], "err_deg": round(init_err_deg, 4)})
+    traj_eul.append({
+        "eul_deg": [round(float(x), 3) for x in Rotation.from_matrix(R_cur).as_euler("xyz", degrees=True)],
+        "err_deg": round(init_err_deg, 5),
+        "err_arcsec": round(init_err_deg * 3600.0, 2),
+    })
 
     for sigma_blur, n_ev in [(5.0, 20), (1.8, 20), (0.0, 25)]:
         sub_stack = np.array([gaussian_filter(stack[fi], sigma=sigma_blur) if sigma_blur > 0 else stack[fi] for fi in sub_idx])
         ref0 = sub_stack[0, SENSOR_PAD:SENSOR_PAD + IMG_N, SENSOR_PAD:SENSOR_PAD + IMG_N]
         R_stage0 = R_cur.copy()
+        stage_best = {"cost": float("inf")}
 
         def eval_res(phi):
             R_ic = Rotation.from_rotvec(phi).as_matrix() @ R_stage0
@@ -964,21 +1035,38 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
                     mode="nearest",
                 )
                 errs.append((warped[mask] - ref0[mask]) * 0.01)
-            eul = Rotation.from_matrix(R_ic).as_euler("xyz", degrees=True)
-            ang_err_deg = float(Rotation.from_matrix(R_ic.T @ R_ic_true).magnitude() * RAD2DEG)
-            traj_eul.append({"eul_deg": [round(float(x), 3) for x in eul], "err_deg": round(ang_err_deg, 4)})
-            return np.concatenate(errs)
+            rvec = np.concatenate(errs)
+            cost = float(np.dot(rvec, rvec))
+            # Record only genuinely accepted improving steps (ignore LM Jacobian finite-diff probes)
+            if cost < stage_best["cost"] * 0.995:
+                stage_best["cost"] = cost
+                eul = Rotation.from_matrix(R_ic).as_euler("xyz", degrees=True)
+                ang_err_deg = float(Rotation.from_matrix(R_ic.T @ R_ic_true).magnitude() * RAD2DEG)
+                traj_eul.append({
+                    "eul_deg": [round(float(x), 3) for x in eul],
+                    "err_deg": round(ang_err_deg, 5),
+                    "err_arcsec": round(ang_err_deg * 3600.0, 2),
+                })
+            return rvec
 
         sol = least_squares(eval_res, np.zeros(3), method="lm", xtol=1e-6, ftol=1e-6, max_nfev=n_ev)
         R_cur = Rotation.from_rotvec(sol.x).as_matrix() @ R_stage0
 
     R_ic_opt = R_cur
-    err_arcsec = float(Rotation.from_matrix(R_ic_opt.T @ R_ic_true).magnitude() * ARCSEC_PER_RAD)
+    err_deg_final = float(Rotation.from_matrix(R_ic_opt.T @ R_ic_true).magnitude() * RAD2DEG)
+    err_arcsec = err_deg_final * 3600.0
+    final_pt = {
+        "eul_deg": [round(float(x), 3) for x in Rotation.from_matrix(R_ic_opt).as_euler("xyz", degrees=True)],
+        "err_deg": round(err_deg_final, 5),
+        "err_arcsec": round(err_arcsec, 2),
+    }
+    if not traj_eul or traj_eul[-1]["err_arcsec"] != final_pt["err_arcsec"]:
+        traj_eul.append(final_pt)
     keep = np.unique(np.linspace(0, len(traj_eul) - 1, min(10, len(traj_eul))).astype(int))
     return {
         "R_ic_opt": R_ic_opt,
         "err_arcsec": round(err_arcsec, 2),
-        "err_deg": round(err_arcsec / 3600.0, 3),
+        "err_deg": round(err_deg_final, 4),
         "pass": bool(err_arcsec < 1800.0),
         "init_eul_deg": [round(float(x), 2) for x in Rotation.from_matrix(R_ic_init).as_euler("xyz", degrees=True)],
         "true_eul_deg": [round(float(x), 2) for x in Rotation.from_matrix(R_ic_true).as_euler("xyz", degrees=True)],
@@ -1115,14 +1203,17 @@ def main() -> None:
         },
         "tiers": {},
     }
+    from host.generate_hil_imu_csvs import TIERS as _TIERS
     for tk in tier_order:
         d = load_euroc_csv(ds_dir / f"auto_{tk}.csv")
         ol = strapdown_integrate(d["t"], d["w_b"], d["f_b"], a_tr["pos_w"][0], a_tr["vel_w"][0], a_tr["R_wb"][0])
         sg, sa = ekf_sig[tk]
+        tob_rms_dph = math.sqrt(sum(float(x) ** 2 for x in _TIERS[tk]["bias_dph"]) / 3.0)
+        bg0_std_rads = max((tob_rms_dph / 3600.0) * DEG2RAD, sg * 0.02)
         ekf = run_automotive_nhc_odo_esekf(
             d["t"], d["w_b"], d["f_b"],
             a_tr["pos_w"][0], a_tr["vel_w"][0], a_tr["R_wb"][0],
-            a_tr["v_b_true"], a_tr["stop_mask"], sg, sa, seed=404,
+            a_tr["v_b_true"], a_tr["stop_mask"], sg, sa, bg0_std_rads=bg0_std_rads, seed=404,
         )
         ol_err_h = np.linalg.norm(ol["pos"][:, :2] - a_tr["pos_w"][:, :2], axis=1)
         ekf_err_h = np.linalg.norm(ekf["pos"][:, :2] - a_tr["pos_w"][:, :2], axis=1)
@@ -1196,7 +1287,7 @@ def main() -> None:
         sg, sa = ekf_sig[tk]
         adc = run_airdata_spherical_esekf(
             d["t"], d["w_b"], d["f_b"], f_tr["pos_w"][0], f_tr["vel_w"][0], f_tr["R_wb"][0],
-            f_tr["v_b_true"], alt_baro_737, sg, sa, wind_bias_mps=1.5, airspeed_noise=1.2, alt_noise=3.0, upd_hz=1.0, seed=737,
+            f_tr["v_b_true"], f_tr["R_wb"], alt_baro_737, sg, sa, wind_bias_mps=1.5, airspeed_noise=1.2, alt_noise=3.0, upd_hz=1.0, seed=737,
         )
         ins_err = great_circle_err_m(ins["pos"], f_tr["pos_w"])
         adc_err = great_circle_err_m(adc["pos"], f_tr["pos_w"])
@@ -1228,32 +1319,60 @@ def main() -> None:
         }
         print(f"  [737  {tk:18s}] Baro-INS end={ins_end_km:8.2f} km ({drift_ins_pct:.2f}%) | ADC-EKF end={adc_end_km:6.2f} km ({drift_adc_pct:.2f}%) | max att err={float(np.max(ins_att)):6.2f} deg")
 
+    # Live-silicon soak bias counterfactual for Mission C (exposes silicon-vs-model gap honestly)
+    soak_sc_path = ds_dir / "adev_soak_stage1_v4_selfcal.csv"
+    live_soak_bias_dph_sc = None
+    if soak_sc_path.is_file():
+        _dsk = load_euroc_csv(soak_sc_path)
+        _bias_rads = np.mean(_dsk["w_b"], axis=0)
+        live_soak_bias_dph_sc = [round(float(x * RAD2DEG * 3600.0), 2) for x in _bias_rads]
+        _d737_sc = load_euroc_csv(ds_dir / "flight737_stage1_v4_selfcal.csv")
+        _ins_cf = run_baro_damped_spherical_ins(
+            _d737_sc["t"], _d737_sc["w_b"] + _bias_rads, _d737_sc["f_b"],
+            f_tr["pos_w"][0], f_tr["vel_w"][0], f_tr["R_wb"][0], alt_baro_737, tau_baro=18.0,
+        )
+        _cf_err_km = float(great_circle_err_m(_ins_cf["pos"], f_tr["pos_w"])[-1]) / 1000.0
+        f737_out["live_soak_bias_sensitivity"] = {
+            "live_soak_bias_dph": live_soak_bias_dph_sc,
+            "ins_end_err_km": round(_cf_err_km, 2),
+            "oracle5_pass_under_live_soak_bias": bool(_cf_err_km < 20.0),
+        }
+        print(f"  [737  LIVE-SOAK BIAS CF] Baro-INS end={_cf_err_km:8.2f} km (bias={live_soak_bias_dph_sc} dph -> {'PASS' if _cf_err_km < 20.0 else 'FAIL <20 km'})")
+
     f737_ins_gain = round(f737_out["tiers"]["consumer_mems"]["ins_end_err_km"] / max(f737_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_km"], 1e-4), 1)
     f737_adc_gain = round(f737_out["tiers"]["consumer_mems"]["adc_end_err_km"] / max(f737_out["tiers"]["stage1_v4_selfcal"]["adc_end_err_km"], 1e-4), 1)
     oracle5_737 = {
         "pass": bool(f737_ins_gain >= 100.0 and f737_adc_gain >= 10.0 and f737_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_km"] < 20.0),
+        "source": f737_out["source"],
         "selfcal_vs_consumer_ins_ratio": f737_ins_gain,
         "selfcal_vs_consumer_adc_ratio": f737_adc_gain,
         "selfcal_ins_end_err_km": f737_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_km"],
         "selfcal_ins_drift_pct": f737_out["tiers"]["stage1_v4_selfcal"]["ins_drift_pct"],
+        "live_soak_cf_ins_end_err_km": f737_out.get("live_soak_bias_sensitivity", {}).get("ins_end_err_km"),
     }
     print(f"[ORACLE 5 - 737 LAX->SFO INS]    {'PASS' if oracle5_737['pass'] else 'FAIL'} | Baro-INS gain={f737_ins_gain}x | SelfCal end={oracle5_737['selfcal_ins_end_err_km']} km ({oracle5_737['selfcal_ins_drift_pct']}% of {f737_dist_m/1000:.1f} km)")
 
-    # --- ORACLE 6: MISSION D — Fast BQM-167A Cruise Missile (9.5 min, 166 km, Mach 0.91, 7g) ---
+    # --- ORACLE 6: MISSION D — Fast BQM-167A Cruise Missile (9.5 min, 166 km) RadAlt-INS + ADC ES-EKF ---
     bqm_dist_m = float(b_tr["total_dist_m"][0])
     stride_b = max(1, len(b_tr["t"]) // 480)
     alt_radalt_bqm = b_tr["alt_msl"] + np.random.default_rng(167).normal(0.0, 1.5, len(b_tr["t"]))
     bqm_speed_mps = np.linalg.norm(b_tr["vel_w"], axis=1)
     bqm_mach = bqm_speed_mps / 340.29
     bqm_load_g = np.linalg.norm(b_tr["f_b"], axis=1) / G0
+    _cruise_mask = (b_tr["t"] > 60.0) & (b_tr["t"] < 200.0)
+    _sturn_mask = b_tr["t"] >= 15.0
     bqm_out = {
         "source": manifest["datasets"]["bqm"].get("source", "calibrated_drg_model"),
-        "route_name": "BQM-167A Fast Cruise Missile: Point Mugu Launch -> 35 m Sea-Skim -> 7g S-Weave -> Terminal Dive",
+        "route_name": "BQM-167A Fast Cruise Missile: Point Mugu Launch -> 35 m Sea-Skim -> S-Weave -> Terminal Dive",
         "duration_s": round(float(b_tr["t"][-1]), 1),
         "total_dist_m": round(bqm_dist_m, 1),
+        "cruise_speed_mps": round(float(np.median(bqm_speed_mps[_cruise_mask])), 1),
+        "cruise_mach": round(float(np.median(bqm_mach[_cruise_mask])), 2),
         "max_mach": round(float(np.max(bqm_mach)), 2),
         "max_speed_mps": round(float(np.max(bqm_speed_mps)), 1),
         "max_load_g": round(float(np.max(bqm_load_g)), 2),
+        "sturn_max_load_g": round(float(np.max(bqm_load_g[_sturn_mask])), 2),
+        "popup_max_alt_m": round(float(np.max(b_tr["alt_msl"])), 1),
         "max_bank_deg": round(float(np.max(np.abs(b_tr["bank_deg"]))), 1),
         "t_min": (b_tr["t"][::stride_b] / 60.0).round(3).tolist(),
         "truth_pos_km": sph_to_plot_km(b_tr["pos_w"][::stride_b]).round(3).tolist(),
@@ -1278,7 +1397,7 @@ def main() -> None:
         sg, sa = ekf_sig[tk]
         adc = run_airdata_spherical_esekf(
             d["t"], d["w_b"], d["f_b"], b_tr["pos_w"][0], b_tr["vel_w"][0], b_tr["R_wb"][0],
-            b_tr["v_b_true"], alt_radalt_bqm, sg, sa, wind_bias_mps=1.0, airspeed_noise=1.0, alt_noise=1.5, upd_hz=2.0, seed=167,
+            b_tr["v_b_true"], b_tr["R_wb"], alt_radalt_bqm, sg, sa, wind_bias_mps=1.0, airspeed_noise=1.0, alt_noise=1.5, upd_hz=2.0, seed=167,
         )
         ins_err = great_circle_err_m(ins["pos"], b_tr["pos_w"])
         adc_err = great_circle_err_m(adc["pos"], b_tr["pos_w"])
@@ -1310,14 +1429,33 @@ def main() -> None:
         }
         print(f"  [BQM  {tk:18s}] RadAlt-INS end={ins_end_m:9.1f} m ({drift_ins_pct:.3f}%) | ADC-EKF end={adc_end_m:8.1f} m ({drift_adc_pct:.3f}%) | max att err={float(np.max(ins_att)):6.2f} deg")
 
+    # Live-silicon soak bias counterfactual for Mission D (exposes silicon-vs-model gap honestly)
+    if soak_sc_path.is_file():
+        _dsk = load_euroc_csv(soak_sc_path)
+        _bias_rads = np.mean(_dsk["w_b"], axis=0)
+        _dbqm_sc = load_euroc_csv(ds_dir / "bqm_stage1_v4_selfcal.csv")
+        _ins_cf_b = run_baro_damped_spherical_ins(
+            _dbqm_sc["t"], _dbqm_sc["w_b"] + _bias_rads, _dbqm_sc["f_b"],
+            b_tr["pos_w"][0], b_tr["vel_w"][0], b_tr["R_wb"][0], alt_radalt_bqm, tau_baro=10.0,
+        )
+        _cf_err_m = float(great_circle_err_m(_ins_cf_b["pos"], b_tr["pos_w"])[-1])
+        bqm_out["live_soak_bias_sensitivity"] = {
+            "live_soak_bias_dph": live_soak_bias_dph_sc,
+            "ins_end_err_m": round(_cf_err_m, 1),
+            "oracle6_pass_under_live_soak_bias": bool(_cf_err_m < 1000.0),
+        }
+        print(f"  [BQM  LIVE-SOAK BIAS CF] RadAlt-INS end={_cf_err_m:9.1f} m (bias={live_soak_bias_dph_sc} dph -> {'PASS' if _cf_err_m < 1000.0 else 'FAIL <1000 m'})")
+
     bqm_ins_gain = round(bqm_out["tiers"]["consumer_mems"]["ins_end_err_m"] / max(bqm_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_m"], 1e-4), 1)
     bqm_adc_gain = round(bqm_out["tiers"]["consumer_mems"]["adc_end_err_m"] / max(bqm_out["tiers"]["stage1_v4_selfcal"]["adc_end_err_m"], 1e-4), 1)
     oracle6_bqm = {
         "pass": bool(bqm_ins_gain >= 100.0 and bqm_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_m"] < 1000.0),
+        "source": bqm_out["source"],
         "selfcal_vs_consumer_ins_ratio": bqm_ins_gain,
         "selfcal_vs_consumer_adc_ratio": bqm_adc_gain,
         "selfcal_ins_end_err_m": bqm_out["tiers"]["stage1_v4_selfcal"]["ins_end_err_m"],
         "selfcal_ins_drift_pct": bqm_out["tiers"]["stage1_v4_selfcal"]["ins_drift_pct"],
+        "live_soak_cf_ins_end_err_m": bqm_out.get("live_soak_bias_sensitivity", {}).get("ins_end_err_m"),
     }
     print(f"[ORACLE 6 - BQM CRUISE MISSILE]  {'PASS' if oracle6_bqm['pass'] else 'FAIL'} | RadAlt-INS gain={bqm_ins_gain}x | SelfCal end={oracle6_bqm['selfcal_ins_end_err_m']} m ({oracle6_bqm['selfcal_ins_drift_pct']}% of {bqm_dist_m/1000:.1f} km)")
 
@@ -1383,15 +1521,21 @@ def main() -> None:
             R_meas = integrate_imu_attitude(d_st["t"], d_st["w_b"])
             mci_img = mci_shift_and_add(stack, R_meas, R_ic_use)
             met = fit_star_psf_and_snr(mci_img)
-            slice_1d = np.round(mci_img[y_alc, x_alc - 16:x_alc + 17] - float(np.median(mci_img[:16, :16])), 1).tolist()
+            # Slice along the detected star peak row so Y-shifted stars are profiled accurately
+            y_row = int(np.clip(round(met["centroid_y"]), 0, IMG_N - 1))
+            slice_1d = np.round(mci_img[y_row, x_alc - 16:x_alc + 17] - float(np.median(mci_img[:16, :16])), 1).tolist()
             m_entry["tiers"][tk] = {
                 "metrics": met,
                 "img": np.round(mci_img, 1).tolist(),
                 "slice_1d": slice_1d,
+                "slice_y": y_row,
             }
-            print(f"  [ST {mode:8s} | {tk:18s}] SNR={met['peak_snr']:6.1f} (1f={m_entry['single']['metrics']['peak_snr']:.1f}) | FWHM={met['fwhm_major_px']:.2f} px | cent_err={met['centroid_err_px']:.2f} px")
-        m_entry["raw_stack"]["slice_1d"] = np.round(raw_avg[y_alc, x_alc - 16:x_alc + 17] - float(np.median(raw_avg[:16, :16])), 1).tolist()
+            print(f"  [ST {mode:8s} | {tk:18s}] SNR={met['peak_snr']:6.1f} (1f={m_entry['single']['metrics']['peak_snr']:.1f}) | FWHM={met['fwhm_major_px']:.2f} px ({met['fwhm_method']}) | cent_err={met['centroid_err_px']:.2f} px")
+        y_raw = int(np.clip(round(m_entry["raw_stack"]["metrics"]["centroid_y"]), 0, IMG_N - 1))
+        m_entry["raw_stack"]["slice_1d"] = np.round(raw_avg[y_raw, x_alc - 16:x_alc + 17] - float(np.median(raw_avg[:16, :16])), 1).tolist()
+        m_entry["raw_stack"]["slice_y"] = y_raw
         m_entry["single"]["slice_1d"] = np.round(single[y_alc, x_alc - 16:x_alc + 17] - float(np.median(single[:16, :16])), 1).tolist()
+        m_entry["single"]["slice_y"] = y_alc
         st_out["modes"][mode] = m_entry
 
     vib_sc = st_out["modes"]["vib"]["tiers"]["stage1_v4_selfcal"]["metrics"]
@@ -1434,7 +1578,40 @@ def main() -> None:
             f"| RRW={gs['rrw_deg_hr32']:.2f} deg/hr^1.5 | @1hr={gs['adev_1hr_dph']:.2f} dph{soak_str}"
         )
 
+    try:
+        _git_commit = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=str(root), stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except Exception:
+        _git_commit = None
+    _script_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+    _max_slew_hold = max(
+        float(tinfo.get("slew_hold_pct", 0.0))
+        for dinfo in manifest.get("datasets", {}).values()
+        for tinfo in dinfo.get("tiers", {}).values()
+    )
+
     payload = {
+        "receipt": {
+            "script": "model/verify_hil_imu_missions.py",
+            "git_commit": _git_commit,
+            "code_hash": _script_sha,
+            "timestamp": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+            "seeds": {"auto_ekf": 404, "flight737_adc": 737, "bqm_adc": 167, "startracker": [101, 202, 303, 404]},
+            "provenance": {
+                "walk_auto_startracker_gyros": "live_xczu1cg_silicon",
+                "flight737_bqm_gyros": "offline_drg_slow_envelope_model",
+                "all_accelerometers": "synthetic_gaussian_plus_bias",
+                "max_slew_hold_pct_across_27_csvs": _max_slew_hold,
+            },
+            "known_idealizations": [
+                "Earth rotation (15.041 dph) and Coriolis terms are omitted in spherical-Earth 737 & BQM INS.",
+                "Missions C (737) & D (BQM) use the offline 0.06 dph RMS / 0.324 deg/hr^1.5 model rather than uncompensated live 10-min silicon soak drift; see live_soak_bias_sensitivity counterfactual.",
+                "All 3 accelerometer axes in every dataset are synthetic Python Gaussian noise + configured turn-on bias.",
+                "CTRL[11] Schmitt CLQ Slew-Freeze had 0.0% activation across all 27 datasets (untested by these trajectories).",
+                "737 ADC-EKF uses low 1.5 m/s steady wind bias (real FL340 jet streams are 30-100 kt).",
+            ],
+        },
         "fpga_version": manifest["fpga_version"],
         "turbo_div": manifest["turbo_div"],
         "manifest": manifest,
