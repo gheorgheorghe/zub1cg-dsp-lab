@@ -15,7 +15,7 @@ All engineering explainers, interactive browser simulators, hardware bring-up po
 | Topic | Live Interactive Page | Source |
 |---|---|---|
 | **Start Here — Gyro-Land Master Summary** | [Stage 0 & Stage 1 Executive Summary](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/gyro_land_summary.html) | [studies/gyro_land_summary.html](studies/gyro_land_summary.html) |
-| **Stage 2 Radar SoC Sign-Off & INT8 Split-KalmanNet** | [256×64 II=1 R2SDF + CA-CFAR + R5F INT8 Tracker (WNS +3.836 ns / 162.23 MHz)](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_soc_study.html) | [studies/stage2_radar_soc_study.html](studies/stage2_radar_soc_study.html) |
+| **Stage 2 Radar SoC Sign-Off & INT8 Split-KalmanNet** | [256×64 II=1 R2SDF + CA-CFAR + R5F INT8 Tracker (200 MHz / 217.37 MHz Fmax, +0.400 ns WNS, 81.92 µs/CPI)](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_soc_study.html) | [studies/stage2_radar_soc_study.html](studies/stage2_radar_soc_study.html) |
 | **Stage 2 Radar RTL Pipeline (RDM + CA-CFAR)** | [SystemVerilog 2D FFT, BRAM Corner-Turn & 2D CA-CFAR](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_rdm_cfar_rtl.html) | [studies/stage2_radar_rdm_cfar_rtl.html](studies/stage2_radar_rdm_cfar_rtl.html) |
 | **CVG Crash Course (Newcomer Primer)** | [2D Wineglass Physics, DX/DY/SX/SY & ADEV Intuition](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/cvg_crash_course.html) | [studies/cvg_crash_course.html](studies/cvg_crash_course.html) |
 | **64-Probe Cloverleaf Mode Pinning** | [64-ADC Die Station: Cloverleaf Ring-Up & Fab Pinning](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/cloverleaf_64probe_pinning.html) | [studies/cloverleaf_64probe_pinning.html](studies/cloverleaf_64probe_pinning.html) |
@@ -86,7 +86,7 @@ make sim
 
 ### 5. Stage 2 Radar SoC (256×64 RDM + 2D CA-CFAR + R5F INT8 Split-KalmanNet)
 
-Verified end-to-end on `XCZU1CG` (`Vivado 2024.2`: `WNS +3.836 ns` / `162.23 MHz` effective $F_{\max}$, `14,304` LUTs, `42` DSP48E2, `42.5` BRAM36K, `0` errors / `0` critical warnings; `Vitis 2024.2`: zero-float C99 `INT8 Split-KalmanNet` on Cortex-R5F + `lwip220` UDP bridge on Cortex-A53).
+Verified end-to-end on `XCZU1CG` (`Vivado 2024.2`: `200 MHz` PL closure, `217.37 MHz` effective $F_{\max}$, `+0.400 ns` WNS, `81.92 µs/CPI`, `14,451` LUTs, `42` DSP48E2, `42.0` BRAM36K, `1` MMCM, `0` errors / `0` critical warnings; `Vitis 2024.2`: zero-float C99 `INT8 Split-KalmanNet` on Cortex-R5F + `lwip220` UDP bridge on Cortex-A53).
 
 ```bash
 # 1. Verilator lint + bit-exact Python radar golden model + cocotb RTL regression
