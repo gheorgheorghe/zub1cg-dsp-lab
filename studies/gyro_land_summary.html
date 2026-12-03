@@ -104,33 +104,56 @@
   <a class="back" href="index.html">&larr; All ZUBoard 1CG Study Notes</a>
 
   <header>
-    <div class="kicker">Executive Summary · Stage 0 &amp; Stage 1 Complete</div>
-    <h1>Gyro-Land Summary: From Blank FPGA to Space-Grade HRG on Live Silicon</h1>
-    <p>Everything built, simulated, debugged, and verified live on the Avnet ZUBoard 1CG (<code>XCZU1CG</code>) for our 2-DOF Coriolis Vibratory Gyroscope (DRG &amp; HRG) Hardware-in-the-Loop lab.</p>
+    <div class="kicker">Executive Summary · Stage 0 &amp; Stage 1 Shipped (200 MHz Triad + Gate 1 R5F INT8 TCN + 7/7 Oracles)</div>
+    <h1>Gyro-Land Summary: From Blank FPGA to 200 MHz 3-Axis Silicon &amp; 7/7 Oracles</h1>
+    <p>Everything built, simulated, debugged, and verified live on the Avnet ZUBoard 1CG (<code>XCZU1CG</code>) for our 2-DOF Coriolis Vibratory Gyroscope (DRG &amp; HRG) Hardware-in-the-Loop lab &mdash; now officially shipped.</p>
+    <p style="margin-top:10px;"><a href="gyro_land_video.html" style="display:inline-block;padding:7px 14px;border-radius:9px;background:#1E4D8C;color:#FFFFFF;font-weight:700;text-decoration:none;font-size:13.5px;">&#x25B6; Watch Refreshed 14:48 Video Overview (v2.0 · 12 Chapters)</a> &nbsp; <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/tag/v2.0-gyro-land-shipped" style="display:inline-block;padding:7px 14px;border-radius:9px;background:#F2F0EA;color:#1E4D8C;border:1px solid #C9C4B8;font-weight:700;text-decoration:none;font-size:13.5px;">Release v2.0 + 90s Highlight Reel &rarr;</a></p>
   </header>
 
   <section>
-    <h2><span class="badge">Live Silicon</span> Stage 1 v2 Hardware Scorecard (<code>0x5A550102</code>)</h2>
+    <h2><span class="badge">Live Silicon · Shipped</span> Stage 1 Final Hardware &amp; Verification Scorecard (<code>0x5A550104</code>)</h2>
     <div class="kpis">
       <div class="kpi">
-        <div class="lbl">Scale-Factor Err</div>
-        <div class="val" style="color:var(--green)">0.05&ndash;0.10%</div>
-        <div class="sub">100 °/s step across Q=100k to Q=5M</div>
+        <div class="lbl">200 MHz 3-Axis Triad</div>
+        <div class="val" style="color:var(--green)">18.69&times; RT</div>
+        <div class="sub">WNS +0.004 ns (0/74,442) · 174/216 DSPs</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Quad Rejection</div>
-        <div class="val" style="color:var(--blue)">205&ndash;229 dB</div>
-        <div class="sub">CLQ nulls 10&ndash;120 °/s quad to 0</div>
+        <div class="lbl">R5F INT8 TCN WCET</div>
+        <div class="val" style="color:var(--blue)">346&ndash;385 &mu;s</div>
+        <div class="sub">8-stage sliced (7.0&times; drop) · 0-LSB C99</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Fixed-Pt Floor</div>
-        <div class="val" style="color:var(--purple)">0.027 °/hr</div>
-        <div class="sub">100&times; drop in v2 (30 s live ADEV)</div>
+        <div class="lbl">Live 7-Decade ADEV</div>
+        <div class="val" style="color:var(--purple)">0.482 dph</div>
+        <div class="sub">10-min silicon soak min · 0.209 dph 10-hr BI</div>
       </div>
       <div class="kpi">
-        <div class="lbl">Self-Thermometry</div>
-        <div class="val" style="color:var(--amber)">0.006 °C</div>
-        <div class="sub">RMS across live +30 °C ramp</div>
+        <div class="lbl">HIL &amp; Pleiades Oracles</div>
+        <div class="val" style="color:var(--amber)">7 / 7 PASS</div>
+        <div class="sub">5.2 cm walk · 82.7 m Malibu · M45 Air/Heli</div>
+      </div>
+    </div>
+    <div class="kpis" style="margin-top:10px;">
+      <div class="kpi">
+        <div class="lbl">HW DRIVE_PHI_TEMPCO</div>
+        <div class="val" style="color:var(--green)">77.6&times;</div>
+        <div class="sub">Live +30 &deg;C ramp: 0.4136 &rarr; 0.0053 dps</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">R5F Gauss-Newton</div>
+        <div class="val" style="color:var(--blue)">0.98 mHz</div>
+        <div class="sub">16.82 Hz &rarr; 0.98 mHz in 3 iters (&kappa; = 7.15)</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Online 4-Tap LMS</div>
+        <div class="val" style="color:var(--purple)">&minus;126.6 dB</div>
+        <div class="sub">0.0 ms step lag · 5.1&times; BI reduction</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Fixed-Pt Floor (v2)</div>
+        <div class="val" style="color:var(--amber)">0.0274 &deg;/hr</div>
+        <div class="sub">227&times; RMS drop · 0.006 &deg;C thermometry</div>
       </div>
     </div>
   </section>
@@ -387,7 +410,10 @@
       <li><strong>Physical Hardware Bring-Up (2 Classic Embedded Bugs Slayed):</strong> Fixed <strong>Bug #01</strong> (A53/R5F LPDDR4 overlap at <code>0x100000</code> → clean <code>0x0</code> / <code>0x30000000</code> split) and <strong>Bug #02</strong> (Microchip KSZ9131RNX PHY OUI <code>0x0022</code> + asymmetric <code>MMD2 0x4D</code> TXC 2 ns DLL bypass <code>0x16D1 → 0x06D1</code>) → instant <strong>0.36 ms GbE ping</strong> from cold <code>make boot</code>.</li>
       <li><strong>Stage 1 v2 High-Q Fixed-Point Upgrade (<code>0x5A550102</code>):</strong> Widened NCO to 40-bit, PI outputs to 32-bit <code>Q10.22</code>, pickoff to 24-bit <code>Q2.22</code>, and kick coeffs to <code>Q-6.42</code> — slashing pure fixed-point ADEV floor <strong>100&times;</strong> to <code>0.027 °/hr</code> and resolving Space HRG's <code>0.0005 °/s</code> anisodamping bias live on silicon!</li>
       <li><strong>Live +30 °C Thermal Ramp &amp; Advanced Python Physics:</strong> Verified <strong>0.006 °C RMS</strong> live self-thermometry on silicon, added the SiC DRG preset (<code>18 kHz, Q=500k</code>), and modeled Electrostatic Softening, Duffing Overdrive, and Whole-Angle HRG mode (<code>9.4 mdeg</code> error through a <code>+500 / −300 °/s</code> burst).</li>
-      <li class="next"><strong>Up Next — Stage 2 (Radar / RF DSP):</strong> Python-first golden model (<code>model/radar_sim_model.py</code> integrating <code>/vibes/radar_sim</code> &amp; <code>/gemini/tracking_harness</code>) before writing Stage 2 matched-filter / Doppler FFT RTL.</li>
+      <li><strong>Stage 1 v4 SelfCal Silicon (<code>0x5A550104</code>):</strong> Pipelined hardware <code>DRIVE_PHI_TEMPCO</code> (<strong>77.6&times;</strong> live +30 &deg;C suppression), Schmitt Slew-Aware CLQ Freeze (<code>0.5252 &rarr; 0.0000</code>), Mode-Reversal (<code>59.0&times;</code> quieter CLQ), and live 120 s 3-slope ADEV bathtub (<code>3.10&times;</code> RRW wall); resolved <strong>Bug #03</strong> (36-bit split-register zero-crossing tear).</li>
+      <li><strong>Gate 1 Live Cortex-R5F Autonomy &amp; INT8 Neural TCN:</strong> Shipped 3-iteration <code>BT1/BT2/BX1/BX2</code> Gauss-Newton (<code>16.82 Hz &rarr; 0.98 mHz</code>), C99 4-tap LMS (<code>&minus;126.6 dB</code>, <code>0.0 ms</code> lag), and an 8-stage time-sliced <strong>0-LSB INT8/Q6.10</strong> thermal-hysteresis TCN slashing 1 kHz WCET <strong>7.0&times;</strong> (<code>2,520 &rarr; 346&ndash;385 &mu;s</code>, <code>69 ms</code> cold bring-up, <code>&gt;167 s</code> zero-fault past 32-bit TTC3 wrap).</li>
+      <li><strong>200 MHz 3-Axis DRG Triad &amp; 7/7 Live HIL Oracles:</strong> Scaled PL to 3 lockstep axes + AXI-DMA MM2S/S2MM at <code>200 MHz</code> (<code>WNS +0.004 ns</code>, <code>0/74,442</code> failing endpoints, <code>174/216</code> DSPs, <strong>18.69&times; RT</strong>), captured a live 10-min 1 kHz-oversampled 7-decade IEEE 952 ADEV soak (<code>0.482 dph</code> live / <code>0.209 dph</code> BI), and passed all <strong>7/7 oracles</strong> (<code>84.45 min</code> spherical Schuler, <code>5.2 cm</code> walk, <code>82.7 m</code> Malibu Canyon, <code>420&times;</code> 737-800, <code>1,585&times;</code> 7g BQM-167A, and real J2000 <strong>Pleiades M45</strong> MCI under Quiet, Tripod, Airplane &amp; Helicopter vibration).</li>
+      <li class="next"><strong>Stage 1 Shipped &rarr; Next Frontier: Stage 2 (Radar / RF DSP):</strong> FMCW / Pulse-Doppler LFM matched filter, Range-Doppler Map, 2D CA-CFAR, and neural Track-Before-Detect on <code>XCZU1CG</code>.</li>
     </ul>
   </section>
 
@@ -502,8 +528,8 @@
     <h2><span class="badge blue">Deep Dives</span> All Gyro-Land Study Pages</h2>
     <div class="study-list">
       <a class="study-row" href="gyro_land_video.html">
-        <div class="sthumb"><img src="thumbs/gyro_land_video.png" alt="Gyro-Land 3Blue1Brown Video Summary" loading="lazy" /></div>
-        <div class="sbody"><div class="t">&#x25B6; Watch: Gyro-Land 3Blue1Brown-Style Video Summary (14:55 · 1080p)</div><div class="d">9-chapter narrated visual explainer with clickable timestamps covering wineglass physics, ZUBoard 1CG RTL, SelfCal, the 2&times;2 Sign Paradox, and live silicon ADEV.</div></div>
+        <div class="sthumb"><img src="thumbs/gyro_land_video.png?v=2" alt="Gyro-Land 3Blue1Brown Video Summary v2.0" loading="lazy" /></div>
+        <div class="sbody"><div class="t">&#x25B6; Watch: Gyro-Land (Shipped) 3Blue1Brown-Style Overview (14:48 · 1080p · v2.0)</div><div class="d">Refreshed 12-chapter primary-data explainer covering wineglass physics, SelfCal &amp; 2&times;2 Sign Paradox, R5F GN + 126.6 dB LMS, time-sliced INT8 TCN (346&ndash;385 &mu;s), 200 MHz 3-Axis Triad (18.69&times; RT), 7-decade ADEV, and 7/7 HIL &amp; Pleiades M45 oracles.</div></div>
       </a>
       <a class="study-row" href="cvg_crash_course.html">
         <div class="sthumb"><img src="thumbs/cvg_crash.png" alt="CVG Crash Course" loading="lazy" /></div>
@@ -523,7 +549,11 @@
       </a>
       <a class="study-row" href="hil_imu_ins_startracker.html">
         <div class="sthumb"><img src="thumbs/hil_imu_benchmark.png" alt="Live HIL IMU Benchmark" loading="lazy" /></div>
-        <div class="sbody"><div class="t">Live ZUBoard 1CG HIL IMU Benchmark: 3D INS, ZUPT &amp; MCI Star-Tracker</div><div class="d">9 live-silicon EuRoC CSVs, 4 falsifiable oracles (Schuler, zero-error closure, ZUPT ES-EKF), and 64-frame MCI star-tracker deblurring + 3D <code>q<sub>I&rarr;C</sub></code> alignment.</div></div>
+        <div class="sbody"><div class="t">Live 200 MHz 3-Axis Triad HIL IMU Benchmark: 7/7 Oracles &amp; Pleiades (M45) MCI</div><div class="d">18.69&times; RT live-silicon EuRoC CSVs, 7-decade IEEE 952 ADEV soak (0.482 dph live / 0.209 dph BI), 7/7 oracles (Schuler, 5.2 cm walk, 17.28 km Malibu Canyon, 737-800, 7g BQM-167A), and J2000 Pleiades M45 MCI across Quiet, Tripod, Airplane &amp; Helicopter vibration.</div></div>
+      </a>
+      <a class="study-row" href="r5f_autonomous_selfcal_gn.html">
+        <div class="sthumb"><img src="thumbs/r5f_selfcal_gn.png" alt="R5F Autonomous SelfCal GN + INT8 TCN" loading="lazy" /></div>
+        <div class="sbody"><div class="t">Gate 1 Live Cortex-R5F: Autonomous SelfCal + Gauss-Newton + 8-Stage INT8 TCN</div><div class="d">3-iter LM electrostatic tuning (16.82 Hz &rarr; 0.98 mHz), 126.6 dB online C99 LMS (0.0 ms lag), and 0-LSB INT8/Q6.10 dilated TCN running time-sliced in 346&ndash;385 &mu;s (&gt;61% headroom in 1 ms deadline).</div></div>
       </a>
       <a class="study-row" href="cloverleaf_64probe_pinning.html">
         <div class="sthumb"><img src="thumbs/cloverleaf64.png" alt="64-Probe Cloverleaf Pinning" loading="lazy" /></div>
