@@ -1004,7 +1004,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
   </div>
 
   <header>
-    <div class="kicker">Avnet ZUBoard 1CG (XCZU1CG-1SBVA484E) &middot; Stage 2 Milestone 2.6 Sign-Off</div>
+    <div class="kicker">Avnet ZUBoard 1CG (XCZU1CG-1SBVA484E) &middot; Stage 2 Milestone 2.6/2.7 Sign-Off ({viv['clock']['target_pl_clk_mhz']:.0f} MHz PL Closure)</div>
     <h1>Stage 2 Pulse-Doppler Radar SoC: End-to-End Visual Verification &amp; Silicon Dashboard</h1>
     <p>
       Full-stack verification pairing the <strong>256&times;64 XCZU1CG Programmable Logic (PL) Radar DSP pipeline</strong>
@@ -1026,7 +1026,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       <div class="stat">
         <div class="lbl">Vivado 2024.2 PL Timing</div>
         <div class="val" style="color:var(--ok);">+<span data-metric="vivado_silicon.clock.wns_ns">{viv['clock']['wns_ns']:.3f}</span> ns</div>
-        <div class="sub">WNS @ <span data-metric="vivado_silicon.clock.target_pl_clk_mhz">{viv['clock']['target_pl_clk_mhz']:.0f}</span> MHz &middot; Fmax <span data-metric="vivado_silicon.clock.effective_fmax_mhz">{viv['clock']['effective_fmax_mhz']:.2f}</span> MHz &middot; <span data-metric="vivado_silicon.clock.setup_failing_endpoints">{viv['clock']['setup_failing_endpoints']}</span> failing endpoints</div>
+        <div class="sub">WNS @ <span data-metric="vivado_silicon.clock.target_pl_clk_mhz">{viv['clock']['target_pl_clk_mhz']:.0f}</span> MHz &middot; Fmax <span data-metric="vivado_silicon.clock.effective_fmax_mhz">{viv['clock']['effective_fmax_mhz']:.2f}</span> MHz &middot; <span data-metric="vivado_silicon.clock.cpi_streaming_latency_us">{viv['clock']['cpi_streaming_latency_us']:.2f}</span> &micro;s/CPI &middot; <span data-metric="vivado_silicon.clock.setup_failing_endpoints">{viv['clock']['setup_failing_endpoints']}</span> failing</div>
       </div>
       <div class="stat">
         <div class="lbl">XCZU1CG PL Utilization</div>
@@ -1262,7 +1262,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       <div class="stat">
         <div class="lbl">RTL cocotb 0-LSB Parity</div>
         <div class="val" style="color:var(--ok);">{'PASS' if rtl['metrics']['cfar_bit_exact_match'] else 'CHECK'}</div>
-        <div class="sub">Power corr {rtl['metrics']['rdm_power_corr']:.6f} &middot; {rtl['metrics']['cpi_latency_us_100mhz']:.2f} &micro;s @ 100 MHz (64&times;32 RTL sim)</div>
+        <div class="sub">Power corr {rtl['metrics']['rdm_power_corr']:.6f} &middot; {rtl['metrics']['cpi_latency_us_200mhz']:.2f} &micro;s @ 200 MHz ({rtl['metrics']['cpi_latency_us_100mhz']:.2f} &micro;s @ 100 MHz, 64&times;32 RTL sim)</div>
       </div>
       <div class="stat">
         <div class="lbl">Timing Sign-Off Errors</div>

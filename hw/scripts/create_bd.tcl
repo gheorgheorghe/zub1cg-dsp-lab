@@ -102,8 +102,8 @@ if {[llength $zub_boards] > 0} {
 }
 
 # Configure PS8 pl_clk0 = 100 MHz (preserving Avnet board preset IOPLL/GbE/LPDDR4),
-# and for stage1_mems synthesize an exact 200.000 MHz PL clock via MMCM (clk_wiz_pl).
-set pl_clk_mhz [expr {$project_sel eq "stage1_mems" ? 200 : 100}]
+# and for stage1_mems / stage2_radar synthesize an exact 200.000 MHz PL clock via MMCM (clk_wiz_pl).
+set pl_clk_mhz [expr {($project_sel eq "stage1_mems" || $project_sel eq "stage2_radar") ? 200 : 100}]
 if {[info exists ::env(PL_CLK_MHZ)] && $::env(PL_CLK_MHZ) ne ""} {
     set pl_clk_mhz $::env(PL_CLK_MHZ)
 }

@@ -426,11 +426,11 @@ module sv_radar_echo_gen #(
     end
 
     // ------------------------------------------------------------------------
-    // Pipeline Control Metadata (Stages S0 -> S1 -> S2)
+    // Pipeline Control Metadata (Stages S0 -> S1 -> S2 -> S3)
     // ------------------------------------------------------------------------
-    logic v_s0, v_s1, v_s2;
-    logic tlast_s0, tlast_s1, tlast_s2;
-    logic cpi_last_s0, cpi_last_s1, cpi_last_s2;
+    logic v_s0, v_s1, v_s2, v_s3;
+    logic tlast_s0, tlast_s1, tlast_s2, tlast_s3;
+    logic cpi_last_s0, cpi_last_s1, cpi_last_s2, cpi_last_s3;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -443,6 +443,9 @@ module sv_radar_echo_gen #(
             v_s2        <= 1'b0;
             tlast_s2    <= 1'b0;
             cpi_last_s2 <= 1'b0;
+            v_s3        <= 1'b0;
+            tlast_s3    <= 1'b0;
+            cpi_last_s3 <= 1'b0;
         end else if (pipe_en) begin
             v_s0        <= active;
             tlast_s0    <= active && last_sample_of_pulse;
@@ -455,6 +458,10 @@ module sv_radar_echo_gen #(
             v_s2        <= v_s1;
             tlast_s2    <= tlast_s1;
             cpi_last_s2 <= cpi_last_s1;
+
+            v_s3        <= v_s2;
+            tlast_s3    <= tlast_s2;
+            cpi_last_s3 <= cpi_last_s2;
         end
     end
 
@@ -687,21 +694,51 @@ module sv_radar_echo_gen #(
     assign clut_term_q = clut_rnd_q[28:11];
 
     // ------------------------------------------------------------------------
-    // Stage S3: Wide Sum + Q1.15 Saturation -> Registered AXI4-Stream Output
+    // Stage S3: Registered Partial-Sum Pipeline Split (200 MHz Fmax Closure)
+    //   Splits the 6-operand rounding/shift/summation + Q1.15 saturation cone
+    //   across two balanced stages with 0-LSB mathematical equivalence:
+    //     S2->S3: (noise_term + clut_term) and sum_k(tgt_s2[k]) registered
+    //     S3->S4: (bg_s3 + tgt_sum_s3) + sat_q15 -> out_{i,q}_r
+    // ------------------------------------------------------------------------
+    logic signed [23:0] bg_i_c, bg_q_c;
+    logic signed [23:0] tgt_sum_i_c, tgt_sum_q_c;
+    logic signed [23:0] bg_i_s3, bg_q_s3;
+    logic signed [23:0] tgt_sum_i_s3, tgt_sum_q_s3;
+
+    always_comb begin
+        bg_i_c = $signed({{5{noise_term_i[18]}}, noise_term_i}) +
+                 $signed({{6{clut_term_i[17]}},  clut_term_i});
+        bg_q_c = $signed({{5{noise_term_q[18]}}, noise_term_q}) +
+                 $signed({{6{clut_term_q[17]}},  clut_term_q});
+        tgt_sum_i_c = 24'sd0;
+        tgt_sum_q_c = 24'sd0;
+        for (int k = 0; k < N_TARGETS; k++) begin
+            tgt_sum_i_c = tgt_sum_i_c + $signed({{6{tgt_i_s2[k][17]}}, tgt_i_s2[k]});
+            tgt_sum_q_c = tgt_sum_q_c + $signed({{6{tgt_q_s2[k][17]}}, tgt_q_s2[k]});
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            bg_i_s3      <= 24'sd0;
+            bg_q_s3      <= 24'sd0;
+            tgt_sum_i_s3 <= 24'sd0;
+            tgt_sum_q_s3 <= 24'sd0;
+        end else if (pipe_en) begin
+            bg_i_s3      <= bg_i_c;
+            bg_q_s3      <= bg_q_c;
+            tgt_sum_i_s3 <= tgt_sum_i_c;
+            tgt_sum_q_s3 <= tgt_sum_q_c;
+        end
+    end
+
+    // ------------------------------------------------------------------------
+    // Stage S4: Final Sum + Q1.15 Saturation -> Registered AXI4-Stream Output
     // ------------------------------------------------------------------------
     logic signed [23:0] acc_i_c;
     logic signed [23:0] acc_q_c;
-
-    always_comb begin
-        acc_i_c = $signed({{5{noise_term_i[18]}}, noise_term_i}) +
-                  $signed({{6{clut_term_i[17]}},  clut_term_i});
-        acc_q_c = $signed({{5{noise_term_q[18]}}, noise_term_q}) +
-                  $signed({{6{clut_term_q[17]}},  clut_term_q});
-        for (int k = 0; k < N_TARGETS; k++) begin
-            acc_i_c = acc_i_c + $signed({{6{tgt_i_s2[k][17]}}, tgt_i_s2[k]});
-            acc_q_c = acc_q_c + $signed({{6{tgt_q_s2[k][17]}}, tgt_q_s2[k]});
-        end
-    end
+    assign acc_i_c = bg_i_s3 + tgt_sum_i_s3;
+    assign acc_q_c = bg_q_s3 + tgt_sum_q_s3;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
@@ -711,11 +748,11 @@ module sv_radar_echo_gen #(
             out_i_r        <= 16'sd0;
             out_q_r        <= 16'sd0;
         end else if (pipe_en) begin
-            out_valid_r    <= v_s2;
-            out_tlast_r    <= tlast_s2;
-            out_cpi_last_r <= cpi_last_s2;
-            out_i_r        <= v_s2 ? sat_q15(acc_i_c) : 16'sd0;
-            out_q_r        <= v_s2 ? sat_q15(acc_q_c) : 16'sd0;
+            out_valid_r    <= v_s3;
+            out_tlast_r    <= tlast_s3;
+            out_cpi_last_r <= cpi_last_s3;
+            out_i_r        <= v_s3 ? sat_q15(acc_i_c) : 16'sd0;
+            out_q_r        <= v_s3 ? sat_q15(acc_q_c) : 16'sd0;
         end
     end
 
@@ -741,7 +778,7 @@ module sv_radar_echo_gen #(
         end
     end
 
-    assign busy = active || v_s0 || v_s1 || v_s2 || out_valid_r;
+    assign busy = active || v_s0 || v_s1 || v_s2 || v_s3 || out_valid_r;
 
     // Tie off unused rounding LSBs cleanly for Verilator -Wall
     logic unused_ok;
