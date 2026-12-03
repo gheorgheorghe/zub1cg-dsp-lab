@@ -15,6 +15,8 @@ All engineering explainers, interactive browser simulators, hardware bring-up po
 | Topic | Live Interactive Page | Source |
 |---|---|---|
 | **Start Here — Gyro-Land Master Summary** | [Stage 0 & Stage 1 Executive Summary](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/gyro_land_summary.html) | [studies/gyro_land_summary.html](studies/gyro_land_summary.html) |
+| **Stage 2 Radar SoC Sign-Off & INT8 Split-KalmanNet** | [256×64 II=1 R2SDF + CA-CFAR + R5F INT8 Tracker (WNS +3.836 ns / 162.23 MHz)](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_soc_study.html) | [studies/stage2_radar_soc_study.html](studies/stage2_radar_soc_study.html) |
+| **Stage 2 Radar RTL Pipeline (RDM + CA-CFAR)** | [SystemVerilog 2D FFT, BRAM Corner-Turn & 2D CA-CFAR](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/stage2_radar_rdm_cfar_rtl.html) | [studies/stage2_radar_rdm_cfar_rtl.html](studies/stage2_radar_rdm_cfar_rtl.html) |
 | **CVG Crash Course (Newcomer Primer)** | [2D Wineglass Physics, DX/DY/SX/SY & ADEV Intuition](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/cvg_crash_course.html) | [studies/cvg_crash_course.html](studies/cvg_crash_course.html) |
 | **64-Probe Cloverleaf Mode Pinning** | [64-ADC Die Station: Cloverleaf Ring-Up & Fab Pinning](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/cloverleaf_64probe_pinning.html) | [studies/cloverleaf_64probe_pinning.html](studies/cloverleaf_64probe_pinning.html) |
 | **Live Silicon Results (v1 → v2 High-Q)** | [Fixed-Point Rounding, High-Q v2 & +30 °C Thermal Ramp](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/fpga_fixed_point_vs_float64.html) | [studies/fpga_fixed_point_vs_float64.html](studies/fpga_fixed_point_vs_float64.html) |
@@ -81,3 +83,25 @@ make sim
    # Run against live ZUBoard 1CG over GbE:
    .venv/bin/python host/zuboard_client.py --host 192.168.1.10 --freq-hz 16000 --samples 2048
    ```
+
+### 5. Stage 2 Radar SoC (256×64 RDM + 2D CA-CFAR + R5F INT8 Split-KalmanNet)
+
+Verified end-to-end on `XCZU1CG` (`Vivado 2024.2`: `WNS +3.836 ns` / `162.23 MHz` effective $F_{\max}$, `14,304` LUTs, `42` DSP48E2, `42.5` BRAM36K, `0` errors / `0` critical warnings; `Vitis 2024.2`: zero-float C99 `INT8 Split-KalmanNet` on Cortex-R5F + `lwip220` UDP bridge on Cortex-A53).
+
+```bash
+# 1. Verilator lint + bit-exact Python radar golden model + cocotb RTL regression
+make lint
+make test-radar-model
+make sim-radar
+make sim-radar-echo
+make sim-radar-axis
+
+# 2. Build Stage 2 Radar Vivado 2024.2 bitstream/.xsa & Vitis 2024.2 R5F/A53 ELFs
+make bit PROJECT=stage2_radar
+make sw PROJECT=stage2_radar
+
+# 3. Host verification, interactive PPI GUI & full study/metrics runner (offline --mock)
+.venv/bin/pytest -v host/test_stage2_host.py
+.venv/bin/python host/radar_ppi_gui.py --mock
+.venv/bin/python host/run_stage2_radar_hw.py --mock
+```

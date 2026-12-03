@@ -1,0 +1,371 @@
+{
+  "project": "zub1cg_stage2_radar_soc",
+  "receipt": {
+    "timestamp": "2026-12-03T00:52:01Z",
+    "generated_utc": "2026-12-03T00:52:01Z",
+    "mode": "mock",
+    "command": "python host/run_stage2_radar_hw.py --mock",
+    "git_commit": "1b63510",
+    "python_version": "3.12.3",
+    "gcc_version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "host_platform": "Linux x86_64",
+    "seeds": {
+      "nominal_4target": "0x20261001",
+      "crossing_coast_drop": "0x20262002",
+      "low_snr_clutter": "0x20263003"
+    },
+    "provenance": "c99-bit-exact-sim (256x64 bit-exact fixed-point R2SDF/CFAR + host-compiled C99 R5F firmware)",
+    "data_source": [
+      "studies/stage2_radar_vivado_summary.json",
+      "studies/stage2_radar_rdm_cfar_bench.json",
+      "sw/build/ws_stage2_radar/{r5f_realtime,a53_net_bridge}/build/*.elf",
+      "sw/r5f_radar_tracker/src/radar_tracker_core.c"
+    ],
+    "provenance_tiers": {
+      "pl_utilization_and_timing": "silicon-synthesis (Vivado 2024.2 post-route xczu1cg-sbva484-1-e)",
+      "vitis_elf_footprints": "silicon-firmware-build (Vitis 2024.2 armr5/aarch64-none-eabi)",
+      "rtl_cocotb_parity": "rtl-cocotb-0lsb (Verilator + cocotb 0-LSB RDM & CA-CFAR)",
+      "tracking_and_rdm_scenarios": "c99-bit-exact-sim (256x64 bit-exact fixed-point R2SDF/CFAR + host-compiled C99 R5F firmware)"
+    }
+  },
+  "vivado_silicon": {
+    "project": "stage2_radar",
+    "vivado_project": "zub1cg_stage2_radar",
+    "tool_version": "Vivado v2024.2 (lin64) Build 5239630",
+    "board_part": "avnet.com:zuboard_1cg:part0:1.0",
+    "device": "xczu1cg-sbva484-1-e",
+    "speed_grade": "-1",
+    "design_state": "Physopt postRoute",
+    "slot_module": "stage2_bd_wrap",
+    "grid": {
+      "n_range": 256,
+      "m_pulses": 64,
+      "frame_bytes_full_rdm": 65536
+    },
+    "clock": {
+      "target_pl_clk_mhz": 100.0,
+      "clock_name": "clk_pl_0",
+      "period_ns": 10.0,
+      "wns_ns": 3.836,
+      "wns_exact_ns": 3.835866,
+      "tns_ns": 0.0,
+      "setup_failing_endpoints": 0,
+      "setup_total_endpoints": 55422,
+      "whs_ns": 0.01,
+      "whs_exact_ns": 0.009926,
+      "ths_ns": 0.0,
+      "hold_failing_endpoints": 0,
+      "hold_total_endpoints": 55422,
+      "wpws_ns": 3.5,
+      "tpws_ns": 0.0,
+      "pw_failing_endpoints": 0,
+      "pw_total_endpoints": 15525,
+      "effective_fmax_mhz": 162.23,
+      "critical_path": {
+        "source": "zub1cg_bd_i/dsp_slot_0/inst/u_radar_rf_axis/u_echo_gen/noise_prod_q_s2_reg[10]/C",
+        "destination": "zub1cg_bd_i/dsp_slot_0/inst/u_radar_rf_axis/u_echo_gen/out_q_r_reg[15]/D",
+        "data_path_delay_ns": 5.922,
+        "logic_levels": 16
+      }
+    },
+    "bd_interfaces": {
+      "dsp_slot_axil_offset": "0x80010000",
+      "dsp_slot_axil_range": "4K",
+      "axi_dma_axil_offset": "0x80000000",
+      "axi_dma_axil_range": "64K",
+      "axi_dma_sg_length_width": 23,
+      "axi_dma_max_transfer_bytes": 8388607,
+      "m_axis_tkeep_connected_to_s2mm": true
+    },
+    "utilization_total": {
+      "clb_luts": {
+        "used": 14304,
+        "available": 37440,
+        "pct": 38.21,
+        "lut_as_logic": 12825,
+        "lut_as_memory": 1479,
+        "lut_as_dist_ram": 1304,
+        "lut_as_srl": 175
+      },
+      "clb_registers_ffs": {
+        "used": 13031,
+        "available": 74880,
+        "pct": 17.4,
+        "latches": 0
+      },
+      "carry8": {
+        "used": 701,
+        "available": 4680,
+        "pct": 14.98
+      },
+      "dsp48e2": {
+        "used": 42,
+        "available": 216,
+        "pct": 19.44
+      },
+      "bram36k_tiles": {
+        "used": 42.5,
+        "available": 108,
+        "pct": 39.35,
+        "ramb36e2": 33,
+        "ramb18e2": 19
+      },
+      "black_boxes": 0
+    },
+    "utilization_hierarchy": {
+      "dsp_slot_0": {
+        "luts": 10094,
+        "ffs": 6248,
+        "ramb36": 31,
+        "ramb18": 17,
+        "bram_tiles": 39.5,
+        "dsp48e2": 42
+      },
+      "u_radar_rf_axis_shell": {
+        "luts": 639,
+        "ffs": 905,
+        "ramb36": 2,
+        "ramb18": 0,
+        "bram_tiles": 2.0,
+        "dsp48e2": 0
+      },
+      "u_echo_gen": {
+        "luts": 3601,
+        "ffs": 1414,
+        "ramb36": 0,
+        "ramb18": 4,
+        "bram_tiles": 2.0,
+        "dsp48e2": 4
+      },
+      "u_rdm_cfar_total": {
+        "luts": 5819,
+        "ffs": 3929,
+        "ramb36": 29,
+        "ramb18": 13,
+        "bram_tiles": 35.5,
+        "dsp48e2": 38
+      },
+      "u_range_fft": {
+        "luts": 2069,
+        "ffs": 1536,
+        "ramb36": 0,
+        "ramb18": 3,
+        "bram_tiles": 1.5,
+        "dsp48e2": 20
+      },
+      "u_corner_turn": {
+        "luts": 161,
+        "ffs": 169,
+        "ramb36": 29,
+        "ramb18": 0,
+        "bram_tiles": 29.0,
+        "dsp48e2": 0
+      },
+      "u_doppler_fft": {
+        "luts": 1376,
+        "ffs": 1115,
+        "ramb36": 0,
+        "ramb18": 1,
+        "bram_tiles": 0.5,
+        "dsp48e2": 14
+      },
+      "u_ca_cfar_2d": {
+        "luts": 1877,
+        "ffs": 1038,
+        "ramb36": 0,
+        "ramb18": 9,
+        "bram_tiles": 4.5,
+        "dsp48e2": 2
+      },
+      "axi_dma_0": {
+        "luts": 1526,
+        "ffs": 2226,
+        "ramb36": 2,
+        "ramb18": 2,
+        "bram_tiles": 3.0,
+        "dsp48e2": 0
+      },
+      "smc_dma": {
+        "luts": 2148,
+        "ffs": 3822,
+        "ramb36": 0,
+        "ramb18": 0,
+        "bram_tiles": 0.0,
+        "dsp48e2": 0
+      },
+      "smc_ctrl": {
+        "luts": 526,
+        "ffs": 710,
+        "ramb36": 0,
+        "ramb18": 0,
+        "bram_tiles": 0.0,
+        "dsp48e2": 0
+      }
+    },
+    "signoff": {
+      "errors": 0,
+      "critical_warnings": 0,
+      "timing_met": true,
+      "check_timing_unconstrained": 0
+    },
+    "artifacts": {
+      "bitstream": "hw/build/zub1cg_stage2_radar.bit",
+      "bitstream_bytes": 2303659,
+      "bitstream_impl_run": "hw/build/zub1cg_stage2_radar/zub1cg_stage2_radar.runs/impl_1/zub1cg_bd_wrapper.bit",
+      "xsa": "hw/build/zub1cg_stage2_radar.xsa",
+      "xsa_bytes": 1859020,
+      "timing_summary_rpt": "hw/build/zub1cg_stage2_radar_timing_summary.rpt",
+      "utilization_rpt": "hw/build/zub1cg_stage2_radar_utilization.rpt",
+      "hier_utilization_rpt": "hw/build/zub1cg_stage2_radar_hier_utilization.rpt"
+    }
+  },
+  "vitis_elfs": {
+    "r5f_realtime": {
+      "path": "sw/build/ws_stage2_radar/r5f_realtime/build/r5f_realtime.elf",
+      "file_bytes": 388648,
+      "text_bytes": 93935,
+      "data_bytes": 612,
+      "bss_bytes": 27520,
+      "total_image_bytes": 122067
+    },
+    "a53_net_bridge": {
+      "path": "sw/build/ws_stage2_radar/a53_net_bridge/build/a53_net_bridge.elf",
+      "file_bytes": 924296,
+      "text_bytes": 120408,
+      "data_bytes": 9376,
+      "bss_bytes": 6312816,
+      "total_image_bytes": 6442600
+    },
+    "fsbl": {
+      "path": "sw/build/ws_stage2_radar/zub1cg_stage2_radar_plat/zynqmp_fsbl/build/fsbl.elf",
+      "file_bytes": 491336,
+      "text_bytes": 87855,
+      "data_bytes": 3704,
+      "bss_bytes": 87904,
+      "total_image_bytes": 179463
+    }
+  },
+  "rtl_cocotb": {
+    "radar_physics": {
+      "carrier_ghz": 13.6,
+      "lambda_mm": 22.044,
+      "prf_khz": 30.0,
+      "r_unamb_km": 4.9965,
+      "v_unamb_mps": 165.33,
+      "n_range": 64,
+      "m_pulses": 32,
+      "range_bin_m": 78.07,
+      "doppler_bin_khz": 0.9375,
+      "cfar_guard_r": 1,
+      "cfar_guard_d": 1,
+      "cfar_train_r": 3,
+      "cfar_train_d": 2,
+      "cfar_n_ref": 54,
+      "cfar_alpha": 14.0,
+      "cfar_alpha_q8": 3584,
+      "cfar_pfa_theory": 3.924e-06
+    },
+    "metrics": {
+      "rdm_complex_sqnr_db": 54.99,
+      "rdm_power_sqnr_db": 79.63,
+      "rdm_power_corr": 1.0,
+      "cpi_total_cycles": 6634,
+      "cpi_ingest_cycles": 2048,
+      "cpi_latency_us_100mhz": 66.34,
+      "cpi_latency_us_200mhz": 33.17,
+      "true_targets": 2,
+      "rtl_detections": 2,
+      "false_alarms": 0,
+      "cfar_bit_exact_match": true,
+      "verilator_lint_warnings": 0
+    }
+  },
+  "falsification_checks": {
+    "null_noise_control": {
+      "cpis": 10,
+      "total_raw_cfar_hits": 8,
+      "max_confirmed_false_tracks": 0,
+      "passed": true
+    },
+    "c99_mailbox_abi": {
+      "sizeof_mailbox": 640,
+      "sizeof_slot": 64,
+      "off_magic": 0,
+      "off_seq_begin": 8,
+      "off_grid_info": 16,
+      "off_knet_step_us": 40,
+      "off_tracks": 64,
+      "off_seq_end": 576,
+      "off_knet_calls": 588,
+      "slot_off_status": 4,
+      "slot_off_range_m": 8,
+      "slot_off_ref_range_m": 16,
+      "slot_off_k_gain_r": 40,
+      "slot_off_last_range_bin": 48,
+      "slot_off_k_los_r_q12": 52,
+      "slot_off_range_q10": 56
+    }
+  },
+  "scenarios": {
+    "nominal_4target": {
+      "n_cpis": 36,
+      "dt_s": 0.08,
+      "custody_ratio": 1.0,
+      "id_swaps": 0,
+      "knet_range_rmse_m": 1.83,
+      "knet_vel_rmse_mps": 1.43,
+      "cv_range_rmse_m": 1.24,
+      "cv_vel_rmse_mps": 1.84,
+      "mean_rdm_complex_sqnr_db": 37.92,
+      "min_rdm_complex_sqnr_db": 37.84,
+      "host_c99_mean_knet_us": 15.94,
+      "host_c99_mean_cpi_us": 75.67,
+      "host_c99_max_cpi_us": 93,
+      "seqlock_all_coherent": true,
+      "fifo_overflows": 0,
+      "max_false_confirmed_tracks": 0,
+      "vanish_coast_cpis": 0,
+      "vanish_dropped_cpi": null
+    },
+    "crossing_coast_drop": {
+      "n_cpis": 40,
+      "dt_s": 0.2,
+      "custody_ratio": 1.0,
+      "id_swaps": 0,
+      "knet_range_rmse_m": 4.05,
+      "knet_vel_rmse_mps": 1.57,
+      "cv_range_rmse_m": 3.46,
+      "cv_vel_rmse_mps": 1.79,
+      "mean_rdm_complex_sqnr_db": 37.85,
+      "min_rdm_complex_sqnr_db": 37.14,
+      "host_c99_mean_knet_us": 16.4,
+      "host_c99_mean_cpi_us": 67.55,
+      "host_c99_max_cpi_us": 85,
+      "seqlock_all_coherent": true,
+      "fifo_overflows": 0,
+      "max_false_confirmed_tracks": 0,
+      "vanish_coast_cpis": 5,
+      "vanish_dropped_cpi": 28
+    },
+    "low_snr_clutter": {
+      "n_cpis": 36,
+      "dt_s": 0.1,
+      "custody_ratio": 1.0,
+      "id_swaps": 0,
+      "knet_range_rmse_m": 1.77,
+      "knet_vel_rmse_mps": 1.59,
+      "cv_range_rmse_m": 1.77,
+      "cv_vel_rmse_mps": 1.62,
+      "mean_rdm_complex_sqnr_db": 35.07,
+      "min_rdm_complex_sqnr_db": 34.96,
+      "host_c99_mean_knet_us": 16.39,
+      "host_c99_mean_cpi_us": 76.64,
+      "host_c99_max_cpi_us": 127,
+      "seqlock_all_coherent": true,
+      "fifo_overflows": 0,
+      "max_false_confirmed_tracks": 5,
+      "vanish_coast_cpis": 0,
+      "vanish_dropped_cpi": null
+    }
+  }
+}

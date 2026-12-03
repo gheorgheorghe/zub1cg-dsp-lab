@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+"""ZUBoard 1CG Stage 2 Pulse-Doppler Radar Live & Offline (--mock) RDM / Track GUI.
+
+Supports:
+  - Live hardware over GbE UDP (`--host 192.168.1.10 --port 5000`):
+      Reads full 256x64 RDM frames (`CMD_DMA_CAP`), AXI-Lite CFAR status, and
+      Cortex-R5F INT8 Split-KalmanNet 640-byte Track Mailbox (`CMD_TRACK_READ 0x06`).
+  - Offline `--mock` mode:
+      Drives the real bit-exact fixed-point `model/radar_sim_model.py` (256x64 R2SDF
+      Range/Doppler FFT + 2D CA-CFAR) and host-compiled C99 `radar_tracker_core.c`
+      + `zu1cg_split_kalmannet.c`, serialized through the exact 640-byte
+      `RadarTrackMailbox` binary ABI (`parse_track_mailbox`).
+  - Headless verification (`--headless-snapshot <out.png>`):
+      Renders the Observatory Light dashboard with Matplotlib Agg backend (no display
+      server required) after stepping `--frames` CPIs and writes `<out.png>`.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+import math
+from pathlib import Path
+import sys
+import time
+from typing import Any
+
+import numpy as np
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from host.r5f_tracker_bridge import HostR5FRadarTracker
+from host.zuboard_client import (
+    RADAR_TRK_COASTING,
+    RADAR_TRK_CONFIRMED,
+    RADAR_TRK_FREE,
+    RADAR_TRK_TENTATIVE,
+    REG_RADAR_CPI_COUNT,
+    REG_RADAR_GRID_INFO,
+    REG_RADAR_VERSION,
+    STAGE2_VERSION,
+    RadarTrackMailbox,
+    ZUBoardClient,
+)
+from model.radar_sim_model import (
+    RadarEchoConfig,
+    RadarPhysics,
+    SILICON_GRID,
+    TargetSpec,
+    ca_cfar_2d_int,
+    generate_echo_cpi_int16,
+    init_echo_state,
+    noise_amp_for_complex_sigma,
+    run_rdm_pipeline_fixed,
+)
+
+# Observatory Light Palette
+OBS_BG = "#FAF9F6"
+OBS_SURFACE = "#FFFFFF"
+OBS_INK = "#161B22"
+OBS_MUTED = "#5C6778"
+OBS_GRID = "#E8E5DD"
+OBS_SERIES = ["#1E4D8C", "#C84B28", "#157F5B", "#C48A14", "#7A4B94", "#5C6778"]
+
+# Exact 16-stop MATLAB Parula colormap LUT
+PARULA_STOPS = [
+    (0.0000, "#352A87"),
+    (0.0667, "#2E3DA4"),
+    (0.1333, "#1D56C1"),
+    (0.2000, "#0F6CD6"),
+    (0.2667, "#0B7FD2"),
+    (0.3333, "#1090C3"),
+    (0.4000, "#1AA0B2"),
+    (0.4667, "#29AD9F"),
+    (0.5333, "#46B78B"),
+    (0.6000, "#6EBE74"),
+    (0.6667, "#96C25E"),
+    (0.7333, "#BFC34B"),
+    (0.8000, "#E0C03D"),
+    (0.8667, "#F6C437"),
+    (0.9333, "#FCD733"),
+    (1.0000, "#F9FB0E"),
+]
+
+
+def make_parula_cmap():
+    from matplotlib.colors import LinearSegmentedColormap
+
+    return LinearSegmentedColormap.from_list("matlab_parula", PARULA_STOPS, N=256)
+
+
+def rdm_to_velocity_axis_db(
+    rdm_power: np.ndarray,
+    physics: RadarPhysics,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, float]:
+    """Reorder RDM power `(N_RANGE, M_PULSES)` so Y=Range (km) ascending and X=Velocity (m/s) ascending.
+
+    Returns:
+        `(rdm_db, range_km, vel_mps, noise_floor_db, vmin_db, vmax_db)`
+        where `vmin_db = noise_floor_db - 4.0` ensures the noise floor is always clearly visible.
+    """
+    n_r, m_d = rdm_power.shape
+    range_km = np.arange(n_r, dtype=np.float64) * (physics.range_bin_m(n_r) / 1000.0)
+    v_raw = np.array([physics.doppler_bin_to_vel_mps(d, m_d) for d in range(m_d)], dtype=np.float64)
+    col_order = np.argsort(v_raw)
+    vel_mps = v_raw[col_order]
+
+    p_ordered = np.asarray(rdm_power[:, col_order], dtype=np.float64)
+    p_pos = p_ordered[p_ordered > 0.0]
+    eps = max(float(np.percentile(p_pos, 5)) * 1e-3, 1e-6) if p_pos.size > 0 else 1e-6
+    rdm_db = 10.0 * np.log10(np.maximum(p_ordered, eps))
+
+    finite_db = rdm_db[np.isfinite(rdm_db)]
+    if finite_db.size == 0:
+        return rdm_db, range_km, vel_mps, 0.0, -4.0, 20.0
+
+    # Robust noise-floor estimate via median of finite dB values
+    noise_floor_db = float(np.median(finite_db))
+    peak_db = float(np.max(finite_db))
+    vmin_db = noise_floor_db - 4.0
+    vmax_db = max(peak_db, noise_floor_db + 18.0)
+    return rdm_db, range_km, vel_mps, noise_floor_db, vmin_db, vmax_db
+
+
+class MockRadarEngine:
+    """Offline Stage 2 fixed-point echo + RDM + CA-CFAR + C99 R5F tracker simulator."""
+
+    def __init__(
+        self,
+        n_range: int = SILICON_GRID.n_range,
+        m_pulses: int = SILICON_GRID.m_pulses,
+        dt_s: float = 0.05,
+        seed: int = 0x20260201,
+    ) -> None:
+        self.n_range = int(n_range)
+        self.m_pulses = int(m_pulses)
+        self.dt_s = float(dt_s)
+        self.physics = RadarPhysics()
+        self.alpha_q8 = int(round(12.5 * 256))
+        self.noise_amp = noise_amp_for_complex_sigma(0.08, noise_shift=0)
+        self.clutter_amp = 480
+        self.cfg = RadarEchoConfig(
+            n_range=self.n_range,
+            m_pulses=self.m_pulses,
+            n_targets=4,
+            noise_amp=self.noise_amp,
+            noise_shift=0,
+            clutter_amp=self.clutter_amp,
+            prng_seed=seed,
+            physics=self.physics,
+        )
+        self.echo_state = init_echo_state(n_targets=4, prng_seed=seed)
+        self.tracker = HostR5FRadarTracker(
+            n_range=self.n_range,
+            m_pulses=self.m_pulses,
+            m_confirm=2,
+            n_confirm=3,
+            max_coast=5,
+            gate_chi2=25.0,
+            sigma_a_mps2=12.0,
+            cluster_radius=1,
+        )
+        self.cpi_idx = 0
+        # 4 distinct Ku-band targets (initial range_m, radial vel_mps, amp_norm, name)
+        self._truth_init = [
+            (1180.0, 58.0, 0.24, "T0 Outbound"),
+            (2140.0, -46.0, 0.21, "T1 Inbound"),
+            (3180.0, -78.0, 0.23, "T2 Fast-In"),
+            (3950.0, 34.0, 0.19, "T3 Patrol"),
+        ]
+
+    def step(self, client: ZUBoardClient) -> tuple[np.ndarray, list[dict[str, int]], RadarTrackMailbox, list[dict[str, float]]]:
+        t = self.cpi_idx * self.dt_s
+        self.cpi_idx += 1
+
+        truth: list[dict[str, float]] = []
+        specs: list[TargetSpec] = []
+        r_unamb = self.physics.r_unamb_m
+        for idx, (r0, v0, amp_n, name) in enumerate(self._truth_init):
+            # Gentle sinusoidal velocity weave on target 2 for realistic maneuver
+            v_cur = v0 + (12.0 * math.sin(0.35 * t) if idx == 2 else 0.0)
+            r_cur = r0 + v0 * t + (-(12.0 / 0.35) * (math.cos(0.35 * t) - 1.0) if idx == 2 else 0.0)
+            # Keep inside valid CA-CFAR range bounds [250 m, r_unamb - 250 m]
+            r_cur = max(300.0, min(r_unamb - 300.0, r_cur))
+            spec = TargetSpec.from_physical(
+                range_m=r_cur,
+                vel_mps=v_cur,
+                amp_norm=amp_n,
+                n_range=self.n_range,
+                m_pulses=self.m_pulses,
+                physics=self.physics,
+                enable=True,
+                name=name,
+            )
+            specs.append(spec)
+            truth.append({"idx": idx, "name": name, "range_m": r_cur, "vel_mps": v_cur})
+
+        iq_i, iq_q, self.echo_state = generate_echo_cpi_int16(
+            self.cfg, specs, state=self.echo_state, return_state=True
+        )
+        res = run_rdm_pipeline_fixed(
+            iq_i,
+            iq_q,
+            win_range_en=True,
+            win_doppler_en=True,
+            alpha_q8=self.alpha_q8,
+            nms_en=True,
+        )
+        dets = [d for d in res.detections if d["cut_power"] >= 256]
+
+        # Run genuine C99 Cortex-R5F tracker & push exact 640-byte mailbox through ZUBoardClient!
+        _, raw_mb = self.tracker.step(self.cpi_idx, dets, self.dt_s)
+        client.set_mock_radar_frame(res.rdm_power, dets)
+        client.set_mock_track_mailbox(raw_mb)
+
+        rdm_cap = client.capture_radar_rdm(self.n_range, self.m_pulses)
+        mb = client.read_radar_tracks(strict=True)
+        return rdm_cap, dets, mb, truth
+
+
+def compute_frame_errors(
+    mb: RadarTrackMailbox,
+    truth: list[dict[str, float]],
+) -> tuple[float, float, float, float]:
+    """Compute matched per-frame mean abs range/vel error for Split-KNet and Classical CV-KF."""
+    active = mb.confirmed_tracks or mb.active_tracks
+    if not active or not truth:
+        return float("nan"), float("nan"), float("nan"), float("nan")
+    k_r, k_v, c_r, c_v = [], [], [], []
+    for trk in active:
+        best = min(
+            truth,
+            key=lambda g: ((trk.range_m - g["range_m"]) / 50.0) ** 2 + ((trk.vel_mps - g["vel_mps"]) / 10.0) ** 2,
+        )
+        if abs(trk.range_m - best["range_m"]) < 120.0 and abs(trk.vel_mps - best["vel_mps"]) < 25.0:
+            k_r.append(abs(trk.range_m - best["range_m"]))
+            k_v.append(abs(trk.vel_mps - best["vel_mps"]))
+            c_r.append(abs(trk.ref_range_m - best["range_m"]))
+            c_v.append(abs(trk.ref_vel_mps - best["vel_mps"]))
+    if not k_r:
+        return float("nan"), float("nan"), float("nan"), float("nan")
+    return float(np.mean(k_r)), float(np.mean(k_v)), float(np.mean(c_r)), float(np.mean(c_v))
+
+
+def render_dashboard_figure(
+    fig,
+    axes_bundle: dict[str, Any],
+    rdm_power: np.ndarray,
+    dets: list[dict[str, int]],
+    mb: RadarTrackMailbox,
+    physics: RadarPhysics,
+    history: dict[str, deque],
+    mode_label: str,
+    truth: list[dict[str, float]] | None = None,
+) -> None:
+    """Update the Observatory Light RDM + Error Strip + R5F HUD Matplotlib figure."""
+    ax_rdm = axes_bundle["ax_rdm"]
+    ax_err_r = axes_bundle["ax_err_r"]
+    ax_err_v = axes_bundle["ax_err_v"]
+    ax_hud = axes_bundle["ax_hud"]
+    cmap = axes_bundle["cmap"]
+
+    rdm_db, range_km, vel_mps, noise_db, vmin_db, vmax_db = rdm_to_velocity_axis_db(rdm_power, physics)
+    rdm_rel_db = rdm_db - noise_db
+    vmin_rel = vmin_db - noise_db  # -4.0 dB rel. noise floor
+    vmax_rel = vmax_db - noise_db
+
+    extent = [float(vel_mps[0]), float(vel_mps[-1]), float(range_km[0]), float(range_km[-1])]
+    if axes_bundle["im"] is None:
+        im = ax_rdm.imshow(
+            rdm_rel_db,
+            origin="lower",
+            aspect="auto",
+            extent=extent,
+            cmap=cmap,
+            vmin=vmin_rel,
+            vmax=vmax_rel,
+            interpolation="nearest",
+        )
+        cbar = fig.colorbar(im, ax=ax_rdm, pad=0.02, fraction=0.046)
+        cbar.set_label("Power (dB rel. noise floor)", color=OBS_INK, fontsize=9.5)
+        cbar.ax.tick_params(colors=OBS_MUTED, labelsize=8.5)
+        axes_bundle["im"] = im
+        axes_bundle["cbar"] = cbar
+    else:
+        im = axes_bundle["im"]
+        im.set_data(rdm_rel_db)
+        im.set_extent(extent)
+        im.set_clim(vmin=vmin_rel, vmax=vmax_rel)
+
+    # Clear dynamic overlays on RDM axis
+    for artist in axes_bundle["overlays"]:
+        artist.remove()
+    axes_bundle["overlays"].clear()
+
+    n_r, m_d = rdm_power.shape
+    # Ground truth markers (mock mode)
+    if truth:
+        gx = [g["vel_mps"] for g in truth]
+        gy = [g["range_m"] / 1000.0 for g in truth]
+        sc_gt = ax_rdm.scatter(
+            gx, gy, s=110, facecolors="none", edgecolors="#FFFFFF", linewidths=1.6,
+            marker="o", zorder=4, label="Ground Truth",
+        )
+        axes_bundle["overlays"].append(sc_gt)
+
+    # 2D CA-CFAR detections
+    if dets:
+        dx = [physics.doppler_bin_to_vel_mps(d["doppler_bin"], m_d) for d in dets]
+        dy = [physics.bin_to_range_m(d["range_bin"], n_r) / 1000.0 for d in dets]
+        sc_det = ax_rdm.scatter(
+            dx, dy, s=52, c="#FFFFFF", edgecolors=OBS_INK, linewidths=0.9,
+            marker="^", zorder=5, label="2D CA-CFAR",
+        )
+        axes_bundle["overlays"].append(sc_det)
+
+    # Active tracks + velocity projection arrows
+    for trk in mb.active_tracks:
+        col = OBS_SERIES[1] if trk.status == RADAR_TRK_COASTING else (
+            OBS_SERIES[2] if trk.status == RADAR_TRK_CONFIRMED else OBS_SERIES[3]
+        )
+        rx_km = trk.range_m / 1000.0
+        sc_t = ax_rdm.scatter(
+            [trk.vel_mps], [rx_km], s=68, c=col, edgecolors="#FFFFFF", linewidths=1.2,
+            marker="D", zorder=6,
+        )
+        axes_bundle["overlays"].append(sc_t)
+        # 5-second projected range displacement vector
+        dr_proj_km = (trk.vel_mps * 5.0) / 1000.0
+        arr = ax_rdm.annotate(
+            "",
+            xy=(trk.vel_mps, max(0.05, min(range_km[-1] - 0.05, rx_km + dr_proj_km))),
+            xytext=(trk.vel_mps, rx_km),
+            arrowprops=dict(arrowstyle="->", color="#FFFFFF", lw=1.6),
+            zorder=6,
+        )
+        axes_bundle["overlays"].append(arr)
+        txt = ax_rdm.text(
+            trk.vel_mps + 4.5,
+            rx_km + 0.06,
+            f"T{trk.track_id} ({trk.status_name[0]})",
+            color="#FFFFFF",
+            fontsize=8.2,
+            fontweight="bold",
+            bbox=dict(boxstyle="round,pad=0.18", facecolor=col, edgecolor="#FFFFFF", alpha=0.88, lw=0.7),
+            zorder=7,
+        )
+        axes_bundle["overlays"].append(txt)
+
+    ax_rdm.set_title(
+        f"Range-Doppler Map ({n_r}×{m_d}, Parula) — CPI #{mb.cpi_count} | "
+        f"Noise Floor {noise_db:.1f} dB, Peak +{vmax_rel:.1f} dB",
+        color=OBS_INK, fontsize=10.5, fontweight="bold", pad=8,
+    )
+    ax_rdm.set_xlabel("Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]", color=OBS_INK, fontsize=9.5)
+    ax_rdm.set_ylabel("Range (km)", color=OBS_INK, fontsize=9.5)
+    ax_rdm.tick_params(colors=OBS_MUTED, labelsize=8.5)
+
+    # Error / Telemetry strip vs CPI
+    cpis = list(history["cpi"])
+    ax_err_r.cla()
+    ax_err_v.cla()
+    for ax in (ax_err_r, ax_err_v):
+        ax.set_facecolor(OBS_SURFACE)
+        ax.grid(True, color=OBS_GRID, linewidth=0.8)
+        ax.tick_params(colors=OBS_MUTED, labelsize=8.5)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color("#C9C4B8")
+
+    if truth is not None:
+        ax_err_r.plot(cpis, list(history["knet_r_err"]), color=OBS_SERIES[0], lw=1.8, label="INT8 Split-KNet")
+        ax_err_r.plot(cpis, list(history["cv_r_err"]), color=OBS_SERIES[1], lw=1.4, ls="--", label="Classical CV-KF")
+        ax_err_r.set_ylabel("Range Err (m)", color=OBS_INK, fontsize=9.0)
+        ax_err_r.set_title("Mean Track Estimation Error vs. CPI", color=OBS_INK, fontsize=10.0, fontweight="bold")
+        ax_err_r.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor=OBS_SURFACE, edgecolor=OBS_GRID)
+
+        ax_err_v.plot(cpis, list(history["knet_v_err"]), color=OBS_SERIES[0], lw=1.8, label="INT8 Split-KNet")
+        ax_err_v.plot(cpis, list(history["cv_v_err"]), color=OBS_SERIES[1], lw=1.4, ls="--", label="Classical CV-KF")
+        ax_err_v.set_ylabel("Vel Err (m/s)", color=OBS_INK, fontsize=9.0)
+        ax_err_v.set_xlabel("CPI Index", color=OBS_INK, fontsize=9.0)
+    else:
+        ax_err_r.plot(cpis, list(history["n_conf"]), color=OBS_SERIES[2], lw=1.8, label="Confirmed Tracks")
+        ax_err_r.plot(cpis, list(history["n_det"]), color=OBS_SERIES[0], lw=1.4, ls="--", label="Clustered CFAR")
+        ax_err_r.set_ylabel("Count", color=OBS_INK, fontsize=9.0)
+        ax_err_r.set_title("Live Track & CFAR Detection Count", color=OBS_INK, fontsize=10.0, fontweight="bold")
+        ax_err_r.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor=OBS_SURFACE, edgecolor=OBS_GRID)
+
+        ax_err_v.plot(cpis, list(history["cpi_us"]), color=OBS_SERIES[4], lw=1.8, label="R5F CPI Latency (us)")
+        ax_err_v.set_ylabel("Latency (us)", color=OBS_INK, fontsize=9.0)
+        ax_err_v.set_xlabel("CPI Index", color=OBS_INK, fontsize=9.0)
+
+    # R5F Split-KalmanNet Latency & Track HUD
+    ax_hud.cla()
+    ax_hud.set_facecolor(OBS_SURFACE)
+    ax_hud.set_xticks([])
+    ax_hud.set_yticks([])
+    for sp in ax_hud.spines.values():
+        sp.set_color("#C9C4B8")
+        sp.set_linewidth(1.0)
+
+    lines = [
+        f"ZUBoard 1CG Stage 2 Radar HUD  [{mode_label}]",
+        f"PL VER: 0x{STAGE2_VERSION:08X} | Grid: {mb.n_range}x{mb.m_pulses} | Seqlock: {mb.seq_begin}/{mb.seq_end} (OK)",
+        f"CPI: {mb.cpi_count:<5d} | CFAR Raw/Clust: {mb.det_raw_count}/{mb.det_clust_count:<3d} | Active/Conf: {mb.num_active}/{mb.num_confirmed}",
+        f"R5F KNet: {mb.knet_step_us} us/step | CPI: {mb.cpi_exec_us} us (max {mb.max_cpi_exec_us} us) | Calls: {mb.knet_calls}",
+        "-" * 58,
+        f"{'ID':<4} {'STAT':<9} {'Range(m)':>8} {'Vel(m/s)':>8} {'RefR(m)':>8} {'SNR':>5} {'Kr':>5} {'Kv':>5}",
+    ]
+    for trk in mb.active_tracks[:6]:
+        lines.append(
+            f"T{trk.track_id:<3d} {trk.status_name:<9} {trk.range_m:8.1f} {trk.vel_mps:+8.2f} "
+            f"{trk.ref_range_m:8.1f} {trk.snr_db:5.1f} {trk.k_gain_r:5.2f} {trk.k_gain_v:5.2f}"
+        )
+    if not mb.active_tracks:
+        lines.append("  (No active tracks yet — awaiting M-of-N initiation)")
+
+    ax_hud.text(
+        0.02,
+        0.95,
+        "\n".join(lines),
+        transform=ax_hud.transAxes,
+        va="top",
+        ha="left",
+        family="monospace",
+        fontsize=7.7,
+        color=OBS_INK,
+    )
+
+
+def create_gui_figure():
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+
+    fig = plt.figure(figsize=(14.0, 8.2), facecolor=OBS_BG)
+    gs = GridSpec(3, 2, figure=fig, width_ratios=[1.35, 1.0], height_ratios=[1.0, 1.0, 1.25], wspace=0.22, hspace=0.38)
+    ax_rdm = fig.add_subplot(gs[:, 0])
+    ax_err_r = fig.add_subplot(gs[0, 1])
+    ax_err_v = fig.add_subplot(gs[1, 1])
+    ax_hud = fig.add_subplot(gs[2, 1])
+
+    ax_rdm.set_facecolor(OBS_SURFACE)
+    return fig, {
+        "ax_rdm": ax_rdm,
+        "ax_err_r": ax_err_r,
+        "ax_err_v": ax_err_v,
+        "ax_hud": ax_hud,
+        "im": None,
+        "cbar": None,
+        "overlays": [],
+        "cmap": make_parula_cmap(),
+    }
+
+
+def run_gui(args: argparse.Namespace) -> dict[str, Any]:
+    import matplotlib
+
+    if args.headless_snapshot:
+        matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt
+
+    client = ZUBoardClient(host=args.host, port=args.port, timeout=3.0, mock=args.mock)
+    physics = RadarPhysics()
+    mock_engine = MockRadarEngine(dt_s=args.dt_s) if args.mock else None
+
+    if not args.mock:
+        ver = client.reg_read(REG_RADAR_VERSION)
+        n_r, m_p = client.read_stage2_grid_info()
+        print(f"Connected to ZUBoard 1CG ({args.host}:{args.port}): VERSION=0x{ver:08X} GRID={n_r}x{m_p}")
+    else:
+        print(f"Running Stage 2 Radar GUI in --mock mode (256x64 fixed-point + C99 R5F tracker)")
+
+    fig, axes_bundle = create_gui_figure()
+    history: dict[str, deque] = {
+        "cpi": deque(maxlen=120),
+        "knet_r_err": deque(maxlen=120),
+        "knet_v_err": deque(maxlen=120),
+        "cv_r_err": deque(maxlen=120),
+        "cv_v_err": deque(maxlen=120),
+        "n_conf": deque(maxlen=120),
+        "n_det": deque(maxlen=120),
+        "cpi_us": deque(maxlen=120),
+    }
+
+    mode_label = "MOCK 256x64 + C99 R5F" if args.mock else f"LIVE {args.host}:{args.port}"
+    last_mb: RadarTrackMailbox | None = None
+    last_rdm: np.ndarray | None = None
+    last_dets: list[dict[str, int]] = []
+    last_truth: list[dict[str, float]] | None = None
+
+    def step_once() -> None:
+        nonlocal last_mb, last_rdm, last_dets, last_truth
+        if args.mock:
+            assert mock_engine is not None
+            rdm, dets, mb, truth = mock_engine.step(client)
+            kr, kv, cr, cv = compute_frame_errors(mb, truth)
+            history["cpi"].append(mb.cpi_count)
+            history["knet_r_err"].append(kr)
+            history["knet_v_err"].append(kv)
+            history["cv_r_err"].append(cr)
+            history["cv_v_err"].append(cv)
+            last_truth = truth
+        else:
+            rdm = client.capture_radar_rdm()
+            mb = client.read_radar_tracks(strict=True)
+            dets = ca_cfar_2d_int(rdm, alpha_q8=int(round(12.5 * 256)), nms_en=True)
+            history["cpi"].append(mb.cpi_count)
+            history["n_conf"].append(mb.num_confirmed)
+            history["n_det"].append(mb.det_clust_count)
+            history["cpi_us"].append(mb.cpi_exec_us)
+            last_truth = None
+        last_rdm = rdm
+        last_dets = dets
+        last_mb = mb
+
+    if args.headless_snapshot:
+        for _ in range(max(1, args.frames)):
+            step_once()
+        assert last_rdm is not None and last_mb is not None
+        render_dashboard_figure(
+            fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label, truth=last_truth
+        )
+        out_path = Path(args.headless_snapshot)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out_path, dpi=150, facecolor=OBS_BG, bbox_inches="tight")
+        plt.close(fig)
+        client.close()
+        summary = {
+            "snapshot": str(out_path),
+            "frames": args.frames,
+            "cpi_count": last_mb.cpi_count,
+            "num_active": last_mb.num_active,
+            "num_confirmed": last_mb.num_confirmed,
+            "knet_calls": last_mb.knet_calls,
+            "file_bytes": out_path.stat().st_size,
+        }
+        print(
+            f"[HEADLESS SNAPSHOT] Saved {out_path} ({summary['file_bytes']} bytes) | "
+            f"CPI={summary['cpi_count']} active={summary['num_active']} confirmed={summary['num_confirmed']} "
+            f"knet_calls={summary['knet_calls']}"
+        )
+        return summary
+
+    # Interactive live / mock loop
+    from matplotlib.animation import FuncAnimation
+
+    def _animate(_frame_idx: int):
+        step_once()
+        assert last_rdm is not None and last_mb is not None
+        render_dashboard_figure(
+            fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label, truth=last_truth
+        )
+        return []
+
+    _anim = FuncAnimation(fig, _animate, interval=max(50, int(args.interval_ms)), blit=False, cache_frame_data=False)
+    try:
+        plt.show()
+    finally:
+        client.close()
+    return {"cpi_count": last_mb.cpi_count if last_mb else 0}
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="ZUBoard 1CG Stage 2 Radar Live & Offline (--mock) RDM/Track GUI")
+    ap.add_argument("--host", default="192.168.1.10", help="ZUBoard 1CG IPv4 address")
+    ap.add_argument("--port", type=int, default=5000, help="ZUBoard 1CG UDP port")
+    ap.add_argument("--mock", action="store_true", help="Run offline with fixed-point model + C99 R5F tracker")
+    ap.add_argument("--frames", type=int, default=20, help="Number of CPIs to simulate for --headless-snapshot")
+    ap.add_argument("--dt-s", type=float, default=0.05, help="Mock CPI step interval in seconds")
+    ap.add_argument("--interval-ms", type=int, default=150, help="Interactive animation refresh interval (ms)")
+    ap.add_argument(
+        "--headless-snapshot",
+        default="",
+        help="Render offline snapshot PNG to this path using Agg backend (no X11 display needed)",
+    )
+    return ap
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_arg_parser().parse_args(argv)
+    run_gui(args)
+
+
+if __name__ == "__main__":
+    main()

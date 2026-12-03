@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar test-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis test-model test-radar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -19,12 +19,16 @@ help:
 	@echo "  make venv          Create Python venv and install cocotb/numpy/scipy/pytest"
 	@echo "  make board-files   Download Avnet ZUBoard 1CG board files for Vivado 2024.2"
 	@echo "  make test-model    Run Stage 1 DRG/HRG golden model & bit-width pytest suite"
+	@echo "  make test-radar-model Run Stage 2 Radar fixed-point golden model pytest suite"
 	@echo "  make plot-drg      Plot DRG (11 kHz, Q=100k) closed-loop simulation"
 	@echo "  make plot-hrg      Plot Micro-HRG (11 kHz, Q=1M) closed-loop simulation"
 	@echo "  make plot-space-hrg Plot Space HRG (4.2 kHz, Q=5M) closed-loop simulation"
 	@echo "  make lint          Run Verilator lint on all SystemVerilog RTL"
 	@echo "  make sim           Run all cocotb + Verilator RTL testbenches"
-	@echo "  make bd            Generate Vivado 2024.2 BD (PROJECT=stage0|stage1_mems)"
+	@echo "  make sim-radar     Run Stage 2 Radar 2D FFT + Corner-Turn + CA-CFAR sim"
+	@echo "  make sim-radar-echo Run Stage 2 Radar Echo Generator + RDM/CFAR wiring sim"
+	@echo "  make sim-radar-axis Run Stage 2 Radar AXI4-Lite + AXI4-Stream slot wrap sim"
+	@echo "  make bd            Generate Vivado 2024.2 BD (PROJECT=stage0|stage1_mems|stage2_radar)"
 	@echo "  make bit           Full Vivado synth/impl/bitstream + .xsa (PROJECT=$(PROJECT))"
 	@echo "  make mock-host     Run host UDP client in offline --mock mode"
 	@echo "  make clean         Remove simulation and Vivado build outputs"
@@ -62,8 +66,25 @@ lint:
 		rtl/radar_rf/sv_bram_corner_turn.sv \
 		rtl/radar_rf/sv_ca_cfar_2d.sv \
 		rtl/radar_rf/sv_radar_rdm_cfar_top.sv
+	verilator --lint-only -Wall --sv --top-module sv_radar_echo_gen \
+		rtl/radar_rf/sv_radar_echo_gen.sv
+	verilator --lint-only -Wall --sv --top-module radar_rf_axis_wrap \
+		rtl/radar_rf/sv_radar_echo_gen.sv \
+		rtl/radar_rf/sv_fft_radix2.sv \
+		rtl/radar_rf/sv_bram_corner_turn.sv \
+		rtl/radar_rf/sv_ca_cfar_2d.sv \
+		rtl/radar_rf/sv_radar_rdm_cfar_top.sv \
+		rtl/radar_rf/radar_rf_axis_wrap.sv
+	verilator --lint-only -Wall --sv --top-module stage2_bd_wrap \
+		rtl/radar_rf/sv_radar_echo_gen.sv \
+		rtl/radar_rf/sv_fft_radix2.sv \
+		rtl/radar_rf/sv_bram_corner_turn.sv \
+		rtl/radar_rf/sv_ca_cfar_2d.sv \
+		rtl/radar_rf/sv_radar_rdm_cfar_top.sv \
+		rtl/radar_rf/radar_rf_axis_wrap.sv \
+		rtl/radar_rf/stage2_bd_wrap.v
 
-sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar
+sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis
 
 sim-nco:
 	@echo "=== Running cocotb: sv_nco_cordic ==="
@@ -93,10 +114,22 @@ sim-radar:
 	@echo "=== Running cocotb: Stage 2 Radar 2D FFT + BRAM Corner-Turn + 2D CA-CFAR ==="
 	$(PY) -m pytest -s sim/test_radar_rdm_cfar.py
 
+sim-radar-echo:
+	@echo "=== Running cocotb: Stage 2 Radar Echo Generator + RDM/CFAR Direct Wiring ==="
+	$(PY) -m pytest -s sim/test_radar_echo_gen.py
+
+sim-radar-axis:
+	@echo "=== Running cocotb: Stage 2 Radar AXI4-Lite + AXI4-Stream DSP Slot Wrapper ==="
+	$(PY) -m pytest -s sim/test_stage2_axis.py
+
 test-model:
 	@echo "=== Running Stage 1 DRG/HRG golden model & bit-width study ==="
 	PYTHONPATH=. $(PY) model/fixed_point.py
 	PYTHONPATH=. $(PY) -m pytest -v model/test_mems_model.py
+
+test-radar-model:
+	@echo "=== Running Stage 2 Radar fixed-point golden model pytest suite ==="
+	PYTHONPATH=. $(PY) -m pytest -v model/test_radar_model.py
 
 plot-drg:
 	PYTHONPATH=. $(PY) model/mems_gyro_model.py --preset drg_11khz_q100k
@@ -109,12 +142,12 @@ plot-space-hrg:
 
 bd:
 	mkdir -p hw/build
-	PROJECT=$(PROJECT) BOARD_REPO=$(BOARD_REPO) $(VIVADO) -mode batch -source hw/scripts/create_bd.tcl \
+	PROJECT=$(PROJECT) PL_CLK_MHZ=$(PL_CLK_MHZ) BOARD_REPO=$(BOARD_REPO) $(VIVADO) -mode batch -source hw/scripts/create_bd.tcl \
 		-log hw/build/create_bd_$(PROJECT).log -journal hw/build/create_bd_$(PROJECT).jou
 
 bit:
 	mkdir -p hw/build
-	PROJECT=$(PROJECT) BOARD_REPO=$(BOARD_REPO) JOBS=$(JOBS) $(VIVADO) -mode batch -source hw/scripts/build_bit.tcl \
+	PROJECT=$(PROJECT) PL_CLK_MHZ=$(PL_CLK_MHZ) BOARD_REPO=$(BOARD_REPO) JOBS=$(JOBS) $(VIVADO) -mode batch -source hw/scripts/build_bit.tcl \
 		-log hw/build/build_bit_$(PROJECT).log -journal hw/build/build_bit_$(PROJECT).jou
 
 sw:

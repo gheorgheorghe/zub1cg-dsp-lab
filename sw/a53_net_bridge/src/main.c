@@ -7,11 +7,20 @@
  *   CMD_REG_WRITE   (0x02): req = [cmd, byte_offset, value]   -> rsp = [0x82, value]
  *   CMD_DMA_CAP     (0x03): req = [cmd, n_words]              -> rsp = chunked UDP packets
  *                           each packet = [0x83, seq_idx, word_0, ..., word_K]
- *                           (Triad-aware: 24 words/frame when CTRL[12]=1, else 8 words/frame)
+ *                           - Stage 0: 1 word/sample (sets 0x08 PKT_LEN + CTRL run)
+ *                           - Stage 1: 8 words/frame (single) or 24 words/frame (Triad CTRL[12]=1)
+ *                           - Stage 2: raw n_words (up to 65536; auto-pulses CTRL[2] echo_start_cpi
+ *                                      after arming S2MM when src_sel=0 && echo_cont=0; returns
+ *                                      actual S2MM word count on tlast for sparse CFAR mode)
  *   CMD_DMA_TX_LOAD (0x04): req = [cmd, word_off, n_words, w0, ...] -> rsp = [0x84, next_off]
- *                           loads MM2S stimulus words into DDR4 dma_tx_buf
+ *                           loads MM2S stimulus words into DDR4 dma_tx_buf (up to 32768 words)
  *   CMD_DMA_STREAM  (0x05): req = [cmd, tx_words, rx_words]   -> rsp = chunked UDP packets
  *                           simultaneous MM2S stimulus + S2MM capture; packets = [0x85, seq, ...]
+ *                           (Stage 2 bypasses Stage 1 Triad rounding & 0x08 PKT_FRAMES write)
+ *   CMD_TRACK_READ  (0x06): req = [cmd, 0]                    -> rsp = single UDP packet (648 B)
+ *                           [0x86, 640, <160 uint32 words of radar_track_mailbox_t>]
+ *                           reads R5F shared DDR4 Track Telemetry Mailbox @ 0x3FE0_0000 with
+ *                           Xil_DCacheInvalidateRange() + seqlock verification.
  */
 
 #include <stdint.h>
@@ -29,11 +38,13 @@
 #include "lwip/etharp.h"
 #include "netif/xadapter.h"
 
+#include "radar_track_mailbox.h"
+
 /* Must match hw/scripts/create_bd.tcl address assignment */
 #define DSP_SLOT_BASEADDR   0x80010000U
 #define UDP_PORT            5000U
-#define MAX_CAPTURE_SAMPLES 65536U /* 256 KB DDR4: up to 2,730 24-word Triad frames */
-#define MAX_TX_WORDS        16384U /* 64 KB DDR4: up to 5,461 3-axis Triad rate triples */
+#define MAX_CAPTURE_SAMPLES 65536U /* 256 KB DDR4: 4x full 256x64 RDM or 2,730 Triad frames */
+#define MAX_TX_WORDS        32768U /* 128 KB DDR4: 2x full 256x64 Q1.15 CPI or 10,922 Triad triples */
 #define SAMPLES_PER_UDP_PKT 256U   /* 1024 bytes payload + 8 byte header (< 1500 MTU) */
 
 #define CMD_REG_READ        0x01U
@@ -41,6 +52,7 @@
 #define CMD_DMA_CAP         0x03U
 #define CMD_DMA_TX_LOAD     0x04U
 #define CMD_DMA_STREAM      0x05U
+#define CMD_TRACK_READ      0x06U
 
 static XAxiDma axi_dma;
 static struct netif server_netif;
@@ -48,6 +60,14 @@ static struct netif server_netif;
 /* Cache-line aligned (64-byte) DDR4 DMA buffers */
 static uint32_t dma_rx_buf[MAX_CAPTURE_SAMPLES] __attribute__((aligned(64)));
 static uint32_t dma_tx_buf[MAX_TX_WORDS]        __attribute__((aligned(64)));
+
+static inline uint32_t detect_ver_stage(void) {
+    uint32_t ver_hi = Xil_In32(DSP_SLOT_BASEADDR + 0xECU);
+    if (((ver_hi >> 16) & 0xFFFFU) == 0x5A55U) {
+        return (ver_hi >> 8) & 0xFFU;
+    }
+    return 0x00U;
+}
 
 static int init_dma(void) {
     XAxiDma_Config *cfg = XAxiDma_LookupConfig(XPAR_AXI_DMA_0_BASEADDR);
@@ -102,6 +122,40 @@ static void stream_rx_udp(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port
     }
 }
 
+static uint32_t read_s2mm_actual_words(uint32_t max_words) {
+    uint32_t actual_bytes = XAxiDma_ReadReg(axi_dma.RegBase + XAXIDMA_RX_OFFSET,
+                                            XAXIDMA_BUFFLEN_OFFSET);
+    uint32_t actual_words = actual_bytes / (uint32_t)sizeof(uint32_t);
+    if (actual_words == 0U || actual_words > max_words) {
+        return max_words;
+    }
+    return actual_words;
+}
+
+static void handle_track_read(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port) {
+    radar_track_mailbox_t snap;
+    const uint32_t mb_bytes = (uint32_t)sizeof(radar_track_mailbox_t);
+
+    /* Tear-free seqlock read from shared DDR4 @ 0x3FE0_0000 with cache invalidation */
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        Xil_DCacheInvalidateRange((INTPTR)RADAR_TRACK_MAILBOX_ADDR, mb_bytes);
+        __asm__ __volatile__("dsb sy" ::: "memory");
+        memcpy(&snap, (const void *)(UINTPTR)RADAR_TRACK_MAILBOX_ADDR, mb_bytes);
+        if (snap.magic != RADAR_TRACK_MAILBOX_MAGIC) {
+            break; /* R5F has not initialized Stage 2 mailbox yet */
+        }
+        if ((snap.seq_begin == snap.seq_end) && ((snap.seq_begin & 1U) == 0U)) {
+            break; /* Coherent tear-free snapshot */
+        }
+    }
+
+    uint32_t pkt[2U + (sizeof(radar_track_mailbox_t) / sizeof(uint32_t))];
+    pkt[0] = 0x86U;
+    pkt[1] = mb_bytes;
+    memcpy(&pkt[2], &snap, mb_bytes);
+    send_udp_words(pcb, addr, port, pkt, 2U + (mb_bytes / (uint32_t)sizeof(uint32_t)));
+}
+
 static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                         const ip_addr_t *addr, u16_t port) {
     (void)arg;
@@ -148,13 +202,20 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     } else if (cmd == CMD_REG_WRITE && copy_len >= 12) {
         uint32_t offset = req[1] & 0xFCU;
         uint32_t val    = req[2];
+        uint32_t ver_stage = detect_ver_stage();
         Xil_Out32(DSP_SLOT_BASEADDR + offset, val);
-        /* Keep AXI-DMA FIFOs aligned whenever host asserts PL soft_rst */
-        if (offset == 0x00U && (val & 0x20U)) {
+        /* Keep AXI-DMA FIFOs aligned whenever host asserts PL soft_reset:
+         *   Stage 0/1: CTRL[5] (0x20) = soft_rst
+         *   Stage 2  : CTRL[4] (0x10) = soft_reset (CTRL[5] is det_fifo_clear) */
+        uint32_t rst_mask = (ver_stage == 0x02U) ? 0x10U : 0x20U;
+        if (offset == 0x00U && (val & rst_mask)) {
             reset_dma_s2mm();
         }
         uint32_t rsp[2] = {0x82U, Xil_In32(DSP_SLOT_BASEADDR + offset)};
         send_udp_words(pcb, addr, port, rsp, 2);
+
+    } else if (cmd == CMD_TRACK_READ) {
+        handle_track_read(pcb, addr, port);
 
     } else if (cmd == CMD_DMA_CAP) {
         uint32_t n_words = req[1];
@@ -167,10 +228,12 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             reset_dma_s2mm();
         }
 
-        uint32_t ver_stage = (Xil_In32(DSP_SLOT_BASEADDR + 0xECU) >> 8) & 0xFFU;
+        uint32_t ver_stage = detect_ver_stage();
         uint32_t ctrl = Xil_In32(DSP_SLOT_BASEADDR + 0x00U);
 
-        /* Stage 0: 1 word/sample; Stage 1: 8 words/frame (single-axis) or 24 words/frame (Triad CTRL[12]=1) */
+        /* Stage 0: 1 word/sample;
+         * Stage 1: 8 words/frame (single-axis) or 24 words/frame (Triad CTRL[12]=1);
+         * Stage 2: exact n_words (up to 65536; full 256x64 RDM = 16384 words or sparse CFAR). */
         if (ver_stage == 0x01U) {
             uint32_t wpf = (ctrl & (1U << 12)) ? 24U : 8U;
             uint32_t n_frames = (n_words + wpf - 1U) / wpf;
@@ -179,6 +242,8 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             }
             n_words = n_frames * wpf;
             Xil_Out32(DSP_SLOT_BASEADDR + 0x08U, n_frames);
+        } else if (ver_stage == 0x02U) {
+            /* Stage 2 Radar: do NOT touch 0x08 (CFAR_MIN_POW) or clobber CTRL */
         } else {
             Xil_Out32(DSP_SLOT_BASEADDR + 0x08U, n_words);
             Xil_Out32(DSP_SLOT_BASEADDR + 0x00U, (ctrl | 0x4U) & ~0x1U);
@@ -186,13 +251,19 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         }
 
         /* Invalidate RX buffer before DMA writes to DDR4 */
-        uint32_t nbytes = n_words * sizeof(uint32_t);
+        uint32_t nbytes = n_words * (uint32_t)sizeof(uint32_t);
         Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, nbytes);
 
         int st = XAxiDma_SimpleTransfer(&axi_dma, (UINTPTR)dma_rx_buf, nbytes,
                                         XAXIDMA_DEVICE_TO_DMA);
         if (st == XST_SUCCESS) {
-            if (ver_stage != 0x01U) {
+            if (ver_stage == 0x02U) {
+                /* Stage 2 single-shot internal echo_gen: pulse W1P CTRL[2] echo_start_cpi
+                 * AFTER arming S2MM so the 2048-deep RDM FIFO never backpressures/overflows. */
+                if (!(ctrl & 0x01U) && !(ctrl & 0x02U)) {
+                    Xil_Out32(DSP_SLOT_BASEADDR + 0x00U, ctrl | 0x04U);
+                }
+            } else if (ver_stage != 0x01U) {
                 Xil_Out32(DSP_SLOT_BASEADDR + 0x00U, ctrl | 0x1U);
             }
             XTime t0, now;
@@ -217,8 +288,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             if (!dma_ok) {
                 return;
             }
-            Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, nbytes);
-            stream_rx_udp(pcb, addr, port, 0x83U, n_words);
+            uint32_t out_words = (ver_stage == 0x02U) ? read_s2mm_actual_words(n_words) : n_words;
+            Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, out_words * (uint32_t)sizeof(uint32_t));
+            stream_rx_udp(pcb, addr, port, 0x83U, out_words);
         }
 
     } else if (cmd == CMD_DMA_STREAM && copy_len >= 12) {
@@ -234,17 +306,20 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             reset_dma_s2mm();
         }
 
-        uint32_t ctrl = Xil_In32(DSP_SLOT_BASEADDR + 0x00U);
-        uint32_t wpf = (ctrl & (1U << 12)) ? 24U : 8U;
-        uint32_t n_frames = (rx_words + wpf - 1U) / wpf;
-        if (n_frames * wpf > MAX_CAPTURE_SAMPLES) {
-            n_frames = MAX_CAPTURE_SAMPLES / wpf;
+        uint32_t ver_stage = detect_ver_stage();
+        if (ver_stage != 0x02U) {
+            uint32_t ctrl = Xil_In32(DSP_SLOT_BASEADDR + 0x00U);
+            uint32_t wpf = (ctrl & (1U << 12)) ? 24U : 8U;
+            uint32_t n_frames = (rx_words + wpf - 1U) / wpf;
+            if (n_frames * wpf > MAX_CAPTURE_SAMPLES) {
+                n_frames = MAX_CAPTURE_SAMPLES / wpf;
+            }
+            rx_words = n_frames * wpf;
+            Xil_Out32(DSP_SLOT_BASEADDR + 0x08U, n_frames);
         }
-        rx_words = n_frames * wpf;
-        Xil_Out32(DSP_SLOT_BASEADDR + 0x08U, n_frames);
 
-        uint32_t tx_bytes = tx_words * sizeof(uint32_t);
-        uint32_t rx_bytes = rx_words * sizeof(uint32_t);
+        uint32_t tx_bytes = tx_words * (uint32_t)sizeof(uint32_t);
+        uint32_t rx_bytes = rx_words * (uint32_t)sizeof(uint32_t);
         if (tx_bytes > 0U) {
             Xil_DCacheFlushRange((INTPTR)dma_tx_buf, tx_bytes);
         }
@@ -282,8 +357,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             if (!dma_ok) {
                 return;
             }
-            Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, rx_bytes);
-            stream_rx_udp(pcb, addr, port, 0x85U, rx_words);
+            uint32_t out_words = (ver_stage == 0x02U) ? read_s2mm_actual_words(rx_words) : rx_words;
+            Xil_DCacheInvalidateRange((INTPTR)dma_rx_buf, out_words * (uint32_t)sizeof(uint32_t));
+            stream_rx_udp(pcb, addr, port, 0x85U, out_words);
         } else {
             xil_printf("WARN: AXI-DMA STREAM start failed (rx=%d, tx=%d)\r\n", st_rx, st_tx);
             reset_dma_s2mm();
@@ -302,6 +378,12 @@ int main(void) {
 
     xil_printf("\r\n=== ZUBoard 1CG A53 UDP-DMA Bridge (Stage %u) ===\r\n", stage);
     xil_printf("DSP Slot Version: 0x%08X\r\n", ver);
+    if (stage == 0x02U) {
+        uint32_t grid = Xil_In32(DSP_SLOT_BASEADDR + 0x8CU);
+        xil_printf("Stage 2 Radar Grid: %ux%u | Track Mailbox @ 0x%08X (CMD 0x06)\r\n",
+                   (unsigned)((grid >> 16) & 0xFFFFU), (unsigned)(grid & 0xFFFFU),
+                   RADAR_TRACK_MAILBOX_ADDR);
+    }
 
     if (init_dma() != XST_SUCCESS) {
         return -1;

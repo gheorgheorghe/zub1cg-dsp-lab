@@ -1,8 +1,9 @@
 # ============================================================================
 # Vivado 2024.2 Reproducible Block Design Script for Avnet ZUBoard 1CG
 # Supports monorepo PROJECT selection:
-#   PROJECT=stage0       -> Stage 0 NCO + Loopback Shell (zub1cg_stage0)
-#   PROJECT=stage1_mems  -> Stage 1 48-bit DRG/HRG HIL   (zub1cg_stage1_mems)
+#   PROJECT=stage0       -> Stage 0 NCO + Loopback Shell  (zub1cg_stage0)
+#   PROJECT=stage1_mems  -> Stage 1 48-bit DRG/HRG HIL    (zub1cg_stage1_mems)
+#   PROJECT=stage2_radar -> Stage 2 Pulse-Doppler Radar   (zub1cg_stage2_radar)
 # ============================================================================
 set script_dir [file dirname [file normalize [info script]]]
 set repo_root  [file normalize "$script_dir/../.."]
@@ -35,8 +36,20 @@ if {$project_sel eq "stage0"} {
         "$repo_root/rtl/mems_hil/mems_hil_axis_wrap.sv" \
         "$repo_root/rtl/mems_hil/stage1_bd_wrap.v" \
     ]
+} elseif {$project_sel eq "stage2_radar"} {
+    set proj_name   "zub1cg_stage2_radar"
+    set slot_module "stage2_bd_wrap"
+    set rtl_files [list \
+        "$repo_root/rtl/radar_rf/sv_fft_radix2.sv" \
+        "$repo_root/rtl/radar_rf/sv_bram_corner_turn.sv" \
+        "$repo_root/rtl/radar_rf/sv_ca_cfar_2d.sv" \
+        "$repo_root/rtl/radar_rf/sv_radar_rdm_cfar_top.sv" \
+        "$repo_root/rtl/radar_rf/sv_radar_echo_gen.sv" \
+        "$repo_root/rtl/radar_rf/radar_rf_axis_wrap.sv" \
+        "$repo_root/rtl/radar_rf/stage2_bd_wrap.v" \
+    ]
 } else {
-    error "Unknown PROJECT='$project_sel'. Valid options: stage0, stage1_mems"
+    error "Unknown PROJECT='$project_sel'. Valid options: stage0, stage1_mems, stage2_radar"
 }
 
 puts "INFO: Building ZUBoard 1CG Block Design for PROJECT=$project_sel ($proj_name)"
@@ -143,7 +156,7 @@ set_property -dict [list \
     CONFIG.c_include_s2mm {1} \
 ] [get_bd_cells axi_dma_0]
 
-# 4. Swappable Project DSP Slot (stage0_bd_wrap or stage1_bd_wrap)
+# 4. Swappable Project DSP Slot (stage0_bd_wrap, stage1_bd_wrap, or stage2_bd_wrap)
 create_bd_cell -type module -reference $slot_module dsp_slot_0
 
 # 5. Interconnects (SmartConnect for AXI-Lite control and HP0 DDR data)

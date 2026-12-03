@@ -1,0 +1,402 @@
+/*
+ * Host ISO C99 Unit Test for ZUBoard 1CG Stage 2 Cortex-R5F Radar Tracker:
+ *   Test 1: 0-LSB bit-exact parity of copied `zu1cg_split_kalmannet.c` against
+ *           RTX-5070-exported `test_vectors.h` (3 trajectories, 354 dwells).
+ *   Test 2: 40-CPI 4-target moving/crossing synthetic CFAR detection stream
+ *           with clutter false alarms, adjacent-hit clustering, M-of-N (2-of-3),
+ *           exact Hungarian GNN (0 ID swaps across range crossing), finite INT8
+ *           Split-KalmanNet estimates, and coast/drop when Target 3 vanishes.
+ *
+ * Build & run (strict C99, zero libm):
+ *   gcc -std=c99 -Wall -Wextra -Werror -O2 \
+ *     -Isw/common -Isw/r5f_radar_tracker/src \
+ *     -I/gemini/gpu-dsp-ml-lab/out/zu1cg_split_kalmannet \
+ *     sw/r5f_radar_tracker/test_r5f_radar_tracker.c \
+ *     sw/r5f_radar_tracker/src/radar_tracker_core.c \
+ *     sw/r5f_radar_tracker/src/zu1cg_split_kalmannet.c \
+ *     -o /tmp/test_r5f_radar_tracker && /tmp/test_r5f_radar_tracker
+ */
+
+#define _POSIX_C_SOURCE 199309L
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <time.h>
+
+#include "zu1cg_split_kalmannet.h"
+#include "radar_tracker_core.h"
+#include "test_vectors.h"
+
+static split_knet_state_t g_knet_state;
+static radar_tracker_ctx_t g_tracker;
+
+static bool is_finite_f(float x) {
+    /* Pure C99 zero-libm finite check */
+    return (x == x) && (x > -1.0e20f) && (x < 1.0e20f);
+}
+
+static float absf_test(float x) {
+    return (x < 0.0f) ? -x : x;
+}
+
+static uint32_t host_ns_ticks(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t ns = (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+    /* Emulate 100 MHz TTC (10 ns/tick) */
+    return (uint32_t)(ns / 10ULL);
+}
+
+static uint32_t pack_fifo_meta(uint8_t cpi_id, uint16_t doppler_bin, uint16_t range_bin) {
+    return ((uint32_t)cpi_id << 24) |
+           (((uint32_t)doppler_bin & 0x0FFFU) << 12) |
+           ((uint32_t)range_bin & 0x0FFFU);
+}
+
+static void phys_to_bins(
+    const radar_tracker_cfg_t *cfg,
+    float range_m,
+    float vel_mps,
+    uint16_t *r_bin_out,
+    uint16_t *d_bin_out
+) {
+    float r_unamb = RADAR_C_LIGHT_MPS / (2.0f * cfg->prf_hz);
+    float lambda  = RADAR_C_LIGHT_MPS / cfg->f0_hz;
+    float v_span  = lambda * cfg->prf_hz * 0.5f;
+
+    float rf = (range_m / r_unamb) * (float)cfg->n_range;
+    int32_t rb = (int32_t)(rf + 0.5f);
+    if (rb < 0) rb = 0;
+    if (rb >= (int32_t)cfg->n_range) rb = (int32_t)cfg->n_range - 1;
+
+    /* Invert vel_mps = -(d_signed / M) * v_span */
+    float df = -(vel_mps / v_span) * (float)cfg->m_pulses;
+    int32_t db = (df >= 0.0f) ? (int32_t)(df + 0.5f) : (int32_t)(df - 0.5f);
+    int32_t m = (int32_t)cfg->m_pulses;
+    db %= m;
+    if (db < 0) db += m;
+
+    *r_bin_out = (uint16_t)rb;
+    *d_bin_out = (uint16_t)db;
+}
+
+static int run_test1_knet_parity(void) {
+    int dwell_mismatches = 0;
+    int elem_mismatches = 0;
+    int max_lsb_err_h = 0;
+    int max_lsb_err_out = 0;
+    int16_t k_out[SPLIT_KNET_GAIN_LOS_OUT];
+
+    for (int tr = 0; tr < SPLIT_KNET_N_TEST_TRAJS; ++tr) {
+        split_knet_reset(&g_knet_state);
+        for (int t = 0; t < SPLIT_KNET_DWELLS_PER_TRAJ; ++t) {
+            int this_dwell_err = 0;
+            split_knet_step_q10(&g_knet_state, TEST_F_INNOV_Q10[tr][t], TEST_F_STATE_Q10[tr][t], k_out);
+
+            for (int c = 0; c < SPLIT_KNET_HIDDEN_DIM; ++c) {
+                int eh_i = (int)g_knet_state.h_innov[c] - (int)TEST_H_INNOV_GOLDEN_Q15[tr][t][c];
+                if (eh_i < 0) eh_i = -eh_i;
+                if (eh_i > max_lsb_err_h) max_lsb_err_h = eh_i;
+                if (eh_i != 0) { elem_mismatches++; this_dwell_err = 1; }
+
+                int eh_s = (int)g_knet_state.h_state[c] - (int)TEST_H_STATE_GOLDEN_Q15[tr][t][c];
+                if (eh_s < 0) eh_s = -eh_s;
+                if (eh_s > max_lsb_err_h) max_lsb_err_h = eh_s;
+                if (eh_s != 0) { elem_mismatches++; this_dwell_err = 1; }
+            }
+
+            for (int k = 0; k < SPLIT_KNET_GAIN_LOS_OUT; ++k) {
+                int eo = (int)k_out[k] - (int)TEST_K_LOS_GOLDEN_Q12[tr][t][k];
+                if (eo < 0) eo = -eo;
+                if (eo > max_lsb_err_out) max_lsb_err_out = eo;
+                if (eo != 0) { elem_mismatches++; this_dwell_err = 1; }
+            }
+
+            if (this_dwell_err) dwell_mismatches++;
+        }
+    }
+
+    /* Quick host throughput benchmark (10 passes) */
+    const int n_reps = 10;
+    volatile int16_t sink = 0;
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (int rep = 0; rep < n_reps; ++rep) {
+        for (int tr = 0; tr < SPLIT_KNET_N_TEST_TRAJS; ++tr) {
+            split_knet_reset(&g_knet_state);
+            for (int t = 0; t < SPLIT_KNET_DWELLS_PER_TRAJ; ++t) {
+                split_knet_step_q10(&g_knet_state, TEST_F_INNOV_Q10[tr][t], TEST_F_STATE_Q10[tr][t], k_out);
+                sink ^= k_out[0];
+            }
+        }
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    (void)sink;
+
+    double elapsed_us = (double)(t1.tv_sec - t0.tv_sec) * 1e6 +
+                        (double)(t1.tv_nsec - t0.tv_nsec) * 1e-3;
+    double us_per_dwell = elapsed_us / (double)(n_reps * SPLIT_KNET_TOTAL_DWELLS);
+
+    printf("[TEST 1] Split-KalmanNet INT8 0-LSB Parity: %d / %d dwells mismatch "
+           "(elem_err=%d, max_h_lsb=%d, max_out_lsb=%d, state=%zu B, host=%.2f us/dwell)\n",
+           dwell_mismatches, SPLIT_KNET_TOTAL_DWELLS, elem_mismatches,
+           max_lsb_err_h, max_lsb_err_out, sizeof(split_knet_state_t), us_per_dwell);
+
+    if (dwell_mismatches != 0 || elem_mismatches != 0 ||
+        max_lsb_err_h != 0 || max_lsb_err_out != 0 ||
+        sizeof(split_knet_state_t) != 256U) {
+        fprintf(stderr, "FAIL: Test 1 Split-KalmanNet parity failed!\n");
+        return 1;
+    }
+    return 0;
+}
+
+static int run_test2_multitarget_tracker(void) {
+    radar_tracker_cfg_t cfg;
+    radar_tracker_default_cfg(&cfg);
+    /* Explicitly match Stage 2 Silicon Grid 256x64, M=2, N=3, coast=5 */
+    cfg.n_range   = 256U;
+    cfg.m_pulses  = 64U;
+    cfg.m_confirm = 2U;
+    cfg.n_confirm = 3U;
+    cfg.max_coast = 5U;
+
+    radar_tracker_init(&g_tracker, &cfg);
+    radar_tracker_set_profiler(&g_tracker, host_ns_ticks, 100000000U);
+
+    /* 4 moving targets; Target 0 & Target 1 cross in range at CPI 15 (r=2100 m)! */
+    const float r0[4] = { 1200.0f, 3000.0f, 3800.0f,  600.0f };
+    const float v0[4] = {  +60.0f,  -60.0f,  -25.0f,  +35.0f };
+    const float dt_s  = 0.1f;
+    const int   n_cpis = 40;
+    const int   tgt3_drop_cpi = 30; /* Target 3 disappears at CPI 30..39 */
+
+    uint32_t locked_ids[4] = { 0U, 0U, 0U, 0U };
+    int confirm_cpi[4]     = { -1, -1, -1, -1 };
+    int id_swaps           = 0;
+    int false_confirm      = 0;
+    int non_finite_count   = 0;
+    int tgt3_coasting_seen = 0;
+    int tgt3_dropped_cpi   = -1;
+
+    double knet_r_sq_err = 0.0, knet_v_sq_err = 0.0;
+    double ref_r_sq_err  = 0.0, ref_v_sq_err  = 0.0;
+    int    eval_samples  = 0;
+
+    /* Deterministic pseudo-random clutter generator (LCG) with history for uncorrelated spikes */
+    uint32_t lcg = 0x13579BDFU;
+    uint16_t prev_fa_r[4] = { 0U, 0U, 0U, 0U };
+    uint16_t prev_fa_d[4] = { 0U, 0U, 0U, 0U };
+    int      prev_fa_cnt  = 0;
+
+    for (int cpi = 0; cpi < n_cpis; ++cpi) {
+        float t = (float)cpi * dt_s;
+        float true_r[4], true_v[4];
+        bool  present[4];
+
+        radar_raw_det_t raw[RADAR_MAX_RAW_DETS];
+        uint32_t n_raw = 0U;
+
+        for (int i = 0; i < 4; ++i) {
+            true_r[i]  = r0[i] + v0[i] * t;
+            true_v[i]  = v0[i];
+            present[i] = (i < 3) || (cpi < tgt3_drop_cpi);
+            if (!present[i]) continue;
+
+            uint16_t rb = 0U, db = 0U;
+            phys_to_bins(&cfg, true_r[i], true_v[i], &rb, &db);
+            uint32_t meta = pack_fifo_meta((uint8_t)cpi, db, rb);
+            radar_decode_fifo_entry(meta, 500000U + (uint32_t)i * 25000U, 2000U, &raw[n_raw++]);
+
+            /* On even CPIs, inject an adjacent side-hit on Target 2 to exercise clustering */
+            if (i == 2 && (cpi % 2 == 0) && rb + 1U < cfg.n_range) {
+                uint32_t meta_side = pack_fifo_meta((uint8_t)cpi, db, (uint16_t)(rb + 1U));
+                radar_decode_fifo_entry(meta_side, 120000U, 2000U, &raw[n_raw++]);
+            }
+        }
+
+        /* Inject 2 uncorrelated single-CPI clutter false alarms far from targets & prior spikes */
+        uint16_t cur_fa_r[2] = { 0U, 0U };
+        uint16_t cur_fa_d[2] = { 0U, 0U };
+        int      cur_fa_cnt  = 0;
+        for (int fa = 0; fa < 2; ++fa) {
+            for (int tries = 0; tries < 16; ++tries) {
+                lcg = lcg * 1664525U + 1013904223U;
+                uint16_t cr = (uint16_t)(10U + ((lcg >> 16) % 235U));
+                lcg = lcg * 1664525U + 1013904223U;
+                uint16_t cd = (uint16_t)((lcg >> 16) % 64U);
+
+                bool too_close = false;
+                for (int i = 0; i < 4; ++i) {
+                    uint16_t trb, tdb;
+                    phys_to_bins(&cfg, true_r[i], true_v[i], &trb, &tdb);
+                    int dr = (int)cr - (int)trb;
+                    if (dr < 0) dr = -dr;
+                    int dd = (int)cd - (int)tdb;
+                    if (dd < 0) dd = -dd;
+                    if (dd > 32) dd = 64 - dd;
+                    if (dr < 12 && dd < 8) {
+                        too_close = true;
+                        break;
+                    }
+                }
+                for (int p = 0; !too_close && p < prev_fa_cnt; ++p) {
+                    int dr = (int)cr - (int)prev_fa_r[p];
+                    if (dr < 0) dr = -dr;
+                    int dd = (int)cd - (int)prev_fa_d[p];
+                    if (dd < 0) dd = -dd;
+                    if (dd > 32) dd = 64 - dd;
+                    if (dr < 10 && dd < 6) {
+                        too_close = true;
+                    }
+                }
+                if (!too_close && n_raw < RADAR_MAX_RAW_DETS) {
+                    uint32_t meta_fa = pack_fifo_meta((uint8_t)cpi, cd, cr);
+                    radar_decode_fifo_entry(meta_fa, 28000U, 2000U, &raw[n_raw++]);
+                    cur_fa_r[cur_fa_cnt] = cr;
+                    cur_fa_d[cur_fa_cnt] = cd;
+                    cur_fa_cnt++;
+                    break;
+                }
+            }
+        }
+        /* Keep last 2 CPIs of clutter coords in sliding history (4 entries) */
+        if (prev_fa_cnt > 2) {
+            prev_fa_r[0] = prev_fa_r[2];
+            prev_fa_d[0] = prev_fa_d[2];
+            prev_fa_r[1] = prev_fa_r[3];
+            prev_fa_d[1] = prev_fa_d[3];
+            prev_fa_cnt  = 2;
+        }
+        for (int p = 0; p < cur_fa_cnt && prev_fa_cnt < 4; ++p) {
+            prev_fa_r[prev_fa_cnt] = cur_fa_r[p];
+            prev_fa_d[prev_fa_cnt] = cur_fa_d[p];
+            prev_fa_cnt++;
+        }
+
+        radar_tracker_step_cpi(&g_tracker, (uint32_t)(cpi + 1), 0U, raw, n_raw, dt_s);
+
+        radar_track_mailbox_t mb;
+        radar_tracker_export_mailbox(&g_tracker, 0U, (uint32_t)((cpi + 1) * 2), &mb);
+        if (mb.magic != RADAR_TRACK_MAILBOX_MAGIC || mb.seq_begin != mb.seq_end) {
+            fprintf(stderr, "FAIL: Mailbox header/seqlock invalid at CPI %d\n", cpi);
+            return 1;
+        }
+
+        /* Inspect all confirmed & coasting tracks in exported mailbox */
+        bool tgt_matched[4] = { false, false, false, false };
+        for (uint32_t s = 0U; s < RADAR_MAX_TRACKS; ++s) {
+            const radar_track_slot_t *sl = &mb.tracks[s];
+            if (sl->status == RADAR_TRK_FREE) continue;
+
+            if (!is_finite_f(sl->range_m) || !is_finite_f(sl->vel_mps) ||
+                !is_finite_f(sl->ref_range_m) || !is_finite_f(sl->ref_vel_mps) ||
+                !is_finite_f(sl->k_gain_r) || !is_finite_f(sl->k_gain_v)) {
+                non_finite_count++;
+            }
+
+            if (sl->status != RADAR_TRK_CONFIRMED && sl->status != RADAR_TRK_COASTING) {
+                continue;
+            }
+
+            /* Match this confirmed/coasting track to one of the 4 true targets */
+            int best_i = -1;
+            float best_score = 1.0e9f;
+            for (int i = 0; i < 4; ++i) {
+                float dr = absf_test(sl->range_m - true_r[i]);
+                float dv = absf_test(sl->vel_mps - true_v[i]);
+                if (dr <= 65.0f && dv <= 12.0f) {
+                    float sc = dr + dv * 5.0f;
+                    if (sc < best_score) {
+                        best_score = sc;
+                        best_i = i;
+                    }
+                }
+            }
+
+            if (best_i < 0) {
+                false_confirm++;
+                fprintf(stderr, "WARN: Unmatched confirmed track id=%u at CPI %d (r=%.1f, v=%.1f)\n",
+                        sl->track_id, cpi, sl->range_m, sl->vel_mps);
+                continue;
+            }
+
+            tgt_matched[best_i] = true;
+            if (confirm_cpi[best_i] < 0) {
+                confirm_cpi[best_i] = cpi;
+            }
+            if (locked_ids[best_i] == 0U) {
+                locked_ids[best_i] = sl->track_id;
+            } else if (locked_ids[best_i] != sl->track_id) {
+                id_swaps++;
+                locked_ids[best_i] = sl->track_id;
+            }
+
+            if (best_i == 3 && cpi >= tgt3_drop_cpi && sl->status == RADAR_TRK_COASTING) {
+                tgt3_coasting_seen++;
+            }
+
+            if (cpi >= 2 && present[best_i]) {
+                double er_k = (double)(sl->range_m - true_r[best_i]);
+                double ev_k = (double)(sl->vel_mps - true_v[best_i]);
+                double er_r = (double)(sl->ref_range_m - true_r[best_i]);
+                double ev_r = (double)(sl->ref_vel_mps - true_v[best_i]);
+                knet_r_sq_err += er_k * er_k;
+                knet_v_sq_err += ev_k * ev_k;
+                ref_r_sq_err  += er_r * er_r;
+                ref_v_sq_err  += ev_r * ev_r;
+                eval_samples++;
+            }
+        }
+
+        if (cpi >= tgt3_drop_cpi && !tgt_matched[3] && tgt3_dropped_cpi < 0) {
+            tgt3_dropped_cpi = cpi;
+        }
+    }
+
+    float knet_r_rmse = radar_fast_sqrtf((float)(knet_r_sq_err / (double)(eval_samples > 0 ? eval_samples : 1)));
+    float knet_v_rmse = radar_fast_sqrtf((float)(knet_v_sq_err / (double)(eval_samples > 0 ? eval_samples : 1)));
+    float ref_r_rmse  = radar_fast_sqrtf((float)(ref_r_sq_err  / (double)(eval_samples > 0 ? eval_samples : 1)));
+    float ref_v_rmse  = radar_fast_sqrtf((float)(ref_v_sq_err  / (double)(eval_samples > 0 ? eval_samples : 1)));
+    uint32_t final_confirmed = radar_tracker_count_confirmed(&g_tracker);
+
+    printf("[TEST 2] Multi-Target 4-Tgt Crossing + Clutter + Coast/Drop (40 CPIs):\n");
+    printf("         Confirm CPIs (0-based): T0=%d T1=%d T2=%d T3=%d (IDs: %u,%u,%u,%u)\n",
+           confirm_cpi[0], confirm_cpi[1], confirm_cpi[2], confirm_cpi[3],
+           locked_ids[0], locked_ids[1], locked_ids[2], locked_ids[3]);
+    printf("         False confirms=%d | ID swaps=%d | Non-finite=%d | KNet calls=%u\n",
+           false_confirm, id_swaps, non_finite_count, g_tracker.knet_calls);
+    printf("         Split-KalmanNet RMSE: range=%.2f m, vel=%.2f m/s | Ref CV-KF RMSE: range=%.2f m, vel=%.2f m/s\n",
+           knet_r_rmse, knet_v_rmse, ref_r_rmse, ref_v_rmse);
+    printf("         T3 coast CPIs=%d (expected 5) | T3 dropped at CPI=%d (expected 35) | Final confirmed=%u (expected 3)\n",
+           tgt3_coasting_seen, tgt3_dropped_cpi, final_confirmed);
+
+    for (int i = 0; i < 4; ++i) {
+        if (confirm_cpi[i] < 0 || confirm_cpi[i] >= 3) {
+            fprintf(stderr, "FAIL: Target %d did not confirm within <= 3 CPIs (confirm_cpi=%d)\n",
+                    i, confirm_cpi[i]);
+            return 1;
+        }
+    }
+    if (false_confirm != 0 || id_swaps != 0 || non_finite_count != 0 ||
+        tgt3_coasting_seen != 5 || tgt3_dropped_cpi != 35 || final_confirmed != 3U ||
+        g_tracker.knet_calls == 0U || knet_r_rmse > 25.0f || knet_v_rmse > 5.0f) {
+        fprintf(stderr, "FAIL: Test 2 multi-target assertions failed!\n");
+        return 1;
+    }
+    return 0;
+}
+
+int main(void) {
+    printf("=== ZUBoard 1CG Stage 2 Cortex-R5F Radar Tracker Host C99 Suite ===\n");
+    printf("ABI Check: sizeof(split_knet_state_t)=%zu, sizeof(radar_track_slot_t)=%zu, sizeof(radar_track_mailbox_t)=%zu\n",
+           sizeof(split_knet_state_t), sizeof(radar_track_slot_t), sizeof(radar_track_mailbox_t));
+
+    if (run_test1_knet_parity() != 0) return 1;
+    if (run_test2_multitarget_tracker() != 0) return 1;
+
+    printf("ALL HOST C99 TESTS PASSED!\n");
+    return 0;
+}

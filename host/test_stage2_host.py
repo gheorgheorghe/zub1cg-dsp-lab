@@ -1,0 +1,361 @@
+"""Verification suite for ZUBoard 1CG Stage 2 Radar Host Client, GUI & Sign-Off Study.
+
+Tests:
+  1. Stage 0/1 backwards compatibility of `host/zuboard_client.py`.
+  2. Exact binary ABI parity of `parse_track_mailbox` / `pack_track_mailbox` against
+     `sw/common/radar_track_mailbox.h` cross-checked via C99 compiler `sizeof`/`offsetof`.
+  3. Seqlock & magic error handling (torn read, odd seq, invalid magic, short buffer).
+  4. End-to-end C99 `radar_tracker_core.c` + `zu1cg_split_kalmannet.c` -> 640-byte mailbox
+     -> `ZUBoardClient.read_radar_tracks()` integration.
+  5. `configure_radar_targets`, `capture_radar_rdm`, and `pop_cfar_mailbox` helpers.
+  6. `host/radar_ppi_gui.py --mock --headless-snapshot <out.png>` headless rendering.
+  7. `host/run_stage2_radar_hw.py --mock` benchmark, metrics provenance, HTML hygiene,
+     and `node --check` validation of inline Plotly JavaScript.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from host.r5f_tracker_bridge import HostR5FRadarTracker, query_c_abi_offsets
+from host.radar_ppi_gui import build_arg_parser as gui_arg_parser, run_gui
+from host.run_stage2_radar_hw import build_arg_parser as hw_arg_parser, run_benchmark
+from host.zuboard_client import (
+    CMD_TRACK_READ,
+    RADAR_CTRL_WIN_DOPPLER,
+    RADAR_CTRL_WIN_RANGE,
+    RADAR_MAX_TRACKS,
+    RADAR_STATUS_DET_EMPTY,
+    RADAR_TRACK_MAILBOX_BYTES,
+    RADAR_TRACK_MAILBOX_MAGIC,
+    RADAR_TRACK_MAILBOX_VERSION,
+    RADAR_TRACK_SLOT_BYTES,
+    RADAR_TRK_COASTING,
+    RADAR_TRK_CONFIRMED,
+    RADAR_TRK_FREE,
+    RADAR_TRK_TENTATIVE,
+    REG_RADAR_CFAR_CFG,
+    REG_RADAR_CTRL,
+    REG_RADAR_ECHO_CLUT_TGT,
+    REG_RADAR_ECHO_NOISE_CFG,
+    REG_RADAR_ECHO_SEED,
+    REG_RADAR_TGT0_AMP,
+    REG_RADAR_TGT0_PHASE_D,
+    REG_RADAR_TGT0_PHASE_R,
+    REG_RADAR_VERSION,
+    REG_VERSION,
+    STAGE2_VERSION,
+    RadarTrackMailbox,
+    RadarTrackSlot,
+    ZUBoardClient,
+    pack_track_mailbox,
+    parse_track_mailbox,
+    unpack_radar_track_mailbox,
+)
+from model.radar_sim_model import RadarPhysics, TargetSpec
+
+
+def test_stage0_stage1_backwards_compatibility() -> None:
+    """Ensure Stage 0/1 ZUBoardClient API remains 100% intact."""
+    client = ZUBoardClient(mock=True)
+    assert client.reg_read(REG_VERSION) == 0x5A550001
+    assert client.reg_read(REG_RADAR_VERSION) == STAGE2_VERSION
+    assert CMD_TRACK_READ == 0x06
+
+    ftw = client.set_nco_freq(1_000_000.0)
+    assert ftw > 0
+    iq = client.capture_iq(512)
+    assert iq.shape == (512,)
+    assert np.iscomplexobj(iq)
+    assert np.max(np.abs(iq)) > 30_000.0
+
+    words = client.capture_words(32)
+    assert words.shape == (32,) and words.dtype == np.int32
+    assert client.dma_tx_load(np.arange(16, dtype=np.uint32)) == 16
+    rx = client.dma_stream(np.arange(16, dtype=np.uint32), 24)
+    assert rx.shape == (24,)
+
+
+def test_c99_mailbox_abi_sizeof_and_offsets() -> None:
+    """Cross-check Python struct layout against actual C99 compiler offsets of radar_track_mailbox.h."""
+    abi = query_c_abi_offsets()
+    assert abi["sizeof_mailbox"] == RADAR_TRACK_MAILBOX_BYTES == 640
+    assert abi["sizeof_slot"] == RADAR_TRACK_SLOT_BYTES == 64
+    assert abi["off_magic"] == 0x000
+    assert abi["off_seq_begin"] == 0x008
+    assert abi["off_grid_info"] == 0x010
+    assert abi["off_knet_step_us"] == 0x028
+    assert abi["off_tracks"] == 0x040
+    assert abi["off_seq_end"] == 0x240
+    assert abi["off_knet_calls"] == 0x24C
+    assert abi["slot_off_status"] == 0x04
+    assert abi["slot_off_range_m"] == 0x08
+    assert abi["slot_off_ref_range_m"] == 0x10
+    assert abi["slot_off_k_gain_r"] == 0x28
+    assert abi["slot_off_last_range_bin"] == 0x30
+    assert abi["slot_off_k_los_r_q12"] == 0x34
+    assert abi["slot_off_range_q10"] == 0x38
+
+
+def test_parse_and_pack_track_mailbox_roundtrip_and_validation() -> None:
+    """Verify exact 640-byte pack/unpack round-trip and strict seqlock/magic validation."""
+    slots = [RadarTrackSlot() for _ in range(RADAR_MAX_TRACKS)]
+    slots[0] = RadarTrackSlot(
+        track_id=7,
+        status=RADAR_TRK_CONFIRMED,
+        hits=14,
+        misses=0,
+        age=15,
+        range_m=2345.5,
+        vel_mps=-64.25,
+        ref_range_m=2344.0,
+        ref_vel_mps=-64.0,
+        meas_range_m=2346.0,
+        meas_vel_mps=-65.0,
+        snr_db=31.5,
+        innov_norm=0.42,
+        k_gain_r=0.38,
+        k_gain_v=0.22,
+        last_range_bin=120,
+        last_doppler_bin=12,
+        k_los_r_q12=1556,
+        k_los_v_q12=-901,
+        range_q10=int(round(2345.5 * 1024)),
+        vel_q10=int(round(-64.25 * 1024)),
+    )
+    slots[3] = RadarTrackSlot(
+        track_id=9,
+        status=RADAR_TRK_COASTING,
+        hits=6,
+        misses=3,
+        age=9,
+        range_m=3810.25,
+        vel_mps=28.5,
+        ref_range_m=3811.0,
+        ref_vel_mps=28.25,
+        meas_range_m=3750.0,
+        meas_vel_mps=28.0,
+        snr_db=18.25,
+        innov_norm=1.15,
+        k_gain_r=0.0,
+        k_gain_v=0.0,
+        last_range_bin=195,
+        last_doppler_bin=58,
+        k_los_r_q12=0,
+        k_los_v_q12=0,
+        range_q10=int(round(3810.25 * 1024)),
+        vel_q10=int(round(28.5 * 1024)),
+    )
+
+    mb_in = RadarTrackMailbox(
+        magic=RADAR_TRACK_MAILBOX_MAGIC,
+        version=RADAR_TRACK_MAILBOX_VERSION,
+        seq_begin=42,
+        cpi_count=21,
+        grid_info=(256 << 16) | 64,
+        pl_status=0x00020004,
+        det_raw_count=4,
+        det_clust_count=2,
+        num_active=2,
+        num_confirmed=2,
+        knet_step_us=19,
+        cpi_exec_us=84,
+        max_cpi_exec_us=112,
+        knet_step_ticks=1900,
+        total_cpi_proc=21,
+        tracks=slots,
+        seq_end=42,
+        cpi_dropped=0,
+        fifo_overflows=0,
+        knet_calls=20,
+    )
+    raw = pack_track_mailbox(mb_in)
+    assert len(raw) == 640
+
+    mb_out = parse_track_mailbox(raw, strict=True)
+    assert mb_out.magic == RADAR_TRACK_MAILBOX_MAGIC
+    assert mb_out.n_range == 256 and mb_out.m_pulses == 64
+    assert mb_out.seq_begin == mb_out.seq_end == 42
+    assert len(mb_out.active_tracks) == 2
+    assert mb_out.tracks[0].track_id == 7
+    assert mb_out.tracks[0].status_name == "CONFIRMED"
+    assert mb_out.tracks[0].range_m == pytest.approx(2345.5, abs=1e-4)
+    assert mb_out.tracks[0].vel_mps == pytest.approx(-64.25, abs=1e-4)
+    assert mb_out.tracks[0].k_los_v_q12 == -901
+    assert mb_out.tracks[0].vel_q10 == int(round(-64.25 * 1024))
+    assert mb_out.tracks[3].status == RADAR_TRK_COASTING
+    assert mb_out.tracks[1].status == RADAR_TRK_FREE
+
+    # Compat dict unpacker agrees
+    mb_dict = unpack_radar_track_mailbox(raw)
+    assert mb_dict["seqlock_valid"] is True
+    assert len(mb_dict["active_tracks"]) == 2
+
+    # Error checks: bad magic, torn seqlock, odd seqlock, truncated payload
+    bad_magic = struct.pack("<I", 0xDEADBEEF) + raw[4:]
+    with pytest.raises(ValueError, match="magic"):
+        parse_track_mailbox(bad_magic, strict=True)
+
+    torn = raw[:8] + struct.pack("<I", 44) + raw[12:]
+    with pytest.raises(ValueError, match="Torn"):
+        parse_track_mailbox(torn, strict=True)
+
+    odd = raw[:8] + struct.pack("<I", 43) + raw[12:576] + struct.pack("<I", 43) + raw[580:]
+    with pytest.raises(ValueError, match="odd"):
+        parse_track_mailbox(odd, strict=True)
+
+    with pytest.raises(ValueError, match="too short"):
+        parse_track_mailbox(raw[:100], strict=True)
+
+
+def test_c99_r5f_tracker_to_client_binary_pipeline() -> None:
+    """Feed detections through real C99 radar_tracker_core.c and unpack via ZUBoardClient."""
+    tracker = HostR5FRadarTracker(n_range=256, m_pulses=64)
+    client = ZUBoardClient(mock=True)
+    phys = RadarPhysics()
+
+    r0_m, v0_mps, dt_s = 1800.0, 50.0, 0.10
+    mb_last: RadarTrackMailbox | None = None
+    for cpi in range(1, 8):
+        r_m = r0_m + v0_mps * (cpi - 1) * dt_s
+        rb = int(round(phys.range_m_to_bin(r_m, 256)))
+        db = int(round(phys.vel_mps_to_doppler_bin(v0_mps, 64))) % 64
+        _, raw_mb = tracker.step(
+            cpi,
+            [{"range_bin": rb, "doppler_bin": db, "cut_power": 850_000, "noise_est": 500}],
+            dt_s,
+        )
+        client.set_mock_track_mailbox(raw_mb)
+        mb_last = client.read_radar_tracks(strict=True)
+
+    assert mb_last is not None
+    assert mb_last.cpi_count == 7
+    assert mb_last.num_confirmed == 1
+    assert mb_last.knet_calls >= 6
+    trk = mb_last.confirmed_tracks[0]
+    assert abs(trk.range_m - (r0_m + v0_mps * 6 * dt_s)) < 25.0
+    assert abs(trk.vel_mps - v0_mps) < 5.0
+    assert math.isfinite(trk.k_gain_r) and math.isfinite(trk.k_gain_v)
+    assert abs(trk.range_q10 / 1024.0 - trk.range_m) < 0.01
+
+
+def test_stage2_register_and_fifo_helpers() -> None:
+    """Verify configure_radar_targets, capture_radar_rdm, and pop_cfar_mailbox in mock mode."""
+    client = ZUBoardClient(mock=True)
+    targets = [
+        TargetSpec(range_bin=48.0, doppler_bin=10.0, amp_q15=6000, enable=True),
+        TargetSpec(range_bin=120.0, doppler_bin=52.0, amp_q15=5000, enable=True),
+    ]
+    ctrl = client.configure_radar_targets(
+        targets,
+        n_range=256,
+        m_pulses=64,
+        noise_amp=400,
+        clutter_amp=250,
+        cfar_alpha_q8=3200,
+        prng_seed=0x12345678,
+        win_range_en=True,
+        win_doppler_en=True,
+    )
+    assert ctrl == (RADAR_CTRL_WIN_RANGE | RADAR_CTRL_WIN_DOPPLER)
+    assert client.reg_read(REG_RADAR_CTRL) == ctrl
+    assert client.reg_read(REG_RADAR_CFAR_CFG) == 3200
+    assert client.reg_read(REG_RADAR_ECHO_NOISE_CFG) == 400
+    assert client.reg_read(REG_RADAR_ECHO_CLUT_TGT) == (250 | (0b0011 << 16))
+    assert client.reg_read(REG_RADAR_TGT0_PHASE_R) == RadarPhysics.bin_to_phase_inc_u32(48.0, 256)
+    assert client.reg_read(REG_RADAR_TGT0_PHASE_D) == RadarPhysics.bin_to_phase_inc_u32(10.0, 64)
+    assert client.reg_read(REG_RADAR_TGT0_AMP) == 6000
+    assert client.reg_read(REG_RADAR_ECHO_SEED) == 0x12345678
+
+    mock_rdm = np.full((256, 64), 100, dtype=np.uint32)
+    mock_rdm[48, 10] = 900_000
+    mock_dets = [{"cpi_id": 1, "range_bin": 48, "doppler_bin": 10, "cut_power": 900_000, "noise_est": 100}]
+    client.set_mock_radar_frame(mock_rdm, mock_dets)
+
+    cap = client.capture_radar_rdm()
+    assert cap.shape == (256, 64) and cap.dtype == np.uint32
+    assert int(cap[48, 10]) == 900_000
+
+    popped = client.pop_cfar_mailbox()
+    assert len(popped) == 1 and popped[0]["range_bin"] == 48 and popped[0]["doppler_bin"] == 10
+    assert client.pop_cfar_mailbox() == []
+    assert (client.reg_read(0x80) & RADAR_STATUS_DET_EMPTY) != 0
+
+
+def test_radar_ppi_gui_headless_snapshot(tmp_path: Path) -> None:
+    """Verify `host/radar_ppi_gui.py --mock --headless-snapshot` renders valid PNG."""
+    out_png = tmp_path / "radar_gui_check.png"
+    args = gui_arg_parser().parse_args(["--mock", "--frames", "10", "--headless-snapshot", str(out_png)])
+    summary = run_gui(args)
+    assert out_png.exists()
+    data = out_png.read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(data) > 50_000
+    assert summary["cpi_count"] == 10
+    assert summary["num_confirmed"] >= 4
+    assert summary["knet_calls"] > 20
+
+
+def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:
+    """Verify `run_stage2_radar_hw.py --mock`, metrics.json provenance, and HTML JS syntax."""
+    out_json = tmp_path / "metrics.json"
+    out_html = tmp_path / "study.html"
+    args = hw_arg_parser().parse_args(["--mock", "--out-json", str(out_json), "--out-html", str(out_html)])
+    metrics = run_benchmark(args)
+
+    assert out_json.exists() and out_html.exists()
+    loaded = json.loads(out_json.read_text(encoding="utf-8"))
+    assert loaded["receipt"]["mode"] == "mock"
+    assert loaded["falsification_checks"]["null_noise_control"]["passed"] is True
+    assert loaded["falsification_checks"]["c99_mailbox_abi"]["sizeof_mailbox"] == 640
+
+    # All 3 concrete scenarios must pass with 0 ID swaps and coherent seqlocks
+    for key in ("nominal_4target", "crossing_coast_drop", "low_snr_clutter"):
+        sc = loaded["scenarios"][key]
+        assert sc["id_swaps"] == 0, f"{key} had {sc['id_swaps']} ID swaps"
+        assert sc["custody_ratio"] >= 0.95, f"{key} custody too low: {sc['custody_ratio']}"
+        assert sc["seqlock_all_coherent"] is True
+        assert sc["fifo_overflows"] == 0
+        assert sc["mean_rdm_complex_sqnr_db"] >= 34.0
+
+    # Scenario 2 coast/drop check (Vanish-C active 1..22 -> coasts 5 CPIs -> dropped at CPI 28)
+    s2 = loaded["scenarios"]["crossing_coast_drop"]
+    assert s2["vanish_coast_cpis"] == 5
+    assert s2["vanish_dropped_cpi"] == 28
+
+    # Check both freshly generated HTML and committed studies/stage2_radar_soc_study.html
+    study_paths = [out_html]
+    canonical_html = REPO_ROOT / "studies" / "stage2_radar_soc_study.html"
+    if canonical_html.exists():
+        study_paths.append(canonical_html)
+
+    for html_path in study_paths:
+        html = html_path.read_text(encoding="utf-8")
+        assert "cdn.plot.ly/plotly-2.35.2.min.js" in html
+        assert "const PARULA" in html
+        assert "scatter3d" in html
+        assert "Bird's-Eye XY" in html
+        assert "Range (km)" in html
+        assert "zmin: rdm.zmin_rel_db" in html
+        for forbidden in ("TODO", "FIXME", "TBD", "placeholder", "NaN", "undefined"):
+            assert forbidden not in html, f"Forbidden token '{forbidden}' in {html_path}"
+
+        scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, flags=re.S)
+        assert len(scripts) == 1
+        js_file = tmp_path / f"{html_path.stem}.js"
+        js_file.write_text(scripts[0], encoding="utf-8")
+        chk = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
+        assert chk.returncode == 0, f"node --check failed on {html_path}: {chk.stderr}"

@@ -6,10 +6,11 @@ Builds:
      - Cortex-A53 domain (`standalone` + `lwip220`)
      - Cortex-R5F domain (`standalone`)
   2. Application `a53_net_bridge` (lwIP UDP <-> AXI-Lite & AXI-DMA bridge)
-  3. Application `r5f_realtime`   (1 kHz deterministic CVG supervisor)
+  3. Application `r5f_realtime`   (Stage 1: 1 kHz CVG supervisor;
+                                   Stage 2: Split-KalmanNet multi-target radar tracker)
 
 Usage:
-  vitis -s sw/build_vitis.py [stage1_mems|stage0]
+  vitis -s sw/build_vitis.py [stage2_radar|stage1_mems|stage0]
 """
 
 import os
@@ -194,6 +195,11 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
             files=["main.c"],
             dest_dir_in_cmp="src",
         )
+        app_a53.import_files(
+            from_loc=str(repo_root / "sw" / "common"),
+            files=["radar_track_mailbox.h"],
+            dest_dir_in_cmp="src",
+        )
         # Partition 1 GB LPDDR4: A53 owns 0x0000_0000..0x2FFF_FFFF (768 MB)
         a53_ld = ws_dir / "a53_net_bridge" / "src" / "lscript.ld"
         if a53_ld.is_file():
@@ -217,36 +223,63 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
                 )
         app_a53.build()
 
-        # Cortex-R5F 1 kHz Real-Time Supervisor
-        print("Building r5f_realtime...")
+        # Cortex-R5F Real-Time Firmware (auto-selected by PROJECT)
+        if project == "stage2_radar":
+            print("Building r5f_realtime (Stage 2 Split-KalmanNet Radar Tracker)...")
+        else:
+            print("Building r5f_realtime (Stage 0/1 MEMS Supervisor)...")
         app_r5f = client.create_app_component(
             name="r5f_realtime",
             platform=str(xpfm_path),
             domain=r5f_dom_name,
         )
-        app_r5f.import_files(
-            from_loc=str(repo_root / "sw" / "r5f_realtime" / "src"),
-            files=[
-                "main.c",
-                "drg_selfcal_gn.h",
-                "drg_selfcal_gn.c",
-                "zu1cg_gyro_tcn.h",
-                "zu1cg_gyro_tcn_weights.h",
-                "zu1cg_gyro_tcn.c",
-                "drg_tcn_comp.h",
-                "drg_tcn_comp.c",
-            ],
-            dest_dir_in_cmp="src",
-        )
-        # Partition 1 GB LPDDR4: R5F owns 0x3000_0000..0x3FEF_FFFF (255 MB, zero overlap with A53!)
+        if project == "stage2_radar":
+            app_r5f.import_files(
+                from_loc=str(repo_root / "sw" / "r5f_radar_tracker" / "src"),
+                files=[
+                    "main.c",
+                    "radar_tracker_core.h",
+                    "radar_tracker_core.c",
+                    "zu1cg_split_kalmannet.h",
+                    "zu1cg_split_kalmannet_weights.h",
+                    "zu1cg_split_kalmannet.c",
+                ],
+                dest_dir_in_cmp="src",
+            )
+            app_r5f.import_files(
+                from_loc=str(repo_root / "sw" / "common"),
+                files=["radar_track_mailbox.h"],
+                dest_dir_in_cmp="src",
+            )
+        else:
+            app_r5f.import_files(
+                from_loc=str(repo_root / "sw" / "r5f_realtime" / "src"),
+                files=[
+                    "main.c",
+                    "drg_selfcal_gn.h",
+                    "drg_selfcal_gn.c",
+                    "zu1cg_gyro_tcn.h",
+                    "zu1cg_gyro_tcn_weights.h",
+                    "zu1cg_gyro_tcn.c",
+                    "drg_tcn_comp.h",
+                    "drg_tcn_comp.c",
+                ],
+                dest_dir_in_cmp="src",
+            )
+        # Partition 1 GB LPDDR4:
+        #   - A53 private   : 0x0000_0000..0x2FFF_FFFF (768 MB)
+        #   - R5F private   : 0x3000_0000..0x3FDF_FFFF (254 MB, zero overlap with A53!)
+        #   - Shared Mailbox: 0x3FE0_0000..0x3FEF_FFFF (  1 MB, A53 <-> R5F IPC)
         r5f_ld = ws_dir / "r5f_realtime" / "src" / "lscript.ld"
         if r5f_ld.is_file():
             txt = r5f_ld.read_text()
-            txt = txt.replace(
+            txt_new = txt.replace(
                 "psu_ddr_0 : ORIGIN = 0x100000, LENGTH = 0x3fefffff",
-                "psu_ddr_0 : ORIGIN = 0x30000000, LENGTH = 0x0ff00000",
+                "psu_ddr_0 : ORIGIN = 0x30000000, LENGTH = 0x0fe00000",
             )
-            r5f_ld.write_text(txt)
+            if "ORIGIN = 0x30000000, LENGTH = 0x0fe00000" not in txt_new:
+                raise RuntimeError(f"Failed to partition R5F lscript.ld: {r5f_ld}")
+            r5f_ld.write_text(txt_new)
         # Override Vitis default -O0 with -O2 so 1 kHz SelfCal+GN + 5 Hz INT8 TCN meet real-time budget
         r5f_cfg = ws_dir / "r5f_realtime" / "src" / "UserConfig.cmake"
         if not r5f_cfg.is_file():

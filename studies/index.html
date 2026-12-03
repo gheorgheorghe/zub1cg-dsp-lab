@@ -188,12 +188,12 @@
 <body>
 <div class="wrap">
   <h1>ZUBoard 1CG Study Notes</h1>
-  <p class="sub">Interactive offline engineering explainers, physics labs &amp; live silicon reports for Stage 1 CVG / DRG / HRG.</p>
+  <p class="sub">Interactive offline engineering explainers, physics labs &amp; live silicon reports for Stage 1 CVG / DRG / HRG and Stage 2 Radar SoC.</p>
 
   <div class="toolbar">
     <div class="search-wrap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input type="search" id="searchInput" placeholder="Search studies (e.g., ADEV, cloverleaf, ringdown, Quartz, 100V, bug)..." oninput="renderList()" />
+      <input type="search" id="searchInput" placeholder="Search studies (e.g., ADEV, radar, KalmanNet, cloverleaf, ringdown, Quartz, bug)..." oninput="renderList()" />
     </div>
     <div class="sort-group">
       <button class="sbtn active" id="sortCurated" onclick="setSort('curated')">Curated</button>
@@ -201,7 +201,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">29 / 29</div>
+    <div class="count" id="countBadge">33 / 33</div>
   </div>
 
   <div class="list-hdr">
@@ -307,6 +307,13 @@ const STUDIES = [
     desc: "Deterministic heap-free C99 Cortex-R5F engine (drg_selfcal_gn.c + INT8 TCN hybrid fusion) combining Hadamard-nullspace GN with Fix 1A–4C (Sync LMS f_d+2f_d, 80 Hz BL diff, Wiener τ_SC) + live 4-panel Real-Silicon Noise Lab.",
     category: "Live Silicon", catClass: "green", date: "2026-12-02", featured: "featured-green",
     keywords: "r5f cortex autonomous selfcal gauss newton hadamard nullspace bt1 bt2 bx1 bx2 fix 1a 1b 1c 2a 2b 2c 3a 3b 3c 4a 4b 4c lms wiener tcn adev hil c99 firmware stage1 v4"
+  },
+  {
+    order: 2.84, href: "stage2_radar_soc_study.html", thumb: "img/stage2_radar_ppi_mock_snapshot.png",
+    title: "Stage 2 Radar SoC Sign-Off & INT8 Split-KalmanNet Study",
+    desc: "End-to-end 256×64 II=1 R2SDF + 2D CA-CFAR + Echo Gen SoC sign-off on XCZU1CG: Vivado 2024.2 WNS +3.836 ns (162.23 MHz, 42 DSP / 42.5 BRAM36K), Vitis 2024.2 R5F zero-float INT8 Split-KalmanNet (0 LSB), and 3 interactive spot-check scenarios with 3D trajectories & error-vs-time plots.",
+    category: "Stage 2 Radar", catClass: "green", date: "2026-12-03", featured: "featured-green",
+    keywords: "stage2 radar soc sign-off int8 split-kalmannet r2sdf cfar echo gen vivado 2024.2 vitis r5f a53 wns 162 mhz dsp bram36k 256x64 3d trajectory error vs time ppi xczu1cg"
   },
   {
     order: 2.85, href: "stage2_radar_rdm_cfar_rtl.html", thumb: "thumbs/stage2_radar_rdm_cfar.png",

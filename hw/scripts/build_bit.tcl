@@ -12,6 +12,13 @@ if {[info exists ::env(JOBS)] && $::env(JOBS) ne ""} {
     set jobs $::env(JOBS)
 }
 
+set max_threads 4
+if {[info exists ::env(MAX_THREADS)] && $::env(MAX_THREADS) ne ""} {
+    set max_threads $::env(MAX_THREADS)
+}
+set_param general.maxThreads $max_threads
+puts "INFO: Vivado general.maxThreads=$max_threads, launch_runs -jobs $jobs"
+
 # Run Synthesis
 launch_runs synth_1 -jobs $jobs
 wait_on_run synth_1
@@ -39,9 +46,20 @@ report_utilization    -file "$build_dir/${proj_name}_utilization.rpt"
 report_utilization    -hierarchical -file "$build_dir/${proj_name}_hier_utilization.rpt"
 
 set wns [get_property STATS.WNS [get_runs impl_1]]
-puts "INFO: Final Worst Negative Slack (WNS) = $wns ns"
+set whs [get_property STATS.WHS [get_runs impl_1]]
+puts "INFO: Final Worst Negative Slack (WNS) = $wns ns, Worst Hold Slack (WHS) = $whs ns"
 if {$wns < 0.0} {
-    error "ERROR: Timing failed with WNS = $wns ns!"
+    error "ERROR: Setup timing failed with WNS = $wns ns!"
+}
+if {$whs < 0.0} {
+    error "ERROR: Hold timing failed with WHS = $whs ns!"
+}
+
+# Copy standalone bitstream alongside .xsa for convenient deployment/archival
+set bit_src "$build_dir/$proj_name/$proj_name.runs/impl_1/zub1cg_bd_wrapper.bit"
+if {[file exists $bit_src]} {
+    file copy -force $bit_src "$build_dir/${proj_name}.bit"
+    puts "INFO: Exported standalone bitstream $build_dir/${proj_name}.bit"
 }
 
 # Export Hardware Platform (.xsa) with Bitstream for Vitis 2024.2
