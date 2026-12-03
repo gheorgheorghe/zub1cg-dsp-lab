@@ -18,6 +18,8 @@
  *                           simultaneous MM2S stimulus + S2MM capture; packets = [0x85, seq, ...]
  *                           (Stage 2 bypasses Stage 1 Triad rounding & 0x08 PKT_FRAMES write)
  *   CMD_TRACK_READ  (0x06): req = [cmd, 0]                    -> rsp = single UDP packet (648 B)
+ *   CMD_DMA_RESEND  (0x07): req = [cmd, n_words, first_seq, n_seq] -> re-stream chunks of last
+ *                           captured frame (lost-datagram recovery, no PL side effects)
  *                           [0x86, 640, <160 uint32 words of radar_track_mailbox_t>]
  *                           reads R5F shared DDR4 Track Telemetry Mailbox @ 0x3FE0_0000 with
  *                           Xil_DCacheInvalidateRange() + seqlock verification.
@@ -53,6 +55,7 @@
 #define CMD_DMA_TX_LOAD     0x04U
 #define CMD_DMA_STREAM      0x05U
 #define CMD_TRACK_READ      0x06U
+#define CMD_DMA_RESEND      0x07U
 
 static XAxiDma axi_dma;
 static struct netif server_netif;
@@ -106,12 +109,13 @@ static void send_udp_words(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t por
     pbuf_free(p);
 }
 
-static void stream_rx_udp(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port,
-                          uint32_t rsp_code, uint32_t n_words) {
+static void stream_rx_udp_range(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port,
+                                uint32_t rsp_code, uint32_t n_words,
+                                uint32_t first_seq, uint32_t n_seq) {
     uint32_t pkt[2 + SAMPLES_PER_UDP_PKT];
-    uint32_t sent = 0;
-    uint32_t seq  = 0;
-    while (sent < n_words) {
+    uint32_t seq = first_seq;
+    uint32_t sent = first_seq * SAMPLES_PER_UDP_PKT;
+    while (sent < n_words && (seq - first_seq) < n_seq) {
         uint32_t chunk = n_words - sent;
         if (chunk > SAMPLES_PER_UDP_PKT) chunk = SAMPLES_PER_UDP_PKT;
         pkt[0] = rsp_code;
@@ -120,6 +124,11 @@ static void stream_rx_udp(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port
         send_udp_words(pcb, addr, port, pkt, 2 + chunk);
         sent += chunk;
     }
+}
+
+static void stream_rx_udp(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port,
+                          uint32_t rsp_code, uint32_t n_words) {
+    stream_rx_udp_range(pcb, addr, port, rsp_code, n_words, 0U, 0xFFFFFFFFU);
 }
 
 static uint32_t read_s2mm_actual_words(uint32_t max_words) {
@@ -216,6 +225,16 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
 
     } else if (cmd == CMD_TRACK_READ) {
         handle_track_read(pcb, addr, port);
+
+    } else if (cmd == CMD_DMA_RESEND && copy_len >= 16) {
+        /* Re-stream chunks [first_seq, first_seq+n_seq) of the LAST captured frame from
+         * dma_rx_buf without touching the PL (no new CPI, no R5F tracker step). Used by the
+         * host to recover individual lost UDP datagrams. */
+        uint32_t n_words   = req[1];
+        uint32_t first_seq = req[2];
+        uint32_t n_seq     = req[3];
+        if (n_words == 0U || n_words > MAX_CAPTURE_SAMPLES) n_words = MAX_CAPTURE_SAMPLES;
+        stream_rx_udp_range(pcb, addr, port, 0x83U, n_words, first_seq, n_seq);
 
     } else if (cmd == CMD_DMA_CAP) {
         uint32_t n_words = req[1];

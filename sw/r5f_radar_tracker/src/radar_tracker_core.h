@@ -40,6 +40,7 @@ extern "C" {
 #define S2_REG_DET_FIFO_NOISE   0x98U  /* det_noise_est[31:0] */
 #define S2_REG_DET_FIFO_POP     0x9CU  /* W1P bit[0]=1 pops 1 entry */
 #define S2_REG_SCRATCH          0xE8U
+#define S2_SCRATCH_OVR_MAGIC    0xA5U  /* SCRATCH[31:24]: host dt/MTI override valid */
 #define S2_REG_VERSION          0xECU  /* 0x5A55_0201 (Stage 2 Radar Rev 1) */
 
 #define S2_VERSION_MAGIC_MASK   0xFFFF0000U

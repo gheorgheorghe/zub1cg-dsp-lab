@@ -1,0 +1,12 @@
+{
+  "provenance": "live-silicon (ZUBoard 1CG, PROJECT=stage2_radar_ai @100 MHz, XSDB/JTAG)",
+  "core": "tbd_2p1d_0 (INT8 (2+1)D Neural TBD, U=16) CTRL=0x80020000 ARGS=0x80030000",
+  "method": "sw/tbd_silicon_test.tcl: golden X stacks (gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d/test_vectors.h) -> DDR 0x2C000000, ws 0x2C200000, ap_start, poll ap_done, read Y 0x2C100000",
+  "stacks": [
+    {"stack": 0, "mismatches": 0, "elems": 4096, "max_abs_err_lsb": 0, "ap_ctrl_final": "0x0000000e"},
+    {"stack": 1, "mismatches": 0, "elems": 4096, "max_abs_err_lsb": 0, "ap_ctrl_final": "0x0000000e"},
+    {"stack": 2, "mismatches": 0, "elems": 4096, "max_abs_err_lsb": 0, "ap_ctrl_final": "0x0000000e"}
+  ],
+  "latency_note": "<=679 ms wall per inference is a JTAG-polling upper bound, NOT core latency; measure with R5F/A53 timer",
+  "firmware_integration": "NOT integrated: no firmware path calls tbd_2p1d_start(); live tracking does not use the AI core"
+}

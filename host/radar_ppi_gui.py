@@ -470,6 +470,9 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         ver = client.reg_read(REG_RADAR_VERSION)
         n_r, m_p = client.read_stage2_grid_info()
         print(f"Connected to ZUBoard 1CG ({args.host}:{args.port}): VERSION=0x{ver:08X} GRID={n_r}x{m_p}")
+        # Free-running GUI: keep R5F wall-clock dt, but force a known MTI notch (overrides any
+        # stale scenario override left in SCRATCH by run_stage2_radar_hw.py).
+        client.set_r5f_scenario_override(dt_s=0.0, mti_notch_mps=args.mti_notch_mps)
     else:
         print(f"Running Stage 2 Radar GUI in --mock mode (256x64 fixed-point + C99 R5F tracker)")
 
@@ -571,6 +574,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--frames", type=int, default=20, help="Number of CPIs to simulate for --headless-snapshot")
     ap.add_argument("--dt-s", type=float, default=0.05, help="Mock CPI step interval in seconds")
     ap.add_argument("--interval-ms", type=int, default=150, help="Interactive animation refresh interval (ms)")
+    ap.add_argument("--mti-notch-mps", type=float, default=8.0, help="Live R5F zero-Doppler MTI notch half-width (m/s, 0=off)")
     ap.add_argument(
         "--headless-snapshot",
         default="",

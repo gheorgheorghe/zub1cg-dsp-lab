@@ -415,6 +415,10 @@ def run_scenario(
                 continuous=False,
                 soft_reset=(cpi == 1),
             )
+            # Tell the R5F the scenario CPI dt + this scenario's MTI notch (SCRATCH override).
+            # Without it the firmware uses wall-clock dt between host-paced CPIs (~25 ms vs the
+            # 80 ms truth step), producing a v_r-proportional range lag (~25-30 m RMSE).
+            live_client.set_r5f_scenario_override(dt_s=scen.dt_s, mti_notch_mps=scen.mti_notch_mps)
             rdm_power = live_client.capture_radar_rdm(n_range, m_pulses)
             time.sleep(0.005)
             mb = live_client.read_radar_tracks(strict=True)
@@ -1981,6 +1985,11 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             )
     finally:
         if live_client is not None:
+            # Don't leave the last scenario's dt/MTI override latched in SCRATCH for other tools.
+            try:
+                live_client.set_r5f_scenario_override(None)
+            except Exception:
+                pass
             live_client.close()
 
     null_ctrl = run_null_control_check()

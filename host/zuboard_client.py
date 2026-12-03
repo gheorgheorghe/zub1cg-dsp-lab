@@ -83,6 +83,7 @@ CMD_DMA_CAP     = 0x03
 CMD_DMA_TX_LOAD = 0x04
 CMD_DMA_STREAM  = 0x05
 CMD_TRACK_READ  = 0x06
+CMD_DMA_RESEND  = 0x07  # re-stream lost chunks of last DMA frame (no new CPI)
 
 RSP_REG_READ    = 0x81
 RSP_REG_WRITE   = 0x82
@@ -463,6 +464,7 @@ class ZUBoardClient:
         self.host = host
         self.port = port
         self.mock = mock
+        self.rdm_capture_retries = 0
         self._mock_regs = {
             REG_CTRL: 0x01,
             REG_FREQ_WORD: round(16_000.0 / PL_CLK_HZ * (2**32)),
@@ -801,10 +803,29 @@ class ZUBoardClient:
         )
         return self.reg_write(REG_RADAR_CTRL, ctrl)
 
+    def set_r5f_scenario_override(self, dt_s: float | None, mti_notch_mps: float = 0.0) -> int:
+        """Program the R5F tracker dt / MTI-notch override through PL SCRATCH (0xE8).
+
+        Layout: [31:24]=0xA5 magic, [23:16]=notch in 0.1 m/s (0 = MTI off), [15:0]=dt in ms.
+        Pass `dt_s=None` to clear the override (firmware reverts to wall-clock dt + boot notch).
+        Pass `dt_s=0` to keep the firmware's wall-clock dt but still force the MTI notch.
+        """
+        if dt_s is None:
+            val = 0
+        else:
+            dt_ms = max(0, min(0xFFFF, int(round(float(dt_s) * 1e3))))
+            notch = max(0, min(0xFF, int(round(float(mti_notch_mps) * 10.0))))
+            val = (0xA5 << 24) | (notch << 16) | dt_ms
+        if self.mock:
+            self._mock_regs[REG_RADAR_SCRATCH] = val
+            return val
+        return self.reg_write(REG_RADAR_SCRATCH, val)
+
     def capture_radar_rdm(
         self,
         n_range: int | None = None,
         m_pulses: int | None = None,
+        max_retries: int = 3,
     ) -> np.ndarray:
         """Capture one full Stage 2 Radar RDM power frame as uint32 array `(N_RANGE, M_PULSES)`.
 
@@ -829,15 +850,47 @@ class ZUBoardClient:
             return rdm
 
         assert self.sock is not None
-        self.sock.sendto(struct.pack("<II", CMD_DMA_CAP, n_words), (self.host, self.port))
         expected_pkts = math.ceil(n_words / SAMPLES_PER_PKT)
         chunks: dict[int, bytes] = {}
-        for _ in range(expected_pkts):
-            data, _ = self.sock.recvfrom(2048)
-            rsp, seq = struct.unpack("<II", data[:8])
-            assert rsp == RSP_DMA_CAP, f"Unexpected DMA_CAP response: 0x{rsp:02x}"
-            chunks[seq] = data[8:]
 
+        def _collect() -> None:
+            # Gather datagrams until complete or socket timeout; ignore stale/out-of-range replies.
+            try:
+                while len(chunks) < expected_pkts:
+                    data, _ = self.sock.recvfrom(2048)
+                    rsp, seq = struct.unpack("<II", data[:8])
+                    if rsp == RSP_DMA_CAP and seq < expected_pkts:
+                        chunks[seq] = data[8:]
+            except (TimeoutError, socket.timeout):
+                pass
+
+        # CMD_DMA_CAP fires exactly ONE new CPI (W1P echo_start). Never re-issue it to recover
+        # losses: that would advance the echo generator and add an R5F tracker step.
+        self.sock.sendto(struct.pack("<II", CMD_DMA_CAP, n_words), (self.host, self.port))
+        _collect()
+        for _ in range(max(0, int(max_retries))):
+            missing = [s for s in range(expected_pkts) if s not in chunks]
+            if not missing:
+                break
+            self.rdm_capture_retries += 1
+            # CMD_DMA_RESEND re-streams contiguous runs of lost chunks from the A53 DMA buffer.
+            runs: list[tuple[int, int]] = []
+            for s in missing:
+                if runs and s == runs[-1][0] + runs[-1][1]:
+                    runs[-1] = (runs[-1][0], runs[-1][1] + 1)
+                else:
+                    runs.append((s, 1))
+            for first, cnt in runs:
+                self.sock.sendto(
+                    struct.pack("<IIII", CMD_DMA_RESEND, n_words, first, cnt), (self.host, self.port)
+                )
+            _collect()
+
+        if len(chunks) < expected_pkts:
+            raise TimeoutError(
+                f"capture_radar_rdm: {len(chunks)}/{expected_pkts} UDP chunks after "
+                f"{max(0, int(max_retries))} resend rounds"
+            )
         raw = b"".join(chunks[i] for i in range(expected_pkts))
         words = np.frombuffer(raw[: n_words * 4], dtype="<u4").copy()
         return words.reshape(n_range, m_pulses)

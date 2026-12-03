@@ -184,6 +184,25 @@ int main(void) {
                 dt_s = 0.25f;
             }
 
+            /* Host scenario-replay override via PL SCRATCH (0xE8):
+             *   [31:24]=0xA5 magic, [23:16]=MTI notch in 0.1 m/s (0=off), [15:0]=CPI dt in ms.
+             * Host-driven replay steps CPIs as fast as UDP allows, but truth advances by the
+             * scenario dt; wall-clock dt would make the tracker under-predict (lag bias ∝ v_r).
+             * Any other magic keeps free-running behaviour (wall-clock dt, boot notch). */
+            uint32_t ovr = reg_rd(S2_REG_SCRATCH);
+            if ((ovr >> 24) == S2_SCRATCH_OVR_MAGIC) {
+                uint32_t dt_ms = ovr & 0xFFFFU;
+                if (dt_ms != 0U) {
+                    dt_s = (float)dt_ms * 1.0e-3f;
+                }
+                float notch = (float)((ovr >> 16) & 0xFFU) * 0.1f;
+                if (notch != g_tracker.cfg.mti_notch_mps) {
+                    radar_tracker_set_mti_notch(&g_tracker, notch);
+                }
+            } else if (g_tracker.cfg.mti_notch_mps != cfg.mti_notch_mps) {
+                radar_tracker_set_mti_notch(&g_tracker, cfg.mti_notch_mps);
+            }
+
             uint32_t pl_status = reg_rd(S2_REG_STATUS);
             uint32_t n_raw = drain_cfar_fifo(g_raw_dets, RADAR_MAX_RAW_DETS);
 
