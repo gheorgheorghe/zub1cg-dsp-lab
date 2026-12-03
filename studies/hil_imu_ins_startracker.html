@@ -154,6 +154,9 @@
     border-left: 4px solid var(--blue); border-radius: 12px; padding: 11px 14px; margin: 10px 0;
     font-size: 13.8px; color: var(--callout-blue-fg);
   }
+  .callout ul, .hero-bullets { margin: 6px 0 0 18px; padding: 0; line-height: 1.55; }
+  .hero-bullets { font-size: 14.2px; color: var(--text2); margin-top: 10px; }
+  .hero-bullets li + li, .callout ul li + li { margin-top: 4px; }
   .callout.green { background: rgba(52,211,153,0.09); border-color: rgba(52,211,153,0.32); border-left-color: var(--green); color: var(--callout-green-fg); }
   .callout.teal { background: rgba(15,118,110,0.09); border-color: rgba(15,118,110,0.32); border-left-color: var(--teal); color: var(--callout-teal-fg); }
   .callout.red { background: rgba(200,75,40,0.09); border-color: rgba(200,75,40,0.32); border-left-color: var(--red); color: var(--callout-red-fg); }
@@ -204,7 +207,11 @@
   <header>
     <div class="kicker">ZUBoard 1CG FPGA · 5-Mission Inertial Benchmark &amp; 7 Verification Oracles</div>
     <h1>HIL Inertial Benchmark: Walk, Malibu Canyon, 737 LAX&rarr;SFO, BQM-167A Target Drone &amp; Star-Tracker</h1>
-    <p>This study compares three gyroscope grades &mdash; a <strong>Consumer MEMS</strong> chip, an <strong>Uncalibrated Tactical DRG</strong>, and our <strong>Stage 1 v4 Self-Calibrated DRG</strong> &mdash; across five real-world navigation and imaging scenarios, checked against seven independent pass/fail tests. Gyro streams for the walking patrol, Malibu Canyon drive, star-tracker tests, and 10-minute stability soak come directly from our <strong>live ZUBoard 1CG FPGA</strong> running three gyro axes in lockstep; the longer airline and target-drone flights use our matched offline gyro model (with live-chip sensitivity checks shown alongside). Accelerometers in all tests are synthetic, and the slew-freeze limiter did not trigger during these trajectories.</p>
+    <ul class="hero-bullets">
+      <li><strong>What this compares:</strong> Three gyro grades (Consumer MEMS, Uncalibrated Tactical DRG, and our Stage 1 v4 Self-Calibrated DRG) across five navigation and star-tracking missions, graded by seven pass/fail tests.</li>
+      <li><strong>Live FPGA data:</strong> Gyro streams for the walking patrol, Malibu Canyon drive, star-tracker tests, and 10-minute stability soak come straight from our live ZUBoard 1CG FPGA running all three axes in lockstep.</li>
+      <li><strong>Model &amp; scope notes:</strong> The longer airline and target-drone flights use our matched offline gyro model (with live-chip sensitivity checks alongside), all accelerometers are synthetic, and the slew-freeze limiter did not trigger on these routes.</li>
+    </ul>
   </header>
 
   <!-- 7 INDEPENDENT FALSIFIABLE ORACLES -->
@@ -396,7 +403,11 @@
   <!-- MISSION E: MCI 64-FRAME STAR-TRACKER DEBLURRING + 3D q_{I->C} PLATE ALIGNMENT -->
   <section>
     <h2><span class="badge purple">Mission E</span> Star-Tracker Image Deblurring: The Pleiades (M45) &amp; 3D Camera Alignment</h2>
-    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">To photograph faint stars without motion blur, a camera can take dozens of rapid snapshots and align them using live gyro readings before stacking. Here we stack two seconds of frames of the real <strong>Pleiades star cluster</strong> using live ZUBoard 1CG silicon gyros across four vibration environments &mdash; a shaky tripod, a stationary mount, a fixed-wing airplane, and a helicopter. On tripod and quiet mounts, our self-calibrated gyro sharpens the stars right down near the optical limit and cleanly separates the tight Atlas&ndash;Pleione double star. Under harsh airplane and helicopter shake, it still cuts blur dramatically compared to an uncalibrated tactical gyro, though fast rotor vibration leaves some residual softening:</p>
+    <p style="font-size:13.9px; color:var(--text2); margin-top:0;">To capture faint stars without motion blur, a camera takes rapid snapshots and aligns them with live gyro readings before stacking. Here we stack two seconds of Pleiades star frames using live ZUBoard 1CG silicon gyros:</p>
+    <ul class="hero-bullets" style="font-size:13.6px; margin-top:4px; margin-bottom:10px;">
+      <li><strong>Tripod &amp; quiet mounts:</strong> Our self-calibrated gyro sharpens stars down near the optical limit and cleanly separates the tight Atlas&ndash;Pleione double star.</li>
+      <li><strong>Airplane &amp; helicopter shake:</strong> It still cuts blur dramatically compared to an uncalibrated tactical gyro, though fast rotor vibration leaves some residual softening.</li>
+    </ul>
 
     <div class="btn-row" id="stScenBtns">
       <button class="mbtn active" data-sc="vib" onclick="setStScenario('vib')">Scenario A: Tripod Vibration (3.6 dps)</button>
@@ -1570,9 +1581,10 @@ fetch('hil_imu_missions_data.json')
       const biasRatio = scG.live_soak_bias_rms_dph ? (scG.live_soak_bias_rms_dph / Math.max(scG.tob_rms_dph, 1e-6)).toFixed(0) : '—';
       const rrwRatio = scG.live_soak_rrw_deg_hr32 ? (scG.live_soak_rrw_deg_hr32 / Math.max(scG.rrw_deg_hr32, 1e-6)).toFixed(0) : '—';
       document.getElementById('adevGapNote').innerHTML =
-        `<strong>Live Chip vs. Target Model Note:</strong> ` +
-        `During the live 10-minute FPGA soak, the self-calibrated gyro still showed a small residual drift (averaging about <code>${scG.live_soak_bias_rms_dph ? scG.live_soak_bias_rms_dph.toFixed(1) : '1.6'} dph</code>, roughly <code>${biasRatio}&times;</code> larger than the ideal offline model used for the two long flights). ` +
-        `At the fastest millisecond time scales, the feedforward filter also adds a bit of extra high-frequency noise compared to the uncalibrated gyro, which smooths right back out as soon as you average for a fraction of a second.`;
+        `<strong>Live Chip vs. Target Model Note</strong><ul>` +
+        `<li><strong>Slow drift gap:</strong> During the live 10-minute FPGA soak, the self-calibrated gyro still showed a small residual drift averaging about <code>${scG.live_soak_bias_rms_dph ? scG.live_soak_bias_rms_dph.toFixed(1) : '1.6'} dph</code>, roughly <code>${biasRatio}&times;</code> larger than the ideal offline model used for the two long flights.</li>` +
+        `<li><strong>Fast millisecond noise:</strong> At the shortest time scales, the feedforward filter adds a bit of extra high-frequency noise compared to the uncalibrated gyro, which smooths right back out once you average for a fraction of a second.</li>` +
+        `</ul>`;
     }
 
     document.getElementById('insTableBody').innerHTML = labels.map(([k, name, cls]) => {
@@ -1581,10 +1593,11 @@ fetch('hil_imu_missions_data.json')
     }).join('');
 
     document.getElementById('autoInsightBar').innerHTML =
-      `<strong>Malibu Canyon Takeaway (Live FPGA Gyros · Zero GPS):</strong> ` +
-      `<strong>Stage 1 v4 SelfCal</strong> finishes the 15-minute canyon drive just <code data-metric="auto.tiers.stage1_v4_selfcal.ekf_end_err_m">${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m</code> from the Lost Hills destination, staying within one degree of true heading the entire way. ` +
-      `By contrast, the Consumer MEMS chip drifts <code>${fmtDist(at.consumer_mems.ekf_end_err_m)}</code> off-course as heading error builds up. ` +
-      `(Note: the live chip&rsquo;s slow bias wander partially cancels itself out during this particular 15-minute run.)`;
+      `<strong>Malibu Canyon Takeaway (Live FPGA Gyros · Zero GPS)</strong><ul>` +
+      `<li><strong>Self-calibrated gyro:</strong> Finishes the 15-minute canyon drive just <code data-metric="auto.tiers.stage1_v4_selfcal.ekf_end_err_m">${at.stage1_v4_selfcal.ekf_end_err_m.toFixed(1)} m</code> from the Lost Hills destination, staying within one degree of true heading the entire way.</li>` +
+      `<li><strong>Consumer MEMS:</strong> Drifts <code>${fmtDist(at.consumer_mems.ekf_end_err_m)}</code> off-course as unobservable heading error builds up.</li>` +
+      `<li><strong>Hardware note:</strong> The live chip&rsquo;s slow bias wander partially cancels itself out during this particular 15-minute run.</li>` +
+      `</ul>`;
 
     document.getElementById('autoTableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = at[k];
@@ -1593,10 +1606,11 @@ fetch('hil_imu_missions_data.json')
 
     const cf737 = f7.live_soak_bias_sensitivity;
     document.getElementById('f737InsightBar').innerHTML =
-      `<strong>LAX &rarr; SFO Flight Takeaway (Offline Target Model · Zero GPS):</strong> ` +
-      `<strong>Stage 1 v4 SelfCal</strong> stays level all the way up the coast and arrives within <code data-metric="flight737.tiers.stage1_v4_selfcal.ins_end_err_km">${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km</code> of SFO using only inertial sensors and a barometer &mdash; immune to wind. ` +
-      `Adding airspeed gives a similar result here only because the simulated wind is gentle; strong jet-stream winds would hurt airspeed aiding. ` +
-      `<strong>Reality check:</strong> leaving the live chip&rsquo;s current uncalibrated 10-minute drift in place pushes the landing error out to <code>${cf737 ? cf737.ins_end_err_km.toFixed(0) : '—'} km</code>, showing that trimming that slow ramp on hardware is essential before real flight use.`;
+      `<strong>LAX &rarr; SFO Flight Takeaway (Offline Target Model · Zero GPS)</strong><ul>` +
+      `<li><strong>Pure inertial + barometer:</strong> Stage 1 v4 SelfCal stays level up the coast and arrives within <code data-metric="flight737.tiers.stage1_v4_selfcal.ins_end_err_km">${ft.stage1_v4_selfcal.ins_end_err_km.toFixed(1)} km</code> of SFO, completely immune to wind.</li>` +
+      `<li><strong>Airspeed aiding caveat:</strong> Adding pitot airspeed looks similar here only because the modeled wind is light; strong jet-stream winds would hurt airspeed aiding.</li>` +
+      `<li><strong>Live-chip reality check:</strong> Leaving the current uncalibrated 10-minute FPGA drift in place pushes the landing error out to <code>${cf737 ? cf737.ins_end_err_km.toFixed(0) : '—'} km</code>, confirming that trimming that slow ramp on hardware is required before flight use.</li>` +
+      `</ul>`;
 
     document.getElementById('f737TableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = ft[k];
@@ -1605,9 +1619,11 @@ fetch('hil_imu_missions_data.json')
 
     const cfBqm = bq.live_soak_bias_sensitivity;
     document.getElementById('bqmInsightBar').innerHTML =
-      `<strong>BQM-167A Target Drone Takeaway (Offline Target Model · Zero GPS):</strong> ` +
-      `<strong>Stage 1 v4 SelfCal</strong> rides through the hard rail launch and steep S-turns and arrives within <code data-metric="bqm.tiers.stage1_v4_selfcal.ins_end_err_m">${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m</code> of the offshore recovery point, while the uncalibrated and consumer gyros tumble hundreds of kilometers off-course under high g-loads. ` +
-      `Keep two caveats in mind: this assumes a clean initial alignment and a low-bias accelerometer (against a factory-calibrated tactical IMU, the advantage is closer to 5&ndash;25&times;), and leaving the live chip&rsquo;s current uncompensated drift in place grows the final error to <code>${cfBqm ? fmtDist(cfBqm.ins_end_err_m) : '—'}</code>.`;
+      `<strong>BQM-167A Target Drone Takeaway (Offline Target Model · Zero GPS)</strong><ul>` +
+      `<li><strong>High-g tracking:</strong> Stage 1 v4 SelfCal rides through the rail launch and steep S-turns to finish within <code data-metric="bqm.tiers.stage1_v4_selfcal.ins_end_err_m">${bt.stage1_v4_selfcal.ins_end_err_m.toFixed(0)} m</code> of the recovery point, while uncalibrated and consumer gyros tumble hundreds of kilometers off-course.</li>` +
+      `<li><strong>Baseline caveats:</strong> This assumes clean initial alignment and a low-bias accelerometer; compared against a factory-calibrated tactical IMU, realistic gain is closer to <code>5&ndash;25&times;</code>.</li>` +
+      `<li><strong>Live-chip reality check:</strong> Leaving the live chip&rsquo;s current uncompensated drift in place grows final error to <code>${cfBqm ? fmtDist(cfBqm.ins_end_err_m) : '—'}</code>.</li>` +
+      `</ul>`;
 
     document.getElementById('bqmTableBody').innerHTML = labels.map(([k, name, cls]) => {
       const t = bt[k];
