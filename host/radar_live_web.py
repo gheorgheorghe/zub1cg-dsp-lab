@@ -59,6 +59,7 @@ from host.zuboard_client import (
     STAGE2_VERSION,
     ZUBoardClient,
 )
+from model.clutter_sites import SITE_SPECS
 from model.radar_sim_model import (
     RadarEchoConfig,
     RadarPhysics,
@@ -67,6 +68,7 @@ from model.radar_sim_model import (
     generate_echo_cpi_int16,
     run_rdm_pipeline_fixed,
 )
+from model.clutter_sites import SITE_SPECS
 from model.realistic_clutter import (
     AdaptiveClutterMapCFAR,
     MonostaticRadarConfig,
@@ -77,11 +79,23 @@ from model.realistic_clutter import (
 
 CFAR_NAME_TO_ID = {"ca": 0, "go": 1, "so": 2, "os-med": 3, "clutter-map": 4}
 CFAR_ALL_NAMES = {0: "CA", 1: "GO", 2: "SO", 3: "OS-MED", 4: "CLUTTER-MAP"}
+SITE_CLI_ALIASES = {
+    "rural": "columbus_afb_tripod",
+    "rural_tripod": "columbus_afb_tripod",
+    "hawthorne": "torrance_rooftop",
+    "mugu": "point_mugu_beach",
+}
 SITES_INFO = {
     "torrance_rooftop": "Torrance Rooftop (South Bay LA, 20 m AGL)",
-    "columbus_afb_tripod": "Columbus AFB Tripod (2.5 m AGL)",
+    "columbus_afb_tripod": "Rural (2.5 m AGL)",
     "point_mugu_beach": "Point Mugu Beach Tripod (2.5 m AGL)",
     "echo_gen": "Hardware PL EchoGen (src_sel=0)",
+}
+KNOWN_HW_VERSIONS = {
+    0x5A550201: "Stage 2 Radar (0x5A550201)",
+    0x5A550104: "Stage 1 v4 MEMS HIL (0x5A550104)",
+    0x5A550103: "Stage 1 v3 MEMS HIL (0x5A550103)",
+    0x5A550001: "Stage 0 NCO Bring-up (0x5A550001)",
 }
 
 
@@ -192,18 +206,27 @@ class LiveRadarSession:
         self.wake_evt = threading.Event()
         self.stop_evt = threading.Event()
 
-        init_site = "echo_gen" if getattr(args, "source", "real-dem") == "echo-gen" else getattr(args, "site", "torrance_rooftop")
+        raw_site = getattr(args, "site", "torrance_rooftop")
+        norm_site = SITE_CLI_ALIASES.get(raw_site, raw_site)
+        init_site = "echo_gen" if getattr(args, "source", "real-dem") == "echo-gen" else norm_site
         init_cfar = CFAR_NAME_TO_ID.get(getattr(args, "cfar_mode", "ca"), 0)
         init_mti = getattr(args, "pl_mti", "off") == "on"
 
+        init_map = str(getattr(args, "map_style", "satellite"))
+        if init_map == "street":
+            init_map = "open-street-map"
+        elif init_map == "grid":
+            init_map = "none"
         self.cfg_state: dict[str, Any] = {
             "site": init_site,
             "el_deg": float(getattr(args, "el", 12.0)),
+            "prf_khz": float(getattr(args, "prf_khz", 30.0)),
             "m_pulses": int(getattr(args, "m_pulses", 1024)),
             "pl_mti": bool(init_mti),
             "cfar_mode": int(init_cfar),
             "overlay": str(getattr(args, "overlay", "none")),
             "scenario": str(getattr(args, "scenario", "nominal")),
+            "map_style": init_map,
             "stc_agc": bool(getattr(args, "stc", False)),
             "r5f_notch_mps": float(getattr(args, "mti_notch_mps", 0.0)),
             "paused": False,
@@ -212,17 +235,31 @@ class LiveRadarSession:
         self._step_once_req = False
         self._reset_req = False
         self._reset_aux_req = False
+        self.hw_error: str | None = None
+        self._consec_errors = 0
 
         self.client = ZUBoardClient(host=self.host, port=self.port, timeout=3.5, mock=self.mock)
         self.hw_version = STAGE2_VERSION
         self.hw_grid = (256, 64)
         if not self.mock:
-            self.hw_version = self.client.reg_read(REG_RADAR_VERSION)
-            self.hw_grid = self.client.read_stage2_grid_info()
-            print(
-                f"[WEB-GUI] Connected to live ZUBoard 1CG ({self.host}:{self.port}): "
-                f"VERSION=0x{self.hw_version:08X} PL_GRID={self.hw_grid[0]}x{self.hw_grid[1]}"
-            )
+            try:
+                self.hw_version = self.client.reg_read(REG_RADAR_VERSION)
+                self.hw_grid = self.client.read_stage2_grid_info()
+                print(
+                    f"[WEB-GUI] Connected to live ZUBoard 1CG ({self.host}:{self.port}): "
+                    f"VERSION=0x{self.hw_version:08X} PL_GRID={self.hw_grid[0]}x{self.hw_grid[1]}"
+                )
+                if self.hw_version != STAGE2_VERSION:
+                    loaded_name = KNOWN_HW_VERSIONS.get(self.hw_version, f"0x{self.hw_version:08X}")
+                    self.hw_error = (
+                        f"Wrong ZUBoard bitstream loaded: {loaded_name} (need Stage 2 Radar 0x{STAGE2_VERSION:08X}). "
+                        f"Re-boot via JTAG: PROJECT=stage2_radar_ai /tools/Xilinx/Vitis/2024.2/bin/xsdb sw/boot_jtag.tcl"
+                    )
+                    print(f"[WEB-GUI ERROR] {self.hw_error}", file=sys.stderr)
+            except Exception as exc:
+                self.hw_version = 0
+                self.hw_error = f"ZUBoard 1CG ({self.host}:{self.port}) unreachable: {exc}"
+                print(f"[WEB-GUI ERROR] {self.hw_error}", file=sys.stderr)
         else:
             print("[WEB-GUI] Running in --mock mode (bit-exact PL model + host C99 R5F tracker)")
 
@@ -252,14 +289,20 @@ class LiveRadarSession:
         with self.lock:
             changed_hw = False
             for k in (
-                "site", "el_deg", "m_pulses", "pl_mti", "cfar_mode",
-                "overlay", "scenario", "stc_agc", "r5f_notch_mps", "paused",
+                "site", "el_deg", "prf_khz", "m_pulses", "pl_mti", "cfar_mode",
+                "overlay", "scenario", "map_style", "stc_agc", "r5f_notch_mps", "paused",
             ):
                 if k not in updates:
                     continue
                 val = updates[k]
-                if k == "el_deg":
+                if k == "site":
+                    val = SITE_CLI_ALIASES.get(str(val), str(val))
+                elif k == "el_deg":
                     val = float(val)
+                elif k == "prf_khz":
+                    val = float(val)
+                    if val < 15.0 or val > 45.0:
+                        val = 30.0
                 elif k == "m_pulses":
                     val = int(val)
                     if val not in (64, 512, 1024):
@@ -276,15 +319,23 @@ class LiveRadarSession:
                     val = str(val)
                     if val not in ("nominal", "dim_subcfar", "slow_hover"):
                         val = "nominal"
+                elif k == "map_style":
+                    val = str(val)
+                    if val == "street":
+                        val = "open-street-map"
+                    elif val == "grid":
+                        val = "none"
+                    if val not in ("satellite", "open-street-map", "carto-positron", "none"):
+                        val = "satellite"
                 elif k in ("pl_mti", "stc_agc", "paused"):
                     val = bool(val)
                 elif k == "r5f_notch_mps":
                     val = float(val)
                 if self.cfg_state.get(k) != val:
                     self.cfg_state[k] = val
-                    if k not in ("paused", "overlay"):
+                    if k not in ("paused", "overlay", "map_style"):
                         changed_hw = True
-                    if k in ("site", "el_deg", "pl_mti", "stc_agc", "scenario"):
+                    if k in ("site", "el_deg", "prf_khz", "pl_mti", "stc_agc", "scenario"):
                         self._reset_aux_req = True
                     if k == "scenario":
                         self.planned_paths = compute_planned_paths(val)
@@ -419,6 +470,8 @@ class LiveRadarSession:
             det_v = [self.physics.doppler_bin_to_vel_mps(d["doppler_bin"], 64) for d in pl_dets]
             det_r_km = [self.physics.bin_to_range_m(d["range_bin"], 256) / 1000.0 for d in pl_dets]
             disp_m = 64
+            prf_khz_disp = round(self.physics.prf_hz / 1e3, 2)
+            mod_alias_khz_disp = 0.0
             v_ua_disp = float(abs(self.physics.doppler_bin_to_vel_mps(32, 64)))
             r_start_km, r_end_km = float(r_axis_km[0]), float(r_axis_km[-1])
             dv_mps = 2.0 * v_ua_disp / 64.0
@@ -428,6 +481,8 @@ class LiveRadarSession:
             ]
         else:
             # Real-DEM monostatic Ku-band clutter at M = 512 / 1024 (or 64) slow-time pulses!
+            prf_khz_disp = float(st.get("prf_khz", 30.0))
+            prf_hz = prf_khz_disp * 1000.0
             moving_tgts = [
                 MovingTarget(name=a["name"], range_m=a["range_m"], vel_mps=a["vel_mps"], snr_db=a["snr_db"])
                 for a in acs
@@ -435,11 +490,12 @@ class LiveRadarSession:
             cfg_hi = MonostaticRadarConfig(
                 n_range=256,
                 m_pulses=m_hi,
-                prf_hz=30_000.0,
+                prf_hz=prf_hz,
                 tau_tx_us=10.0,
                 enable_icm_sway=True,
                 enable_k_dist=True,
                 enable_confusers=True,
+                enable_wind_turbine=False,
                 enable_pre_fft_mti=bool(st["pl_mti"]) if m_hi > 64 else False,
                 enable_stc_agc=bool(st["stc_agc"]),
                 static_texture_seed=7777,
@@ -451,6 +507,7 @@ class LiveRadarSession:
                 targets=moving_tgts,
                 seed=20261203 + self.cpi_seq * 17,
             )
+            mod_alias_khz_disp = float(sim_hi.diagnostics.get("mod_alias_khz", 2.8))
 
             # Build 256x64 coherent sub-aperture for live 150 MHz ZUBoard PL MM2S + 500 MHz R5F tracker
             if m_hi == 64:
@@ -459,11 +516,12 @@ class LiveRadarSession:
                 cfg_pl = MonostaticRadarConfig(
                     n_range=256,
                     m_pulses=64,
-                    prf_hz=30_000.0,
+                    prf_hz=prf_hz,
                     tau_tx_us=10.0,
                     enable_icm_sway=True,
                     enable_k_dist=True,
                     enable_confusers=True,
+                    enable_wind_turbine=False,
                     enable_pre_fft_mti=False,
                     enable_stc_agc=bool(st["stc_agc"]),
                     static_texture_seed=7777,
@@ -581,7 +639,7 @@ class LiveRadarSession:
             if is_echo:
                 v_tbd_mps = v_pl_axis_mps
             else:
-                v_tbd_mps = (-np.fft.fftshift(np.fft.fftfreq(64, d=1.0 / 30_000.0)) * (3e8 / 15e9 / 2.0))[::-1]
+                v_tbd_mps = sim_pl.vel_axis_mps
             # 3x3 NMS peak extraction on logit map (sub-CFAR threshold > 0.5)
             y_pad = np.pad(y_disp, ((1, 1), (0, 0)), mode="edge")
             y_pad = np.pad(y_pad, ((0, 0), (1, 1)), mode="wrap")
@@ -721,6 +779,18 @@ class LiveRadarSession:
 
         frame_ms = (time.perf_counter() - t0) * 1000.0
         knet_us = (mb.knet_step_ticks / 100.0) if mb.knet_step_ticks > 0 else float(mb.knet_step_us)
+        site_spec = SITE_SPECS.get(st["site"])
+        site_geo = (
+            {
+                "lat": site_spec.lat,
+                "lon": site_spec.lon,
+                "look_az_deg": site_spec.look_az_deg,
+                "az_beamwidth_deg": site_spec.az_beamwidth_deg,
+                "short_label": site_spec.short_label,
+            }
+            if site_spec is not None
+            else None
+        )
 
         return {
             "seq": self.cpi_seq,
@@ -731,9 +801,12 @@ class LiveRadarSession:
             "cfg": dict(st),
             "cfar_name": CFAR_ALL_NAMES.get(st["cfar_mode"], "CA"),
             "site_label": SITES_INFO.get(st["site"], st["site"]),
+            "site_geo": site_geo,
             "rdm": {
                 "n_range": 256,
                 "m_pulses": disp_m,
+                "prf_khz": round(prf_khz_disp, 2),
+                "mod_alias_khz": round(mod_alias_khz_disp, 3),
                 "dv_mps": round(dv_mps, 3),
                 "r_km": np.round(r_axis_km, 3).tolist(),
                 "v_mps": np.round(v_axis_mps, 2).tolist(),
@@ -779,6 +852,29 @@ class LiveRadarSession:
             "hist_tbd_r": list(self.hist_tbd_r),
         }
 
+    def _probe_hw_version(self) -> bool:
+        """Re-check ZUBoard VERSION register in live mode; returns True when Stage 2 is ready."""
+        if self.mock:
+            return True
+        try:
+            ver = self.client.reg_read(REG_RADAR_VERSION)
+            self.hw_version = ver
+            if ver == STAGE2_VERSION:
+                if self.hw_error is not None:
+                    print(f"[WEB-GUI] ZUBoard recovered: VERSION=0x{ver:08X} (Stage 2 Radar online)")
+                self.hw_error = None
+                self._consec_errors = 0
+                return True
+            loaded_name = KNOWN_HW_VERSIONS.get(ver, f"0x{ver:08X}")
+            self.hw_error = (
+                f"Wrong ZUBoard bitstream loaded: {loaded_name} (need Stage 2 Radar 0x{STAGE2_VERSION:08X}). "
+                f"Re-boot via JTAG: PROJECT=stage2_radar_ai /tools/Xilinx/Vitis/2024.2/bin/xsdb sw/boot_jtag.tcl"
+            )
+            return False
+        except Exception as exc:
+            self.hw_error = f"ZUBoard 1CG ({self.host}:{self.port}) timed out / unreachable: {exc}"
+            return False
+
     def _run_loop(self) -> None:
         while not self.stop_evt.is_set():
             with self.lock:
@@ -804,11 +900,23 @@ class LiveRadarSession:
                 self.hist_cfar_r.clear()
                 self.hist_tbd_r.clear()
 
+            if not self.mock and self.hw_error is not None:
+                if self._probe_hw_version():
+                    dirty = True
+                else:
+                    self.wake_evt.wait(timeout=2.0)
+                    self.wake_evt.clear()
+                    continue
+
             if dirty:
                 try:
                     self._apply_hw_config(st, flush_tracks=reset_req)
+                    self._consec_errors = 0
                 except Exception as exc:
+                    self._consec_errors += 1
                     print(f"[WEB-GUI WARN] HW config update failed: {exc}", file=sys.stderr)
+                    if not self.mock and self._consec_errors >= 2:
+                        self._probe_hw_version()
 
             if st["paused"] and not step_req and not dirty and self.latest_payload is not None:
                 self.wake_evt.wait(timeout=0.15)
@@ -817,10 +925,16 @@ class LiveRadarSession:
 
             try:
                 payload = self._step_cpi(st)
+                self._consec_errors = 0
                 with self.lock:
                     self.latest_payload = payload
+                    self.hw_error = None
             except Exception as exc:
+                self._consec_errors += 1
                 print(f"[WEB-GUI WARN] CPI step error: {exc}", file=sys.stderr)
+                if not self.mock and self._consec_errors >= 2:
+                    if not self._probe_hw_version():
+                        print(f"[WEB-GUI ERROR] {self.hw_error}", file=sys.stderr)
                 time.sleep(0.25)
 
             self.wake_evt.wait(timeout=self.interval_s)
@@ -829,8 +943,17 @@ class LiveRadarSession:
     def get_latest_json(self) -> bytes:
         with self.lock:
             if self.latest_payload is None:
-                return b'{"ready":false}'
-            return json.dumps(self.latest_payload, separators=(",", ":")).encode("utf-8")
+                return json.dumps(
+                    {
+                        "ready": False,
+                        "hw_version": f"0x{self.hw_version:08X}",
+                        "hw_error": self.hw_error,
+                    },
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            out = dict(self.latest_payload)
+            out["hw_error"] = self.hw_error
+            return json.dumps(out, separators=(",", ":")).encode("utf-8")
 
     def close(self) -> None:
         self.stop_evt.set()
@@ -860,6 +983,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .hdr h1 { margin: 0; font-size: 19px; font-weight: 800; color: var(--ink); }
   .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: rgba(21,127,91,0.12); color: var(--green); border: 1px solid rgba(21,127,91,0.35); }
   .badge.blue { background: rgba(30,77,140,0.10); color: var(--blue); border-color: rgba(30,77,140,0.30); }
+  .hw-banner { display: none; padding: 10px 14px; margin-bottom: 10px; border-radius: 8px; background: rgba(200,75,40,0.10); border: 1px solid rgba(200,75,40,0.45); color: #8F2B10; font-size: 13px; font-weight: 600; }
+  .hw-banner.show { display: block; }
   .controls {
     display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end;
     background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
@@ -885,7 +1010,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .rdm-grid .card { margin-bottom: 0; }
   .rdm-box { width: 100%; height: 460px; }
   .traj-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; }
-  .traj-box { width: 100%; height: 360px; }
+  .traj-box { width: 100%; height: 410px; }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
   th { font-size: 11px; text-transform: uppercase; color: var(--muted); background: var(--surface-alt); }
@@ -899,9 +1024,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <h1>ZUBoard 1CG Live Pulse-Doppler Radar &amp; Aircraft Trajectory Tracker</h1>
     <div>
       <span id="badgeMode" class="badge">Connecting...</span>
-      <span id="badgeGrid" class="badge blue" style="margin-left:6px;">256&times;1024</span>
+      <span id="badgeGrid" class="badge blue" style="margin-left:6px;">256&times;1024 &middot; PRF 30.0 kHz</span>
     </div>
   </div>
+  <div id="hwBanner" class="hw-banner"></div>
 
   <div class="controls">
     <div class="ctrl">
@@ -938,6 +1064,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </select>
     </div>
     <div class="ctrl">
+      <label for="selPrf">PRF (kHz)</label>
+      <select id="selPrf">
+        <option value="20.0">20.0 kHz (R_ua 7.5 km)</option>
+        <option value="25.0">25.0 kHz (R_ua 6.0 km)</option>
+        <option value="30.0">30.0 kHz (R_ua 5.0 km)</option>
+        <option value="35.0">35.0 kHz (R_ua 4.3 km)</option>
+        <option value="40.0">40.0 kHz (R_ua 3.7 km)</option>
+      </select>
+    </div>
+    <div class="ctrl">
       <label for="selM">Slow-Time Pulses (M)</label>
       <select id="selM">
         <option value="1024">1024 (0.27 m/s res)</option>
@@ -949,7 +1085,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <label for="selSite">Clutter Site / Source</label>
       <select id="selSite">
         <option value="torrance_rooftop">Torrance Rooftop (South Bay LA)</option>
-        <option value="columbus_afb_tripod">Columbus AFB Tripod</option>
+        <option value="columbus_afb_tripod">Rural (2.5 m AGL)</option>
         <option value="point_mugu_beach">Point Mugu Beach Tripod</option>
         <option value="echo_gen">PL EchoGen (src_sel=0)</option>
       </select>
@@ -980,6 +1116,15 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <option value="8.0">&plusmn;8.0 m/s (Post-CFAR)</option>
       </select>
     </div>
+    <div class="ctrl">
+      <label for="selMap">2D Map Overlay</label>
+      <select id="selMap">
+        <option value="satellite" selected>Satellite (ESRI Imagery)</option>
+        <option value="open-street-map">Street (OpenStreetMap)</option>
+        <option value="carto-positron">Street Light (Carto)</option>
+        <option value="none">Cartesian Grid (No Map)</option>
+      </select>
+    </div>
     <div class="ctrl" style="flex-direction:row; gap:6px; align-items:center;">
       <button id="btnPause" class="btn primary">Pause</button>
       <button id="btnStep" class="btn">Step 1 CPI</button>
@@ -989,7 +1134,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   <div class="kpi-strip">
     <div class="kpi"><div class="k">Sim Time / CPI</div><div id="kCpi" class="v">--</div></div>
-    <div class="kpi"><div class="k">RDM Doppler Res</div><div id="kDv" class="v">--</div></div>
+    <div class="kpi"><div class="k">PRF / Doppler Res</div><div id="kDv" class="v">--</div></div>
     <div class="kpi"><div class="k">CFAR Dets (Disp / PL)</div><div id="kCfar" class="v">--</div></div>
     <div class="kpi"><div class="k">Confirmed / Active Tracks</div><div id="kTrk" class="v">--</div></div>
     <div class="kpi"><div class="k">tbd_2p1d_0 / Clutter-Map</div><div id="kAux" class="v">--</div></div>
@@ -1033,6 +1178,29 @@ let controlsSynced = false;
 let lastSeq = -1;
 let isPaused = false;
 let inFlight = false;
+let lastFrameData = null;
+let lastTrajMode = null;
+
+function xyToLatLon(xKm, yKm, geo) {
+  const az = ((geo && geo.look_az_deg) || 0) * Math.PI / 180.0;
+  const lat0 = (geo && geo.lat) || 33.8358;
+  const lon0 = (geo && geo.lon) || -118.3406;
+  const northM = (yKm * Math.cos(az) - xKm * Math.sin(az)) * 1000.0;
+  const eastM  = (yKm * Math.sin(az) + xKm * Math.cos(az)) * 1000.0;
+  const lat = lat0 + northM / 111132.0;
+  const lon = lon0 + eastM / (111320.0 * Math.max(Math.cos(lat0 * Math.PI / 180.0), 0.1));
+  return [lat, lon];
+}
+
+function mapPts(xs, ys, geo) {
+  const lats = new Array(xs.length), lons = new Array(xs.length);
+  for (let i = 0; i < xs.length; i++) {
+    const ll = xyToLatLon(xs[i], ys[i], geo);
+    lats[i] = ll[0];
+    lons[i] = ll[1];
+  }
+  return { lat: lats, lon: lons };
+}
 
 function decodeRdmI16(b64, nR, mD, scale = 0.1) {
   const bin = atob(b64);
@@ -1066,11 +1234,13 @@ function syncDropdowns(cfg) {
   document.getElementById('selCfar').value = String(cfg.cfar_mode);
   document.getElementById('selOverlay').value = String(cfg.overlay || 'none');
   document.getElementById('selScenario').value = String(cfg.scenario || 'nominal');
+  document.getElementById('selPrf').value = Number(cfg.prf_khz || 30.0).toFixed(1);
   document.getElementById('selM').value = String(cfg.m_pulses);
   document.getElementById('selSite').value = String(cfg.site);
   document.getElementById('selEl').value = Number(cfg.el_deg).toFixed(1);
   document.getElementById('selStc').value = String(cfg.stc_agc);
   document.getElementById('selNotch').value = Number(cfg.r5f_notch_mps).toFixed(1);
+  if (cfg.map_style) document.getElementById('selMap').value = String(cfg.map_style);
   isPaused = Boolean(cfg.paused);
   document.getElementById('btnPause').textContent = isPaused ? 'Resume' : 'Pause';
 }
@@ -1079,16 +1249,37 @@ document.getElementById('selMti').onchange      = e => postConfig({ pl_mti: e.ta
 document.getElementById('selCfar').onchange     = e => postConfig({ cfar_mode: Number(e.target.value) });
 document.getElementById('selOverlay').onchange  = e => postConfig({ overlay: e.target.value });
 document.getElementById('selScenario').onchange = e => postConfig({ scenario: e.target.value });
+document.getElementById('selPrf').onchange      = e => postConfig({ prf_khz: Number(e.target.value) });
 document.getElementById('selM').onchange        = e => postConfig({ m_pulses: Number(e.target.value) });
 document.getElementById('selSite').onchange     = e => postConfig({ site: e.target.value, reset: true });
 document.getElementById('selEl').onchange       = e => postConfig({ el_deg: Number(e.target.value) });
 document.getElementById('selStc').onchange      = e => postConfig({ stc_agc: e.target.value === 'true' });
 document.getElementById('selNotch').onchange    = e => postConfig({ r5f_notch_mps: Number(e.target.value) });
+document.getElementById('selMap').onchange      = e => {
+  const ms = e.target.value;
+  postConfig({ map_style: ms });
+  if (lastFrameData) {
+    lastFrameData.cfg.map_style = ms;
+    renderFrame(lastFrameData);
+  }
+};
 document.getElementById('btnPause').onclick     = () => postConfig({ paused: !isPaused });
 document.getElementById('btnStep').onclick      = () => postConfig({ paused: true, step_once: true });
 document.getElementById('btnReset').onclick     = () => postConfig({ reset: true });
 
+function updateHwBanner(hwError) {
+  const b = document.getElementById('hwBanner');
+  if (hwError) {
+    b.textContent = hwError;
+    b.classList.add('show');
+  } else {
+    b.textContent = '';
+    b.classList.remove('show');
+  }
+}
+
 function renderFrame(d) {
+  lastFrameData = d;
   if (!controlsSynced) {
     syncDropdowns(d.cfg);
     controlsSynced = true;
@@ -1100,11 +1291,12 @@ function renderFrame(d) {
   rdmGrid.classList.toggle('split', showAux);
   cardAux.style.display = showAux ? '' : 'none';
 
+  const prfStr = `PRF ${Number(d.rdm.prf_khz || 30.0).toFixed(1)} kHz`;
   document.getElementById('badgeMode').textContent = `${d.mode_label} (${d.hw_version})`;
-  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${d.rdm.m_pulses} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
+  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${d.rdm.m_pulses} · ${prfStr} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
 
   document.getElementById('kCpi').textContent = `${d.t_s.toFixed(1)} s · #${d.telemetry.cpi_count}`;
-  document.getElementById('kDv').textContent  = `${d.rdm.dv_mps.toFixed(2)} m/s (${d.rdm.m_pulses}p)`;
+  document.getElementById('kDv').textContent  = `${Number(d.rdm.prf_khz || 30.0).toFixed(1)} kHz · ${d.rdm.dv_mps.toFixed(2)} m/s`;
   document.getElementById('kCfar').textContent = `${d.cfar_dets.count} / ${d.telemetry.det_raw}`;
   document.getElementById('kTrk').textContent  = `${d.telemetry.num_confirmed} / ${d.telemetry.num_active}`;
   if (ov === 'tbd_2p1d') {
@@ -1165,7 +1357,7 @@ function renderFrame(d) {
   }
   Plotly.react('plotRdm', rdmTraces, {
     title: {
-      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM | CTRL[8] MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}`,
+      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM | ${prfStr} | CTRL[8] MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}`,
       font: { size: 13, color: '#161B22' }
     },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
@@ -1197,7 +1389,7 @@ function renderFrame(d) {
           marker: { symbol: 'star', size: 11, color: '#F6C437', line: { width: 1.0, color: '#161B22' } }
         }
       ], {
-        title: { text: `tbd_2p1d_0 Live 8-CPI Sub-CFAR Logit Heatmap (64×64 · max=${d.tbd.max_logit})`, font: { size: 13, color: '#161B22' } },
+        title: { text: `tbd_2p1d_0 Live 8-CPI Sub-CFAR Logit Heatmap (64×64 · ${prfStr} · max=${d.tbd.max_logit})`, font: { size: 13, color: '#161B22' } },
         paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
         xaxis: { title: 'Radial Velocity v_r (m/s)', gridcolor: '#E8E5DD' },
         yaxis: { title: 'Range (km)', gridcolor: '#E8E5DD' },
@@ -1225,7 +1417,7 @@ function renderFrame(d) {
         marker: { symbol: 'circle-open', size: 14, color: '#FFFFFF', line: { width: 2.2, color: '#FFFFFF' } }
       }
     ], {
-      title: { text: `Adaptive Clutter-Map Ratio P / M(k-1) (β=0.125 · ${d.cmap_view.updates} CPIs learned)`, font: { size: 13, color: '#161B22' } },
+      title: { text: `Adaptive Clutter-Map Ratio P / M(k-1) (${prfStr} · β=0.125 · ${d.cmap_view.updates} CPIs learned)`, font: { size: 13, color: '#161B22' } },
       paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
       xaxis: { title: 'Radial Velocity v_r (m/s)', gridcolor: '#E8E5DD' },
       yaxis: { title: 'Range (km)', gridcolor: '#E8E5DD' },
@@ -1234,11 +1426,12 @@ function renderFrame(d) {
     }, PLOT_CFG);
   }
 
-  // 2. Lower-Left: 2D Ground-Plane Aircraft Trajectory + Projected Track Estimate Overlay
+  // 2. Lower-Left: 2D Ground-Plane Aircraft Trajectory + Projected Track Estimate Overlay (Map or Cartesian)
+  const rEndKm = Number(d.rdm.r_end_km || 4.92);
   const arcAng = [];
-  for (let a = -35; a <= 35; a += 2) arcAng.push(a * Math.PI / 180);
+  for (let a = -30; a <= 30; a += 2) arcAng.push(a * Math.PI / 180);
   const blindX = arcAng.map(a => 1.50 * Math.sin(a)), blindY = arcAng.map(a => 1.50 * Math.cos(a));
-  const maxX   = arcAng.map(a => 4.92 * Math.sin(a)), maxY   = arcAng.map(a => 4.92 * Math.cos(a));
+  const maxX   = arcAng.map(a => rEndKm * Math.sin(a)), maxY   = arcAng.map(a => rEndKm * Math.cos(a));
 
   const trkHistM_x = [], trkHistM_y = [], trkHistC_x = [], trkHistC_y = [];
   d.hist_tracks.forEach(h => h.tracks.forEach(tr => {
@@ -1246,39 +1439,181 @@ function renderFrame(d) {
     else { trkHistC_x.push(tr.x_km); trkHistC_y.push(tr.y_km); }
   }));
 
-  const traj2dTraces = [
-    { type: 'scatter', mode: 'lines', name: '1.50 km TX Blind Arc', x: blindX, y: blindY, line: { color: '#94A3B8', width: 1.4, dash: 'dot' } },
-    { type: 'scatter', mode: 'lines', name: '4.92 km RX Edge', x: maxX, y: maxY, line: { color: '#CBD5E1', width: 1.2, dash: 'dot' } },
-    { type: 'scatter', mode: 'lines', name: 'AC1 Planned Path', x: d.planned_paths[0].x_km, y: d.planned_paths[0].y_km, line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
-    { type: 'scatter', mode: 'lines', name: 'AC2 Planned Path', x: d.planned_paths[1].x_km, y: d.planned_paths[1].y_km, line: { color: '#7A4B94', width: 1.5, dash: 'dash' } },
-    { type: 'scatter', mode: 'lines', name: 'AC1 Recent Truth', x: d.hist_truth[0].map(p => p.x_km), y: d.hist_truth[0].map(p => p.y_km), line: { color: '#1E4D8C', width: 3.0 } },
-    { type: 'scatter', mode: 'lines', name: 'AC2 Recent Truth', x: d.hist_truth[1].map(p => p.x_km), y: d.hist_truth[1].map(p => p.y_km), line: { color: '#7A4B94', width: 3.0 } },
-    { type: 'scatter', mode: 'markers', name: 'R5F Track Trail (Matched)', x: trkHistM_x, y: trkHistM_y, marker: { size: 5, color: 'rgba(21,127,91,0.55)' } },
-    { type: 'scatter', mode: 'markers', name: 'R5F Clutter Tracks', x: trkHistC_x, y: trkHistC_y, marker: { size: 4, color: 'rgba(200,75,40,0.45)', symbol: 'x' } },
-    {
-      type: 'scatter', mode: 'markers+text', name: 'Aircraft Now (Truth)',
-      x: d.truth_now.map(a => a.x_km), y: d.truth_now.map(a => a.y_km),
-      text: d.truth_now.map(a => a.name.split(' ')[0]), textposition: 'top left',
-      marker: { symbol: 'triangle-up', size: 13, color: '#1E4D8C', line: { width: 1.5, color: '#FFFFFF' } }
-    },
-    {
-      type: 'scatter', mode: 'markers', name: 'R5F Track Estimate Now',
-      x: trkMatched.map(t => t.x_km), y: trkMatched.map(t => t.y_km),
-      marker: { symbol: 'diamond', size: 11, color: '#157F5B', line: { width: 1.5, color: '#FFFFFF' } }
-    },
-    {
-      type: 'scatter', mode: 'markers', name: 'Radar Site (0,0)',
-      x: [0], y: [0], marker: { symbol: 'star', size: 12, color: '#C84B28' }
+  const mapSel = document.getElementById('selMap').value || (d.cfg && d.cfg.map_style) || 'satellite';
+  const geo = d.site_geo || null;
+  const useMap = Boolean(geo) && mapSel !== 'none' && mapSel !== 'grid';
+  const curTrajMode = useMap ? 'map' : 'xy';
+  if (lastTrajMode !== null && lastTrajMode !== curTrajMode) {
+    Plotly.purge('plotTraj2D');
+  }
+  lastTrajMode = curTrajMode;
+
+  if (useMap) {
+    const isSat = mapSel === 'satellite';
+    const plotlyMapStyle = isSat ? 'white-bg' : (mapSel === 'carto-positron' || mapSel === 'carto' ? 'carto-positron' : 'open-street-map');
+    const colAc1 = isSat ? '#60A5FA' : '#1E4D8C';
+    const colAc2 = isSat ? '#D8B4FE' : '#7A4B94';
+    const colTrk = isSat ? '#34D399' : '#157F5B';
+    const colClut = isSat ? '#FB923C' : '#C84B28';
+    const colArc = isSat ? 'rgba(248,250,252,0.75)' : '#64748B';
+    const colEdge = isSat ? 'rgba(248,250,252,0.55)' : '#94A3B8';
+
+    // Build radar FOV wedge outline: radar -> left edge -> far arc -> right edge -> radar
+    const fovX = [0, ...maxX, 0];
+    const fovY = [0, ...maxY, 0];
+    const fovLL = mapPts(fovX, fovY, geo);
+    const blindLL = mapPts(blindX, blindY, geo);
+    const plan0LL = mapPts(d.planned_paths[0].x_km, d.planned_paths[0].y_km, geo);
+    const plan1LL = mapPts(d.planned_paths[1].x_km, d.planned_paths[1].y_km, geo);
+    const hist0LL = mapPts(d.hist_truth[0].map(p => p.x_km), d.hist_truth[0].map(p => p.y_km), geo);
+    const hist1LL = mapPts(d.hist_truth[1].map(p => p.x_km), d.hist_truth[1].map(p => p.y_km), geo);
+    const trkMLL  = mapPts(trkHistM_x, trkHistM_y, geo);
+    const trkCLL  = mapPts(trkHistC_x, trkHistC_y, geo);
+    const acNowLL = mapPts(d.truth_now.map(a => a.x_km), d.truth_now.map(a => a.y_km), geo);
+    const tkNowLL = mapPts(trkMatched.map(t => t.x_km), trkMatched.map(t => t.y_km), geo);
+    const centerLL = xyToLatLon(0.0, 0.50 * rEndKm, geo);
+
+    const mapTraces = [
+      {
+        type: 'scattermap', mode: 'lines', name: `FOV Sector (0–${rEndKm.toFixed(1)} km)`,
+        lat: fovLL.lat, lon: fovLL.lon,
+        line: { color: colEdge, width: 1.6 },
+        fill: 'toself', fillcolor: isSat ? 'rgba(56,189,248,0.10)' : 'rgba(30,77,140,0.06)',
+        hoverinfo: 'skip'
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: '1.50 km TX Blind Arc',
+        lat: blindLL.lat, lon: blindLL.lon,
+        line: { color: colArc, width: 1.8 }, hoverinfo: 'skip'
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: 'AC1 Planned Path',
+        lat: plan0LL.lat, lon: plan0LL.lon,
+        line: { color: colAc1, width: 1.6 }, opacity: 0.55, hoverinfo: 'skip'
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: 'AC2 Planned Path',
+        lat: plan1LL.lat, lon: plan1LL.lon,
+        line: { color: colAc2, width: 1.6 }, opacity: 0.55, hoverinfo: 'skip'
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: 'AC1 Recent Truth',
+        lat: hist0LL.lat, lon: hist0LL.lon,
+        line: { color: colAc1, width: 3.5 }
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: 'AC2 Recent Truth',
+        lat: hist1LL.lat, lon: hist1LL.lon,
+        line: { color: colAc2, width: 3.5 }
+      },
+      {
+        type: 'scattermap', mode: 'markers', name: 'R5F Track Trail (Matched)',
+        lat: trkMLL.lat, lon: trkMLL.lon,
+        marker: { size: 6, color: colTrk, opacity: 0.65 }
+      },
+      {
+        type: 'scattermap', mode: 'markers', name: 'R5F Clutter Tracks',
+        lat: trkCLL.lat, lon: trkCLL.lon,
+        marker: { size: 5, color: colClut, opacity: 0.55 }
+      },
+      {
+        type: 'scattermap', mode: 'markers+text', name: 'Aircraft Now (Truth)',
+        lat: acNowLL.lat, lon: acNowLL.lon,
+        text: d.truth_now.map(a => a.name.split(' ')[0]),
+        hovertext: d.truth_now.map(a => `${a.name}: R=${a.r_km} km, v=${a.v_mps} m/s`),
+        textposition: 'top left',
+        textfont: { size: 11, color: isSat ? '#FFFFFF' : '#161B22' },
+        marker: { size: 13, color: colAc1 }
+      },
+      {
+        type: 'scattermap', mode: 'markers', name: 'R5F Track Estimate Now',
+        lat: tkNowLL.lat, lon: tkNowLL.lon,
+        hovertext: trkMatched.map(t => `T${t.id} (${t.status}): R=${t.range_km} km, v=${t.vel_mps} m/s`),
+        marker: { size: 11, color: colTrk }
+      },
+      {
+        type: 'scattermap', mode: 'markers+text', name: 'Radar Site',
+        lat: [geo.lat], lon: [geo.lon],
+        text: [`${geo.short_label} (${geo.look_az_deg}°)`],
+        textposition: 'bottom center',
+        textfont: { size: 11, color: isSat ? '#FEF08A' : '#8F2B10' },
+        marker: { size: 13, color: '#C84B28' }
+      }
+    ];
+
+    const mapLayoutObj = {
+      center: { lat: centerLL[0], lon: centerLL[1] },
+      zoom: rEndKm > 6.0 ? 11.3 : (rEndKm < 4.2 ? 12.4 : 11.9),
+      style: plotlyMapStyle,
+    };
+    if (isSat) {
+      mapLayoutObj.layers = [
+        {
+          sourcetype: 'raster',
+          below: 'traces',
+          source: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+          attribution: 'ESRI World Imagery'
+        },
+        {
+          sourcetype: 'raster',
+          below: 'traces',
+          opacity: 0.72,
+          source: ['https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}']
+        }
+      ];
     }
-  ];
-  Plotly.react('plotTraj2D', traj2dTraces, {
-    title: { text: '2D Simulated Aircraft Trajectory & R5F Track Estimate Overlay', font: { size: 13, color: '#161B22' } },
-    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
-    xaxis: { title: 'Crossrange (km)', range: [-1.4, 1.4], gridcolor: '#E8E5DD', zerolinecolor: '#CBD5E1' },
-    yaxis: { title: 'Downrange (km)', range: [0, 5.1], gridcolor: '#E8E5DD' },
-    margin: { l: 55, r: 12, t: 38, b: 46 },
-    legend: { font: { size: 10 }, x: 0.01, y: 0.99, bgcolor: 'rgba(255,255,255,0.85)' }
-  }, PLOT_CFG);
+
+    Plotly.react('plotTraj2D', mapTraces, {
+      title: {
+        text: `2D Map Overlay: ${geo.short_label} (Az ${geo.look_az_deg.toFixed(0)}°) — Truth vs. R5F Tracks`,
+        font: { size: 13, color: '#161B22' }
+      },
+      paper_bgcolor: '#FFFFFF',
+      font: { color: '#161B22' },
+      map: mapLayoutObj,
+      uirevision: `${d.cfg.site}|${mapSel}`,
+      margin: { l: 8, r: 8, t: 38, b: 8 },
+      legend: {
+        font: { size: 10, color: isSat ? '#FFFFFF' : '#161B22' },
+        x: 0.01, y: 0.99,
+        bgcolor: isSat ? 'rgba(22,27,34,0.75)' : 'rgba(255,255,255,0.88)'
+      }
+    }, PLOT_CFG);
+  } else {
+    const traj2dTraces = [
+      { type: 'scatter', mode: 'lines', name: '1.50 km TX Blind Arc', x: blindX, y: blindY, line: { color: '#94A3B8', width: 1.4, dash: 'dot' } },
+      { type: 'scatter', mode: 'lines', name: `${rEndKm.toFixed(2)} km RX Edge`, x: maxX, y: maxY, line: { color: '#CBD5E1', width: 1.2, dash: 'dot' } },
+      { type: 'scatter', mode: 'lines', name: 'AC1 Planned Path', x: d.planned_paths[0].x_km, y: d.planned_paths[0].y_km, line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
+      { type: 'scatter', mode: 'lines', name: 'AC2 Planned Path', x: d.planned_paths[1].x_km, y: d.planned_paths[1].y_km, line: { color: '#7A4B94', width: 1.5, dash: 'dash' } },
+      { type: 'scatter', mode: 'lines', name: 'AC1 Recent Truth', x: d.hist_truth[0].map(p => p.x_km), y: d.hist_truth[0].map(p => p.y_km), line: { color: '#1E4D8C', width: 3.0 } },
+      { type: 'scatter', mode: 'lines', name: 'AC2 Recent Truth', x: d.hist_truth[1].map(p => p.x_km), y: d.hist_truth[1].map(p => p.y_km), line: { color: '#7A4B94', width: 3.0 } },
+      { type: 'scatter', mode: 'markers', name: 'R5F Track Trail (Matched)', x: trkHistM_x, y: trkHistM_y, marker: { size: 5, color: 'rgba(21,127,91,0.55)' } },
+      { type: 'scatter', mode: 'markers', name: 'R5F Clutter Tracks', x: trkHistC_x, y: trkHistC_y, marker: { size: 4, color: 'rgba(200,75,40,0.45)', symbol: 'x' } },
+      {
+        type: 'scatter', mode: 'markers+text', name: 'Aircraft Now (Truth)',
+        x: d.truth_now.map(a => a.x_km), y: d.truth_now.map(a => a.y_km),
+        text: d.truth_now.map(a => a.name.split(' ')[0]), textposition: 'top left',
+        marker: { symbol: 'triangle-up', size: 13, color: '#1E4D8C', line: { width: 1.5, color: '#FFFFFF' } }
+      },
+      {
+        type: 'scatter', mode: 'markers', name: 'R5F Track Estimate Now',
+        x: trkMatched.map(t => t.x_km), y: trkMatched.map(t => t.y_km),
+        marker: { symbol: 'diamond', size: 11, color: '#157F5B', line: { width: 1.5, color: '#FFFFFF' } }
+      },
+      {
+        type: 'scatter', mode: 'markers', name: 'Radar Site (0,0)',
+        x: [0], y: [0], marker: { symbol: 'star', size: 12, color: '#C84B28' }
+      }
+    ];
+    Plotly.react('plotTraj2D', traj2dTraces, {
+      title: { text: '2D Simulated Aircraft Trajectory & R5F Track Estimate Overlay', font: { size: 13, color: '#161B22' } },
+      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+      xaxis: { title: 'Crossrange (km)', range: [-1.4, 1.4], gridcolor: '#E8E5DD', zerolinecolor: '#CBD5E1' },
+      yaxis: { title: 'Downrange (km)', range: [0, Math.max(5.1, rEndKm + 0.2)], gridcolor: '#E8E5DD' },
+      margin: { l: 55, r: 12, t: 38, b: 46 },
+      legend: { font: { size: 10 }, x: 0.01, y: 0.99, bgcolor: 'rgba(255,255,255,0.85)' }
+    }, PLOT_CFG);
+  }
 
   // 3. Lower-Right: Range vs. Time Trajectory & Track Estimate Overlay
   const cfar_t = [], cfar_r = [], tbd_t = [], tbd_r = [];
@@ -1342,6 +1677,10 @@ async function pollLoop() {
     try {
       const r = await fetch('/api/frame');
       const d = await r.json();
+      updateHwBanner(d && d.hw_error ? d.hw_error : null);
+      if (d && d.hw_version && !d.seq) {
+        document.getElementById('badgeMode').textContent = `ZUBoard (${d.hw_version})`;
+      }
       if (d && d.seq && d.seq !== lastSeq) {
         lastSeq = d.seq;
         renderFrame(d);
@@ -1386,41 +1725,48 @@ def serve_live_web_gui(args: argparse.Namespace) -> None:
         def log_message(self, format: str, *a: Any) -> None:  # noqa: A002
             return
 
+        def _safe_send(
+            self,
+            status: int,
+            content_type: str | None = None,
+            body: bytes = b"",
+            no_store: bool = False,
+        ) -> None:
+            try:
+                self.send_response(status)
+                if content_type is not None:
+                    self.send_header("Content-Type", content_type)
+                if no_store:
+                    self.send_header("Cache-Control", "no-store")
+                if body:
+                    self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if body:
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                return
+
         def do_GET(self) -> None:  # noqa: N802
             if self.path in ("/", "/index.html"):
-                body = INDEX_HTML.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._safe_send(200, "text/html; charset=utf-8", INDEX_HTML.encode("utf-8"))
             elif self.path.startswith("/api/frame"):
-                body = session.get_latest_json()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._safe_send(200, "application/json", session.get_latest_json(), no_store=True)
             else:
-                self.send_response(404)
-                self.end_headers()
+                self._safe_send(404)
 
         def do_POST(self) -> None:  # noqa: N802
             if self.path == "/api/config":
-                length = int(self.headers.get("Content-Length", "0"))
-                raw = self.rfile.read(length) if length > 0 else b"{}"
-                updates = json.loads(raw.decode("utf-8"))
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    raw = self.rfile.read(length) if length > 0 else b"{}"
+                    updates = json.loads(raw.decode("utf-8"))
+                except (BrokenPipeError, ConnectionResetError, TimeoutError, json.JSONDecodeError):
+                    self._safe_send(400)
+                    return
                 st = session.update_config(updates)
-                body = json.dumps(st).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._safe_send(200, "application/json", json.dumps(st).encode("utf-8"))
             else:
-                self.send_response(404)
-                self.end_headers()
+                self._safe_send(404)
 
     server: ThreadingHTTPServer | None = None
     try:
@@ -1446,13 +1792,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--port", type=int, default=5000, help="ZUBoard 1CG UDP port")
     ap.add_argument("--mock", action="store_true", help="Run offline with bit-exact PL model + C99 R5F tracker")
     ap.add_argument("--source", choices=("real-dem", "echo-gen"), default="real-dem")
-    ap.add_argument("--site", choices=("torrance_rooftop", "columbus_afb_tripod", "point_mugu_beach"), default="torrance_rooftop")
+    ap.add_argument("--site", choices=("torrance_rooftop", "columbus_afb_tripod", "rural", "point_mugu_beach"), default="torrance_rooftop")
     ap.add_argument("--el", type=float, default=12.0, help="Initial antenna elevation (deg)")
+    ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (20-40 kHz, default 30.0)")
     ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M (default 1024)")
     ap.add_argument("--pl-mti", choices=("auto", "on", "off"), default="off")
     ap.add_argument("--cfar-mode", choices=("auto", "ca", "go", "so", "os-med", "clutter-map"), default="ca")
     ap.add_argument("--overlay", choices=("none", "tbd_2p1d", "clutter_map"), default="none")
     ap.add_argument("--scenario", choices=("nominal", "dim_subcfar", "slow_hover"), default="nominal")
+    ap.add_argument(
+        "--map-style",
+        choices=("satellite", "street", "open-street-map", "carto-positron", "none"),
+        default="satellite",
+        help="Initial 2D trajectory basemap (satellite, street/open-street-map, carto-positron, or none)",
+    )
     ap.add_argument("--stc", action="store_true")
     ap.add_argument("--mti-notch-mps", type=float, default=0.0, help="R5F post-CFAR software notch (m/s, 0=off)")
     ap.add_argument("--dt-s", type=float, default=0.25, help="Simulated aircraft time step per CPI (s)")

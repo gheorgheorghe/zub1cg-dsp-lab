@@ -1083,6 +1083,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Simulated aircraft target scenario in Plotly web UI",
     )
     ap.add_argument(
+        "--map-style",
+        choices=("satellite", "street", "open-street-map", "carto-positron", "none"),
+        default="satellite",
+        help="2D trajectory map overlay (satellite, street/open-street-map, carto-positron, or none)",
+    )
+    ap.add_argument(
         "--source",
         choices=("echo-gen", "real-dem"),
         default="echo-gen",
@@ -1090,11 +1096,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--site",
-        choices=("torrance_rooftop", "columbus_afb_tripod", "point_mugu_beach"),
+        choices=("torrance_rooftop", "columbus_afb_tripod", "rural", "point_mugu_beach"),
         default="torrance_rooftop",
         help="Real-DEM deployment site when --source real-dem is active",
     )
     ap.add_argument("--el", type=float, default=12.0, help="Antenna elevation angle (deg) for --source real-dem")
+    ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (20-40 kHz, default 30.0)")
     ap.add_argument("--stc", action="store_true", help="Enable front-end STC/AGC for extreme grazing --source real-dem")
     ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M for live Plotly web UI (default 1024)")
     ap.add_argument("--web-port", type=int, default=8765, help="Local HTTP port for live Plotly web UI (default 8765)")
