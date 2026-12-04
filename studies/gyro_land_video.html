@@ -113,18 +113,18 @@
 
   <div class="theater">
     <video id="gyroVid" controls preload="metadata" playsinline poster="thumbs/gyro_land_video.png?v=2">
+      <source src="media/gyro_land_3b1b_summary_web.mp4" type="video/mp4" />
       <source src="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4" type="video/mp4" />
-      <source src="../video/gyro_land_3b1b_summary.mp4" type="video/mp4" />
       <track id="ccTrack" kind="subtitles" src="gyro_land_subtitles.vtt" srclang="en" label="English" default />
-      Your browser does not support HTML5 video. You can <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4" style="color:#38bdf8;">download the 1080p MP4 directly</a>.
+      Your browser does not support HTML5 video. You can <a href="media/gyro_land_3b1b_summary_web.mp4" style="color:#38bdf8;">download the 1080p MP4 directly</a>.
     </video>
     <div id="ccBar" class="cc-bar"><span class="cc-muted">English Subtitles (194 cues) &mdash; press Play to start captions</span></div>
     <div class="vid-bar">
-      <span><strong>1920&times;1080 @ 30 fps</strong> &middot; H.264 + EBU R128 Stereo AAC (&minus;16 LUFS) + English CC &middot; GitHub Releases CDN (<code>79.8 MB</code>)</span>
+      <span><strong>1920&times;1080 @ 30 fps</strong> &middot; Same-Origin GitHub Pages Stream (<code>video/mp4</code> · <code>35.7 MB</code>) &middot; EBU R128 (&minus;16 LUFS)</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn green" id="ccToggleBtn" onclick="toggleCaptions()" style="cursor:pointer;">CC: ON</button>
         <a class="btn" href="gyro_land_subtitles.vtt" download>Download .VTT</a>
-        <a class="btn green" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4" download>Download 1080p MP4</a>
+        <a class="btn green" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4" download>Download Master MP4 (79.8 MB)</a>
         <a class="btn" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_90s_highlight.mp4" download>1:45 Highlight Reel (10.6 MB)</a>
         <a class="btn" href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" target="_blank" rel="noopener">Render Code</a>
       </div>
@@ -321,9 +321,29 @@ function highlightChapter(cur) {
   rows.forEach((r, i) => r.classList.toggle('active', i === activeIdx));
 }
 
+let lastGoodTime = 0;
+let retryCount = 0;
+
 vid.addEventListener('timeupdate', () => {
+  if (vid.currentTime > 0) lastGoodTime = vid.currentTime;
   highlightChapter(vid.currentTime);
   updateCaption(vid.currentTime);
+});
+
+vid.addEventListener('error', () => {
+  if (retryCount >= 2) return;
+  retryCount += 1;
+  const resumeAt = lastGoodTime;
+  const srcs = [
+    'media/gyro_land_3b1b_summary_web.mp4?r=' + Date.now(),
+    'https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/download/v2.0-gyro-land-shipped/gyro_land_3b1b_summary.mp4?r=' + Date.now(),
+  ];
+  vid.src = srcs[(retryCount - 1) % srcs.length];
+  vid.load();
+  vid.addEventListener('loadedmetadata', () => {
+    if (resumeAt > 0 && resumeAt < vid.duration) vid.currentTime = resumeAt;
+    vid.play().catch(() => {});
+  }, { once: true });
 });
 </script>
 </body>
