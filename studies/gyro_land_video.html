@@ -33,6 +33,13 @@
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 32px); line-height: 1.15; }
   header p { margin: 0; color: #c7d5e8; font-size: 14.8px; }
+  .hero-list {
+    margin: 10px 0 0; padding: 0 0 0 18px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 5px 24px;
+    color: #c7d5e8; font-size: 14.2px; line-height: 1.45;
+  }
+  .hero-list li::marker { color: var(--blue); }
+  .hero-list strong { color: #f8fafc; }
 
   .theater {
     background: #070a10; border: 1px solid #304c70; border-radius: 16px;
@@ -108,7 +115,13 @@
   <header>
     <div class="kicker">Stage 1 Shipped Retrospective (v2.0) · Animated Visual Explainer (1080p · 15:03 · Michael Voice)</div>
     <h1>Gyro-Land (Shipped): Complete Stage 1 Visual Overview</h1>
-    <p>From a flexing crystal wineglass, <em>"PI, with no D"</em>, and the <strong>BT-Sweep 2&times;2 Sign Paradox</strong> &rarr; to <strong>Gauss-Newton &amp; 126.6 dB LMS on Cortex-R5F</strong>, a <strong>time-sliced INT8 neural TCN (346&ndash;385 &mu;s)</strong>, a <strong>200 MHz 3-Axis ZUBoard Triad (18.69&times; RT)</strong>, and <strong>7/7 inertial &amp; J2000 Pleiades (M45) star-tracker oracles</strong>.</p>
+    <ul class="hero-list">
+      <li><strong>Wineglass physics &amp; control:</strong> Flexing crystal resonator, <em>"PI, with no D"</em>, and the BT-Sweep 2&times;2 Sign Paradox</li>
+      <li><strong>Autonomous Cortex-R5F calibration:</strong> Gauss-Newton tuning and 126.6 dB adaptive LMS cancellation</li>
+      <li><strong>On-chip neural compensation:</strong> Time-sliced INT8 neural TCN (346&ndash;385 &mu;s)</li>
+      <li><strong>Live 3-axis ZUBoard silicon:</strong> 200 MHz Triad running at 18.69&times; real-time</li>
+      <li><strong>End-to-end verification:</strong> 7/7 inertial and J2000 Pleiades (M45) star-tracker oracles</li>
+    </ul>
   </header>
 
   <div class="theater">
@@ -133,7 +146,7 @@
 
   <section>
     <h2><span class="badge amber">12 Chapters</span> Click Any Chapter to Jump Straight There</h2>
-    <p style="font-size:13.8px; color:var(--muted); margin-top:0;">Every spoken number, waveform, ADEV soak curve, and Pleiades star-field PSF in this refresh is bound directly to primary build reports (Vivado <code>.rpt</code>), live ZUBoard 1CG captures (<code>fpga_v4_selfcal_demos.json</code>, <code>hil_datasets/*.csv</code>, <code>hil_imu_missions_data.json</code>, <code>r5f_selfcal_gn_bench.json</code>), and GPU&rarr;INT8 quantization logs via <code>video/build_metrics.py</code> and verified by <code>video/verify_video.py</code>.</p>
+    <p style="font-size:13.8px; color:var(--muted); margin-top:0;">Every spoken figure, waveform, Allan deviation soak curve, and Pleiades star-field image in this refresh comes directly from primary build artifacts. Sources include Vivado timing reports, live ZUBoard captures, and quantized neural-network logs, all assembled by <code>video/build_metrics.py</code> and checked by <code>video/verify_video.py</code>.</p>
 
     <div class="chapters" id="chapterList">
       <div class="ch-row active" data-sec="0.00" onclick="seekTo(0.00)">
@@ -248,7 +261,7 @@
 
   <section>
     <h2><span class="badge green">Primary-Source Pipeline</span> How This Video Was Built &amp; Verified</h2>
-    <p style="font-size:13.8px; color:#cbd8ec; margin:0;">Generated programmatically in Python with native <strong>PyCairo</strong> vector animation, <strong>240-DPI Computer Modern LaTeX</strong>, real <strong>96&times;96 Parula star-field crops</strong>, <strong>Microsoft Neural TTS</strong> bound directly to primary logs via <code>video/build_metrics.py</code>, sidechain-ducked Dmaj9 ambient pad mastered via two-pass <strong>EBU R128 <code>loudnorm</code> (&minus;16 LUFS)</strong>, 18-core parallel <code>ffmpeg</code> H.264 encoding (<code>98.3 s</code>), and gated by <code>video/verify_video.py</code>. All generator scripts live in <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" style="color:#7dd3fc;font-weight:700;"><code>video/</code></a>.</p>
+    <p style="font-size:13.8px; color:#cbd8ec; margin:0;">This video is generated programmatically in Python using native <strong>PyCairo</strong> vector animation, <strong>Computer Modern LaTeX</strong> equations, and real <strong>Parula star-field crops</strong>. Voice narration is bound directly to primary logs via <code>video/build_metrics.py</code> and mixed over a sidechain-ducked ambient pad mastered to <strong>&minus;16 LUFS</strong>. Multi-core <code>ffmpeg</code> encoding finishes in <code>98.3 s</code> and passes automated checks in <code>video/verify_video.py</code>, with all generator scripts stored in <a href="https://github.com/gheorgheorghe/zub1cg-dsp-lab/tree/main/video" style="color:#7dd3fc;font-weight:700;"><code>video/</code></a>.</p>
   </section>
 </div>
 
