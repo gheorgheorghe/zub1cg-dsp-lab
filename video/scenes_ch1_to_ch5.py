@@ -81,9 +81,89 @@ def scene_ch1_02_coriolis(ctx: cairo.Context, u: float, t: float, eq_dir: Path, 
     ax = 40.0 * math.sin(t * 3.6)
     ay = 34.0 * cor_lvl * math.sin(t * 3.6)
     rot_chip = 0.22 * math.sin(t * 0.7) * ramp(u, 0.10, 0.28)
+    th_drive = rot_chip
+    d_vib = 0.5 * math.atan2(34.0 * cor_lvl, 40.0)
+    th_vib = rot_chip + d_vib
+
     draw_ring_n2(ctx, cx, cy, 215, ax, ay, rot_angle=rot_chip, n_electrodes=16, ring_color=BLUE, sense_color=YELLOW, alpha=1.0)
 
+    # Shaded angular lag wedge between Drive Axis and Vibration Axis (inside ring)
+    a_ax = ramp(u, 0.06, 0.18)
+    if d_vib > 0.025 and a_ax > 0.01:
+        r_arc = 132.0
+        for off in (0.0, math.pi):
+            ctx.save()
+            ctx.move_to(cx, cy)
+            ctx.arc(cx, cy, r_arc, th_drive + off, th_vib + off)
+            ctx.close_path()
+            ctx.set_source_rgba(RED[0], RED[1], RED[2], 0.14 * a_ax)
+            ctx.fill()
+            ctx.new_path()
+            ctx.arc(cx, cy, r_arc, th_drive + off, th_vib + off)
+            ctx.set_source_rgba(RED[0], RED[1], RED[2], 0.75 * a_ax)
+            ctx.set_line_width(2.2)
+            ctx.stroke()
+            ctx.restore()
+        if d_vib > 0.09:
+            th_mid = th_drive + 0.5 * d_vib
+            draw_text(
+                ctx, "Δθ", cx + (r_arc + 22) * math.cos(th_mid), cy + (r_arc + 22) * math.sin(th_mid) + 6,
+                size=19, color=RED, alpha=0.92 * a_ax, align="center", bold=True, family="DejaVu Serif",
+            )
+
+    def _draw_dotted_axis(theta: float, radius: float, col, lw: float, alpha_l: float, glow: bool = False) -> None:
+        x0, y0 = cx - radius * math.cos(theta), cy - radius * math.sin(theta)
+        x1, y1 = cx + radius * math.cos(theta), cy + radius * math.sin(theta)
+        ctx.save()
+        ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+        ctx.set_dash([1.8, 11.5])
+        if glow:
+            ctx.set_source_rgba(col[0], col[1], col[2], 0.24 * alpha_l)
+            ctx.set_line_width(lw + 7.0)
+            ctx.move_to(x0, y0)
+            ctx.line_to(x1, y1)
+            ctx.stroke()
+        ctx.set_source_rgba(col[0], col[1], col[2], alpha_l)
+        ctx.set_line_width(lw)
+        ctx.move_to(x0, y0)
+        ctx.line_to(x1, y1)
+        ctx.stroke()
+        ctx.restore()
+
+    # Drive Axis (0° / 90° chip-fixed electrode frame) — dotted BLUE
+    _draw_dotted_axis(th_drive + math.pi * 0.5, 268.0, BLUE, 2.6, 0.54 * a_ax, glow=False)
+    _draw_dotted_axis(th_drive, 302.0, BLUE, 3.8, 0.94 * a_ax, glow=True)
+
+    # Vibration Axis (standing-wave antinode axis, tilted by Coriolis coupling) — dotted RED/coral
+    _draw_dotted_axis(th_vib + math.pi * 0.5, 268.0, RED, 2.6, 0.56 * a_ax, glow=False)
+    _draw_dotted_axis(th_vib, 302.0, RED, 4.0, 0.96 * a_ax, glow=True)
+
+    # Direct endpoint labels on the open left side (always cleanly separated)
+    dx_tip = cx - 308.0 * math.cos(th_drive)
+    dy_tip = cy - 308.0 * math.sin(th_drive)
+    vx_tip = cx - 308.0 * math.cos(th_vib)
+    vy_tip = cy - 308.0 * math.sin(th_vib)
+    # Keep Drive Axis label cleanly below left drive tip and Vibration Axis cleanly above left vib tip
+    draw_text(ctx, "Drive Axis", dx_tip - 12, dy_tip + 22, size=20, color=BLUE, alpha=0.95 * a_ax, align="right", bold=True, family="DejaVu Sans")
+    draw_text(ctx, "Vibration Axis", vx_tip - 12, min(vy_tip - 10, dy_tip - 16), size=20, color=RED, alpha=0.96 * a_ax, align="right", bold=True, family="DejaVu Sans")
+
+    # Compact top-left dotted-axis legend pill
+    draw_card(ctx, 50, 196, 405, 86, stroke_col=CARD_LINE, fill_col=(0.06, 0.085, 0.13), alpha=0.92 * a_ax, r=12, lw=1.5)
+    for row_i, (col, lbl) in enumerate([(BLUE, "Drive Axis (0° / 90°)"), (RED, "Vibration Axis (Standing Wave)")]):
+        ry = 224 + row_i * 32
+        ctx.save()
+        ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+        ctx.set_dash([1.8, 9.5])
+        ctx.set_source_rgba(col[0], col[1], col[2], 0.96 * a_ax)
+        ctx.set_line_width(3.6)
+        ctx.move_to(68, ry)
+        ctx.line_to(116, ry)
+        ctx.stroke()
+        ctx.restore()
+        draw_text(ctx, lbl, 128, ry + 6, size=17, color=col, alpha=0.96 * a_ax, bold=True, family="DejaVu Sans")
+
     a_om = ramp(u, 0.08, 0.22)
+    ctx.new_path()
     ctx.set_source_rgba(YELLOW[0], YELLOW[1], YELLOW[2], 0.9 * a_om)
     ctx.set_line_width(4.0)
     ctx.arc(cx, cy, 285, -0.55, 0.35)
