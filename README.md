@@ -14,7 +14,7 @@ All engineering explainers, interactive browser simulators, hardware bring-up po
 
 | Topic | Live Interactive Page | Source |
 |---|---|---|
-| **▶ Watch: Shipped Stage 1 Video (`14:48` · `v2.0`)** | [12-Chapter 3Blue1Brown-Style Overview + 90s Reel](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/gyro_land_video.html) | [studies/gyro_land_video.html](studies/gyro_land_video.html) · [Release v2.0](https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/tag/v2.0-gyro-land-shipped) |
+| **▶ Watch: Shipped Stage 1 Video (`15:03` · `v2.0`)** | [12-Chapter 3Blue1Brown-Style Overview + Highlight Reel](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/gyro_land_video.html) | [studies/gyro_land_video.html](studies/gyro_land_video.html) · [Release v2.0](https://github.com/gheorgheorghe/zub1cg-dsp-lab/releases/tag/v2.0-gyro-land-shipped) |
 | **Start Here — Gyro-Land Master Summary** | [Stage 0 & Stage 1 Shipped Executive Summary](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/gyro_land_summary.html) | [studies/gyro_land_summary.html](studies/gyro_land_summary.html) |
 | **200 MHz 3-Axis Triad & 7/7 HIL Oracles** | [18.69× RT Silicon CSVs, 7-Decade ADEV & Pleiades M45 MCI](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/hil_imu_ins_startracker.html) | [studies/hil_imu_ins_startracker.html](studies/hil_imu_ins_startracker.html) |
 | **Gate 1 Cortex-R5F SelfCal + INT8 TCN** | [3-Iter Gauss-Newton, 126.6 dB LMS & 346–385 µs Sliced TCN](https://gheorgheorghe.github.io/zub1cg-dsp-lab/studies/r5f_autonomous_selfcal_gn.html) | [studies/r5f_autonomous_selfcal_gn.html](studies/r5f_autonomous_selfcal_gn.html) |

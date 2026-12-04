@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate synchronized 3Blue1Brown-style neural narration + sidechain-ducked
-Dmaj9 ambient pad + two-pass EBU R128 loudnorm mastering (-16 LUFS, -1.5 dBTP)
+"""Generate synchronized 3Blue1Brown-style narration using local Kokoro-82M (`am_michael`)
++ sidechain-ducked Dmaj9 ambient pad + two-pass EBU R128 loudnorm mastering (-16 LUFS, -1.5 dBTP)
 for the refreshed ~15-minute Shipped Stage 1 ("Gyro-Land") summary video.
 
 Every quantitative figure is injected directly from `video/build/metrics.json`
@@ -8,7 +8,6 @@ Every quantitative figure is injected directly from `video/build/metrics.json`
 """
 
 from __future__ import annotations
-import asyncio
 import hashlib
 import json
 import math
@@ -17,12 +16,18 @@ import re
 import subprocess
 import wave
 
-import edge_tts
 import imageio_ffmpeg
 import numpy as np
 
-VOICE = "en-US-AndrewNeural"  # Warm, calm, natural math-explainer cadence
-RATE = "-1%"  # Calm 3b1b cadence calibrated to land cleanly at ~14:45-14:55
+ENGINE = "kokoro_onnx"
+VOICE = "am_michael"  # Warm, calm male (US) — Kokoro-82M local neural TTS
+SPEED = 1.00          # Native Kokoro speed (~101 wpm)
+ATEMPO = 1.21         # Pitch-preserving tempo -> ~122 wpm (~14:58 total, inside 14:00-15:15 gate)
+RATE = f"speed={SPEED:.2f},atempo={ATEMPO:.2f}"
+
+KOKORO_PYTHON = Path("/home/gheorghe/.gemini/antigravity/scratch/photo-voice-companion/.venv/bin/python")
+KOKORO_MODEL = Path("/home/gheorghe/.gemini/antigravity/scratch/photo-voice-companion/data/kokoro-v1.0.onnx")
+KOKORO_VOICES = Path("/home/gheorghe/.gemini/antigravity/scratch/photo-voice-companion/data/voices-v1.0.bin")
 
 
 def _load_metrics(vid_dir: Path) -> dict:
@@ -321,12 +326,13 @@ def build_beats(m: dict) -> list[dict]:
             "chapter_title": "12. 7/7 HIL Missions & Pleiades Star-Tracker",
             "pause_after": 0.7,
             "text": (
-                "That live 200-megahertz Triad then passed all seven independent verification oracles. "
-                f"Oracle 1 verified S O 3 cross R-cubed closure to {hm['oracles']['oracle1_closure']['walk_pos_err_m'] * 1e11:.2f} times ten to the minus eleven meters; "
-                f"Oracle 2 reproduced the {o2['period_min']:.2f}-minute 3D spherical Schuler period to {o2['rel_rms_err_pct']:.4f} percent RMS. "
-                f"On live silicon Mission A—a two-floor {hm['walk']['dist_m']:.0f}-meter walk—SelfCal gained {hm['walk']['gain_x']:.1f}-fold open-loop and closed ZUPT EKF to {hm['walk']['selfcal_zupt_cm']:.1f} centimeters. "
-                f"On live Mission B—15 minutes and {hm['auto']['dist_km']:.2f} kilometers up Malibu Canyon to Lost Hills—NHC-EKF gained {hm['auto']['gain_x']:.1f}-fold, holding {hm['auto']['selfcal_ekf_m']:.2f} meters, just {hm['auto']['selfcal_drift_pct']:.2f} percent of distance. "
-                f"Pure INS gained {hm['flight737']['gain_x']:.0f}-fold on a {hm['flight737']['dist_km']:.0f}-kilometer 737 flight and {hm['bqm']['gain_x']:,.0f}-fold on a {hm['bqm']['max_load_g']:.0f}-g BQM-167A missile, holding {hm['bqm']['selfcal_ins_end_m']:.1f} meters over {hm['bqm']['dist_km']:.0f} kilometers."
+                "We put all three gyro grades through five real-world navigation and imaging tests, checked against seven independent pass-fail oracles—and every single one passed. "
+                f"Oracle 1 checked exact S O 3 cross R-cubed math closure to {hm['oracles']['oracle1_closure']['walk_pos_err_m'] * 1e11:.2f} times ten to the minus eleven meters; "
+                f"Oracle 2 reproduced Earth's {o2['period_min']:.2f}-minute spherical Schuler oscillation to {o2['rel_rms_err_pct']:.4f} percent RMS. "
+                f"Using live ZUBoard silicon gyros on a two-floor {hm['walk']['dist_m']:.0f}-meter indoor walk, self-calibration cut open-loop drift {hm['walk']['gain_x']:.1f}-fold and closed ZUPT tracking to {hm['walk']['selfcal_zupt_cm']:.1f} centimeters. "
+                f"On a live 15-minute, {hm['auto']['dist_km']:.2f}-kilometer drive up Malibu Canyon to Lost Hills with no GPS, dead reckoning improved {hm['auto']['gain_x']:.1f}-fold, finishing within {hm['auto']['selfcal_ekf_m']:.2f} meters—just {hm['auto']['selfcal_drift_pct']:.2f} percent of distance. "
+                f"For longer aerospace flights—using our matched offline gyro model with synthetic accelerometers—pure inertial tracking improved {hm['flight737']['gain_x']:.0f}-fold on a {hm['flight737']['dist_km']:.0f}-kilometer 737 flight, "
+                f"and {hm['bqm']['gain_x']:,.0f}-fold on a {hm['bqm']['max_load_g']:.0f}-g BQM-167A high-speed aerial target drone coastal flight, finishing within {hm['bqm']['selfcal_ins_end_m']:.1f} meters over {hm['bqm']['dist_km']:.0f} kilometers."
             ),
         },
         {
@@ -335,12 +341,12 @@ def build_beats(m: dict) -> list[dict]:
             "chapter_title": "12. 7/7 HIL Missions & Pleiades Star-Tracker",
             "pause_after": 0.7,
             "text": (
-                "Oracle 7 runs 64-frame Motion-Compensated Integration on real J2000 Pleiades—Messier 45—stars using live Triad captures. "
-                f"SO(3) Levenberg-Marquardt recovers camera-to-IMU alignment from {st['cal_init_err_deg']:.2f} down to {st['cal_final_err_deg']:.3f} degrees. "
-                f"On quiet holds, uncalibrated drift smears stars to {st_quiet['tactical_metrics']['fwhm_major_px']:.2f} pixels while SelfCal locks {st_quiet['selfcal_metrics']['fwhm_major_px']:.2f} pixels at SNR {st_quiet['selfcal_metrics']['peak_snr']:,.0f}. "
-                f"Tripod vibration hits {o7['vib_snr_gain']:.2f}-fold SNR gain and {st_vib['selfcal_metrics']['centroid_err_px']:.3f}-pixel centroid error. "
-                f"On an airplane at {st_air['env']['peak_rate_dps']:.1f} degrees per second, SelfCal delivers {o7['airplane_snr_gain']:.2f}-fold SNR at {st_air['selfcal_metrics']['fwhm_major_px']:.2f} pixels FWHM; "
-                f"and on a shaking helicopter at {st_heli['env']['peak_rate_dps']:.1f} degrees per second, it rescues the Pleiades with {o7['heli_snr_gain']:.2f}-fold SNR and {st_heli['selfcal_metrics']['fwhm_major_px']:.2f}-pixel sharpness versus a {st_heli['consumer_metrics']['fwhm_major_px']:.1f}-pixel consumer smear."
+                "Oracle 7 tests star-tracker image deblurring on real J2000 Pleiades—Messier 45—stars by stacking 64 rapid snapshots aligned with live ZUBoard silicon gyros. "
+                f"First, 3D alignment recovers the camera-to-IMU mounting angle from {st['cal_init_err_deg']:.2f} down to {st['cal_final_err_deg']:.3f} degrees. "
+                f"On a stationary hold, uncalibrated gyro drift smears stars to {st_quiet['tactical_metrics']['fwhm_major_px']:.2f} pixels while self-calibration sharpens them to {st_quiet['selfcal_metrics']['fwhm_major_px']:.2f} pixels near the optical limit at SNR {st_quiet['selfcal_metrics']['peak_snr']:,.0f}. "
+                f"On a shaky tripod, it delivers {o7['vib_snr_gain']:.2f}-fold SNR gain and {st_vib['selfcal_metrics']['centroid_err_px']:.3f}-pixel centering accuracy. "
+                f"Under harsh fixed-wing airplane vibration at {st_air['env']['peak_rate_dps']:.1f} degrees per second, it holds {o7['airplane_snr_gain']:.2f}-fold SNR gain at {st_air['selfcal_metrics']['fwhm_major_px']:.2f} pixels FWHM; "
+                f"and even bolted to a shaking helicopter at {st_heli['env']['peak_rate_dps']:.1f} degrees per second, it still cuts blur dramatically—{o7['heli_snr_gain']:.2f}-fold SNR gain and {st_heli['selfcal_metrics']['fwhm_major_px']:.2f}-pixel sharpness versus a {st_heli['consumer_metrics']['fwhm_major_px']:.1f}-pixel consumer streak, with only modest residual softening from fast rotor shake."
             ),
         },
         {
@@ -363,58 +369,130 @@ def get_audio_duration(path: Path) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
-def _beat_hash(text: str) -> str:
-    return hashlib.sha256(f"{VOICE}|{RATE}|{text}".encode("utf-8")).hexdigest()[:10]
+def _beat_hash(text: str, voice: str = VOICE, speed: float = SPEED) -> str:
+    return hashlib.sha256(f"{ENGINE}|{voice}|{speed:.3f}|{text}".encode("utf-8")).hexdigest()[:10]
 
 
-async def _synth_one(sem: asyncio.Semaphore, idx: int, b: dict, beats_dir: Path, ffmpeg_exe: str) -> tuple[int, Path, float]:
-    h = _beat_hash(b["text"])
-    mp3_path = beats_dir / f"{idx:02d}_{b['id']}_{h}.mp3"
-    wav_path = beats_dir / f"{idx:02d}_{b['id']}_{h}.wav"
-    if not mp3_path.exists():
-        async with sem:
-            last_err = None
-            for attempt in range(1, 7):
-                try:
-                    comm = edge_tts.Communicate(b["text"], VOICE, rate=RATE)
-                    await comm.save(str(mp3_path))
-                    last_err = None
-                    break
-                except Exception as exc:
-                    last_err = exc
-                    print(f"    [retry {attempt}/6] {b['id']}: {exc}", flush=True)
-                    await asyncio.sleep(1.2 * attempt)
-            if last_err is not None:
-                raise last_err
-    if not wav_path.exists():
-        subprocess.check_call(
-            [ffmpeg_exe, "-y", "-loglevel", "error", "-i", str(mp3_path), "-ar", "48000", "-ac", "1", str(wav_path)]
-        )
-    return idx, wav_path, get_audio_duration(wav_path)
+_KOKORO_BATCH_HELPER = r'''
+import json, re, sys, wave
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+import numpy as np
+
+MODEL_PATH, VOICES_PATH, VOICE, SPEED, MANIFEST_PATH = sys.argv[1:6]
+SPEED = float(SPEED)
+
+_K = None
+
+def _init():
+    global _K
+    from kokoro_onnx import Kokoro
+    _K = Kokoro(MODEL_PATH, VOICES_PATH)
+
+def _clean_for_kokoro(text: str) -> str:
+    s = text.replace("—", ", ").replace("DRIVE_PHI_TEMPCO", "drive phi tempco").replace("DRIVE_PHI", "drive phi")
+    s = s.replace("SO(3)", "S O 3").replace("libm", "lib M").replace("WCET", "worst-case execution time")
+    s = s.replace("ZUPT", "zupt").replace("NHC-EKF", "N H C, E K F").replace("ADEV", "Allan deviation")
+    s = s.replace("NEES", "nees").replace("FWHM", "F W H M").replace("SNR", "S N R").replace("TCN", "T C N")
+    s = s.replace("LMS", "L M S").replace("LPF", "L P F").replace("NCO", "N C O").replace("WNS", "W N S")
+    s = s.replace("PL", "P L").replace("DSP", "D S P").replace("LUT", "L U T").replace("AXI", "A X I")
+    s = s.replace("DMA", "D M A").replace("MM2S", "M M 2 S").replace("S2MM", "S 2 M M").replace("INT8", "int 8")
+    s = s.replace("Q6.10", "Q 6 point 10").replace("6-DOF", "six D O F").replace("R5F", "R 5 F").replace("A53", "A 53")
+    s = s.replace("1CG", "1 C G").replace("MPSoC", "M P SoC").replace("GigE", "Gig E").replace("RGMII", "R G M I I")
+    s = s.replace("TTC3", "T T C 3").replace("GNSS", "G N S S").replace("DRG", "D R G").replace("CVG", "C V G")
+    s = s.replace("BQM-167A", "B Q M 167 A").replace("IEEE", "I triple E").replace("ARW", "A R W").replace("BI", "B I")
+    s = s.replace("d B", "dB").replace("dB", "decibels")
+    return s
+
+def _synth_item(item):
+    idx, bid, text, out_wav = item
+    clean = _clean_for_kokoro(text)
+    sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", clean.strip()) if x.strip()]
+    chunks = []
+    sr = 24000
+    gap = np.zeros(int(0.20 * sr), dtype=np.float32)
+    for si, sent in enumerate(sents):
+        wav, sr = _K.create(sent, voice=VOICE, speed=SPEED, lang="en-us")
+        chunks.append(np.asarray(wav, dtype=np.float32))
+        if si < len(sents) - 1:
+            chunks.append(gap)
+    full = np.concatenate(chunks) if chunks else np.zeros(sr, dtype=np.float32)
+    peak = float(np.max(np.abs(full))) if len(full) else 0.0
+    if peak > 0.96:
+        full = full * (0.94 / peak)
+    pcm = np.clip(full * 32767.0, -32768, 32767).astype(np.int16)
+    with wave.open(out_wav, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(sr))
+        wf.writeframes(pcm.tobytes())
+    return idx, bid, len(full) / float(sr)
+
+if __name__ == "__main__":
+    items = json.loads(Path(MANIFEST_PATH).read_text())
+    if items:
+        with ProcessPoolExecutor(max_workers=min(6, len(items)), initializer=_init) as ex:
+            for idx, bid, dur in ex.map(_synth_item, items):
+                print(f"    [kokoro {VOICE}] [{idx:02d}] {bid:24s} -> {dur:5.2f}s", flush=True)
+'''
 
 
-async def synth_all_beats(beats: list[dict], out_dir: Path, ffmpeg_exe: str) -> list[dict]:
+def synth_all_beats_kokoro(
+    beats: list[dict],
+    out_dir: Path,
+    ffmpeg_exe: str,
+    voice: str = VOICE,
+    speed: float = SPEED,
+    atempo: float = ATEMPO,
+) -> list[dict]:
     beats_dir = out_dir / "beats"
     beats_dir.mkdir(parents=True, exist_ok=True)
-    sem = asyncio.Semaphore(4)
-    results = await asyncio.gather(
-        *[_synth_one(sem, idx, b, beats_dir, ffmpeg_exe) for idx, b in enumerate(beats)]
-    )
-    results.sort(key=lambda x: x[0])
+
+    pending = []
+    paths_24k: dict[int, Path] = {}
+    paths_48k: dict[int, Path] = {}
+    keep_files: set[str] = set()
+
+    for idx, b in enumerate(beats):
+        h = _beat_hash(b["text"], voice=voice, speed=speed)
+        t_tag = f"t{int(round(atempo * 100))}"
+        w24 = beats_dir / f"{idx:02d}_{b['id']}_{h}_24k.wav"
+        w48 = beats_dir / f"{idx:02d}_{b['id']}_{h}_{t_tag}.wav"
+        paths_24k[idx] = w24
+        paths_48k[idx] = w48
+        keep_files.add(w24.name)
+        keep_files.add(w48.name)
+        if not w24.exists():
+            pending.append((idx, b["id"], b["text"], str(w24)))
+
+    if pending:
+        manifest = out_dir / "kokoro_pending.json"
+        helper = out_dir / "_kokoro_batch.py"
+        manifest.write_text(json.dumps(pending))
+        helper.write_text(_KOKORO_BATCH_HELPER)
+        subprocess.check_call([
+            str(KOKORO_PYTHON), str(helper),
+            str(KOKORO_MODEL), str(KOKORO_VOICES), voice, str(speed), str(manifest),
+        ])
 
     timeline = []
     t_cur = 1.2
-    keep_files: set[str] = set()
-    for idx, wav_path, dur in results:
-        b = beats[idx]
-        keep_files.add(wav_path.name)
-        keep_files.add(wav_path.with_suffix(".mp3").name)
+    for idx, b in enumerate(beats):
+        w24 = paths_24k[idx]
+        w48 = paths_48k[idx]
+        if not w48.exists():
+            cmd = [ffmpeg_exe, "-y", "-loglevel", "error", "-i", str(w24)]
+            if abs(atempo - 1.0) > 1e-3:
+                cmd += ["-af", f"atempo={atempo:.4f}"]
+            cmd += ["-ar", "48000", "-ac", "1", str(w48)]
+            subprocess.check_call(cmd)
+        dur = get_audio_duration(w48)
         entry = {
             "index": idx,
             "id": b["id"],
             "chapter": b["chapter"],
             "chapter_title": b["chapter_title"],
-            "wav": str(wav_path),
+            "wav": str(w48),
             "speech_start": round(t_cur, 4),
             "speech_dur": round(dur, 4),
             "start": round(t_cur, 4),
@@ -474,7 +552,7 @@ def synth_ambient_pad(total_sec: float, sr: int = 48000) -> np.ndarray:
     right[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)
 
     peak = max(float(np.max(np.abs(left))), float(np.max(np.abs(right))), 1e-6)
-    gain = 0.052 / peak
+    gain = 0.045 / peak
     return np.stack([left * gain, right * gain], axis=1)
 
 
@@ -525,17 +603,21 @@ def build_master_audio(timeline: list[dict], out_wav: Path, ffmpeg_exe: str, sr:
         i1 = min(n, i0 + len(raw))
         voice[i0:i1] += raw[: i1 - i0]
 
+    # Assert voice track is loud & present (never silent!)
+    v_rms = float(np.sqrt(np.mean(voice ** 2)))
+    assert v_rms > 0.02, f"Voice track RMS too low ({v_rms:.5f})!"
+
     win = int(0.35 * sr)
     abs_v = np.abs(voice)
     cs = np.cumsum(np.insert(abs_v, 0, 0.0))
     env_v = (cs[win:] - cs[:-win]) / float(win)
     env_v = np.pad(env_v, (win // 2, n - len(env_v) - win // 2), mode="edge")
     speech_active = np.clip((env_v - 0.008) / 0.035, 0.0, 1.0)
-    duck = 1.0 - 0.52 * speech_active
+    duck = 1.0 - 0.58 * speech_active
 
     audio = np.zeros((n, 2), dtype=np.float32)
-    audio[:, 0] = pad[:, 0] * duck + voice * 0.90
-    audio[:, 1] = pad[:, 1] * duck + voice * 0.90
+    audio[:, 0] = pad[:, 0] * duck + voice * 0.94
+    audio[:, 1] = pad[:, 1] * duck + voice * 0.94
     audio = np.clip(audio, -0.98, 0.98)
 
     raw_wav = out_wav.parent / "master_audio_raw.wav"
@@ -547,7 +629,7 @@ def build_master_audio(timeline: list[dict], out_wav: Path, ffmpeg_exe: str, sr:
         w.writeframes(pcm.tobytes())
 
     stats = _two_pass_loudnorm(ffmpeg_exe, raw_wav, out_wav)
-    print(f"  Loudnorm pass-1: input_i={stats['input_i']} LUFS, input_tp={stats['input_tp']} dBTP -> mastered -16 LUFS / -1.5 dBTP")
+    print(f"  Voice RMS={v_rms:.4f} | Loudnorm pass-1: input_i={stats['input_i']} LUFS, input_tp={stats['input_tp']} dBTP -> -16 LUFS / -1.5 dBTP")
     return total_sec
 
 
@@ -560,19 +642,20 @@ def main() -> None:
     total_words = sum(len(b["text"].split()) for b in beats)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
-    print(f"Synthesizing {len(beats)} beats ({total_words} words) via edge-tts ({VOICE}, rate={RATE})...")
-    timeline = asyncio.run(synth_all_beats(beats, out_dir, ffmpeg_exe))
+    print(f"Synthesizing {len(beats)} beats ({total_words} words) via Kokoro-82M ({VOICE}, speed={SPEED})...")
+    timeline = synth_all_beats_kokoro(beats, out_dir, ffmpeg_exe, voice=VOICE, speed=SPEED)
     total_sec = build_master_audio(timeline, out_dir / "master_audio.wav", ffmpeg_exe)
     meta = {
         "schema_version": metrics["schema_version"],
+        "engine": ENGINE,
         "voice": VOICE,
-        "rate": RATE,
+        "speed": SPEED,
         "total_sec": round(total_sec, 4),
         "total_words": total_words,
         "beats": timeline,
     }
     (out_dir / "timeline.json").write_text(json.dumps(meta, indent=2))
-    print(f"\nSUCCESS: Master audio = {total_sec:.2f} s ({total_sec/60:.2f} min) -> {out_dir / 'master_audio.wav'}")
+    print(f"\nSUCCESS: Master audio (Michael) = {total_sec:.2f} s ({total_sec/60:.2f} min) -> {out_dir / 'master_audio.wav'}")
 
 
 if __name__ == "__main__":

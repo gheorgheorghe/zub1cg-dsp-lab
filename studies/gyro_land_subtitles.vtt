@@ -1,708 +1,748 @@
 WEBVTT
 
-00:00:01.200 --> 00:00:05.804
+00:00:01.200 --> 00:00:05.576
 Hold a fingernail-sized ring of pure
 silicon— no flywheels, no bearings,
 
-00:00:05.844 --> 00:00:06.743
+00:00:05.616 --> 00:00:06.470
 no gears.
 
-00:00:06.783 --> 00:00:08.673
+00:00:06.510 --> 00:00:08.306
 Like a tapped crystal wineglass,
 
-00:00:08.713 --> 00:00:12.847
+00:00:08.346 --> 00:00:12.275
 it flexes into an ellipse in the n
 equals two mode at eleven kilohertz.
 
-00:00:12.887 --> 00:00:16.813
+00:00:12.315 --> 00:00:16.047
 In high vacuum, its quality factor
 Q exceeds one hundred thousand,
 
-00:00:16.853 --> 00:00:19.578
+00:00:16.087 --> 00:00:18.677
 letting that standing wave ring for seconds.
 
-00:00:19.618 --> 00:00:24.222
+00:00:18.717 --> 00:00:23.093
 Here is the complete story of building and
 shipping a navigation-grade digital twin,
 
-00:00:24.262 --> 00:00:27.822
+00:00:23.133 --> 00:00:26.517
 autonomous self-calibration
 stack, edge neural compensator,
 
-00:00:27.862 --> 00:00:32.048
+00:00:26.557 --> 00:00:30.536
 and three-axis hardware-in-the-loop
 testbed for it on live Zynq silicon.
 
-00:00:32.788 --> 00:00:34.972
+00:00:31.276 --> 00:00:33.501
 Rotate the chip about its center.
 
-00:00:35.012 --> 00:00:36.560
+00:00:33.541 --> 00:00:35.119
 Like a Foucault pendulum,
 
-00:00:36.600 --> 00:00:41.220
+00:00:35.159 --> 00:00:39.864
 inertia holds the standing wave fixed in
 space while the ring turns beneath it.
 
-00:00:41.260 --> 00:00:42.650
+00:00:39.904 --> 00:00:41.320
 In the rotating frame,
 
-00:00:42.690 --> 00:00:45.774
+00:00:41.360 --> 00:00:44.502
 Coriolis forces pour energy
 from the zero-and-ninety-degree
 
-00:00:45.814 --> 00:00:48.633
+00:00:44.542 --> 00:00:47.413
 drive axis into the
 forty-five-degree sense axis,
 
-00:00:48.673 --> 00:00:50.857
+00:00:47.453 --> 00:00:49.678
 scaled by Bryan's factor A_g.
 
-00:00:50.897 --> 00:00:53.134
+00:00:49.718 --> 00:00:51.997
 Measure the electrostatic force required to
 
-00:00:53.174 --> 00:00:55.940
+00:00:52.037 --> 00:00:54.855
 null that forty-five-degree
 motion back to zero,
 
-00:00:55.980 --> 00:00:59.964
+00:00:54.895 --> 00:00:58.953
 and you read rotation rate down to
 a fraction of a degree per hour.
 
-00:01:00.804 --> 00:01:04.980
+00:00:59.793 --> 00:01:03.803
 Controlling an eleven-kilohertz
 carrier directly is fragile.
 
-00:01:05.020 --> 00:01:09.869
+00:01:03.843 --> 00:01:08.498
 Instead, lock-in demodulation
 multiplies both axes by cosine and sine,
 
-00:01:09.909 --> 00:01:15.124
+00:01:08.538 --> 00:01:13.546
 collapsing the vibration into four calm
 baseband envelopes: DX and DY on drive,
 
-00:01:15.164 --> 00:01:16.958
+00:01:13.586 --> 00:01:15.307
 SX and SY on sense.
 
-00:01:16.998 --> 00:01:21.052
+00:01:15.347 --> 00:01:19.239
 And here is a classic surprise:
 why do CVG loops use PI with no D?
 
-00:01:21.092 --> 00:01:25.452
+00:01:19.279 --> 00:01:23.465
 Because demodulating at resonance
 cancels the second-order carrier,
 
-00:01:25.492 --> 00:01:28.446
+00:01:23.505 --> 00:01:26.341
 leaving a clean first-order
 envelope where pure P
 
-00:01:28.486 --> 00:01:31.868
+00:01:26.381 --> 00:01:29.628
 I places both poles with
 zero derivative noise.
 
-00:01:32.608 --> 00:01:36.858
+00:01:30.368 --> 00:01:34.492
 Four PI loops work together: AGC
 holds drive amplitude DX steady;
 
-00:01:36.898 --> 00:01:40.899
+00:01:34.532 --> 00:01:38.415
 PLL nulls phase DY to track
 resonance; CLQ cancels SY,
 
-00:01:40.939 --> 00:01:44.692
+00:01:38.455 --> 00:01:42.096
 the ninety-degree quadrature
 error from nanometer etch flaws;
 
-00:01:44.732 --> 00:01:48.049
+00:01:42.136 --> 00:01:45.355
 and FTR holds SX at zero to read out rate.
 
-00:01:48.089 --> 00:01:51.220
+00:01:45.395 --> 00:01:48.433
 On a sharp one-hundred-degree-per-second step,
 
-00:01:51.260 --> 00:01:56.256
+00:01:48.473 --> 00:01:53.321
 adding high-bandwidth feedforward
 slashes transient angle error tenfold.
 
-00:01:57.096 --> 00:02:00.808
+00:01:54.161 --> 00:01:57.772
 We synthesized the coupled
 resonator and four-loop
 
-00:02:00.848 --> 00:02:04.634
+00:01:57.812 --> 00:02:01.496
 controller live inside an Avnet ZUBoard 1CG—
 
-00:02:04.674 --> 00:02:11.012
+00:02:01.536 --> 00:02:07.702
 an AMD Zynq UltraScale Plus MPSoC—
 with a symplectic one-megahertz plant,
 
-00:02:11.052 --> 00:02:16.339
+00:02:07.742 --> 00:02:12.886
 hardware lock-ins, AXI-Stream
 DMA, real-time Cortex-R5F,
 
-00:02:16.379 --> 00:02:19.940
+00:02:12.926 --> 00:02:16.391
 and Cortex-A53 Gigabit Ethernet bridge.
 
-00:02:19.980 --> 00:02:23.692
+00:02:16.431 --> 00:02:20.042
 Upgrading v1's 24-bit PI
 and 36-bit NCO to 32-bit
 
-00:02:23.732 --> 00:02:28.044
+00:02:20.082 --> 00:02:24.276
 PI and a 40-bit NCO cut
 live zero-rate RMS 227-fold,
 
-00:02:28.084 --> 00:02:33.296
+00:02:24.316 --> 00:02:29.388
 down to a 0.0274 degree-per-hour
 quantization floor.
 
-00:02:34.036 --> 00:02:37.692
+00:02:30.128 --> 00:02:33.855
 Bring-up surfaced three classic silicon bugs.
 
-00:02:37.732 --> 00:02:38.445
+00:02:33.895 --> 00:02:34.622
 First,
 
-00:02:38.485 --> 00:02:41.457
+00:02:34.662 --> 00:02:37.692
 overlapping DDR4 linker maps let A53 clobber
 
-00:02:41.497 --> 00:02:45.496
+00:02:37.732 --> 00:02:41.808
 R5F until we partitioned
 LPDDR4 strictly disjoint.
 
-00:02:45.536 --> 00:02:46.317
+00:02:41.848 --> 00:02:42.645
 Second,
 
-00:02:46.357 --> 00:02:51.108
+00:02:42.685 --> 00:02:47.528
 GigE packets dropped until we shifted
 the KSZ9131 RGMII clock DLL from
 
-00:02:51.148 --> 00:02:54.873
+00:02:47.568 --> 00:02:51.365
 0x16D1 to 0x06D1.
 
-00:02:54.913 --> 00:02:55.626
+00:02:51.405 --> 00:02:52.132
 Third,
 
-00:02:55.666 --> 00:03:00.144
+00:02:52.172 --> 00:02:56.737
 splitting 36-bit signed AXI-Lite
 writes across zero tore live rate
 
-00:03:00.184 --> 00:03:04.593
+00:02:56.777 --> 00:03:01.271
 commands to plus or minus 140
 thousand degrees per second—
 
-00:03:04.633 --> 00:03:08.700
+00:03:01.311 --> 00:03:05.457
 cured by atomic tick-pause
 writes and lockstep DMA.
 
-00:03:09.540 --> 00:03:14.583
+00:03:06.297 --> 00:03:11.351
 Real silicon etch asymmetries split drive and
 sense frequencies and tilt principal axes,
 
-00:03:14.623 --> 00:03:17.097
+00:03:11.391 --> 00:03:13.871
 generating over one hundred degrees per second
 
-00:03:17.137 --> 00:03:19.994
+00:03:13.911 --> 00:03:16.774
 of quadrature ninety degrees from true rate.
 
-00:03:20.034 --> 00:03:24.366
+00:03:16.814 --> 00:03:21.156
 Sixty-four perimeter electrodes biased
 near one hundred volts pull electrostatic
 
-00:03:24.406 --> 00:03:28.028
+00:03:21.196 --> 00:03:24.826
 stiffness to match both modes
 and pin the cloverleaf wave.
 
-00:03:28.768 --> 00:03:33.040
+00:03:25.566 --> 00:03:29.887
 Live silicon probes verified both
 physics and bias sensitivity.
 
-00:03:33.080 --> 00:03:36.214
+00:03:29.927 --> 00:03:33.098
 Cutting drive let the
 virtual ring decay freely,
 
-00:03:36.254 --> 00:03:40.106
+00:03:33.138 --> 00:03:37.036
 where exponential fitting
 recovered Q equals 100,003—
 
-00:03:40.146 --> 00:03:42.981
+00:03:37.076 --> 00:03:39.944
 within 0.003 percent of truth.
 
-00:03:43.021 --> 00:03:48.012
+00:03:39.984 --> 00:03:45.033
 A plus-or-minus one-g gravity tumble
 then showed how a tiny 0.2 percent SY
 
-00:03:48.052 --> 00:03:54.120
+00:03:45.073 --> 00:03:51.212
 setpoint error multiplies frequency shifts into
 over three thousand degrees per hour of bias.
 
-00:03:54.960 --> 00:03:59.457
+00:03:52.052 --> 00:03:56.390
 Damping asymmetry, dQ,
 drifts with heat and aging.
 
-00:03:59.497 --> 00:04:02.438
+00:03:56.430 --> 00:03:59.268
 SelfCal cancels it continuously by injecting a
 
-00:04:02.478 --> 00:04:07.104
+00:03:59.308 --> 00:04:03.771
 plus-or-minus 3.5 degree-per-second
 sinewave onto SX_ref,
 
-00:04:07.144 --> 00:04:11.446
+00:04:03.811 --> 00:04:07.962
 rocking the wave to modulate
 dQ into a lock-in signature.
 
-00:04:11.486 --> 00:04:17.992
+00:04:08.002 --> 00:04:14.279
 Baseline Turn-On Bias sat at 1.12
 degrees per hour versus our 0.16 target.
 
-00:04:18.032 --> 00:04:22.139
+00:04:14.319 --> 00:04:18.282
 CLQAdv notch decoupling
 halved scatter to 0.56,
 
-00:04:22.179 --> 00:04:28.944
+00:04:18.322 --> 00:04:24.850
 and tuning demod phase from 128.2 to 131.1
 degrees carved a razor-sharp V-curve—
 
-00:04:28.984 --> 00:04:35.360
+00:04:24.890 --> 00:04:31.042
 collapsing TOB 40-fold to 0.028 degrees
 per hour with online I/Q auto-tracking.
 
-00:04:36.200 --> 00:04:38.306
+00:04:31.882 --> 00:04:33.918
 Across 290 to 320 Kelvin,
 
-00:04:38.346 --> 00:04:44.531
+00:04:33.958 --> 00:04:39.939
 uncompensated bias drifted at minus
 2.56 degrees per hour per Kelvin.
 
-00:04:44.571 --> 00:04:48.466
+00:04:39.979 --> 00:04:43.745
 Isolated lever-arm sweeps
 pinpointed DRIVE_PHI: silicon
 
-00:04:48.506 --> 00:04:52.258
+00:04:43.785 --> 00:04:47.412
 softens at minus 0.25 hertz per Kelvin,
 
-00:04:52.298 --> 00:04:59.842
+00:04:47.452 --> 00:04:54.748
 and our 55.6 microsecond causal chain
 shifts phase by -0.020 degrees per hertz.
 
-00:04:59.882 --> 00:05:01.845
+00:04:54.788 --> 00:04:56.685
 Shifting BT1 and BT2
 
-00:05:01.885 --> 00:05:06.925
+00:04:56.725 --> 00:05:01.599
 together at 300 Kelvin moves
 center frequency electrostatically—
 
-00:05:06.965 --> 00:05:10.860
+00:05:01.639 --> 00:05:05.405
 matching the thermal slope within 2.58 percent
 
-00:05:10.900 --> 00:05:16.011
+00:05:05.445 --> 00:05:10.387
 at plus 0.01973 versus
 0.02025 degrees per hertz,
 
-00:05:16.051 --> 00:05:17.728
+00:05:10.427 --> 00:05:12.048
 with zero oven.
 
-00:05:18.468 --> 00:05:23.685
+00:05:12.788 --> 00:05:18.004
 This sparked a design-review paradox:
 Standard BT-Sweep gave zero bias slope,
 
-00:05:23.725 --> 00:05:27.738
+00:05:18.044 --> 00:05:22.057
 while Upgraded BT-Sweep gave
 minus one times the thermal slope!
 
-00:05:27.778 --> 00:05:33.501
+00:05:22.097 --> 00:05:27.820
 Our two-by-two truth table settled it
 algebraically: Row 2 minus Row 1 equals minus B,
 
-00:05:33.541 --> 00:05:38.505
+00:05:27.860 --> 00:05:32.823
 and Row 4 minus Row 3 also equals
 minus B— identical sign and magnitude!
 
-00:05:38.545 --> 00:05:43.825
+00:05:32.863 --> 00:05:38.143
 An inverted sign would have doubled
 thermal drift instead of flattening it.
 
-00:05:43.865 --> 00:05:46.485
+00:05:38.183 --> 00:05:40.803
 Row 1 minus Row 3 instead exposed a hidden
 
-00:05:46.525 --> 00:05:50.348
+00:05:40.843 --> 00:05:44.666
 electrostatic V_BT bias
 term plus DAC S-curves.
 
-00:05:51.088 --> 00:05:54.739
+00:05:45.406 --> 00:05:49.070
 The audit also explained turn-on
 mode-angle wander: tangent of
 
-00:05:54.779 --> 00:05:58.907
+00:05:49.110 --> 00:05:53.253
 four θ_ω equals quadrature
 split over diagonal split,
 
-00:05:58.947 --> 00:06:04.623
+00:05:53.293 --> 00:05:58.989
 so near 1 to 5 millihertz mode match its
 derivative blows up like one over Δf_net.
 
-00:06:04.663 --> 00:06:06.945
+00:05:59.029 --> 00:06:01.319
 Just 1 to 2 millivolts of slow 100-volt
 
-00:06:06.985 --> 00:06:10.517
+00:06:01.359 --> 00:06:04.904
 oxide charge trapping shifts
 stiffness by a millihertz,
 
-00:06:10.557 --> 00:06:15.816
+00:06:04.944 --> 00:06:10.222
 rotating axes 3 to 7 degrees— compounded
 by one-over-Q observer variance.
 
-00:06:16.656 --> 00:06:20.207
+00:06:11.062 --> 00:06:14.677
 During a 1,000 degree-per-second-squared kick,
 
-00:06:20.247 --> 00:06:23.798
+00:06:14.717 --> 00:06:18.331
 finite FTR bandwidth lets SX swing off zero.
 
-00:06:23.838 --> 00:06:27.774
+00:06:18.371 --> 00:06:22.376
 Residual mode split Δω times SX leaks into SY,
 
-00:06:27.814 --> 00:06:33.995
+00:06:22.416 --> 00:06:28.706
 firing a false CLQ spike and poisoning
 SelfCal bias by 11.5 degrees per hour.
 
-00:06:34.035 --> 00:06:38.548
+00:06:28.746 --> 00:06:33.339
 Subtracting Δω times SX and
 adding a hardware Schmitt-trigger
 
-00:06:38.588 --> 00:06:42.844
+00:06:33.379 --> 00:06:37.711
 Slew Freeze cuts CLQ spikes
 18-fold with zero bias leak.
 
-00:06:42.884 --> 00:06:47.141
+00:06:37.751 --> 00:06:42.083
 Continuous 360-degree precession
 also runs 8 times quieter on CLQ
 
-00:06:47.181 --> 00:06:52.784
+00:06:42.123 --> 00:06:47.826
 than sine dither once X/Y gain
 mismatch is trimmed below 0.02 percent.
 
-00:06:53.624 --> 00:07:01.122
+00:06:48.666 --> 00:06:55.974
 Stage 1 v4 closed timing at 100 megahertz
 with plus 1.563 nanoseconds WNS and 53 DSPs,
 
-00:07:01.162 --> 00:07:04.740
+00:06:56.014 --> 00:06:59.501
 passing four live Turbo silicon proofs.
 
-00:07:04.780 --> 00:07:07.378
+00:06:59.541 --> 00:07:02.073
 Over a 30-degree thermal ramp,
 
-00:07:07.418 --> 00:07:16.650
+00:07:02.113 --> 00:07:11.112
 hardware DRIVE_PHI_TEMPCO cut drift 77.6-fold
 from 0.4136 to 0.0053 degrees per second.
 
-00:07:16.690 --> 00:07:19.439
+00:07:11.152 --> 00:07:13.831
 On a 250 degree-per-second kick,
 
-00:07:19.479 --> 00:07:26.826
+00:07:13.871 --> 00:07:21.032
 Schmitt Slew Freeze dropped the CLQ
 jump from 0.5252 to exact 0.0000.
 
-00:07:26.866 --> 00:07:30.519
+00:07:21.072 --> 00:07:24.633
 Mode-Reversal ran 59 times quieter on CLQ,
 
-00:07:30.559 --> 00:07:35.645
+00:07:24.673 --> 00:07:29.630
 and a live 120-second soak drew
 the three-slope ADEV bathtub—
 
-00:07:35.685 --> 00:07:44.464
+00:07:29.670 --> 00:07:38.228
 bottoming at 79.9 degrees per hour before
 climbing 3.10-fold up the Rate Random Walk wall.
 
-00:07:45.304 --> 00:07:50.023
+00:07:39.068 --> 00:07:43.568
 Next, we moved full autonomy
 onto bare-metal Cortex-R5F.
 
-00:07:50.063 --> 00:07:55.122
+00:07:43.608 --> 00:07:48.432
 A four-channel Levenberg-Marquardt
 Gauss-Newton solver probes BT1,
 
-00:07:55.162 --> 00:08:01.308
+00:07:48.472 --> 00:07:54.333
 BT2, BX1, and BX2 online to
 descend the delta-f cost funnel.
 
-00:08:01.348 --> 00:08:06.407
+00:07:54.373 --> 00:07:59.197
 From 16.82 hertz split and 135
 degrees per second quadrature,
 
-00:08:06.447 --> 00:08:10.418
+00:07:59.237 --> 00:08:03.023
 it converges in just 3 iterations— 163 ticks—
 
-00:08:10.458 --> 00:08:15.721
+00:08:03.063 --> 00:08:08.082
 down to 0.98 millihertz and
 -0.0026 degrees per second,
 
-00:08:15.761 --> 00:08:19.392
+00:08:08.122 --> 00:08:11.584
 with Jacobian condition number 7.15.
 
-00:08:20.132 --> 00:08:24.759
+00:08:12.324 --> 00:08:16.904
 To strip SelfCal dither without
 a 499-millisecond LPF lag,
 
-00:08:24.799 --> 00:08:30.019
+00:08:16.944 --> 00:08:22.112
 we added an online four-tap C99
 adaptive LMS canceller on R5F.
 
-00:08:30.059 --> 00:08:35.649
+00:08:22.152 --> 00:08:27.686
 It suppresses the 1471 degree-per-hour
 fundamental by 126.6 dB and
 
-00:08:35.689 --> 00:08:42.168
+00:08:27.726 --> 00:08:34.140
 second harmonic by 100.6 dB with
 0.0 milliseconds of step lag—
 
-00:08:42.208 --> 00:08:50.836
+00:08:34.180 --> 00:08:42.721
 cutting long-term bias instability 5.1-fold
 from 0.224 to 0.044 degrees per hour.
 
-00:08:51.676 --> 00:08:54.951
+00:08:43.561 --> 00:08:46.839
 To cancel nonlinear thermal hysteresis,
 
-00:08:54.991 --> 00:09:02.032
+00:08:46.879 --> 00:08:53.925
 we trained a strictly causal dilated
 TCN on our RTX 5070— 114,721 parameters,
 
-00:09:02.072 --> 00:09:07.229
+00:08:53.965 --> 00:08:59.127
 a 1021-sample receptive field,
 and zero causality leak.
 
-00:09:07.269 --> 00:09:16.495
+00:08:59.167 --> 00:09:08.401
 Held-out bias RMS fell from 58.56 raw and
 22.21 cubic-poly down to 3.87 degrees per hour—
 
-00:09:16.535 --> 00:09:20.939
+00:09:08.441 --> 00:09:12.849
 83.3 percent better than polynomial fits.
 
-00:09:20.979 --> 00:09:22.295
+00:09:12.889 --> 00:09:14.206
 Alongside it,
 
-00:09:22.335 --> 00:09:26.062
+00:09:14.246 --> 00:09:17.975
 an 84,005-parameter AI-IMU Adaptive SO(3) EKF
 
-00:09:26.102 --> 00:09:30.506
+00:09:18.015 --> 00:09:22.424
 cut 30-second GNSS-outage drift 72.8 percent,
 
-00:09:30.546 --> 00:09:38.868
+00:09:22.464 --> 00:09:30.792
 from 13.02 to 3.54 meters, calibrating
 15-state NEES from 352 to 11.3.
 
-00:09:39.608 --> 00:09:46.553
+00:09:31.532 --> 00:09:38.391
 We then shipped that TCN onto bare-metal
 Cortex-R5F with zero heap and zero libm.
 
-00:09:46.593 --> 00:09:53.150
+00:09:38.431 --> 00:09:44.908
 Symmetric INT8 weights, Q6.10
 activations, integer LayerNorm,
 
-00:09:53.190 --> 00:09:58.428
+00:09:44.948 --> 00:09:50.120
 and a 513-entry SiLU LUT
 held 3.89 degrees per hour—
 
-00:09:58.468 --> 00:10:04.016
+00:09:50.160 --> 00:09:55.640
 0.000 BI loss and 0-LSB
 mismatch across 600 C99 steps.
 
-00:10:04.056 --> 00:10:08.363
+00:09:55.680 --> 00:09:59.933
 Synchronous execution took 2,520 microseconds,
 
-00:10:08.403 --> 00:10:11.623
+00:09:59.973 --> 00:10:03.153
 blowing our 1-millisecond budget.
 
-00:10:11.663 --> 00:10:18.608
+00:10:03.193 --> 00:10:10.052
 Eight-stage time-slicing slashed WCET
 7.0-fold to 346 to 385 microseconds—
 
-00:10:18.648 --> 00:10:20.548
+00:10:10.092 --> 00:10:11.969
 over 61 percent headroom!
 
-00:10:20.588 --> 00:10:24.972
+00:10:12.009 --> 00:10:16.338
 Gate 1 live silicon also
 fixed Vitis's hidden -O0
 
-00:10:25.012 --> 00:10:29.862
+00:10:16.378 --> 00:10:21.168
 flag and a 32-bit TTC3
 rollover at 42.95 seconds,
 
-00:10:29.902 --> 00:10:36.304
+00:10:21.208 --> 00:10:27.531
 locking autonomously in 69 milliseconds
 with zero faults past 167 seconds.
 
-00:10:37.144 --> 00:10:39.433
+00:10:28.371 --> 00:10:30.797
 For full 6-DOF missions,
 
-00:10:39.473 --> 00:10:43.530
+00:10:30.837 --> 00:10:35.135
 we scaled PL to a lockstep
 200-megahertz Three-Axis
 
-00:10:43.570 --> 00:10:48.027
+00:10:35.175 --> 00:10:39.898
 DRG Triad with MM2S and
 S2MM AXI-DMA streaming.
 
-00:10:48.067 --> 00:10:52.445
+00:10:39.938 --> 00:10:44.576
 Vivado closed timing at plus 0.004 nanoseconds
 
-00:10:52.485 --> 00:10:57.666
+00:10:44.616 --> 00:10:50.104
 WNS across all 74,442
 endpoints with zero violations—
 
-00:10:57.706 --> 00:11:02.164
+00:10:50.144 --> 00:10:54.867
 66.2 percent LUTs and 174 of 216 DSPs.
 
-00:11:02.204 --> 00:11:05.135
+00:10:54.907 --> 00:10:58.014
 Capturing a 15-minute 3-axis drive in
 
-00:11:05.175 --> 00:11:11.641
+00:10:58.054 --> 00:11:04.903
 144.4 seconds achieved 18.69
 times real-time throughput—
 
-00:11:11.681 --> 00:11:15.336
+00:11:04.943 --> 00:11:08.815
 99.7 percent of the hardware ceiling!
 
-00:11:16.076 --> 00:11:17.575
+00:11:09.555 --> 00:11:11.020
 A live 10-minute,
 
-00:11:17.615 --> 00:11:23.029
+00:11:11.060 --> 00:11:16.356
 1-kilohertz-oversampled Triad silicon
 soak stitched seamlessly into a 7-decade
 
-00:11:23.069 --> 00:11:27.925
+00:11:16.396 --> 00:11:21.145
 IEEE 952 ADEV curve from 1
 millisecond to 2.5 hours.
 
-00:11:27.965 --> 00:11:34.149
+00:11:21.185 --> 00:11:27.234
 On identical silicon, Consumer MEMS
 bottoms at 109.5 degrees per hour,
 
-00:11:34.189 --> 00:11:37.226
+00:11:27.274 --> 00:11:30.244
 Uncalibrated Tactical at 10.2,
 
-00:11:37.266 --> 00:11:41.562
+00:11:30.284 --> 00:11:34.485
 while Stage 1 v4 SelfCal
 tracks 0.0845 live ARW,
 
-00:11:41.602 --> 00:11:47.716
+00:11:34.525 --> 00:11:40.505
 hits 0.482 degrees per hour during
 the live soak at 15.2 seconds,
 
-00:11:47.756 --> 00:11:52.261
+00:11:40.545 --> 00:11:44.952
 and reaches 0.209 degrees
 per hour over 10 hours—
 
-00:11:52.301 --> 00:11:55.828
+00:11:44.992 --> 00:11:48.441
 over 500 times quieter than consumer MEMS.
 
-00:11:56.668 --> 00:12:03.888
-That live 200-megahertz Triad then passed
-all seven independent verification oracles.
+00:11:49.281 --> 00:11:55.222
+We put all three gyro grades through five
+real-world navigation and imaging tests,
 
-00:12:03.928 --> 00:12:07.363
-Oracle 1 verified SO(3) cross R-cubed closure
+00:11:55.262 --> 00:11:59.277
+checked against seven
+independent pass-fail oracles—
 
-00:12:07.403 --> 00:12:11.534
-to 6.55 times ten to the minus eleven meters;
+00:11:59.317 --> 00:12:01.821
+and every single one passed.
 
-00:12:11.574 --> 00:12:20.338
-Oracle 2 reproduced the 84.45-minute 3D
-spherical Schuler period to 0.0079 percent RMS.
+00:12:01.861 --> 00:12:05.051
+Oracle 1 checked exact
+SO(3) cross R-cubed math
 
-00:12:20.378 --> 00:12:25.513
-On live silicon Mission A—
-a two-floor 79-meter walk—
+00:12:05.091 --> 00:12:09.313
+closure to 6.55 times ten
+to the minus eleven meters;
 
-00:12:25.553 --> 00:12:33.313
-SelfCal gained 73.3-fold open-loop and
-closed ZUPT EKF to 5.2 centimeters.
+00:12:09.353 --> 00:12:13.369
+Oracle 2 reproduced Earth's
+84.45-minute spherical
 
-00:12:33.353 --> 00:12:35.244
-On live Mission B—
+00:12:13.409 --> 00:12:17.494
+Schuler oscillation to 0.0079 percent RMS.
 
-00:12:35.284 --> 00:12:41.345
-15 minutes and 17.28 kilometers
-up Malibu Canyon to Lost Hills—
+00:12:17.534 --> 00:12:22.580
+Using live ZUBoard silicon gyros on
+a two-floor 79-meter indoor walk,
 
-00:12:41.385 --> 00:12:50.922
-NHC-EKF gained 70.5-fold, holding 82.68
-meters, just 0.48 percent of distance.
+00:12:22.620 --> 00:12:26.636
+self-calibration cut
+open-loop drift 73.3-fold and
 
-00:12:50.962 --> 00:12:54.552
-Pure INS gained 420-fold
-on a 567-kilometer 737
+00:12:26.676 --> 00:12:30.623
+closed ZUPT tracking to 5.2 centimeters.
 
-00:12:54.592 --> 00:12:59.031
-flight and 1,585-fold on
-a 7-g BQM-167A missile,
+00:12:30.663 --> 00:12:32.342
+On a live 15-minute,
 
-00:12:59.071 --> 00:13:03.588
-holding 379.7 meters over 165 kilometers.
+00:12:32.382 --> 00:12:37.772
+17.28-kilometer drive up Malibu
+Canyon to Lost Hills with no GPS,
 
-00:13:04.328 --> 00:13:10.302
-Oracle 7 runs 64-frame Motion-Compensated
-Integration on real J2000 Pleiades—
+00:12:37.812 --> 00:12:44.302
+dead reckoning improved 70.5-fold,
+finishing within 82.68 meters—
 
-00:13:10.342 --> 00:13:14.598
-Messier 45— stars using live Triad captures.
+00:12:44.342 --> 00:12:47.602
+just 0.48 percent of distance.
 
-00:13:14.638 --> 00:13:18.751
-SO(3) Levenberg-Marquardt
-recovers camera-to-IMU alignment
+00:12:47.642 --> 00:12:50.077
+For longer aerospace flights—
 
-00:13:18.791 --> 00:13:22.975
-from 6.16 down to 0.144 degrees.
+00:12:50.117 --> 00:12:55.164
+using our matched offline gyro
+model with synthetic accelerometers—
 
-00:13:23.015 --> 00:13:24.407
-On quiet holds,
+00:12:55.204 --> 00:13:00.388
+pure inertial tracking improved
+420-fold on a 567-kilometer 737 flight,
 
-00:13:24.447 --> 00:13:28.345
-uncalibrated drift smears stars to 5.95 pixels
+00:13:00.428 --> 00:13:06.506
+and 1,585-fold on a 7-g BQM-167A high-speed
+aerial target drone coastal flight,
 
-00:13:28.385 --> 00:13:33.213
-while SelfCal locks 1.53 pixels at SNR 1,068.
+00:13:06.546 --> 00:13:11.180
+finishing within 379.7
+meters over 165 kilometers.
 
-00:13:33.253 --> 00:13:40.301
-Tripod vibration hits 6.94-fold SNR
-gain and 0.007-pixel centroid error.
+00:13:11.920 --> 00:13:16.884
+Oracle 7 tests star-tracker image
+deblurring on real J2000 Pleiades—
 
-00:13:40.341 --> 00:13:44.239
-On an airplane at 7.2 degrees per second,
+00:13:16.924 --> 00:13:18.086
+Messier 45—
 
-00:13:44.279 --> 00:13:49.179
-SelfCal delivers 5.56-fold
-SNR at 1.95 pixels FWHM;
+00:13:18.126 --> 00:13:23.824
+stars by stacking 64 rapid snapshots
+aligned with live ZUBoard silicon gyros.
 
-00:13:49.219 --> 00:13:54.120
-and on a shaking helicopter
-at 18.3 degrees per second,
+00:13:23.864 --> 00:13:24.558
+First,
 
-00:13:54.160 --> 00:13:57.771
-it rescues the Pleiades with 3.54-fold SNR
+00:13:24.598 --> 00:13:32.164
+3D alignment recovers the camera-to-IMU
+mounting angle from 6.16 down to 0.144 degrees.
 
-00:13:57.811 --> 00:14:04.000
-and 2.96-pixel sharpness versus
-a 16.1-pixel consumer smear.
+00:13:32.204 --> 00:13:33.899
+On a stationary hold,
 
-00:14:04.740 --> 00:14:08.183
+00:13:33.939 --> 00:13:40.038
+uncalibrated gyro drift smears stars to
+5.95 pixels while self-calibration sharpens
+
+00:13:40.078 --> 00:13:45.309
+them to 1.53 pixels near the
+optical limit at SNR 1,068.
+
+00:13:45.349 --> 00:13:46.844
+On a shaky tripod,
+
+00:13:46.884 --> 00:13:53.049
+it delivers 6.94-fold SNR gain and
+0.007-pixel centering accuracy.
+
+00:13:53.089 --> 00:13:58.521
+Under harsh fixed-wing airplane
+vibration at 7.2 degrees per second,
+
+00:13:58.561 --> 00:14:02.925
+it holds 5.56-fold SNR
+gain at 1.95 pixels FWHM;
+
+00:14:02.965 --> 00:14:08.329
+and even bolted to a shaking
+helicopter at 18.3 degrees per second,
+
+00:14:08.369 --> 00:14:10.932
+it still cuts blur dramatically—
+
+00:14:10.972 --> 00:14:18.405
+3.54-fold SNR gain and 2.96-pixel sharpness
+versus a 16.1-pixel consumer streak,
+
+00:14:18.445 --> 00:14:22.876
+with only modest residual
+softening from fast rotor shake.
+
+00:14:23.616 --> 00:14:26.714
 From a flexing crystal wineglass and 'PI,
 
-00:14:08.223 --> 00:14:13.815
+00:14:26.754 --> 00:14:31.790
 with no D,' through the 2-by-2 sign
 paradox and mode-match singularity;
 
-00:14:13.855 --> 00:14:18.632
+00:14:31.830 --> 00:14:36.130
 from 3-iteration Gauss-Newton
 tuning and 127 dB online LMS,
 
-00:14:18.672 --> 00:14:24.635
+00:14:36.170 --> 00:14:41.539
 to a bit-exact INT8 neural TCN time-sliced
 inside 385 microseconds on Cortex-R5F;
 
-00:14:24.675 --> 00:14:30.712
+00:14:41.579 --> 00:14:47.015
 to a 200-megahertz three-axis ZUBoard
 Triad streaming at 18.69 times real
 
-00:14:30.752 --> 00:14:36.418
+00:14:47.055 --> 00:14:52.158
 time and passing seven out of seven
 navigation and Pleiades oracles.
 
-00:14:36.458 --> 00:14:40.272
+00:14:52.198 --> 00:14:55.630
 Stage 1—Gyro-Land—is shipped.
 
-00:14:40.312 --> 00:14:44.348
+00:14:55.670 --> 00:14:59.303
 Next frontier: Stage 2, RF and Radar DSP.

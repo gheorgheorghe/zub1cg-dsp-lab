@@ -34,10 +34,9 @@ import numpy as np
 
 from gfx3b1b import W, H, draw_background, draw_chrome, pre_render_equations, clamp, ramp
 from narration_script import (
-    VOICE, synth_all_beats, build_master_audio, _load_metrics,
+    VOICE, synth_all_beats_kokoro, build_master_audio, _load_metrics,
 )
-import narration_script as _ns
-_ns.RATE = "+6%"  # Punchy social/portfolio highlight cadence (~90 s target)
+REEL_SPEED = 1.05  # Punchy social/portfolio cadence for Kokoro am_michael (~95-105 s)
 from generate_subtitles import clean_caption_text, split_into_cues, wrap_two_lines, fmt_ts
 from scenes_ch9_to_ch12 import (
     scene_ch9_01_gn_tuning,
@@ -273,8 +272,8 @@ def main() -> None:
     pre_render_equations(eq_dir)
 
     beats = build_reel_beats(metrics)
-    print(f"Synthesizing {len(beats)} highlight-reel beats ({sum(len(b['text'].split()) for b in beats)} words)...")
-    timeline = asyncio.run(synth_all_beats(beats, reel_dir, ffmpeg_exe))
+    print(f"Synthesizing {len(beats)} highlight-reel beats ({sum(len(b['text'].split()) for b in beats)} words) via Kokoro {VOICE}...")
+    timeline = synth_all_beats_kokoro(beats, reel_dir, ffmpeg_exe, voice=VOICE, speed=REEL_SPEED)
     total_sec = build_master_audio(timeline, reel_dir / "master_audio.wav", ffmpeg_exe)
     tl_meta = {"voice": VOICE, "total_sec": round(total_sec, 4), "beats": timeline}
     tl_path = reel_dir / "timeline.json"

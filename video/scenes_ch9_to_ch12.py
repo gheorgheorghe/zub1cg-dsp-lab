@@ -456,8 +456,8 @@ def scene_ch12_01_ins_missions(ctx: cairo.Context, u: float, t: float, eq_dir: P
 
     draw_header(
         ctx,
-        "Oracles 1–6 PASS: Kinematics, Schuler & Live-Silicon INS",
-        "From 84.45-min spherical Schuler & 5.2 cm ZUPT walk to Malibu Canyon, 737-800 & 7g BQM-167A missile",
+        "Oracles 1–6 PASS: Kinematics, Schuler & Inertial Benchmarks",
+        "84.45-min Schuler, live 5.2 cm walk & Malibu Canyon + offline 737-800 & 7g BQM-167A target drone",
         alpha=ramp(u, 0.0, 0.10),
         accent=GREEN,
     )
@@ -499,8 +499,8 @@ def scene_ch12_01_ins_missions(ctx: cairo.Context, u: float, t: float, eq_dir: P
         ("Oracle 2 · Schuler", f"T = {o2['period_min']:.2f} min ({o2['rel_rms_err_pct']:.4f}% RMS)", "PASS", YELLOW, 0.24),
         ("Oracle 3 · Live Walk", f"{walk['consumer_ol_m']:.0f} → {walk['selfcal_ol_m']:.2f} m OL · {walk['selfcal_zupt_cm']:.1f} cm ZUPT", f"{walk['gain_x']:.1f}×", GREEN, 0.38),
         ("Oracle 4 · Live Auto", f"{auto['dist_km']:.1f} km Malibu → {auto['selfcal_ekf_m']:.1f} m ({auto['selfcal_drift_pct']:.2f}%)", f"{auto['gain_x']:.1f}×", TEAL, 0.52),
-        ("Oracle 5 · 737-800", f"{f737['dist_km']:.0f} km flight → {f737['selfcal_ins_end_km']:.1f} km pure INS", f"{f737['gain_x']:.0f}×", BLUE, 0.68),
-        ("Oracle 6 · BQM-167A", f"{bqm['max_load_g']:.0f}g {bqm['dist_km']:.0f} km missile → {bqm['selfcal_ins_end_m']:.1f} m ({bqm['selfcal_drift_pct']:.2f}%)", f"{bqm['gain_x']:,.0f}×", PURPLE, 0.78),
+        ("Oracle 5 · 737-800 (model)", f"{f737['dist_km']:.0f} km flight → {f737['selfcal_ins_end_km']:.1f} km pure INS", f"{f737['gain_x']:.0f}×", BLUE, 0.68),
+        ("Oracle 6 · BQM-167A Drone", f"{bqm['max_load_g']:.0f}g {bqm['dist_km']:.0f} km target drone (model) → {bqm['selfcal_ins_end_m']:.1f} m", f"{bqm['gain_x']:,.0f}×", PURPLE, 0.78),
     ]
     for i, (title, detail, badge, col, t0) in enumerate(rows):
         ai = ramp(u, t0, t0 + 0.12)

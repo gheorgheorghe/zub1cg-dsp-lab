@@ -1,82 +1,82 @@
 WEBVTT
 
-00:00:01.200 --> 00:00:05.450
+00:00:01.200 --> 00:00:05.630
 A navigation-grade MEMS gyro
 twin, an INT8 neural network,
 
-00:00:05.490 --> 00:00:10.118
+00:00:05.670 --> 00:00:10.495
 and a 200-megahertz three-axis
 simulator— all on one FPGA.
 
-00:00:10.158 --> 00:00:11.317
+00:00:10.535 --> 00:00:11.744
 On Cortex-R5F,
 
-00:00:11.357 --> 00:00:15.102
+00:00:11.784 --> 00:00:15.688
 our Gauss-Newton solver
 collapses a 16.8-hertz mode
 
-00:00:15.142 --> 00:00:18.572
+00:00:15.728 --> 00:00:19.304
 split to 0.98 millihertz in 3 iterations,
 
-00:00:18.612 --> 00:00:22.736
+00:00:19.344 --> 00:00:23.643
 paired with 126.6 dB
 zero-lag LMS cancellation.
 
-00:00:23.126 --> 00:00:28.321
+00:00:24.032 --> 00:00:29.251
 Our RTX-trained causal TCN cuts
 thermal hysteresis 83 percent,
 
-00:00:28.361 --> 00:00:31.760
+00:00:29.291 --> 00:00:32.704
 quantizes to 0-LSB INT8/Q6.10,
 
-00:00:31.800 --> 00:00:35.979
+00:00:32.744 --> 00:00:36.942
 and runs 8-stage time-sliced
 on bare-metal R5F—
 
-00:00:36.019 --> 00:00:42.934
+00:00:36.982 --> 00:00:43.927
 dropping WCET 7-fold to 346 to 385
 microseconds inside a 1-millisecond deadline.
 
-00:00:43.324 --> 00:00:47.598
+00:00:44.317 --> 00:00:48.755
 Scaling PL to a lockstep
 200-megahertz Three-Axis Triad with
 
-00:00:47.638 --> 00:00:54.284
+00:00:48.795 --> 00:00:55.697
 AXI-DMA closed timing at plus 0.004
 nanoseconds across 74,442 endpoints—
 
-00:00:54.324 --> 00:00:59.460
+00:00:55.737 --> 00:01:01.072
 streaming 15-minute missions
 at 18.69 times real time.
 
-00:00:59.850 --> 00:01:05.255
+00:01:01.462 --> 00:01:07.166
 A live 10-minute silicon soak stitches
 a 7-decade IEEE 952 ADEV curve—
 
-00:01:05.295 --> 00:01:11.125
+00:01:07.206 --> 00:01:13.357
 hitting 0.482 degrees per hour
 live and 0.209 over 10 hours,
 
-00:01:11.165 --> 00:01:14.378
+00:01:13.397 --> 00:01:16.788
 500 times quieter than consumer MEMS.
 
-00:01:14.768 --> 00:01:19.978
+00:01:17.178 --> 00:01:22.341
 Live silicon passed 7 out of 7
 oracles: 5.2-centimeter indoor ZUPT,
 
-00:01:20.018 --> 00:01:25.747
+00:01:22.381 --> 00:01:28.057
 82.7-meter Malibu Canyon dead
 reckoning, and J2000 Pleiades imaging—
 
-00:01:25.787 --> 00:01:31.840
+00:01:28.097 --> 00:01:34.095
 5.56-fold SNR on an airplane and
 3.54-fold on a shaking helicopter.
 
-00:01:32.230 --> 00:01:35.575
+00:01:34.485 --> 00:01:37.314
 Verified live on Avnet ZUBoard 1CG silicon.
 
-00:01:35.615 --> 00:01:38.960
+00:01:37.354 --> 00:01:40.183
 Stage 1—Gyro-Land—is shipped.
 
-00:01:39.000 --> 00:01:42.150
+00:01:40.223 --> 00:01:42.887
 Next up: Stage 2, RF and Radar DSP.
