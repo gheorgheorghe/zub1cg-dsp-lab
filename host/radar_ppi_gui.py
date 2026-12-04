@@ -33,11 +33,14 @@ if str(_REPO_ROOT) not in sys.path:
 
 from host.r5f_tracker_bridge import HostR5FRadarTracker
 from host.zuboard_client import (
+    RADAR_CTRL_MTI_EN,
     RADAR_TRK_COASTING,
     RADAR_TRK_CONFIRMED,
     RADAR_TRK_FREE,
     RADAR_TRK_TENTATIVE,
+    REG_RADAR_CFAR_MIN_POW,
     REG_RADAR_CPI_COUNT,
+    REG_RADAR_CTRL,
     REG_RADAR_GRID_INFO,
     REG_RADAR_VERSION,
     STAGE2_VERSION,
@@ -117,8 +120,10 @@ def rdm_to_velocity_axis_db(
     if finite_db.size == 0:
         return rdm_db, range_km, vel_mps, 0.0, -4.0, 20.0
 
-    # Robust noise-floor estimate via median of finite dB values
-    noise_floor_db = float(np.median(finite_db))
+    # Robust noise-floor estimate via median of positive (non-zero) dB cells so
+    # exact-zero bins inside the 3-pulse MTI notch never drag vmin down to eps.
+    pos_db = 10.0 * np.log10(p_pos) if p_pos.size > 0 else finite_db
+    noise_floor_db = float(np.median(pos_db))
     peak_db = float(np.max(finite_db))
     vmin_db = noise_floor_db - 4.0
     vmax_db = max(peak_db, noise_floor_db + 18.0)
@@ -138,6 +143,7 @@ class MockRadarEngine:
         self.n_range = int(n_range)
         self.m_pulses = int(m_pulses)
         self.dt_s = float(dt_s)
+        self.mti_en = False
         self.physics = RadarPhysics()
         self.alpha_q8 = int(round(12.5 * 256))
         self.noise_amp = noise_amp_for_complex_sigma(0.08, noise_shift=0)
@@ -210,6 +216,7 @@ class MockRadarEngine:
             win_doppler_en=True,
             alpha_q8=self.alpha_q8,
             nms_en=True,
+            mti_en=self.mti_en,
         )
         dets = [d for d in res.detections if d["cut_power"] >= 256]
 
@@ -274,6 +281,7 @@ def render_dashboard_figure(
     mode_label: str,
     truth: list[dict[str, float]] | None = None,
     imm_mb: RadarImmMailbox | None = None,
+    pl_mti_en: bool = False,
 ) -> None:
     """Update the Observatory Light RDM + Error Strip + R5F HUD Matplotlib figure."""
     ax_rdm = axes_bundle["ax_rdm"]
@@ -398,10 +406,11 @@ def render_dashboard_figure(
         )
         axes_bundle["overlays"].append(leg)
 
+    mti_tag = "In-PL 3P-MTI: ON" if pl_mti_en else "In-PL 3P-MTI: OFF"
     ax_rdm.set_title(
-        f"Range-Doppler Map ({n_r}×{m_d}, Parula) — CPI #{mb.cpi_count} | "
+        f"Range-Doppler Map ({n_r}×{m_d}, Parula) — CPI #{mb.cpi_count} | {mti_tag}\n"
         f"Noise Floor {noise_db:.1f} dB, Peak +{vmax_rel:.1f} dB",
-        color=OBS_INK, fontsize=10.5, fontweight="bold", pad=8,
+        color=OBS_INK, fontsize=10.2, fontweight="bold", pad=8,
     )
     ax_rdm.set_xlabel("Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]", color=OBS_INK, fontsize=9.5)
     ax_rdm.set_ylabel("Range (km)", color=OBS_INK, fontsize=9.5)
@@ -461,8 +470,9 @@ def render_dashboard_figure(
         sp.set_linewidth(1.0)
 
     knet_us_disp = (mb.knet_step_ticks / 100.0) if mb.knet_step_ticks > 0 else float(mb.knet_step_us)
+    pl_mti_str = "ON (CTRL[8]=1)" if pl_mti_en else "OFF (CTRL[8]=0)"
     lines = [
-        f"ZUBoard 1CG Stage 2 Radar HUD  [{mode_label}]",
+        f"ZUBoard 1CG Stage 2 Radar HUD  [{mode_label}]  |  PL-MTI: {pl_mti_str}",
         f"PL VER: 0x{STAGE2_VERSION:08X} | Grid: {mb.n_range}x{mb.m_pulses} | Seq: {mb.seq_begin}/{mb.seq_end} | CFAR: {mb.det_raw_count}/{mb.det_clust_count}",
         f"R5F TTC: KNet {knet_us_disp:.1f}us | IMM {mb.imm_step_us:.2f}us | CV {mb.cv_step_us:.2f}us | CPI {mb.cpi_exec_us}us",
         "-" * 66,
@@ -497,16 +507,45 @@ def render_dashboard_figure(
     )
 
 
+def _style_mti_button(btn, ax_btn, enabled: bool) -> None:
+    """Update the live CTRL[8] In-PL 3P-MTI button appearance in Observatory Light."""
+    if enabled:
+        bg, hover, edge, fg = "#E6F4EE", "#D2ECE1", "#157F5B", "#0F5E43"
+        lbl = "CTRL[8] In-PL 3P-MTI: ON  (3-Pulse Binomial Active — Click to Disable)"
+    else:
+        bg, hover, edge, fg = "#F5EFE6", "#EDE3D4", "#C84B28", "#8F3116"
+        lbl = "CTRL[8] In-PL 3P-MTI: OFF  (Bypass — Click to Enable)"
+    btn.label.set_text(lbl)
+    btn.label.set_color(fg)
+    btn.label.set_fontsize(8.4)
+    btn.label.set_fontweight("bold")
+    btn.color = bg
+    btn.hovercolor = hover
+    ax_btn.set_facecolor(bg)
+    for sp in ax_btn.spines.values():
+        sp.set_color(edge)
+        sp.set_linewidth(1.4)
+
+
 def create_gui_figure():
     import matplotlib.pyplot as plt
     from matplotlib.gridspec import GridSpec
+    from matplotlib.widgets import Button
 
-    fig = plt.figure(figsize=(14.0, 8.2), facecolor=OBS_BG)
-    gs = GridSpec(3, 2, figure=fig, width_ratios=[1.35, 1.0], height_ratios=[1.0, 1.0, 1.25], wspace=0.22, hspace=0.38)
+    fig = plt.figure(figsize=(14.0, 8.6), facecolor=OBS_BG)
+    gs = GridSpec(
+        3, 2, figure=fig,
+        width_ratios=[1.35, 1.0], height_ratios=[1.0, 1.0, 1.25],
+        top=0.89, bottom=0.07, left=0.06, right=0.97, wspace=0.22, hspace=0.40,
+    )
     ax_rdm = fig.add_subplot(gs[:, 0])
     ax_err_r = fig.add_subplot(gs[0, 1])
     ax_err_v = fig.add_subplot(gs[1, 1])
     ax_hud = fig.add_subplot(gs[2, 1])
+
+    ax_btn_mti = fig.add_axes([0.555, 0.935, 0.415, 0.044])
+    btn_mti = Button(ax_btn_mti, "CTRL[8] In-PL 3P-MTI: OFF", color="#F5EFE6", hovercolor="#EDE3D4")
+    _style_mti_button(btn_mti, ax_btn_mti, enabled=False)
 
     ax_rdm.set_facecolor(OBS_SURFACE)
     return fig, {
@@ -514,6 +553,8 @@ def create_gui_figure():
         "ax_err_r": ax_err_r,
         "ax_err_v": ax_err_v,
         "ax_hud": ax_hud,
+        "ax_btn_mti": ax_btn_mti,
+        "btn_mti": btn_mti,
         "im": None,
         "cbar": None,
         "overlays": [],
@@ -532,17 +573,58 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
     physics = RadarPhysics()
     mock_engine = MockRadarEngine(dt_s=args.dt_s) if args.mock else None
 
+    pl_mti_mode = getattr(args, "pl_mti", "auto")
+    pl_mti_en = False
+
+    def apply_pl_mti_state(enabled: bool) -> None:
+        nonlocal pl_mti_en
+        pl_mti_en = bool(enabled)
+        if args.mock:
+            assert mock_engine is not None
+            mock_engine.mti_en = pl_mti_en
+        else:
+            cur_ctrl = client.reg_read(REG_RADAR_CTRL)
+            # Clear W1P bits [2],[4],[5] while toggling persistent bit [8]
+            new_ctrl = (cur_ctrl & ~((1 << 2) | (1 << 4) | (1 << 5) | RADAR_CTRL_MTI_EN))
+            if pl_mti_en:
+                new_ctrl |= RADAR_CTRL_MTI_EN
+            client.reg_write(REG_RADAR_CTRL, new_ctrl)
+            print(f"[GUI] Live CTRL[8] In-PL 3P-MTI -> {'ON' if pl_mti_en else 'OFF'} (REG_RADAR_CTRL=0x{new_ctrl:08X})")
+
     if not args.mock:
         ver = client.reg_read(REG_RADAR_VERSION)
         n_r, m_p = client.read_stage2_grid_info()
-        print(f"Connected to ZUBoard 1CG ({args.host}:{args.port}): VERSION=0x{ver:08X} GRID={n_r}x{m_p}")
+        cur_ctrl = client.reg_read(REG_RADAR_CTRL)
+        if pl_mti_mode == "on":
+            apply_pl_mti_state(True)
+        elif pl_mti_mode == "off":
+            apply_pl_mti_state(False)
+        else:
+            pl_mti_en = bool(cur_ctrl & RADAR_CTRL_MTI_EN)
+        print(
+            f"Connected to ZUBoard 1CG ({args.host}:{args.port}): VERSION=0x{ver:08X} "
+            f"GRID={n_r}x{m_p} PL_MTI={'ON' if pl_mti_en else 'OFF'}"
+        )
         # Free-running GUI: keep R5F wall-clock dt, but force a known MTI notch (overrides any
         # stale scenario override left in SCRATCH by run_stage2_radar_hw.py).
         client.set_r5f_scenario_override(dt_s=0.0, mti_notch_mps=args.mti_notch_mps)
     else:
-        print(f"Running Stage 2 Radar GUI in --mock mode (256x64 fixed-point + C99 R5F tracker)")
+        if pl_mti_mode == "on":
+            apply_pl_mti_state(True)
+        print(
+            f"Running Stage 2 Radar GUI in --mock mode (256x64 fixed-point + C99 R5F tracker, "
+            f"PL_MTI={'ON' if pl_mti_en else 'OFF'})"
+        )
 
     fig, axes_bundle = create_gui_figure()
+    _style_mti_button(axes_bundle["btn_mti"], axes_bundle["ax_btn_mti"], pl_mti_en)
+
+    def _on_toggle_mti(_event) -> None:
+        apply_pl_mti_state(not pl_mti_en)
+        _style_mti_button(axes_bundle["btn_mti"], axes_bundle["ax_btn_mti"], pl_mti_en)
+        fig.canvas.draw_idle()
+
+    axes_bundle["btn_mti"].on_clicked(_on_toggle_mti)
     history: dict[str, deque] = {
         "cpi": deque(maxlen=120),
         "knet_r_err": deque(maxlen=120),
@@ -586,7 +668,11 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
                 imm_mb = client.read_radar_imm(strict=True)
             except Exception:
                 imm_mb = None
-            dets = ca_cfar_2d_int(rdm, alpha_q8=int(round(12.5 * 256)), nms_en=True)
+            hw_min_pow = client.reg_read(REG_RADAR_CFAR_MIN_POW)
+            dets = [
+                d for d in ca_cfar_2d_int(rdm, alpha_q8=int(round(12.5 * 256)), nms_en=True)
+                if d["cut_power"] >= hw_min_pow
+            ]
             p_cas = [s.imm_p_ca for s in imm_mb.by_track_id.values()] if imm_mb is not None else []
             history["cpi"].append(mb.cpi_count)
             history["n_conf"].append(mb.num_confirmed)
@@ -606,7 +692,7 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         assert last_rdm is not None and last_mb is not None
         render_dashboard_figure(
             fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label,
-            truth=last_truth, imm_mb=last_imm_mb,
+            truth=last_truth, imm_mb=last_imm_mb, pl_mti_en=pl_mti_en,
         )
         out_path = Path(args.headless_snapshot)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -622,6 +708,7 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
             "num_confirmed": last_mb.num_confirmed,
             "knet_calls": last_mb.knet_calls,
             "imm_calls": last_mb.imm_calls,
+            "pl_mti_en": pl_mti_en,
             "max_p_ca": round(max(p_cas), 3) if p_cas else 0.0,
             "file_bytes": out_path.stat().st_size,
         }
@@ -640,7 +727,7 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         assert last_rdm is not None and last_mb is not None
         render_dashboard_figure(
             fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label,
-            truth=last_truth, imm_mb=last_imm_mb,
+            truth=last_truth, imm_mb=last_imm_mb, pl_mti_en=pl_mti_en,
         )
         return []
 
@@ -661,6 +748,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--dt-s", type=float, default=0.05, help="Mock CPI step interval in seconds")
     ap.add_argument("--interval-ms", type=int, default=150, help="Interactive animation refresh interval (ms)")
     ap.add_argument("--mti-notch-mps", type=float, default=8.0, help="Live R5F zero-Doppler MTI notch half-width (m/s, 0=off)")
+    ap.add_argument(
+        "--pl-mti",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="Initial hardware CTRL[8] In-PL 3-Pulse Binomial MTI state (auto reads board CTRL[8])",
+    )
     ap.add_argument(
         "--headless-snapshot",
         default="",

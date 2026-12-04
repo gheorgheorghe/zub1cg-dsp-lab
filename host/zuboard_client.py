@@ -741,9 +741,11 @@ class ZUBoardClient:
             chunk = arr[offset : offset + SAMPLES_PER_PKT]
             hdr = struct.pack("<III", CMD_DMA_TX_LOAD, offset, int(chunk.size))
             self.sock.sendto(hdr + chunk.tobytes(), (self.host, self.port))
-            data, _ = self.sock.recvfrom(64)
-            rsp, next_off = struct.unpack("<II", data[:8])
-            assert rsp == 0x84, f"Unexpected DMA_TX_LOAD response: 0x{rsp:02x}"
+            while True:
+                data, _ = self.sock.recvfrom(2048)
+                rsp, next_off = struct.unpack("<II", data[:8])
+                if rsp == 0x84:
+                    break
             offset = next_off
         return offset
 
