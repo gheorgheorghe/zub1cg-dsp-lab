@@ -233,7 +233,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">33 / 33</div>
+    <div class="count" id="countBadge">36 / 36</div>
   </div>
 
   <div class="list-hdr">
@@ -346,6 +346,13 @@ const STUDIES = [
     desc: "End-to-end 256×64 II=1 R2SDF + 2D CA-CFAR + Echo Gen SoC sign-off on XCZU1CG: Vivado 2024.2 200 MHz closure (217.37 MHz Fmax, +0.400 ns WNS, 81.92 µs/CPI, 42 DSP / 42.0 BRAM36K), Phase 2B single-bitstream AI+Radar coexistence (PROJECT=stage2_radar_ai @ 100 MHz: +1.433 ns WNS, 113/216 DSP, 75.5/108 BRAM36K, 1.605 W), Vitis 2024.2 R5F zero-float INT8 Split-KalmanNet (0 LSB), and 3 interactive spot-check scenarios.",
     category: "Stage 2 Radar", catClass: "green", date: "2026-12-03", featured: "featured-green",
     keywords: "stage2 radar soc sign-off int8 split-kalmannet r2sdf cfar echo gen vivado 2024.2 vitis r5f a53 wns 200 mhz 217 mhz fmax 81.92 us cpi dsp bram36k 256x64 3d trajectory error vs time ppi xczu1cg phase 2b stage2_radar_ai coexistence track-before-detect hls 1.605w"
+  },
+  {
+    order: 2.845, href: "tower_clutter_hil_study.html", thumb: "thumbs/tower_clutter_hil.png",
+    title: "Realistic Tower & Tripod Monostatic Clutter Study (Real DEMs + Live 150 MHz ZUBoard HIL)",
+    desc: "First-principles Ku-band monostatic clutter engine grounded in real 8–16 m/px terrain-radar DEMs across Hawthorne Rooftop (20 m AGL), Columbus AFB Tripod (2.5 m), and Point Mugu Beach: 10 µs TX blind window, −92 dBc/Hz LO phase-noise range correlation, Billingsley/Morchin ICM, K-dist texture, 2nd-trip folding, road/rain/turbine confusers, and STC + Pre-FFT 3-Pulse MTI + 2D CA/OS/GO-CFAR on live 150 MHz ZUBoard 1CG silicon.",
+    category: "Stage 2 Radar", catClass: "green", date: "2026-12-03", featured: "featured-green",
+    keywords: "tower tripod monostatic clutter real dem terrain-radar los hawthorne rooftop columbus afb point mugu beach blind zone phase noise leeson icm billingsley morchin k-distribution second trip rain wind turbine stc agc 3-pulse mti os-cfar go-cfar ca-cfar live 150 mhz zuboard silicon mm2s r5f custody"
   },
   {
     order: 2.85, href: "stage2_radar_rdm_cfar_rtl.html", thumb: "thumbs/stage2_radar_rdm_cfar.png",

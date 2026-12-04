@@ -97,6 +97,7 @@ module tb_echo_to_rdm_cfar #(
         .rst_n           (rst_n),
         .win_range_en    (win_range_en),
         .win_doppler_en  (win_doppler_en),
+        .mti_en          (1'b0),
         .cfar_alpha_q8   (cfar_alpha_q8),
         .cfar_nms_en     (cfar_nms_en),
         .s_axis_tdata    (axis_tdata),

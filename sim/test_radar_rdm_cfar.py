@@ -263,6 +263,7 @@ async def tb_radar_rdm_cfar_end_to_end(dut):
     dut.rst_n.value = 0
     dut.win_range_en.value = 0
     dut.win_doppler_en.value = 0
+    dut.mti_en.value = 0
     dut.cfar_alpha_q8.value = alpha_q8
     dut.cfar_nms_en.value = 1
     dut.s_axis_tdata.value = 0

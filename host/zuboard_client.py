@@ -67,6 +67,7 @@ RADAR_CTRL_SOFT_RESET   = 1 << 4
 RADAR_CTRL_DET_FIFO_CLR = 1 << 5
 RADAR_CTRL_WIN_RANGE    = 1 << 6
 RADAR_CTRL_WIN_DOPPLER  = 1 << 7
+RADAR_CTRL_MTI_EN       = 1 << 8
 
 # Stage 2 STATUS (0x80) bitmasks
 RADAR_STATUS_ECHO_BUSY    = 1 << 0
@@ -945,6 +946,7 @@ class ZUBoardClient:
         prng_seed: int | None = None,
         win_range_en: bool = True,
         win_doppler_en: bool = True,
+        mti_en: bool = False,
         continuous: bool = False,
         dma_sparse: bool = False,
         src_sel: int = 0,
@@ -1006,6 +1008,7 @@ class ZUBoardClient:
             | (RADAR_CTRL_DMA_SPARSE if dma_sparse else 0)
             | (RADAR_CTRL_WIN_RANGE if win_range_en else 0)
             | (RADAR_CTRL_WIN_DOPPLER if win_doppler_en else 0)
+            | (RADAR_CTRL_MTI_EN if mti_en else 0)
         )
         return self.reg_write(REG_RADAR_CTRL, ctrl)
 

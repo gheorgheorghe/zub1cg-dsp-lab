@@ -40,6 +40,7 @@
 //                                  [5] det_fifo_clear (W1P, clears mailbox)
 //                                  [6] win_range_en (Range FFT Hann window)
 //                                  [7] win_doppler_en (Doppler FFT Hann window)
+//                                  [8] mti_en (Pre-FFT 3-pulse binomial MTI canceller)
 //     0x04 (RW)     CFAR_CFG       [15:0] alpha_q8 (default 16'h0C00 = 12.0)
 //                                  [16]   nms_disable (0=3x3 NMS enabled, 1=off)
 //     0x08 (RW)     CFAR_MIN_POW   [31:0] min_power floor (default 32'h0000_0100)
@@ -313,6 +314,7 @@ module radar_rf_axis_wrap #(
     logic reg_dma_out_mode;
     logic reg_win_range_en;
     logic reg_win_doppler_en;
+    logic reg_mti_en;
     logic reg_cfar_nms_en;
     logic core_rst_n;
 
@@ -321,6 +323,7 @@ module radar_rf_axis_wrap #(
     assign reg_dma_out_mode   = reg_ctrl[3];
     assign reg_win_range_en   = reg_ctrl[6];
     assign reg_win_doppler_en = reg_ctrl[7];
+    assign reg_mti_en         = reg_ctrl[8];
     assign reg_cfar_nms_en    = !reg_cfar_cfg[16];
     assign core_rst_n         = aresetn && !soft_rst_pulse;
 
@@ -424,6 +427,7 @@ module radar_rf_axis_wrap #(
         .rst_n           (core_rst_n),
         .win_range_en    (reg_win_range_en),
         .win_doppler_en  (reg_win_doppler_en),
+        .mti_en          (reg_mti_en),
         .cfar_alpha_q8   (reg_cfar_cfg[15:0]),
         .cfar_nms_en     (reg_cfar_nms_en),
         .s_axis_tdata    (pipe_s_tdata),

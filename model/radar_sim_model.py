@@ -689,6 +689,28 @@ class RDMPipelineResult:
         return self.rdm_i.astype(np.float64) + 1j * self.rdm_q.astype(np.float64)
 
 
+def mti_3pulse_fixed(
+    ct_i: np.ndarray,
+    ct_q: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Bit-exact integer 3-pulse binomial MTI canceller matching ``sv_radar_rdm_cfar_top.sv``.
+
+    Input shape is ``(N_RANGE, M_PULSES)`` (post corner-turn, slow-time along axis=1).
+    ``y[:, 0] = 0``, ``y[:, 1] = 0`` (zero startup transient on stationary clutter),
+    ``y[:, m] = sat16((x[:, m] - 2*x[:, m-1] + x[:, m-2] + 2) >> 2)`` for ``m >= 2``.
+    """
+    xi = np.asarray(ct_i, dtype=np.int64)
+    xq = np.asarray(ct_q, dtype=np.int64)
+    yi = np.zeros_like(xi, dtype=np.int16)
+    yq = np.zeros_like(xq, dtype=np.int16)
+    if xi.shape[1] > 2:
+        diff_i = xi[:, 2:] - 2 * xi[:, 1:-1] + xi[:, :-2]
+        diff_q = xq[:, 2:] - 2 * xq[:, 1:-1] + xq[:, :-2]
+        yi[:, 2:] = np.clip((diff_i + 2) >> 2, -32768, 32767).astype(np.int16)
+        yq[:, 2:] = np.clip((diff_q + 2) >> 2, -32768, 32767).astype(np.int16)
+    return yi, yq
+
+
 def run_rdm_pipeline_fixed(
     iq_i: np.ndarray,
     iq_q: np.ndarray,
@@ -701,6 +723,7 @@ def run_rdm_pipeline_fixed(
     t_d: int = 2,
     nms_en: bool = True,
     guard_w: int = 2,
+    mti_en: bool = False,
 ) -> RDMPipelineResult:
     """Execute full Stage 2 fixed-point pipeline matching ``sv_radar_rdm_cfar_top.sv``.
 
@@ -713,6 +736,10 @@ def run_rdm_pipeline_fixed(
     # Stage 2: Corner-Turn transpose -> (N_RANGE, M_PULSES)
     ct_i = np.ascontiguousarray(rfft_i.T)
     ct_q = np.ascontiguousarray(rfft_q.T)
+
+    # Stage 2.5: Optional Pre-FFT 3-Pulse Binomial MTI Canceller
+    if mti_en:
+        ct_i, ct_q = mti_3pulse_fixed(ct_i, ct_q)
 
     # Stage 3: Doppler FFT (slow-time axis, last axis of (N_RANGE, M_PULSES))
     dfft_i, dfft_q = r2sdf_fft_fixed_1d(ct_i, ct_q, win_en=win_doppler_en, guard_w=guard_w)

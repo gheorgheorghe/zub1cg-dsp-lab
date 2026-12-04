@@ -82,6 +82,7 @@ CTRL_SOFT_RESET      = 1 << 4
 CTRL_DET_FIFO_CLEAR  = 1 << 5
 CTRL_WIN_RANGE_EN    = 1 << 6
 CTRL_WIN_DOPPLER_EN  = 1 << 7
+CTRL_MTI_EN          = 1 << 8
 
 
 async def axil_write(dut, addr: int, data: int, wstrb: int = 0xF, stagger_w: int = 0) -> None:
@@ -639,7 +640,116 @@ async def tb_stage2_radar_axis_full_suite(dut):
 
     cocotb.log.info(
         f"[Test 4 PASS] Sparse CFAR DMA (dma_out_mode=1): 4/4 dets (8 words, {cyc_sp} cyc) "
-        f"0-LSB exact + 0-det sentinel [0xFFFFFFFF, 0x00000000] ({cyc_sent} cyc) OK!"
+        f"0-LSB exact + 0-det sentinel [0xFFFFFFFF, 0x0000_0000] ({cyc_sent} cyc) OK!"
+    )
+
+    # =========================================================================
+    # TEST 5: In-PL 3-Pulse Binomial MTI Canceller (CTRL[8] mti_en = 1)
+    #   5a) Pure stationary multi-range clutter over MM2S -> exact 0 RDM power
+    #   5b) Heavy clutter + 2 moving targets + Hann + backpressure -> 0-LSB
+    #       exact parity vs run_rdm_pipeline_fixed(..., mti_en=True) & 2/2 dets
+    # =========================================================================
+    # 5a) Noiseless multi-range stationary clutter ridge (constant across pulses)
+    await axil_write(
+        dut,
+        REG_CTRL,
+        CTRL_SRC_SEL | CTRL_WIN_RANGE_EN | CTRL_WIN_DOPPLER_EN | CTRL_MTI_EN | CTRL_SOFT_RESET,
+    )
+    await RisingEdge(dut.aclk)
+    await RisingEdge(dut.aclk)
+    await axil_write(dut, REG_CFAR_CFG, alpha_q8_int)
+    await axil_write(dut, REG_CFAR_MIN_POW, 32)
+    await axil_write(
+        dut,
+        REG_CTRL,
+        CTRL_SRC_SEL | CTRL_WIN_RANGE_EN | CTRL_WIN_DOPPLER_EN | CTRL_MTI_EN,
+    )
+
+    n_idx = np.arange(n_range)[None, :]
+    p_idx = np.arange(m_pulses)[:, None]
+    # Stationary clutter spanning 3 range tones (identical on every pulse m=0..31)
+    clut_1d = (
+        6500.0 * np.exp(1j * 2.0 * np.pi * (10.0 * n_idx / n_range + 0.17))
+        + 8200.0 * np.exp(1j * 2.0 * np.pi * (28.0 * n_idx / n_range - 0.83))
+        + 5100.0 * np.exp(1j * 2.0 * np.pi * (49.0 * n_idx / n_range + 1.41))
+    )
+    clut_2d = np.repeat(clut_1d, m_pulses, axis=0)
+    clut_i = np.clip(np.round(clut_2d.real), -32768, 32767).astype(np.int16)
+    clut_q = np.clip(np.round(clut_2d.imag), -32768, 32767).astype(np.int16)
+    clut_words = pack_iq_axis(clut_i, clut_q).ravel()
+
+    tx_task_5a = cocotb.start_soon(drive_s_axis_mm2s(clut_words))
+    rdm_words_5a, cyc_5a = await capture_m_axis_frame(
+        dut, max_words=n_range * m_pulses + 16, stall_prob=0.35, rng_seed=5051
+    )
+    await tx_task_5a
+    rtl_pow_5a = np.array(rdm_words_5a, dtype=np.int64).reshape((n_range, m_pulses))
+    assert int(np.max(rtl_pow_5a)) == 0, (
+        f"Expected exact 0 RDM power on pure stationary clutter with CTRL[8] mti_en=1, "
+        f"got max={int(np.max(rtl_pow_5a))}"
+    )
+
+    # 5b) Heavy stationary clutter + 2 moving targets + AWGN (both Hann + MTI on)
+    rng_5b = np.random.default_rng(5555)
+    iq_5b = clut_2d.copy()
+    iq_5b += 3800.0 * np.exp(
+        1j * (2.0 * np.pi * (18.0 * n_idx / n_range + 10.0 * p_idx / m_pulses) + 0.5)
+    )
+    iq_5b += 3200.0 * np.exp(
+        1j * (2.0 * np.pi * (44.0 * n_idx / n_range + 22.0 * p_idx / m_pulses) - 0.9)
+    )
+    iq_5b += 420.0 * (
+        rng_5b.standard_normal((m_pulses, n_range))
+        + 1j * rng_5b.standard_normal((m_pulses, n_range))
+    )
+    iq_5b_i = np.clip(np.round(iq_5b.real), -32768, 32767).astype(np.int16)
+    iq_5b_q = np.clip(np.round(iq_5b.imag), -32768, 32767).astype(np.int16)
+    words_5b = pack_iq_axis(iq_5b_i, iq_5b_q).ravel()
+
+    ref_5b = run_rdm_pipeline_fixed(
+        iq_5b_i,
+        iq_5b_q,
+        win_range_en=True,
+        win_doppler_en=True,
+        alpha_q8=alpha_q8_int,
+        nms_en=True,
+        mti_en=True,
+    )
+    ref_5b_dets = [d for d in ref_5b.detections if d["cut_power"] >= 32]
+
+    tx_task_5b = cocotb.start_soon(drive_s_axis_mm2s(words_5b))
+    rdm_words_5b, cyc_5b = await capture_m_axis_frame(
+        dut, max_words=n_range * m_pulses + 16, stall_prob=0.40, rng_seed=5252
+    )
+    await tx_task_5b
+
+    assert len(rdm_words_5b) == n_range * m_pulses
+    rtl_pow_5b = np.array(rdm_words_5b, dtype=np.int64).reshape((n_range, m_pulses))
+    diff_5b = int(np.max(np.abs(rtl_pow_5b - ref_5b.rdm_power)))
+    assert diff_5b == 0, f"In-PL MTI RDM power mismatch: max_err={diff_5b}"
+
+    await wait_for_cpi_count(dut, 2)
+    mb_5b = await drain_det_fifo_axil(dut)
+    assert len(mb_5b) == len(ref_5b_dets) and len(mb_5b) == 2, (
+        f"In-PL MTI expected 2 moving-target dets, got RTL={mb_5b}, REF={ref_5b_dets}"
+    )
+    for got, exp in zip(mb_5b, ref_5b_dets):
+        assert got["range_bin"] == exp["range_bin"]
+        assert got["doppler_bin"] == exp["doppler_bin"]
+        assert got["cut_power"] == exp["cut_power"]
+        assert got["noise_est"] == exp["noise_est"]
+
+    # Confirm zero-Doppler bin DC power was crushed (> 40 dB below moving target peak)
+    dc_max = int(np.max(rtl_pow_5b[:, 0]))
+    tgt_max = int(np.max(rtl_pow_5b))
+    assert dc_max * 10000 < tgt_max, (
+        f"Expected >40 dB DC clutter suppression with MTI on, got dc_max={dc_max}, tgt_max={tgt_max}"
+    )
+
+    cocotb.log.info(
+        f"[Test 5 PASS] In-PL 3-Pulse MTI (CTRL[8]=1): pure-clutter max=0 ({cyc_5a} cyc), "
+        f"clutter+2tgt 2048/2048 RDM 0-LSB exact ({cyc_5b} cyc), 2/2 dets exact, "
+        f"dc_max={dc_max} vs tgt_max={tgt_max}!"
     )
 
 

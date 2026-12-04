@@ -7,6 +7,7 @@
 //     AXI4-Stream Baseband I/Q (Q1.15)
 //       -> Streaming R2SDF Range FFT (sv_fft_radix2, N_FFT = N_RANGE)
 //       -> Ping-Pong BRAM Corner-Turn (sv_bram_corner_turn, 2 x M x N)
+//       -> Optional II = 1 3-Pulse Binomial MTI Canceller (0 BRAM, 0 DSP)
 //       -> Streaming R2SDF Doppler FFT (sv_fft_radix2, N_FFT = M_PULSES)
 //       -> 2-Stage Pipelined Mag^2 Power Stage (I^2 + Q^2, 2x DSP48E2 MREG+PREG)
 //       -> BRAM Line-Buffered O(1) 2D CA-CFAR + 3x3 NMS (sv_ca_cfar_2d)
@@ -30,6 +31,7 @@ module sv_radar_rdm_cfar_top #(
     // Runtime configuration
     input  logic                        win_range_en,
     input  logic                        win_doppler_en,
+    input  logic                        mti_en,         // 1 = pre-FFT 3-pulse binomial MTI canceller
     input  logic [15:0]                 cfar_alpha_q8,  // Unsigned Q8.8 threshold factor
     input  logic                        cfar_nms_en,    // 1 = 3x3 local maximum filter
 
@@ -140,6 +142,100 @@ module sv_radar_rdm_cfar_top #(
     );
 
     // ------------------------------------------------------------------------
+    // Stage 2.5: Optional II = 1 Pre-FFT 3-Pulse Binomial MTI Canceller
+    //   y[0] = 0, y[1] = 0 (zero startup transient on stationary clutter),
+    //   y[m] = sat16((x[m] - 2*x[m-1] + x[m-2] + 2) >>> 2) for m >= 2.
+    //   Cost: 0 BRAM, 0 DSP48E2 (only 2 scalar I/Q delay regs + 1 output reg).
+    //   When mti_en == 0, pure zero-latency bypass preserves exact 0-LSB parity.
+    // ------------------------------------------------------------------------
+    localparam int MTI_W = DATA_W + 3;
+    localparam logic signed [MTI_W-1:0] MTI_RND_BIAS = MTI_W'(2);
+    localparam logic signed [MTI_W-1:0] MTI_MAX_OUT  = MTI_W'((1 << (DATA_W - 1)) - 1);
+    localparam logic signed [MTI_W-1:0] MTI_MIN_OUT  = -MTI_W'(1 << (DATA_W - 1));
+    localparam logic signed [DATA_W-1:0] DATA_MAX_S  = {1'b0, {(DATA_W-1){1'b1}}};
+    localparam logic signed [DATA_W-1:0] DATA_MIN_S  = {1'b1, {(DATA_W-1){1'b0}}};
+
+    logic                     dfft_in_valid;
+    logic                     dfft_in_ready;
+    logic signed [DATA_W-1:0] dfft_in_i;
+    logic signed [DATA_W-1:0] dfft_in_q;
+
+    logic                     mti_out_valid;
+    logic signed [DATA_W-1:0] mti_out_i;
+    logic signed [DATA_W-1:0] mti_out_q;
+    logic signed [DATA_W-1:0] mti_prev1_i;
+    logic signed [DATA_W-1:0] mti_prev1_q;
+    logic signed [DATA_W-1:0] mti_prev2_i;
+    logic signed [DATA_W-1:0] mti_prev2_q;
+
+    logic                     mti_pipe_en;
+    logic signed [MTI_W-1:0]  mti_diff_i, mti_diff_q;
+    logic signed [MTI_W-1:0]  mti_rnd_i,  mti_rnd_q;
+
+    assign mti_pipe_en = !mti_out_valid || dfft_in_ready;
+    assign mti_diff_i  = $signed({{3{ct_out_i[DATA_W-1]}}, ct_out_i})
+                       - $signed({{2{mti_prev1_i[DATA_W-1]}}, mti_prev1_i, 1'b0})
+                       + $signed({{3{mti_prev2_i[DATA_W-1]}}, mti_prev2_i});
+    assign mti_diff_q  = $signed({{3{ct_out_q[DATA_W-1]}}, ct_out_q})
+                       - $signed({{2{mti_prev1_q[DATA_W-1]}}, mti_prev1_q, 1'b0})
+                       + $signed({{3{mti_prev2_q[DATA_W-1]}}, mti_prev2_q});
+    assign mti_rnd_i   = (mti_diff_i + MTI_RND_BIAS) >>> 2;
+    assign mti_rnd_q   = (mti_diff_q + MTI_RND_BIAS) >>> 2;
+
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            mti_out_valid <= 1'b0;
+            mti_out_i     <= '0;
+            mti_out_q     <= '0;
+            mti_prev1_i   <= '0;
+            mti_prev1_q   <= '0;
+            mti_prev2_i   <= '0;
+            mti_prev2_q   <= '0;
+        end else if (!mti_en) begin
+            mti_out_valid <= 1'b0;
+            mti_out_i     <= '0;
+            mti_out_q     <= '0;
+            mti_prev1_i   <= '0;
+            mti_prev1_q   <= '0;
+            mti_prev2_i   <= '0;
+            mti_prev2_q   <= '0;
+        end else if (mti_pipe_en) begin
+            mti_out_valid <= ct_out_valid;
+            if (ct_out_valid) begin
+                mti_prev2_i <= mti_prev1_i;
+                mti_prev2_q <= mti_prev1_q;
+                mti_prev1_i <= ct_out_i;
+                mti_prev1_q <= ct_out_q;
+                if (ct_out_pulse_idx < D_W'(2)) begin
+                    mti_out_i <= '0;
+                    mti_out_q <= '0;
+                end else begin
+                    if (mti_rnd_i > MTI_MAX_OUT) begin
+                        mti_out_i <= DATA_MAX_S;
+                    end else if (mti_rnd_i < MTI_MIN_OUT) begin
+                        mti_out_i <= DATA_MIN_S;
+                    end else begin
+                        mti_out_i <= mti_rnd_i[DATA_W-1:0];
+                    end
+
+                    if (mti_rnd_q > MTI_MAX_OUT) begin
+                        mti_out_q <= DATA_MAX_S;
+                    end else if (mti_rnd_q < MTI_MIN_OUT) begin
+                        mti_out_q <= DATA_MIN_S;
+                    end else begin
+                        mti_out_q <= mti_rnd_q[DATA_W-1:0];
+                    end
+                end
+            end
+        end
+    end
+
+    assign ct_out_ready  = mti_en ? mti_pipe_en   : dfft_in_ready;
+    assign dfft_in_valid = mti_en ? mti_out_valid : ct_out_valid;
+    assign dfft_in_i     = mti_en ? mti_out_i     : ct_out_i;
+    assign dfft_in_q     = mti_en ? mti_out_q     : ct_out_q;
+
+    // ------------------------------------------------------------------------
     // Stage 3: Doppler FFT (slow-time axis, M_PULSES points, II = 1 R2SDF)
     // ------------------------------------------------------------------------
     logic                     dfft_out_valid;
@@ -159,10 +255,10 @@ module sv_radar_rdm_cfar_top #(
         .clk       (clk),
         .rst_n     (rst_n),
         .win_en    (win_doppler_en),
-        .in_valid  (ct_out_valid),
-        .in_ready  (ct_out_ready),
-        .in_i      (ct_out_i),
-        .in_q      (ct_out_q),
+        .in_valid  (dfft_in_valid),
+        .in_ready  (dfft_in_ready),
+        .in_i      (dfft_in_i),
+        .in_q      (dfft_in_q),
         .out_valid (dfft_out_valid),
         .out_ready (dfft_out_ready),
         .out_last  (dfft_out_last),
@@ -308,7 +404,7 @@ module sv_radar_rdm_cfar_top #(
         end
     end
 
-    assign busy = rfft_busy || ct_busy || dfft_busy || m1_valid || mag_valid || cfar_busy;
+    assign busy = rfft_busy || ct_busy || (mti_en && mti_out_valid) || dfft_busy || m1_valid || mag_valid || cfar_busy;
 
     // Tie off unused diagnostic taps cleanly for -Wall lint
     logic unused_ok;
@@ -318,7 +414,6 @@ module sv_radar_rdm_cfar_top #(
         rfft_out_idx,
         ct_out_last,
         ct_out_range_idx,
-        ct_out_pulse_idx,
         ct_frame_done
     };
 
