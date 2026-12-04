@@ -210,11 +210,74 @@
     .col-cat { grid-column: 2; grid-row: 2; }
     .col-date { grid-column: 2; grid-row: 2; justify-self: end; align-self: center; }
   }
+  .hdr-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .hdr-row h1 { margin: 0; }
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1px solid #C9C4B8;
+    color: #161B22;
+    font-size: 12.6px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  .theme-toggle:hover { border-color: #1E4D8C; background: #EFF6FF; color: #1E4D8C; }
+
+  /* Optional Dark Mode (Observatory Dark) */
+  [data-theme="dark"] body { background: #0D1117; color: #E6EDF3; }
+  [data-theme="dark"] p.sub,
+  [data-theme="dark"] .companion-bar,
+  [data-theme="dark"] .count,
+  [data-theme="dark"] .list-hdr,
+  [data-theme="dark"] .desc,
+  [data-theme="dark"] .col-date,
+  [data-theme="dark"] .search-wrap svg { color: #8B949E; }
+  [data-theme="dark"] h2 { color: #E6EDF3; }
+  [data-theme="dark"] .theme-toggle { background: #161B22; border-color: #30363D; color: #E6EDF3; }
+  [data-theme="dark"] .theme-toggle:hover { border-color: #58A6FF; background: #1C2430; color: #58A6FF; }
+  [data-theme="dark"] .companion-pill { background: #161B22; border-color: #30363D; color: #58A6FF; }
+  [data-theme="dark"] .companion-pill:hover { border-color: #58A6FF; background: #1C2430; }
+  [data-theme="dark"] .companion-pill.green { color: #3FB950; border-color: rgba(63,185,80,0.4); }
+  [data-theme="dark"] .companion-pill.green:hover { border-color: #3FB950; background: rgba(63,185,80,0.12); }
+  [data-theme="dark"] .toolbar,
+  [data-theme="dark"] a.card,
+  [data-theme="dark"] .empty { background: #161B22; border-color: #30363D; }
+  [data-theme="dark"] a.card:hover { border-color: #58A6FF; }
+  [data-theme="dark"] a.card.featured-green { border-color: #2EA043; background: linear-gradient(135deg, rgba(46,160,67,0.14) 0%, #161B22 100%); }
+  [data-theme="dark"] a.card.featured-blue  { border-color: #388BFD; background: linear-gradient(135deg, rgba(56,139,253,0.14) 0%, #161B22 100%); }
+  [data-theme="dark"] a.card.featured-purple{ border-color: #A371F7; background: linear-gradient(135deg, rgba(163,113,247,0.14) 0%, #161B22 100%); }
+  [data-theme="dark"] .search-wrap input { background: #0D1117; color: #E6EDF3; border-color: #30363D; }
+  [data-theme="dark"] .search-wrap input:focus { border-color: #58A6FF; }
+  [data-theme="dark"] button.sbtn { background: #21262D; border-color: #30363D; color: #C9D1D9; }
+  [data-theme="dark"] button.sbtn:hover { border-color: #58A6FF; color: #FFFFFF; }
+  [data-theme="dark"] button.sbtn.active { background: rgba(56,139,253,0.2); border-color: #58A6FF; color: #79C0FF; }
+  [data-theme="dark"] .list-hdr span.sortable:hover { color: #58A6FF; }
+  [data-theme="dark"] .thumb { background: #0D1117; border-color: #30363D; }
+  [data-theme="dark"] .cat-pill { background: rgba(56,139,253,0.18); color: #79C0FF; border-color: rgba(56,139,253,0.4); }
+  [data-theme="dark"] .cat-pill.green  { background: rgba(46,160,67,0.18); color: #56D364; border-color: rgba(46,160,67,0.4); }
+  [data-theme="dark"] .cat-pill.gold   { background: rgba(210,153,34,0.18); color: #E3B341; border-color: rgba(210,153,34,0.4); }
+  [data-theme="dark"] .cat-pill.purple { background: rgba(163,113,247,0.18); color: #D2A8FF; border-color: rgba(163,113,247,0.4); }
+  [data-theme="dark"] .cat-pill.red    { background: rgba(248,81,73,0.18); color: #FF7B72; border-color: rgba(248,81,73,0.4); }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>ZUBoard 1CG Study Notes</h1>
+  <div class="hdr-row">
+    <h1>ZUBoard 1CG Study Notes</h1>
+    <button class="theme-toggle" id="themeToggle" type="button" onclick="toggleTheme()" aria-label="Toggle dark mode">&#x1F319; Dark Mode</button>
+  </div>
   <p class="sub">Interactive offline engineering explainers, physics labs &amp; live silicon reports for Stage 1 CVG / DRG / HRG and Stage 2 Radar SoC.</p>
   <div class="companion-bar">
     <span><strong>Companion Repo &mdash; Weather Radar DSP:</strong></span>
@@ -559,6 +622,25 @@ function renderList() {
   `;
   }).join('');
 }
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  const btn = document.getElementById('themeToggle');
+  if (btn) btn.innerHTML = theme === 'dark' ? '&#x2600;&#xFE0F; Light Mode' : '&#x1F319; Dark Mode';
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'light';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem('zub1cg_studies_theme', next); } catch (e) {}
+}
+
+(function initTheme() {
+  let saved = 'light';
+  try { saved = localStorage.getItem('zub1cg_studies_theme') || 'light'; } catch (e) {}
+  applyTheme(saved === 'dark' ? 'dark' : 'light');
+})();
 
 renderList();
 </script>
