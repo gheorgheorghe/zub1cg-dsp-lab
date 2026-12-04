@@ -324,17 +324,21 @@ def test_stage2_register_and_fifo_helpers() -> None:
 
 
 def test_radar_ppi_gui_headless_snapshot(tmp_path: Path) -> None:
-    """Verify `host/radar_ppi_gui.py --mock --headless-snapshot` renders valid PNG."""
+    """Verify `host/radar_ppi_gui.py --mock --headless-snapshot` renders valid PNG with IMM tracks & P(CA)."""
     out_png = tmp_path / "radar_gui_check.png"
-    args = gui_arg_parser().parse_args(["--mock", "--frames", "10", "--headless-snapshot", str(out_png)])
+    args = gui_arg_parser().parse_args(
+        ["--mock", "--frames", "18", "--dt-s", "0.08", "--headless-snapshot", str(out_png)]
+    )
     summary = run_gui(args)
     assert out_png.exists()
     data = out_png.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     assert len(data) > 50_000
-    assert summary["cpi_count"] == 10
+    assert summary["cpi_count"] == 18
     assert summary["num_confirmed"] >= 4
     assert summary["knet_calls"] > 20
+    assert summary["imm_calls"] > 20
+    assert summary["max_p_ca"] > 0.55
 
 
 def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:

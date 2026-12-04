@@ -41,6 +41,7 @@ from host.zuboard_client import (
     REG_RADAR_GRID_INFO,
     REG_RADAR_VERSION,
     STAGE2_VERSION,
+    RadarImmMailbox,
     RadarTrackMailbox,
     ZUBoardClient,
 )
@@ -171,7 +172,9 @@ class MockRadarEngine:
             (3950.0, 34.0, 0.19, "T3 Patrol"),
         ]
 
-    def step(self, client: ZUBoardClient) -> tuple[np.ndarray, list[dict[str, int]], RadarTrackMailbox, list[dict[str, float]]]:
+    def step(
+        self, client: ZUBoardClient
+    ) -> tuple[np.ndarray, list[dict[str, int]], RadarTrackMailbox, RadarImmMailbox, list[dict[str, float]]]:
         t = self.cpi_idx * self.dt_s
         self.cpi_idx += 1
 
@@ -179,9 +182,9 @@ class MockRadarEngine:
         specs: list[TargetSpec] = []
         r_unamb = self.physics.r_unamb_m
         for idx, (r0, v0, amp_n, name) in enumerate(self._truth_init):
-            # Gentle sinusoidal velocity weave on target 2 for realistic maneuver
-            v_cur = v0 + (12.0 * math.sin(0.35 * t) if idx == 2 else 0.0)
-            r_cur = r0 + v0 * t + (-(12.0 / 0.35) * (math.cos(0.35 * t) - 1.0) if idx == 2 else 0.0)
+            # 5.5 G longitudinal weave on target 2 so R5F IMM-CV/CA P(CA) visibly separates from CV targets
+            v_cur = v0 + (28.0 * math.sin(1.9 * t) if idx == 2 else 0.0)
+            r_cur = r0 + v0 * t + (-(28.0 / 1.9) * (math.cos(1.9 * t) - 1.0) if idx == 2 else 0.0)
             # Keep inside valid CA-CFAR range bounds [250 m, r_unamb - 250 m]
             r_cur = max(300.0, min(r_unamb - 300.0, r_cur))
             spec = TargetSpec.from_physical(
@@ -210,25 +213,30 @@ class MockRadarEngine:
         )
         dets = [d for d in res.detections if d["cut_power"] >= 256]
 
-        # Run genuine C99 Cortex-R5F tracker & push exact 640-byte mailbox through ZUBoardClient!
+        # Run genuine C99 Cortex-R5F tracker & push exact 640 B track + 192 B IMM mailboxes
         _, raw_mb = self.tracker.step(self.cpi_idx, dets, self.dt_s)
+        _, raw_imm = self.tracker.export_imm_mailbox()
         client.set_mock_radar_frame(res.rdm_power, dets)
         client.set_mock_track_mailbox(raw_mb)
+        client.set_mock_imm_mailbox(raw_imm)
 
         rdm_cap = client.capture_radar_rdm(self.n_range, self.m_pulses)
         mb = client.read_radar_tracks(strict=True)
-        return rdm_cap, dets, mb, truth
+        imm_mb = client.read_radar_imm(strict=True)
+        return rdm_cap, dets, mb, imm_mb, truth
 
 
 def compute_frame_errors(
     mb: RadarTrackMailbox,
     truth: list[dict[str, float]],
-) -> tuple[float, float, float, float]:
-    """Compute matched per-frame mean abs range/vel error for Split-KNet and Classical CV-KF."""
+    imm_mb: RadarImmMailbox | None = None,
+) -> tuple[float, float, float, float, float, float]:
+    """Compute matched per-frame mean abs range/vel error for Split-KNet, CV-KF, and R5F IMM-CV/CA."""
     active = mb.confirmed_tracks or mb.active_tracks
     if not active or not truth:
-        return float("nan"), float("nan"), float("nan"), float("nan")
-    k_r, k_v, c_r, c_v = [], [], [], []
+        return (float("nan"),) * 6
+    imm_map = imm_mb.by_track_id if imm_mb is not None else {}
+    k_r, k_v, c_r, c_v, i_r, i_v = [], [], [], [], [], []
     for trk in active:
         best = min(
             truth,
@@ -239,9 +247,20 @@ def compute_frame_errors(
             k_v.append(abs(trk.vel_mps - best["vel_mps"]))
             c_r.append(abs(trk.ref_range_m - best["range_m"]))
             c_v.append(abs(trk.ref_vel_mps - best["vel_mps"]))
+            isl = imm_map.get(trk.track_id)
+            if isl is not None:
+                i_r.append(abs(isl.imm_range_m - best["range_m"]))
+                i_v.append(abs(isl.imm_vel_mps - best["vel_mps"]))
     if not k_r:
-        return float("nan"), float("nan"), float("nan"), float("nan")
-    return float(np.mean(k_r)), float(np.mean(k_v)), float(np.mean(c_r)), float(np.mean(c_v))
+        return (float("nan"),) * 6
+    return (
+        float(np.mean(k_r)),
+        float(np.mean(k_v)),
+        float(np.mean(c_r)),
+        float(np.mean(c_v)),
+        float(np.mean(i_r)) if i_r else float("nan"),
+        float(np.mean(i_v)) if i_v else float("nan"),
+    )
 
 
 def render_dashboard_figure(
@@ -254,6 +273,7 @@ def render_dashboard_figure(
     history: dict[str, deque],
     mode_label: str,
     truth: list[dict[str, float]] | None = None,
+    imm_mb: RadarImmMailbox | None = None,
 ) -> None:
     """Update the Observatory Light RDM + Error Strip + R5F HUD Matplotlib figure."""
     ax_rdm = axes_bundle["ax_rdm"]
@@ -316,17 +336,34 @@ def render_dashboard_figure(
         )
         axes_bundle["overlays"].append(sc_det)
 
-    # Active tracks + velocity projection arrows
+    # Active Split-KNet + live R5F IMM-CV/CA tracks + velocity projection arrows
+    imm_map = imm_mb.by_track_id if imm_mb is not None else {}
+    knet_labeled = False
+    imm_labeled = False
     for trk in mb.active_tracks:
+        isl = imm_map.get(trk.track_id)
+        is_man = (isl is not None) and (isl.imm_p_ca >= 0.55)
         col = OBS_SERIES[1] if trk.status == RADAR_TRK_COASTING else (
-            OBS_SERIES[2] if trk.status == RADAR_TRK_CONFIRMED else OBS_SERIES[3]
+            OBS_SERIES[4] if is_man else (
+                OBS_SERIES[2] if trk.status == RADAR_TRK_CONFIRMED else OBS_SERIES[3]
+            )
         )
         rx_km = trk.range_m / 1000.0
         sc_t = ax_rdm.scatter(
             [trk.vel_mps], [rx_km], s=68, c=col, edgecolors="#FFFFFF", linewidths=1.2,
-            marker="D", zorder=6,
+            marker="D", zorder=6, label=(None if knet_labeled else "R5F Split-KNet"),
         )
+        knet_labeled = True
         axes_bundle["overlays"].append(sc_t)
+        if isl is not None:
+            sc_imm = ax_rdm.scatter(
+                [isl.imm_vel_mps], [isl.imm_range_m / 1000.0], s=130,
+                facecolors="none", edgecolors="#F9FB0E" if is_man else "#38BDF8",
+                linewidths=1.8, marker="s", zorder=6,
+                label=(None if imm_labeled else "R5F IMM-CV/CA"),
+            )
+            imm_labeled = True
+            axes_bundle["overlays"].append(sc_imm)
         # 5-second projected range displacement vector
         dr_proj_km = (trk.vel_mps * 5.0) / 1000.0
         arr = ax_rdm.annotate(
@@ -337,17 +374,29 @@ def render_dashboard_figure(
             zorder=6,
         )
         axes_bundle["overlays"].append(arr)
+        lbl = f"T{trk.track_id} ({trk.status_name[0]})"
+        if isl is not None:
+            lbl += f" P_CA={isl.imm_p_ca:.2f}"
+        align_right = trk.vel_mps > 70.0
         txt = ax_rdm.text(
-            trk.vel_mps + 4.5,
+            trk.vel_mps - 4.5 if align_right else trk.vel_mps + 4.5,
             rx_km + 0.06,
-            f"T{trk.track_id} ({trk.status_name[0]})",
+            lbl,
             color="#FFFFFF",
-            fontsize=8.2,
+            fontsize=7.8,
             fontweight="bold",
+            ha="right" if align_right else "left",
             bbox=dict(boxstyle="round,pad=0.18", facecolor=col, edgecolor="#FFFFFF", alpha=0.88, lw=0.7),
             zorder=7,
         )
         axes_bundle["overlays"].append(txt)
+
+    if axes_bundle["overlays"]:
+        leg = ax_rdm.legend(
+            loc="upper right", fontsize=7.6, frameon=True,
+            facecolor="#161B22", edgecolor="#FFFFFF", framealpha=0.78, labelcolor="#FFFFFF",
+        )
+        axes_bundle["overlays"].append(leg)
 
     ax_rdm.set_title(
         f"Range-Doppler Map ({n_r}×{m_d}, Parula) — CPI #{mb.cpi_count} | "
@@ -373,27 +422,36 @@ def render_dashboard_figure(
 
     if truth is not None:
         ax_err_r.plot(cpis, list(history["knet_r_err"]), color=OBS_SERIES[0], lw=1.8, label="INT8 Split-KNet")
-        ax_err_r.plot(cpis, list(history["cv_r_err"]), color=OBS_SERIES[1], lw=1.4, ls="--", label="Classical CV-KF")
+        ax_err_r.plot(cpis, list(history["cv_r_err"]), color=OBS_SERIES[1], lw=1.4, ls="--", label="CV-KF")
+        ax_err_r.plot(cpis, list(history["imm_r_err"]), color=OBS_SERIES[2], lw=1.8, label="R5F IMM-CV/CA")
         ax_err_r.set_ylabel("Range Err (m)", color=OBS_INK, fontsize=9.0)
-        ax_err_r.set_title("Mean Track Estimation Error vs. CPI", color=OBS_INK, fontsize=10.0, fontweight="bold")
-        ax_err_r.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor=OBS_SURFACE, edgecolor=OBS_GRID)
+        ax_err_r.set_title("Mean Track Estimation Error vs. CPI (3 On-R5F Filters)", color=OBS_INK, fontsize=9.8, fontweight="bold")
+        ax_err_r.legend(loc="upper right", fontsize=7.6, frameon=True, facecolor=OBS_SURFACE, edgecolor=OBS_GRID, ncol=3)
 
         ax_err_v.plot(cpis, list(history["knet_v_err"]), color=OBS_SERIES[0], lw=1.8, label="INT8 Split-KNet")
-        ax_err_v.plot(cpis, list(history["cv_v_err"]), color=OBS_SERIES[1], lw=1.4, ls="--", label="Classical CV-KF")
+        ax_err_v.plot(cpis, list(history["cv_v_err"]), color=OBS_SERIES[1], lw=1.4, ls="--", label="CV-KF")
+        ax_err_v.plot(cpis, list(history["imm_v_err"]), color=OBS_SERIES[2], lw=1.8, label="R5F IMM-CV/CA")
         ax_err_v.set_ylabel("Vel Err (m/s)", color=OBS_INK, fontsize=9.0)
         ax_err_v.set_xlabel("CPI Index", color=OBS_INK, fontsize=9.0)
     else:
         ax_err_r.plot(cpis, list(history["n_conf"]), color=OBS_SERIES[2], lw=1.8, label="Confirmed Tracks")
         ax_err_r.plot(cpis, list(history["n_det"]), color=OBS_SERIES[0], lw=1.4, ls="--", label="Clustered CFAR")
+        from matplotlib.ticker import MaxNLocator
+        ax_err_r.yaxis.set_major_locator(MaxNLocator(integer=True))
+        ax_err_r.set_ylim(bottom=0, top=max(6, max(history["n_conf"], default=4) + 1))
         ax_err_r.set_ylabel("Count", color=OBS_INK, fontsize=9.0)
-        ax_err_r.set_title("Live Track & CFAR Detection Count", color=OBS_INK, fontsize=10.0, fontweight="bold")
-        ax_err_r.legend(loc="upper right", fontsize=8.0, frameon=True, facecolor=OBS_SURFACE, edgecolor=OBS_GRID)
+        ax_err_r.set_title("Live Track, CFAR Count & R5F IMM Maneuver Mode P(CA)", color=OBS_INK, fontsize=9.6, fontweight="bold")
+        ax_err_r.legend(loc="upper right", fontsize=7.8, frameon=True, facecolor=OBS_SURFACE, edgecolor=OBS_GRID)
 
-        ax_err_v.plot(cpis, list(history["cpi_us"]), color=OBS_SERIES[4], lw=1.8, label="R5F CPI Latency (us)")
-        ax_err_v.set_ylabel("Latency (us)", color=OBS_INK, fontsize=9.0)
+        ax_err_v.plot(cpis, list(history["max_p_ca"]), color=OBS_SERIES[4], lw=1.9, label="Max P(CA) Maneuver Prob")
+        ax_err_v.plot(cpis, list(history["mean_p_ca"]), color=OBS_SERIES[2], lw=1.4, ls="--", label="Mean P(CA)")
+        ax_err_v.axhline(0.55, color=OBS_SERIES[1], lw=0.9, ls=":")
+        ax_err_v.set_ylim(-0.02, 1.05)
+        ax_err_v.set_ylabel("IMM P(CA)", color=OBS_INK, fontsize=9.0)
         ax_err_v.set_xlabel("CPI Index", color=OBS_INK, fontsize=9.0)
+        ax_err_v.legend(loc="upper right", fontsize=7.6, frameon=True, facecolor=OBS_SURFACE, edgecolor=OBS_GRID)
 
-    # R5F Split-KalmanNet Latency & Track HUD
+    # R5F Split-KalmanNet + IMM-CV/CA Latency & Track HUD
     ax_hud.cla()
     ax_hud.set_facecolor(OBS_SURFACE)
     ax_hud.set_xticks([])
@@ -402,19 +460,27 @@ def render_dashboard_figure(
         sp.set_color("#C9C4B8")
         sp.set_linewidth(1.0)
 
+    knet_us_disp = (mb.knet_step_ticks / 100.0) if mb.knet_step_ticks > 0 else float(mb.knet_step_us)
     lines = [
         f"ZUBoard 1CG Stage 2 Radar HUD  [{mode_label}]",
-        f"PL VER: 0x{STAGE2_VERSION:08X} | Grid: {mb.n_range}x{mb.m_pulses} | Seqlock: {mb.seq_begin}/{mb.seq_end} (OK)",
-        f"CPI: {mb.cpi_count:<5d} | CFAR Raw/Clust: {mb.det_raw_count}/{mb.det_clust_count:<3d} | Active/Conf: {mb.num_active}/{mb.num_confirmed}",
-        f"R5F KNet: {mb.knet_step_us} us/step | CPI: {mb.cpi_exec_us} us (max {mb.max_cpi_exec_us} us) | Calls: {mb.knet_calls}",
-        "-" * 58,
-        f"{'ID':<4} {'STAT':<9} {'Range(m)':>8} {'Vel(m/s)':>8} {'RefR(m)':>8} {'SNR':>5} {'Kr':>5} {'Kv':>5}",
+        f"PL VER: 0x{STAGE2_VERSION:08X} | Grid: {mb.n_range}x{mb.m_pulses} | Seq: {mb.seq_begin}/{mb.seq_end} | CFAR: {mb.det_raw_count}/{mb.det_clust_count}",
+        f"R5F TTC: KNet {knet_us_disp:.1f}us | IMM {mb.imm_step_us:.2f}us | CV {mb.cv_step_us:.2f}us | CPI {mb.cpi_exec_us}us",
+        "-" * 66,
+        f"{'ID':<3} {'ST':<4} {'KNetR':>7} {'KNetV':>7} {'ImmR':>7} {'ImmV':>7} {'Acc':>6} {'P(CA)':>5} {'Kv':>4}",
     ]
     for trk in mb.active_tracks[:6]:
-        lines.append(
-            f"T{trk.track_id:<3d} {trk.status_name:<9} {trk.range_m:8.1f} {trk.vel_mps:+8.2f} "
-            f"{trk.ref_range_m:8.1f} {trk.snr_db:5.1f} {trk.k_gain_r:5.2f} {trk.k_gain_v:5.2f}"
-        )
+        isl = imm_map.get(trk.track_id)
+        if isl is not None:
+            tag = "*" if isl.imm_p_ca >= 0.55 else " "
+            lines.append(
+                f"T{trk.track_id:<2d} {trk.status_name[:4]:<4} {trk.range_m:7.1f} {trk.vel_mps:+7.1f} "
+                f"{isl.imm_range_m:7.1f} {isl.imm_vel_mps:+7.1f} {isl.imm_accel_mps2:+6.1f} {isl.imm_p_ca:4.2f}{tag} {trk.k_gain_v:4.2f}"
+            )
+        else:
+            lines.append(
+                f"T{trk.track_id:<2d} {trk.status_name[:4]:<4} {trk.range_m:7.1f} {trk.vel_mps:+7.1f} "
+                f"{'--':>7} {'--':>7} {'--':>6} {'--':>5} {trk.k_gain_v:4.2f}"
+            )
     if not mb.active_tracks:
         lines.append("  (No active tracks yet — awaiting M-of-N initiation)")
 
@@ -426,7 +492,7 @@ def render_dashboard_figure(
         va="top",
         ha="left",
         family="monospace",
-        fontsize=7.7,
+        fontsize=7.3,
         color=OBS_INK,
     )
 
@@ -483,54 +549,71 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         "knet_v_err": deque(maxlen=120),
         "cv_r_err": deque(maxlen=120),
         "cv_v_err": deque(maxlen=120),
+        "imm_r_err": deque(maxlen=120),
+        "imm_v_err": deque(maxlen=120),
         "n_conf": deque(maxlen=120),
         "n_det": deque(maxlen=120),
         "cpi_us": deque(maxlen=120),
+        "max_p_ca": deque(maxlen=120),
+        "mean_p_ca": deque(maxlen=120),
     }
 
     mode_label = "MOCK 256x64 + C99 R5F" if args.mock else f"LIVE {args.host}:{args.port}"
     last_mb: RadarTrackMailbox | None = None
+    last_imm_mb: RadarImmMailbox | None = None
     last_rdm: np.ndarray | None = None
     last_dets: list[dict[str, int]] = []
     last_truth: list[dict[str, float]] | None = None
 
     def step_once() -> None:
-        nonlocal last_mb, last_rdm, last_dets, last_truth
+        nonlocal last_mb, last_imm_mb, last_rdm, last_dets, last_truth
         if args.mock:
             assert mock_engine is not None
-            rdm, dets, mb, truth = mock_engine.step(client)
-            kr, kv, cr, cv = compute_frame_errors(mb, truth)
+            rdm, dets, mb, imm_mb, truth = mock_engine.step(client)
+            kr, kv, cr, cv, ir, iv = compute_frame_errors(mb, truth, imm_mb=imm_mb)
             history["cpi"].append(mb.cpi_count)
             history["knet_r_err"].append(kr)
             history["knet_v_err"].append(kv)
             history["cv_r_err"].append(cr)
             history["cv_v_err"].append(cv)
+            history["imm_r_err"].append(ir)
+            history["imm_v_err"].append(iv)
             last_truth = truth
         else:
             rdm = client.capture_radar_rdm()
             mb = client.read_radar_tracks(strict=True)
+            try:
+                imm_mb = client.read_radar_imm(strict=True)
+            except Exception:
+                imm_mb = None
             dets = ca_cfar_2d_int(rdm, alpha_q8=int(round(12.5 * 256)), nms_en=True)
+            p_cas = [s.imm_p_ca for s in imm_mb.by_track_id.values()] if imm_mb is not None else []
             history["cpi"].append(mb.cpi_count)
             history["n_conf"].append(mb.num_confirmed)
             history["n_det"].append(mb.det_clust_count)
             history["cpi_us"].append(mb.cpi_exec_us)
+            history["max_p_ca"].append(max(p_cas) if p_cas else 0.0)
+            history["mean_p_ca"].append(float(np.mean(p_cas)) if p_cas else 0.0)
             last_truth = None
         last_rdm = rdm
         last_dets = dets
         last_mb = mb
+        last_imm_mb = imm_mb
 
     if args.headless_snapshot:
         for _ in range(max(1, args.frames)):
             step_once()
         assert last_rdm is not None and last_mb is not None
         render_dashboard_figure(
-            fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label, truth=last_truth
+            fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label,
+            truth=last_truth, imm_mb=last_imm_mb,
         )
         out_path = Path(args.headless_snapshot)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out_path, dpi=150, facecolor=OBS_BG, bbox_inches="tight")
         plt.close(fig)
         client.close()
+        p_cas = [s.imm_p_ca for s in last_imm_mb.by_track_id.values()] if last_imm_mb is not None else []
         summary = {
             "snapshot": str(out_path),
             "frames": args.frames,
@@ -538,12 +621,14 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
             "num_active": last_mb.num_active,
             "num_confirmed": last_mb.num_confirmed,
             "knet_calls": last_mb.knet_calls,
+            "imm_calls": last_mb.imm_calls,
+            "max_p_ca": round(max(p_cas), 3) if p_cas else 0.0,
             "file_bytes": out_path.stat().st_size,
         }
         print(
             f"[HEADLESS SNAPSHOT] Saved {out_path} ({summary['file_bytes']} bytes) | "
             f"CPI={summary['cpi_count']} active={summary['num_active']} confirmed={summary['num_confirmed']} "
-            f"knet_calls={summary['knet_calls']}"
+            f"knet_calls={summary['knet_calls']} imm_calls={summary['imm_calls']} max_p_ca={summary['max_p_ca']}"
         )
         return summary
 
@@ -554,7 +639,8 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         step_once()
         assert last_rdm is not None and last_mb is not None
         render_dashboard_figure(
-            fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label, truth=last_truth
+            fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label,
+            truth=last_truth, imm_mb=last_imm_mb,
         )
         return []
 

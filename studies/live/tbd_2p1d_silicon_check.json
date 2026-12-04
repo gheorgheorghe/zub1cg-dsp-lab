@@ -1,6 +1,6 @@
 {
-  "provenance": "live-silicon (ZUBoard 1CG, PROJECT=stage2_radar_ai @100 MHz, XSDB/JTAG)",
-  "core": "tbd_2p1d_0 (INT8 (2+1)D Neural TBD, U=16, native 64-bit packed m_axi -> 64-bit S_AXI_HP1_FPD) CTRL=0x80020000 ARGS=0x80030000",
+  "provenance": "live-silicon (ZUBoard 1CG, PROJECT=stage2_radar_ai @150 MHz MMCM, XSDB/JTAG)",
+  "core": "tbd_2p1d_0 (INT8 (2+1)D Neural TBD, U=16, native 64-bit packed m_axi -> 64-bit S_AXI_HP1_FPD, 150 MHz clk_wiz_pl MMCM) CTRL=0x80020000 ARGS=0x80030000",
   "method": "sw/tbd_silicon_test.tcl: golden X stacks (gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d/test_vectors.h) -> DDR 0x2C000000, ws 0x2C200000, ap_start, poll ap_done, read Y 0x2C100000",
   "stacks": [
     {
@@ -25,6 +25,6 @@
       "ap_ctrl_final": "0x0000000e"
     }
   ],
-  "latency_note": "Widening m_axi_GMEM_IO/WS from 16-bit (32 B/burst) to native packed 64-bit uint64_t (128 B/burst) into 64-bit S_AXI_HP1_FPD cut live R5F 100 MHz TTC hardware latency from 670.17 ms down to ~479 ms (1.40x faster on real LPDDR4 silicon), boosted post-route Fmax from 116.72 MHz to 157.15 MHz (+40.4 MHz), and cut DSP48E2 from 113 to 98 (-15 DSPs), while preserving 0/12,288 golden LSB parity.",
-  "firmware_integration": "Integrated non-blockingly in sw/r5f_radar_tracker/src/main.c (#ifdef STAGE2_RADAR_AI) fed by A53 shared 8x64x64 Q6.10 RDM ring buffer (0x3FE10000); telemetry exported via radar_track_mailbox_t.reserved_tail[0..7]."
+  "latency_note": "Widening m_axi_GMEM_IO/WS from 16-bit (32 B/burst) to native packed 64-bit uint64_t (128 B/burst) into 64-bit S_AXI_HP1_FPD cut live R5F 100 MHz TTC hardware latency from 670.17 ms -> 478.97 ms @ 100 MHz, and clocking PL at 150 MHz via MMCM (clk_wiz_pl, post-route WNS +1.377 ns, Fmax 189.04 MHz) further cut live R5F TTC latency to ~345.7 ms (1.94x faster vs. 16-bit/32-bit baseline; remaining ~79.3 ms is fixed LPDDR4 AXI-HP1 memory-latency floor) while preserving 0/12,288 golden LSB parity.",
+  "firmware_integration": "Integrated non-blockingly in sw/r5f_radar_tracker/src/main.c (#ifdef STAGE2_RADAR_AI) fed by A53 shared 8x64x64 Q6.10 RDM ring buffer (0x3FE10000); telemetry exported via radar_track_mailbox_t.reserved_tail[0..11]."
 }

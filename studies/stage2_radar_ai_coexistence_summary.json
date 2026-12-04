@@ -26,13 +26,16 @@
         "c99_parity_lsb_error": 0,
         "cycles_per_inference": 43972800,
         "latency_ms_at_100mhz": 439.73,
-        "latency_ms_at_fmax": 279.80,
+        "latency_ms_at_150mhz": 293.15,
+        "latency_ms_at_fmax": 232.61,
         "axi_hp1_upgrade": {
           "baseline_16b_hls_32b_hp1_silicon_ms": 670.17,
           "native_64b_hls_64b_hp1_silicon_ms": 478.97,
-          "silicon_speedup_x": 1.4,
+          "native_64b_150mhz_mmcm_silicon_ms": 345.71,
+          "lpddr4_fixed_stall_ms": 79.23,
+          "silicon_speedup_x": 1.94,
           "fmax_before_mhz": 116.72,
-          "fmax_after_mhz": 157.16,
+          "fmax_after_mhz": 189.04,
           "dsp_before": 113,
           "dsp_after": 98
         }
@@ -44,35 +47,35 @@
     }
   },
   "clock": {
-    "target_pl_clk_mhz": 100.0,
-    "clock_name": "clk_pl_0",
-    "period_ns": 10.0,
-    "wns_ns": 3.637,
-    "wns_exact_ns": 3.63679,
+    "target_pl_clk_mhz": 150.0,
+    "clock_name": "clk_out1_zub1cg_bd_clk_wiz_pl_0",
+    "period_ns": 6.667,
+    "wns_ns": 1.377,
+    "wns_exact_ns": 1.376776,
     "tns_ns": 0.0,
     "setup_failing_endpoints": 0,
-    "setup_total_endpoints": 120271,
+    "setup_total_endpoints": 120265,
     "whs_ns": 0.01,
-    "whs_exact_ns": 0.00957,
+    "whs_exact_ns": 0.009943,
     "ths_ns": 0.0,
     "hold_failing_endpoints": 0,
-    "hold_total_endpoints": 120271,
-    "wpws_ns": 3.5,
+    "hold_total_endpoints": 120265,
+    "wpws_ns": 1.833,
     "tpws_ns": 0.0,
     "pw_failing_endpoints": 0,
-    "pw_total_endpoints": 35601,
-    "achieved_critical_path_ns": 6.363,
-    "effective_fmax_mhz": 157.16,
+    "pw_total_endpoints": 35661,
+    "achieved_critical_path_ns": 5.29,
+    "effective_fmax_mhz": 189.04,
     "fmax_125mhz_achievable_without_hls_repipe": true,
-    "radar_cpi_streaming_latency_us": 163.84,
-    "radar_cpi_rate_hz": 6103.52,
+    "radar_cpi_streaming_latency_us": 109.23,
+    "radar_cpi_rate_hz": 9155.27,
     "critical_path": {
-      "source": "zub1cg_bd_i/tbd_2p1d_0/inst/ap_CS_fsm_reg[49]/C",
-      "destination": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_temporal_hls_1_fu_650/add_ln367_2_reg_1644_reg/DSP_A_B_DATA_INST/A[27]",
-      "data_path_delay_ns": 5.741,
-      "logic_delay_ns": 3.089,
-      "route_delay_ns": 2.652,
-      "logic_levels": 14
+      "source": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_spatial_hls_1_fu_384/udiv_7ns_7s_7_11_seq_1_U122/quot_reg[2]/C",
+      "destination": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_spatial_hls_1_fu_384/zext_ln161_reg_1539_reg/DSP_OUTPUT_INST/ALU_OUT[10]",
+      "data_path_delay_ns": 5.091,
+      "logic_delay_ns": 2.971,
+      "route_delay_ns": 2.12,
+      "logic_levels": 13
     }
   },
   "bd_interfaces": {
@@ -94,28 +97,28 @@
   },
   "utilization_total": {
     "clb_luts": {
-      "used": 26251,
+      "used": 26285,
       "available": 37440,
-      "pct": 70.11,
-      "headroom": 11189,
-      "headroom_pct": 29.89,
-      "lut_as_logic": 22747,
+      "pct": 70.21,
+      "headroom": 11155,
+      "headroom_pct": 29.79,
+      "lut_as_logic": 22781,
       "lut_as_memory": 3504,
       "lut_as_dist_ram": 2694,
       "lut_as_srl": 810
     },
     "clb_registers_ffs": {
-      "used": 29402,
+      "used": 29461,
       "available": 74880,
-      "pct": 39.27,
-      "headroom": 45478,
-      "headroom_pct": 60.73,
+      "pct": 39.34,
+      "headroom": 45419,
+      "headroom_pct": 60.66,
       "latches": 0
     },
     "clb": {
-      "used": 4593,
+      "used": 4582,
       "available": 4680,
-      "pct": 98.14
+      "pct": 97.91
     },
     "carry8": {
       "used": 1121,
@@ -139,9 +142,9 @@
       "ramb18e2": 19
     },
     "mmcm": {
-      "used": 0,
+      "used": 1,
       "available": 3,
-      "pct": 0.0
+      "pct": 33.33
     },
     "black_boxes": 0
   },
@@ -354,15 +357,15 @@
     }
   },
   "power_routed": {
-    "total_on_chip_w": 1.605,
-    "dynamic_w": 1.368,
-    "ps8_dynamic_w": 0.947,
-    "pl_dynamic_w": 0.421,
+    "total_on_chip_w": 1.985,
+    "dynamic_w": 1.748,
+    "ps8_dynamic_w": 0.95,
+    "pl_dynamic_w": 0.798,
     "device_static_w": 0.237,
     "ps_static_w": 0.086,
     "pl_static_w": 0.151,
-    "junction_temp_c": 26.2,
-    "max_ambient_c": 98.8
+    "junction_temp_c": 26.5,
+    "max_ambient_c": 98.5
   },
   "signoff": {
     "errors": 0,
@@ -374,10 +377,10 @@
   },
   "artifacts": {
     "bitstream": "hw/build/zub1cg_stage2_radar_ai.bit",
-    "bitstream_bytes": 2588691,
+    "bitstream_bytes": 2682663,
     "bitstream_impl_run": "hw/build/zub1cg_stage2_radar_ai/zub1cg_stage2_radar_ai.runs/impl_1/zub1cg_bd_wrapper.bit",
     "xsa": "hw/build/zub1cg_stage2_radar_ai.xsa",
-    "xsa_bytes": 2440547,
+    "xsa_bytes": 2479803,
     "timing_summary_rpt": "hw/build/zub1cg_stage2_radar_ai_timing_summary.rpt",
     "utilization_rpt": "hw/build/zub1cg_stage2_radar_ai_utilization.rpt",
     "hier_utilization_rpt": "hw/build/zub1cg_stage2_radar_ai_hier_utilization.rpt"
