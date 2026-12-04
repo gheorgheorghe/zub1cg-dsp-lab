@@ -81,44 +81,73 @@ def _evaluate_r5f_tracking(
     mti_notch_mps: float,
     n_cpis: int = 10,
     base_seed: int = 20261203,
+    client: ZUBoardClient | None = None,
 ) -> dict[str, Any]:
-    """Run n_cpis of bit-exact 256x64 PL + host-compiled C99 R5F tracker."""
-    tracker = HostR5FRadarTracker(n_range=cfg.n_range, m_pulses=cfg.m_pulses)
-    tracker.set_mti_notch(mti_notch_mps)
+    """Run n_cpis through either live ZUBoard MM2S + 500 MHz R5F OR bit-exact PL + C99 host."""
     dt_s = 0.08
+    tracker: HostR5FRadarTracker | None = None
+    if client is not None:
+        # Reset PL datapath + CFAR FIFO and configure live R5F dt & MTI notch via SCRATCH (0xE8)
+        client.reg_write(
+            REG_RADAR_CTRL,
+            RADAR_CTRL_SRC_SEL | RADAR_CTRL_SOFT_RESET | RADAR_CTRL_DET_FIFO_CLR | RADAR_CTRL_WIN_DOPPLER,
+        )
+        time.sleep(0.01)
+        client.reg_write(REG_RADAR_CTRL, RADAR_CTRL_SRC_SEL | RADAR_CTRL_WIN_DOPPLER)
+        client.reg_write(REG_RADAR_CFAR_CFG, int(round(12.5 * 256)))
+        client.reg_write(REG_RADAR_CFAR_MIN_POW, 256)
+        client.set_r5f_scenario_override(dt_s=dt_s, mti_notch_mps=mti_notch_mps)
+        # Flush 6 quiet CPIs so any tracks from the previous site/elevation coast out cleanly on live R5F
+        quiet = np.zeros(cfg.n_range * cfg.m_pulses, dtype=np.uint32)
+        for _ in range(7):
+            _ = client.dma_stream(quiet, cfg.n_range * cfg.m_pulses)
+            time.sleep(0.012)
+    else:
+        tracker = HostR5FRadarTracker(n_range=cfg.n_range, m_pulses=cfg.m_pulses)
+        tracker.set_mti_notch(mti_notch_mps)
+
     tgt_hits_per_cpi: list[int] = []
     false_conf_per_cpi: list[int] = []
     raw_cfar_counts: list[int] = []
     cpi_us_list: list[int] = []
 
     for cpi in range(1, n_cpis + 1):
-        # Advance the 2 moving targets cleanly over the 10-CPI window
         t_cur = (cpi - 1) * dt_s
         moving_tgts = [
             MovingTarget(t.name, range_m=t.range_m + t.vel_mps * t_cur, vel_mps=t.vel_mps, snr_db=t.snr_db)
             for t in STUDY_TARGETS
         ]
         res = simulate_tower_clutter_cpi(site_key, el_deg=el_deg, cfg=cfg, targets=moving_tgts, seed=base_seed + cpi * 17)
-        pl = run_rdm_pipeline_fixed(
-            res.iq_i_pulse_major,
-            res.iq_q_pulse_major,
-            win_range_en=False,
-            win_doppler_en=True,
-            alpha_q8=int(round(12.5 * 256)),
-        )
-        raw_cfar_counts.append(len(pl.detections))
-        mb, _ = tracker.step(cpi, pl.detections, dt_s)
+        if client is not None:
+            mb_prev = client.read_radar_tracks(strict=True)
+            _ = client.dma_stream(res.iq_packed_u32_pulse_major, cfg.n_range * cfg.m_pulses)
+            # Wait briefly for Cortex-R5F to finish draining CFAR FIFO & updating 640-byte mailbox
+            mb = mb_prev
+            for _ in range(40):
+                time.sleep(0.004)
+                mb = client.read_radar_tracks(strict=True)
+                if mb.cpi_count != mb_prev.cpi_count:
+                    break
+            raw_cfar_counts.append(int(mb.det_raw_count))
+        else:
+            assert tracker is not None
+            pl = run_rdm_pipeline_fixed(
+                res.iq_i_pulse_major,
+                res.iq_q_pulse_major,
+                win_range_en=False,
+                win_doppler_en=True,
+                alpha_q8=int(round(12.5 * 256)),
+            )
+            raw_cfar_counts.append(len(pl.detections))
+            mb, _ = tracker.step(cpi, pl.detections, dt_s)
+
         cpi_us_list.append(int(mb.cpi_exec_us))
 
-        # Match confirmed R5F tracks against true targets (mapping PL bin -> monostatic window)
-        # Note: R5F converts range_bin using full 0..5000 m, so compare directly in range_bin & vel_mps!
         matched_tgts = 0
         false_conf = 0
         for trk in mb.confirmed_tracks:
             r_bin_est = trk.last_range_bin
             r_est_m = float(res.range_axis_m[min(cfg.n_range - 1, max(0, r_bin_est))])
-            # Scale velocity from R5F's nominal 165.3 m/s axis to Ku-band v_ua_mps if needed,
-            # or directly compare via Doppler bin:
             d_b = trk.last_doppler_bin
             d_s = d_b if d_b < (cfg.m_pulses // 2) else d_b - cfg.m_pulses
             # Physical Doppler sign matching radar_tracker_core.c: v_r = -f_d * lambda / 2
@@ -135,8 +164,9 @@ def _evaluate_r5f_tracking(
     custody_pct = 100.0 * sum(tgt_hits_per_cpi) / max(1, len(tgt_hits_per_cpi) * len(STUDY_TARGETS))
     return {
         "mti_notch_mps": mti_notch_mps,
+        "tracker_provenance": "live-r5f-500mhz" if client is not None else "host-c99-r5f",
         "mean_raw_cfar": round(float(np.mean(raw_cfar_counts)), 1),
-        "clutter_notched_total": int(tracker.clutter_notched_count),
+        "clutter_notched_total": int(tracker.clutter_notched_count) if tracker is not None else 0,
         "target_custody_pct": round(custody_pct, 1),
         "max_false_confirmed_tracks": int(max(false_conf_per_cpi) if false_conf_per_cpi else 0),
         "mean_false_confirmed_tracks": round(float(np.mean(false_conf_per_cpi)) if false_conf_per_cpi else 0.0, 2),
@@ -147,24 +177,33 @@ def _evaluate_r5f_tracking(
 def _run_pl_frame(
     res: Any,
     client: ZUBoardClient | None,
-) -> tuple[np.ndarray, list[dict[str, int]], str]:
+) -> tuple[np.ndarray, list[dict[str, int]], str, dict[str, int]]:
     """Run 256x64 Q1.15 frame through either live ZUBoard MM2S or bit-exact PL model."""
-    if client is not None:
-        raw_u32 = client.dma_stream(res.iq_packed_u32_pulse_major, 16384).view(np.uint32)
-        rdm_pow = raw_u32.reshape(256, 64).astype(np.int64)
-        # Re-read CFAR detections via local exact integer CFAR for overlay parity
-        from model.radar_sim_model import ca_cfar_2d_int
-
-        dets = ca_cfar_2d_int(rdm_pow, alpha_q8=int(round(12.5 * 256)), nms_en=True)
-        return rdm_pow, dets, "live-silicon-mm2s"
-    pl = run_rdm_pipeline_fixed(
+    ref = run_rdm_pipeline_fixed(
         res.iq_i_pulse_major,
         res.iq_q_pulse_major,
         win_range_en=False,
         win_doppler_en=True,
         alpha_q8=int(round(12.5 * 256)),
     )
-    return pl.rdm_power, pl.detections, "bit-exact-pl-rtl"
+    if client is not None:
+        client.reg_write(
+            REG_RADAR_CTRL,
+            RADAR_CTRL_SRC_SEL | RADAR_CTRL_SOFT_RESET | RADAR_CTRL_DET_FIFO_CLR | RADAR_CTRL_WIN_DOPPLER,
+        )
+        time.sleep(0.01)
+        client.reg_write(REG_RADAR_CTRL, RADAR_CTRL_SRC_SEL | RADAR_CTRL_WIN_DOPPLER)
+        client.reg_write(REG_RADAR_CFAR_CFG, int(round(12.5 * 256)))
+        client.reg_write(REG_RADAR_CFAR_MIN_POW, 256)
+        raw_u32 = client.dma_stream(res.iq_packed_u32_pulse_major, 16384).view(np.uint32)
+        rdm_pow = raw_u32.reshape(256, 64).astype(np.int64)
+        diff = np.abs(rdm_pow - ref.rdm_power)
+        parity = {"mismatched_bins": int(np.sum(diff != 0)), "max_abs_diff": int(diff.max())}
+        from model.radar_sim_model import ca_cfar_2d_int
+
+        dets = ca_cfar_2d_int(rdm_pow, alpha_q8=int(round(12.5 * 256)), nms_en=True)
+        return rdm_pow, dets, "live-silicon-mm2s", parity
+    return ref.rdm_power, ref.detections, "bit-exact-pl-rtl", {"mismatched_bins": 0, "max_abs_diff": 0}
 
 
 def run_study(args: argparse.Namespace) -> dict[str, Any]:
@@ -199,7 +238,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
             el_key = f"{el_deg:.1f}"
             res_256 = simulate_tower_clutter_cpi(site_key, el_deg=el_deg, cfg=cfg_256, targets=STUDY_TARGETS, seed=20261203)
             res_hi = simulate_tower_clutter_cpi(site_key, el_deg=el_deg, cfg=cfg_hires, targets=STUDY_TARGETS, seed=20261203)
-            pl_pow, pl_dets, pl_prov = _run_pl_frame(res_256, client)
+            pl_pow, pl_dets, pl_prov, pl_parity = _run_pl_frame(res_256, client)
 
             # Convert PL uint32 power to ascending-v_r dB relative to positive noise floor
             # (reverse fftshifted Doppler columns so X-axis is ascending v_r = -fd*lambda/2)
@@ -235,14 +274,15 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
                     cfar_passed_v.append(round(v_mps, 2))
                     cfar_passed_r.append(round(r_km, 3))
 
-            # 10-CPI C99 Cortex-R5F tracking ablation (MTI ON +/-8 m/s vs MTI OFF)
-            trk_on = _evaluate_r5f_tracking(site_key, el_deg, cfg_256, mti_notch_mps=8.0, n_cpis=10)
-            trk_off = _evaluate_r5f_tracking(site_key, el_deg, cfg_256, mti_notch_mps=0.0, n_cpis=10)
+            # 10-CPI Cortex-R5F tracking ablation (MTI ON +/-8 m/s vs MTI OFF) — runs on live R5F in --live!
+            trk_on = _evaluate_r5f_tracking(site_key, el_deg, cfg_256, mti_notch_mps=8.0, n_cpis=10, client=client)
+            trk_off = _evaluate_r5f_tracking(site_key, el_deg, cfg_256, mti_notch_mps=0.0, n_cpis=10, client=client)
 
             peak_bin = int(np.argmax(res_256.cnr_profile_db))
             elev_entries[el_key] = {
                 "el_deg": el_deg,
                 "pl_provenance": pl_prov,
+                "pl_silicon_parity": pl_parity,
                 "diagnostics_256x64": res_256.diagnostics,
                 "diagnostics_1536x1024": res_hi.diagnostics,
                 "pl_cfar_total": len(pl_dets),

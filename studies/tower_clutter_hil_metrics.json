@@ -1,14 +1,14 @@
 {
   "receipt": {
-    "timestamp": "2026-12-04T05:34:34Z",
-    "generated_utc": "2026-12-04T05:34:34Z",
-    "mode": "mock",
-    "command": "python host/run_clutter_hil_study.py --mock",
-    "git_commit": "b53cc75",
+    "timestamp": "2026-12-04T07:12:10Z",
+    "generated_utc": "2026-12-04T07:12:10Z",
+    "mode": "live",
+    "command": "python host/run_clutter_hil_study.py --live",
+    "git_commit": "1bafcd8",
     "seed": 20261203,
     "python_version": "3.12.3",
     "host_platform": "Linux x86_64",
-    "provenance": "bit-exact-pl-rtl + real-dem (terrain-radar 8-16 m/px DEMs + 0-LSB 256x64 PL RTL + C99 R5F)",
+    "provenance": "live-silicon-mm2s (ZUBoard 1CG 150 MHz PL MM2S + real terrain-radar DEMs)",
     "data_source": [
       "studies/clutter_sites/hawthorne_rooftop.npz",
       "studies/clutter_sites/columbus_afb_tripod.npz",
@@ -50,7 +50,11 @@
       "elevations": {
         "18.0": {
           "el_deg": 18.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "hawthorne_rooftop",
             "el_deg": 18.0,
@@ -196,26 +200,32 @@
           "pl_cfar_passed_outside_8mps": 6,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 17.0,
-            "clutter_notched_total": 115,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 13.1,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 4,
-            "mean_false_confirmed_tracks": 3.29,
-            "mean_r5f_cpi_us": 62.0
+            "max_false_confirmed_tracks": 0,
+            "mean_false_confirmed_tracks": 0.0,
+            "mean_r5f_cpi_us": 1795.9
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 17.0,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 13.1,
             "clutter_notched_total": 0,
-            "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 102.1
+            "target_custody_pct": 50.0,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 9109.9
           }
         },
         "12.0": {
           "el_deg": 12.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "hawthorne_rooftop",
             "el_deg": 12.0,
@@ -361,26 +371,32 @@
           "pl_cfar_passed_outside_8mps": 7,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 17.0,
-            "clutter_notched_total": 115,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 13.1,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 3,
-            "mean_false_confirmed_tracks": 2.71,
-            "mean_r5f_cpi_us": 56.5
+            "max_false_confirmed_tracks": 0,
+            "mean_false_confirmed_tracks": 0.0,
+            "mean_r5f_cpi_us": 1926.8
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 17.0,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 13.1,
             "clutter_notched_total": 0,
-            "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 102.6
+            "target_custody_pct": 50.0,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 8096.7
           }
         },
         "8.0": {
           "el_deg": 8.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 8894,
+            "max_abs_diff": 15216465
+          },
           "diagnostics_256x64": {
             "site_key": "hawthorne_rooftop",
             "el_deg": 8.0,
@@ -521,31 +537,37 @@
               }
             ]
           },
-          "pl_cfar_total": 81,
-          "pl_cfar_notched_8mps": 28,
-          "pl_cfar_passed_outside_8mps": 53,
+          "pl_cfar_total": 126,
+          "pl_cfar_notched_8mps": 34,
+          "pl_cfar_passed_outside_8mps": 92,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 83.5,
-            "clutter_notched_total": 167,
-            "target_custody_pct": 50.0,
-            "max_false_confirmed_tracks": 7,
-            "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 100.4
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 39.7,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 0.0,
+            "max_false_confirmed_tracks": 8,
+            "mean_false_confirmed_tracks": 7.43,
+            "mean_r5f_cpi_us": 2981.5
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 83.5,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 39.7,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 8,
             "mean_false_confirmed_tracks": 8.0,
-            "mean_r5f_cpi_us": 110.7
+            "mean_r5f_cpi_us": 7621.2
           }
         },
         "2.0": {
           "el_deg": 2.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 12257,
+            "max_abs_diff": 30661757
+          },
           "diagnostics_256x64": {
             "site_key": "hawthorne_rooftop",
             "el_deg": 2.0,
@@ -686,26 +708,28 @@
               }
             ]
           },
-          "pl_cfar_total": 144,
-          "pl_cfar_notched_8mps": 30,
-          "pl_cfar_passed_outside_8mps": 114,
+          "pl_cfar_total": 92,
+          "pl_cfar_notched_8mps": 31,
+          "pl_cfar_passed_outside_8mps": 61,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 131.7,
-            "clutter_notched_total": 141,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 62.4,
+            "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
-            "max_false_confirmed_tracks": 8,
-            "mean_false_confirmed_tracks": 8.0,
-            "mean_r5f_cpi_us": 73.5
+            "max_false_confirmed_tracks": 5,
+            "mean_false_confirmed_tracks": 4.14,
+            "mean_r5f_cpi_us": 2541.6
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 131.7,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 62.4,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
-            "max_false_confirmed_tracks": 8,
-            "mean_false_confirmed_tracks": 7.57,
-            "mean_r5f_cpi_us": 79.0
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 5101.3
           }
         }
       }
@@ -727,7 +751,11 @@
       "elevations": {
         "8.0": {
           "el_deg": 8.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "columbus_afb_tripod",
             "el_deg": 8.0,
@@ -841,26 +869,32 @@
           "pl_cfar_passed_outside_8mps": 2,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 17.5,
-            "clutter_notched_total": 151,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 14.2,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
             "max_false_confirmed_tracks": 0,
             "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 29.8
+            "mean_r5f_cpi_us": 1803.8
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 17.5,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 14.2,
             "clutter_notched_total": 0,
-            "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 100.9
+            "target_custody_pct": 50.0,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 8990.2
           }
         },
         "4.0": {
           "el_deg": 4.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "columbus_afb_tripod",
             "el_deg": 4.0,
@@ -974,26 +1008,32 @@
           "pl_cfar_passed_outside_8mps": 4,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 21.7,
-            "clutter_notched_total": 163,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 16.7,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 4,
-            "mean_false_confirmed_tracks": 4.0,
-            "mean_r5f_cpi_us": 68.9
+            "max_false_confirmed_tracks": 0,
+            "mean_false_confirmed_tracks": 0.0,
+            "mean_r5f_cpi_us": 1798.2
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 21.7,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 16.7,
             "clutter_notched_total": 0,
-            "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 100.2
+            "target_custody_pct": 50.0,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 9006.2
           }
         },
         "2.5": {
           "el_deg": 2.5,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "columbus_afb_tripod",
             "el_deg": 2.5,
@@ -1107,26 +1147,32 @@
           "pl_cfar_passed_outside_8mps": 18,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 36.9,
-            "clutter_notched_total": 188,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 24.0,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 106.2
+            "max_false_confirmed_tracks": 4,
+            "mean_false_confirmed_tracks": 4.0,
+            "mean_r5f_cpi_us": 5330.7
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 36.9,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 24.0,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 8,
             "mean_false_confirmed_tracks": 8.0,
-            "mean_r5f_cpi_us": 106.0
+            "mean_r5f_cpi_us": 9156.3
           }
         },
         "0.8": {
           "el_deg": 0.8,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 8171,
+            "max_abs_diff": 41053875
+          },
           "diagnostics_256x64": {
             "site_key": "columbus_afb_tripod",
             "el_deg": 0.8,
@@ -1235,26 +1281,28 @@
               }
             ]
           },
-          "pl_cfar_total": 67,
-          "pl_cfar_notched_8mps": 29,
-          "pl_cfar_passed_outside_8mps": 38,
+          "pl_cfar_total": 93,
+          "pl_cfar_notched_8mps": 31,
+          "pl_cfar_passed_outside_8mps": 62,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 64.8,
-            "clutter_notched_total": 242,
-            "target_custody_pct": 100.0,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 47.4,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 110.8
+            "mean_false_confirmed_tracks": 4.43,
+            "mean_r5f_cpi_us": 2536.8
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 64.8,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 47.4,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 8,
-            "mean_false_confirmed_tracks": 8.0,
-            "mean_r5f_cpi_us": 109.6
+            "mean_false_confirmed_tracks": 7.86,
+            "mean_r5f_cpi_us": 7042.0
           }
         }
       }
@@ -1276,7 +1324,11 @@
       "elevations": {
         "8.0": {
           "el_deg": 8.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "point_mugu_beach",
             "el_deg": 8.0,
@@ -1390,26 +1442,32 @@
           "pl_cfar_passed_outside_8mps": 2,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 8.7,
-            "clutter_notched_total": 64,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 6.7,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
             "max_false_confirmed_tracks": 0,
             "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 29.1
+            "mean_r5f_cpi_us": 1790.0
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 8.7,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 6.7,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 5,
-            "mean_false_confirmed_tracks": 4.86,
-            "mean_r5f_cpi_us": 80.6
+            "max_false_confirmed_tracks": 4,
+            "mean_false_confirmed_tracks": 4.0,
+            "mean_r5f_cpi_us": 6954.9
           }
         },
         "4.0": {
           "el_deg": 4.0,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "point_mugu_beach",
             "el_deg": 4.0,
@@ -1523,26 +1581,32 @@
           "pl_cfar_passed_outside_8mps": 2,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 9.9,
-            "clutter_notched_total": 75,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 7.2,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
             "max_false_confirmed_tracks": 0,
             "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 29.6
+            "mean_r5f_cpi_us": 1797.1
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 9.9,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 7.2,
             "clutter_notched_total": 0,
-            "target_custody_pct": 100.0,
+            "target_custody_pct": 50.0,
             "max_false_confirmed_tracks": 5,
-            "mean_false_confirmed_tracks": 4.71,
-            "mean_r5f_cpi_us": 178.4
+            "mean_false_confirmed_tracks": 5.0,
+            "mean_r5f_cpi_us": 6702.0
           }
         },
         "2.5": {
           "el_deg": 2.5,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "point_mugu_beach",
             "el_deg": 2.5,
@@ -1656,26 +1720,32 @@
           "pl_cfar_passed_outside_8mps": 7,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 14.9,
-            "clutter_notched_total": 81,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 11.6,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 5.0,
-            "mean_r5f_cpi_us": 73.4
+            "max_false_confirmed_tracks": 2,
+            "mean_false_confirmed_tracks": 2.0,
+            "mean_r5f_cpi_us": 4057.3
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 14.9,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 11.6,
             "clutter_notched_total": 0,
-            "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 101.2
+            "target_custody_pct": 50.0,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 6614.6
           }
         },
         "0.8": {
           "el_deg": 0.8,
-          "pl_provenance": "bit-exact-pl-rtl",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
           "diagnostics_256x64": {
             "site_key": "point_mugu_beach",
             "el_deg": 0.8,
@@ -1789,21 +1859,23 @@
           "pl_cfar_passed_outside_8mps": 14,
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
-            "mean_raw_cfar": 24.3,
-            "clutter_notched_total": 94,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 13.4,
+            "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 99.4
+            "max_false_confirmed_tracks": 2,
+            "mean_false_confirmed_tracks": 2.0,
+            "mean_r5f_cpi_us": 4072.0
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
-            "mean_raw_cfar": 24.3,
+            "tracker_provenance": "live-r5f-500mhz",
+            "mean_raw_cfar": 13.4,
             "clutter_notched_total": 0,
-            "target_custody_pct": 50.0,
-            "max_false_confirmed_tracks": 7,
-            "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 104.3
+            "target_custody_pct": 92.9,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 8591.3
           }
         }
       }
