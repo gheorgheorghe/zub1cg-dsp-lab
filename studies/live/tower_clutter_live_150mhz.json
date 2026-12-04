@@ -1,10 +1,10 @@
 {
   "receipt": {
-    "timestamp": "2026-12-04T07:12:10Z",
-    "generated_utc": "2026-12-04T07:12:10Z",
+    "timestamp": "2026-12-04T07:28:42Z",
+    "generated_utc": "2026-12-04T07:28:42Z",
     "mode": "live",
     "command": "python host/run_clutter_hil_study.py --live",
-    "git_commit": "1bafcd8",
+    "git_commit": "e115eba",
     "seed": 20261203,
     "python_version": "3.12.3",
     "host_platform": "Linux x86_64",
@@ -74,6 +74,14 @@
             "spur_neg_db": 14.14,
             "adc_peak_lsb_unclipped": 17775.9,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -144,6 +152,14 @@
             "spur_neg_db": 14.27,
             "adc_peak_lsb_unclipped": 6189.0,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -201,22 +217,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 13.1,
+            "mean_raw_cfar": 16.2,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 0,
-            "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 1795.9
+            "max_false_confirmed_tracks": 3,
+            "mean_false_confirmed_tracks": 2.57,
+            "mean_r5f_cpi_us": 4688.5
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 13.1,
+            "mean_raw_cfar": 16.2,
             "clutter_notched_total": 0,
-            "target_custody_pct": 50.0,
-            "max_false_confirmed_tracks": 7,
-            "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 9109.9
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 9110.3
           }
         },
         "12.0": {
@@ -245,6 +261,14 @@
             "spur_neg_db": 16.54,
             "adc_peak_lsb_unclipped": 23150.0,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -315,6 +339,14 @@
             "spur_neg_db": 16.52,
             "adc_peak_lsb_unclipped": 7649.4,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -372,22 +404,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 13.1,
+            "mean_raw_cfar": 16.3,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 0,
-            "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 1926.8
+            "max_false_confirmed_tracks": 2,
+            "mean_false_confirmed_tracks": 2.0,
+            "mean_r5f_cpi_us": 4701.3
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 13.1,
+            "mean_raw_cfar": 16.3,
             "clutter_notched_total": 0,
-            "target_custody_pct": 50.0,
-            "max_false_confirmed_tracks": 7,
-            "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 8096.7
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 8117.4
           }
         },
         "8.0": {
@@ -416,6 +448,14 @@
             "spur_neg_db": 26.39,
             "adc_peak_lsb_unclipped": 132588.3,
             "adc_clip_pct": 60.95,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -486,6 +526,14 @@
             "spur_neg_db": 30.91,
             "adc_peak_lsb_unclipped": 43022.5,
             "adc_clip_pct": 0.13,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -543,22 +591,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 39.7,
+            "mean_raw_cfar": 41.6,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 8,
-            "mean_false_confirmed_tracks": 7.43,
-            "mean_r5f_cpi_us": 2981.5
+            "mean_false_confirmed_tracks": 7.57,
+            "mean_r5f_cpi_us": 3125.4
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 39.7,
+            "mean_raw_cfar": 41.6,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 8,
-            "mean_false_confirmed_tracks": 8.0,
-            "mean_r5f_cpi_us": 7621.2
+            "mean_false_confirmed_tracks": 7.71,
+            "mean_r5f_cpi_us": 7633.9
           }
         },
         "2.0": {
@@ -587,6 +635,14 @@
             "spur_neg_db": 23.59,
             "adc_peak_lsb_unclipped": 2145366.6,
             "adc_clip_pct": 99.609,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -657,6 +713,14 @@
             "spur_neg_db": 40.77,
             "adc_peak_lsb_unclipped": 686160.0,
             "adc_clip_pct": 96.449,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -717,9 +781,9 @@
             "mean_raw_cfar": 62.4,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
-            "max_false_confirmed_tracks": 5,
-            "mean_false_confirmed_tracks": 4.14,
-            "mean_r5f_cpi_us": 2541.6
+            "max_false_confirmed_tracks": 8,
+            "mean_false_confirmed_tracks": 7.71,
+            "mean_r5f_cpi_us": 4291.3
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
@@ -729,7 +793,7 @@
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 7,
             "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 5101.3
+            "mean_r5f_cpi_us": 2864.6
           }
         }
       }
@@ -775,6 +839,14 @@
             "spur_neg_db": 7.68,
             "adc_peak_lsb_unclipped": 4323.1,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -829,6 +901,14 @@
             "spur_neg_db": 3.32,
             "adc_peak_lsb_unclipped": 1351.5,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -870,22 +950,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 14.2,
+            "mean_raw_cfar": 17.1,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
             "max_false_confirmed_tracks": 0,
             "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 1803.8
+            "mean_r5f_cpi_us": 2308.4
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 14.2,
+            "mean_raw_cfar": 17.1,
             "clutter_notched_total": 0,
-            "target_custody_pct": 50.0,
-            "max_false_confirmed_tracks": 7,
-            "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 8990.2
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 8751.8
           }
         },
         "4.0": {
@@ -914,6 +994,14 @@
             "spur_neg_db": 17.06,
             "adc_peak_lsb_unclipped": 9379.0,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -968,6 +1056,14 @@
             "spur_neg_db": 15.57,
             "adc_peak_lsb_unclipped": 2017.9,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -1009,22 +1105,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 16.7,
+            "mean_raw_cfar": 20.3,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 0,
-            "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 1798.2
+            "max_false_confirmed_tracks": 2,
+            "mean_false_confirmed_tracks": 2.0,
+            "mean_r5f_cpi_us": 4566.8
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 16.7,
+            "mean_raw_cfar": 20.3,
             "clutter_notched_total": 0,
-            "target_custody_pct": 50.0,
-            "max_false_confirmed_tracks": 7,
-            "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 9006.2
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 8873.7
           }
         },
         "2.5": {
@@ -1053,6 +1149,14 @@
             "spur_neg_db": 29.98,
             "adc_peak_lsb_unclipped": 44880.1,
             "adc_clip_pct": 2.032,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -1107,6 +1211,14 @@
             "spur_neg_db": 29.42,
             "adc_peak_lsb_unclipped": 9038.4,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -1148,22 +1260,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 24.0,
+            "mean_raw_cfar": 34.2,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 4,
-            "mean_false_confirmed_tracks": 4.0,
-            "mean_r5f_cpi_us": 5330.7
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 8120.2
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 24.0,
+            "mean_raw_cfar": 34.2,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 8,
             "mean_false_confirmed_tracks": 8.0,
-            "mean_r5f_cpi_us": 9156.3
+            "mean_r5f_cpi_us": 9235.2
           }
         },
         "0.8": {
@@ -1192,6 +1304,14 @@
             "spur_neg_db": 33.65,
             "adc_peak_lsb_unclipped": 87714.3,
             "adc_clip_pct": 44.312,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -1246,6 +1366,14 @@
             "spur_neg_db": 34.75,
             "adc_peak_lsb_unclipped": 18527.8,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
@@ -1287,22 +1415,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 47.4,
+            "mean_raw_cfar": 52.7,
             "clutter_notched_total": 0,
-            "target_custody_pct": 0.0,
-            "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 4.43,
-            "mean_r5f_cpi_us": 2536.8
+            "target_custody_pct": 14.3,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 5.29,
+            "mean_r5f_cpi_us": 3328.6
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 47.4,
+            "mean_raw_cfar": 52.7,
             "clutter_notched_total": 0,
             "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 8,
-            "mean_false_confirmed_tracks": 7.86,
-            "mean_r5f_cpi_us": 7042.0
+            "mean_false_confirmed_tracks": 8.0,
+            "mean_r5f_cpi_us": 6059.8
           }
         }
       }
@@ -1348,6 +1476,14 @@
             "spur_neg_db": 2.01,
             "adc_peak_lsb_unclipped": 2400.5,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1402,6 +1538,14 @@
             "spur_neg_db": 3.97,
             "adc_peak_lsb_unclipped": 1086.0,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1443,22 +1587,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 6.7,
+            "mean_raw_cfar": 8.4,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
             "max_false_confirmed_tracks": 0,
             "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 1790.0
+            "mean_r5f_cpi_us": 2296.4
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 6.7,
+            "mean_raw_cfar": 8.4,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 4,
-            "mean_false_confirmed_tracks": 4.0,
-            "mean_r5f_cpi_us": 6954.9
+            "max_false_confirmed_tracks": 5,
+            "mean_false_confirmed_tracks": 4.86,
+            "mean_r5f_cpi_us": 6952.9
           }
         },
         "4.0": {
@@ -1487,6 +1631,14 @@
             "spur_neg_db": 4.91,
             "adc_peak_lsb_unclipped": 3539.4,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1541,6 +1693,14 @@
             "spur_neg_db": 4.15,
             "adc_peak_lsb_unclipped": 1174.8,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1582,22 +1742,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 7.2,
+            "mean_raw_cfar": 9.5,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
             "max_false_confirmed_tracks": 0,
             "mean_false_confirmed_tracks": 0.0,
-            "mean_r5f_cpi_us": 1797.1
+            "mean_r5f_cpi_us": 2295.6
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 7.2,
+            "mean_raw_cfar": 9.5,
             "clutter_notched_total": 0,
-            "target_custody_pct": 50.0,
+            "target_custody_pct": 100.0,
             "max_false_confirmed_tracks": 5,
-            "mean_false_confirmed_tracks": 5.0,
-            "mean_r5f_cpi_us": 6702.0
+            "mean_false_confirmed_tracks": 4.43,
+            "mean_r5f_cpi_us": 6946.5
           }
         },
         "2.5": {
@@ -1626,6 +1786,14 @@
             "spur_neg_db": 22.62,
             "adc_peak_lsb_unclipped": 21403.3,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1680,6 +1848,14 @@
             "spur_neg_db": 6.2,
             "adc_peak_lsb_unclipped": 3928.0,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1721,22 +1897,22 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 11.6,
+            "mean_raw_cfar": 14.3,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 2,
-            "mean_false_confirmed_tracks": 2.0,
-            "mean_r5f_cpi_us": 4057.3
+            "max_false_confirmed_tracks": 5,
+            "mean_false_confirmed_tracks": 4.43,
+            "mean_r5f_cpi_us": 5965.1
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 11.6,
+            "mean_raw_cfar": 14.3,
             "clutter_notched_total": 0,
-            "target_custody_pct": 50.0,
-            "max_false_confirmed_tracks": 7,
-            "mean_false_confirmed_tracks": 7.0,
-            "mean_r5f_cpi_us": 6614.6
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 9087.3
           }
         },
         "0.8": {
@@ -1765,6 +1941,14 @@
             "spur_neg_db": 29.63,
             "adc_peak_lsb_unclipped": 47516.4,
             "adc_clip_pct": 3.406,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1819,6 +2003,14 @@
             "spur_neg_db": 8.51,
             "adc_peak_lsb_unclipped": 8509.0,
             "adc_clip_pct": 0.0,
+            "agc_atten_db": 0.0,
+            "pre_fft_mti_cancel_db": 0.0,
+            "icm_sway_enabled": false,
+            "k_dist_nu": null,
+            "confusers": {
+              "enabled": false,
+              "active_confusers": []
+            },
             "reflectors_in_window": [
               {
                 "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
@@ -1860,23 +2052,286 @@
           "r5f_mti_on": {
             "mti_notch_mps": 8.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 13.4,
+            "mean_raw_cfar": 21.5,
             "clutter_notched_total": 0,
             "target_custody_pct": 100.0,
-            "max_false_confirmed_tracks": 2,
-            "mean_false_confirmed_tracks": 2.0,
-            "mean_r5f_cpi_us": 4072.0
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 8490.9
           },
           "r5f_mti_off": {
             "mti_notch_mps": 0.0,
             "tracker_provenance": "live-r5f-500mhz",
-            "mean_raw_cfar": 13.4,
+            "mean_raw_cfar": 21.5,
             "clutter_notched_total": 0,
-            "target_custody_pct": 92.9,
+            "target_custody_pct": 0.0,
             "max_false_confirmed_tracks": 6,
-            "mean_false_confirmed_tracks": 6.0,
-            "mean_r5f_cpi_us": 8591.3
+            "mean_false_confirmed_tracks": 5.29,
+            "mean_r5f_cpi_us": 6036.2
           }
+        }
+      }
+    }
+  },
+  "phases24_mitigation_ab": {
+    "hawthorne_rooftop": {
+      "el_deg": 8.0,
+      "title": "Hawthorne Rooftop 8.0\u00b0 (Urban + Ridge + I-105 + Rain + Turbine)",
+      "modes": {
+        "full_raw": {
+          "label": "Full Phases 1-4 (Raw)",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 12271,
+            "max_abs_diff": 27668570
+          },
+          "adc_clip_pct": 65.045,
+          "agc_atten_db": 0.0,
+          "pre_fft_mti_cancel_db": 0.0,
+          "k_dist_nu": 1.6,
+          "active_confusers": [
+            "2nd-trip folded DEM (29.1 dB peak)",
+            "I-105 Freeway Truck (2.04 km, +24.5 m/s)",
+            "Imperial Hwy Vehicle (3.11 km, -19.0 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)",
+            "Wind-turbine blade flash (4.18 km, +/-68 m/s)"
+          ],
+          "ca_cfar_total": 27,
+          "ca_cfar_targets": 0,
+          "os_cfar_total": 20,
+          "os_cfar_targets": 0,
+          "go_cfar_total": 10,
+          "go_cfar_targets": 0,
+          "r5f_custody_pct": 0.0,
+          "r5f_false_tracks": 3,
+          "r5f_cpi_us": 424.5
+        },
+        "full_stc": {
+          "label": "Full Ph 1-4 + STC/AGC",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
+          "adc_clip_pct": 0.0,
+          "agc_atten_db": 20.6,
+          "pre_fft_mti_cancel_db": 0.0,
+          "k_dist_nu": 1.6,
+          "active_confusers": [
+            "2nd-trip folded DEM (29.1 dB peak)",
+            "I-105 Freeway Truck (2.04 km, +24.5 m/s)",
+            "Imperial Hwy Vehicle (3.11 km, -19.0 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)",
+            "Wind-turbine blade flash (4.18 km, +/-68 m/s)"
+          ],
+          "ca_cfar_total": 25,
+          "ca_cfar_targets": 0,
+          "os_cfar_total": 33,
+          "os_cfar_targets": 0,
+          "go_cfar_total": 17,
+          "go_cfar_targets": 0,
+          "r5f_custody_pct": 0.0,
+          "r5f_false_tracks": 4,
+          "r5f_cpi_us": 662.5
+        },
+        "full_stc_mti": {
+          "label": "Full Ph 1-4 + STC + 3-Pulse MTI",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
+          "adc_clip_pct": 0.0,
+          "agc_atten_db": 1.56,
+          "pre_fft_mti_cancel_db": 32.93,
+          "k_dist_nu": 1.6,
+          "active_confusers": [
+            "2nd-trip folded DEM (29.1 dB peak)",
+            "I-105 Freeway Truck (2.04 km, +24.5 m/s)",
+            "Imperial Hwy Vehicle (3.11 km, -19.0 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)",
+            "Wind-turbine blade flash (4.18 km, +/-68 m/s)"
+          ],
+          "ca_cfar_total": 17,
+          "ca_cfar_targets": 2,
+          "os_cfar_total": 15,
+          "os_cfar_targets": 2,
+          "go_cfar_total": 14,
+          "go_cfar_targets": 2,
+          "r5f_custody_pct": 85.7,
+          "r5f_false_tracks": 6,
+          "r5f_cpi_us": 5639.0
+        }
+      }
+    },
+    "columbus_afb_tripod": {
+      "el_deg": 0.8,
+      "title": "Columbus AFB 0.8\u00b0 (Airfield + Hangars + US-45 + Rain + Turbine)",
+      "modes": {
+        "full_raw": {
+          "label": "Full Phases 1-4 (Raw)",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 8187,
+            "max_abs_diff": 67731577
+          },
+          "adc_clip_pct": 46.283,
+          "agc_atten_db": 0.0,
+          "pre_fft_mti_cancel_db": 0.0,
+          "k_dist_nu": 3.2,
+          "active_confusers": [
+            "2nd-trip folded DEM (48.3 dB peak)",
+            "US-45 Perimeter Truck (2.86 km, -22.0 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)",
+            "Wind-turbine blade flash (4.18 km, +/-68 m/s)"
+          ],
+          "ca_cfar_total": 20,
+          "ca_cfar_targets": 0,
+          "os_cfar_total": 8,
+          "os_cfar_targets": 0,
+          "go_cfar_total": 8,
+          "go_cfar_targets": 0,
+          "r5f_custody_pct": 0.0,
+          "r5f_false_tracks": 0,
+          "r5f_cpi_us": 314.2
+        },
+        "full_stc": {
+          "label": "Full Ph 1-4 + STC/AGC",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
+          "adc_clip_pct": 0.0,
+          "agc_atten_db": 16.26,
+          "pre_fft_mti_cancel_db": 0.0,
+          "k_dist_nu": 3.2,
+          "active_confusers": [
+            "2nd-trip folded DEM (48.3 dB peak)",
+            "US-45 Perimeter Truck (2.86 km, -22.0 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)",
+            "Wind-turbine blade flash (4.18 km, +/-68 m/s)"
+          ],
+          "ca_cfar_total": 24,
+          "ca_cfar_targets": 0,
+          "os_cfar_total": 25,
+          "os_cfar_targets": 0,
+          "go_cfar_total": 15,
+          "go_cfar_targets": 0,
+          "r5f_custody_pct": 0.0,
+          "r5f_false_tracks": 2,
+          "r5f_cpi_us": 1925.2
+        },
+        "full_stc_mti": {
+          "label": "Full Ph 1-4 + STC + 3-Pulse MTI",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
+          "adc_clip_pct": 0.0,
+          "agc_atten_db": 0.0,
+          "pre_fft_mti_cancel_db": 35.21,
+          "k_dist_nu": 3.2,
+          "active_confusers": [
+            "2nd-trip folded DEM (48.3 dB peak)",
+            "US-45 Perimeter Truck (2.86 km, -22.0 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)",
+            "Wind-turbine blade flash (4.18 km, +/-68 m/s)"
+          ],
+          "ca_cfar_total": 17,
+          "ca_cfar_targets": 2,
+          "os_cfar_total": 17,
+          "os_cfar_targets": 2,
+          "go_cfar_total": 13,
+          "go_cfar_targets": 2,
+          "r5f_custody_pct": 100.0,
+          "r5f_false_tracks": 6,
+          "r5f_cpi_us": 8872.8
+        }
+      }
+    },
+    "point_mugu_beach": {
+      "el_deg": 0.8,
+      "title": "Point Mugu Beach 0.8\u00b0 (Spiky Sea nu=0.9 + Surf + Boat + Rain)",
+      "modes": {
+        "full_raw": {
+          "label": "Full Phases 1-4 (Raw)",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
+          "adc_clip_pct": 0.0,
+          "agc_atten_db": 0.0,
+          "pre_fft_mti_cancel_db": 0.0,
+          "k_dist_nu": 0.9,
+          "active_confusers": [
+            "2nd-trip folded DEM (31.4 dB peak)",
+            "Coastal Fishing Boat (3.14 km, -11.5 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)"
+          ],
+          "ca_cfar_total": 25,
+          "ca_cfar_targets": 2,
+          "os_cfar_total": 35,
+          "os_cfar_targets": 2,
+          "go_cfar_total": 14,
+          "go_cfar_targets": 2,
+          "r5f_custody_pct": 57.1,
+          "r5f_false_tracks": 0,
+          "r5f_cpi_us": 1867.0
+        },
+        "full_stc": {
+          "label": "Full Ph 1-4 + STC/AGC",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
+          "adc_clip_pct": 0.0,
+          "agc_atten_db": 6.52,
+          "pre_fft_mti_cancel_db": 0.0,
+          "k_dist_nu": 0.9,
+          "active_confusers": [
+            "2nd-trip folded DEM (31.4 dB peak)",
+            "Coastal Fishing Boat (3.14 km, -11.5 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)"
+          ],
+          "ca_cfar_total": 24,
+          "ca_cfar_targets": 2,
+          "os_cfar_total": 33,
+          "os_cfar_targets": 2,
+          "go_cfar_total": 14,
+          "go_cfar_targets": 2,
+          "r5f_custody_pct": 100.0,
+          "r5f_false_tracks": 2,
+          "r5f_cpi_us": 2189.5
+        },
+        "full_stc_mti": {
+          "label": "Full Ph 1-4 + STC + 3-Pulse MTI",
+          "pl_provenance": "live-silicon-mm2s",
+          "pl_silicon_parity": {
+            "mismatched_bins": 0,
+            "max_abs_diff": 0
+          },
+          "adc_clip_pct": 0.0,
+          "agc_atten_db": 2.35,
+          "pre_fft_mti_cancel_db": 18.87,
+          "k_dist_nu": 0.9,
+          "active_confusers": [
+            "2nd-trip folded DEM (31.4 dB peak)",
+            "Coastal Fishing Boat (3.14 km, -11.5 m/s)",
+            "Rain cell (3.27-4.03 km, -15.5 m/s)"
+          ],
+          "ca_cfar_total": 5,
+          "ca_cfar_targets": 2,
+          "os_cfar_total": 5,
+          "os_cfar_targets": 2,
+          "go_cfar_total": 5,
+          "go_cfar_targets": 2,
+          "r5f_custody_pct": 100.0,
+          "r5f_false_tracks": 3,
+          "r5f_cpi_us": 3087.8
         }
       }
     }
@@ -1901,6 +2356,14 @@
       "spur_neg_db": 27.13,
       "adc_peak_lsb_unclipped": 132459.9,
       "adc_clip_pct": 60.931,
+      "agc_atten_db": 0.0,
+      "pre_fft_mti_cancel_db": 0.0,
+      "icm_sway_enabled": false,
+      "k_dist_nu": null,
+      "confusers": {
+        "enabled": false,
+        "active_confusers": []
+      },
       "reflectors_in_window": [
         {
           "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -1971,6 +2434,14 @@
       "spur_neg_db": 26.39,
       "adc_peak_lsb_unclipped": 132588.3,
       "adc_clip_pct": 60.95,
+      "agc_atten_db": 0.0,
+      "pre_fft_mti_cancel_db": 0.0,
+      "icm_sway_enabled": false,
+      "k_dist_nu": null,
+      "confusers": {
+        "enabled": false,
+        "active_confusers": []
+      },
       "reflectors_in_window": [
         {
           "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -2041,6 +2512,14 @@
       "spur_neg_db": 23.57,
       "adc_peak_lsb_unclipped": 133013.7,
       "adc_clip_pct": 61.023,
+      "agc_atten_db": 0.0,
+      "pre_fft_mti_cancel_db": 0.0,
+      "icm_sway_enabled": false,
+      "k_dist_nu": null,
+      "confusers": {
+        "enabled": false,
+        "active_confusers": []
+      },
       "reflectors_in_window": [
         {
           "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
@@ -2152,6 +2631,13 @@
       "r_start_km": 1.574,
       "bottom_edge_db": -15.0,
       "top_edge_db": -15.0
+    },
+    "pre_fft_mti_recovery": {
+      "passed": true,
+      "hawthorne_8deg_cancel_db": 32.93,
+      "hawthorne_8deg_clip_pct": 0.0,
+      "hawthorne_8deg_custody_pct": 85.7,
+      "hawthorne_8deg_pl_mismatches": 0
     }
   }
 }

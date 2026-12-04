@@ -1,41 +1,36 @@
-"""Realistic Monostatic Tower & Tripod Ku-Band Radar Clutter Engine (MVP 1).
+"""Realistic Monostatic Tower & Tripod Ku-Band Radar Clutter Engine (Phases 1-4).
 
 Synthesizes first-principles L1 baseband I/Q frames for a monostatic pulsed
 2x2-tile Ku-band phased-array radar (16.5 GHz, PRF 20-40 kHz, 10 us TX blanking)
 anchored to real terrain-radar DEM/LOS profiles (`model/clutter_sites.py`).
 
-Implemented Physics (MVP 1 — Composable for Phases 2-4):
-  1. Monostatic TX Blind Zone & Top/Bottom Roll-Off Zones:
-       - Range axis starts strictly AFTER the 10 us transmit pulse + T/R guard
-         (R_start = c*(tau_tx + tau_guard)/2 = 1.575 km; never Range 0).
-       - Partial-pulse eclipsing + DDC edge-gate roll-off at both bottom and top
-         of the receive window (~7% transition bands) producing authentic dark
-         top/bottom roll-off zones on the RDM.
-  2. Real-DEM Terrain + 2x2-Tile Elevation Pattern:
-       - Beam-integrated terrain elevation, 4/3-Earth ray-traced LOS visibility,
-         local grazing angle psi(r), and site-calibrated discrete reflectors
-         (urban buildings, airfield hangars/ILS, coastal surf/buoys).
-       - Steerable 2x2-tile phased-array two-way elevation gain G^2(el - el_clut)
-         reproducing real field clutter thresholds (~10-15 deg urban Hawthorne,
-         ~3 deg flat Columbus AFB & Point Mugu Beach).
-  3. Parametric LO Phase Noise (Default -92 dBc/Hz @ 10 kHz) + Range Correlation:
-       - Leeson PSD (1/f^3 close-in + 1/f^2 mid-offset + broadband floor) weighted
-         by monostatic range-correlation factor 4*sin^2(pi*f*tau(r)).
-       - Naturally produces both close-in DC clutter skirts and hazy horizontal
-         stripes across all Doppler bins whenever a range gate crosses CNR > ~65 dB.
-  4. Symmetric Center-Stripe Modulation Copies (AM/PM Ripple Spurs):
-       - Periodic slow-time power-supply/HPA modulation producing symmetric ghost
-         copies flanking the v_r=0 clutter stripe when clutter is strong.
-  5. Realistic Q1.15 ADC Saturation & ZUBoard 1CG MM2S Export:
-       - Generates both high-resolution offline RDMs (e.g., 1536x1024 / 2048x1024)
-         and 256x64 packed Q1.15 baseband I/Q words (`{Q[15:0], I[15:0]}`) ready
-         for zero-CLB live playback via ZUBoard AXI-DMA MM2S (`CMD_DMA_TX_LOAD` +
-         `CMD_DMA_STREAM`).
-
-Extension Hooks (Ready for Phases 2-4):
-  - `icm_sigma_mps` (Phase 2: Billingsley/AR(1) wind-blown foliage + mast sway)
-  - `k_dist_shape_nu` (Phase 3: Heavy-tailed K-distribution / Weibull texture)
-  - `enable_folded_clutter` / `moving_confusers` (Phase 4: 2nd-trip & road/weather)
+Composable Physics Phases:
+  - Phase 1 (MVP 1 — Monostatic Geometry, DEM & LO Phase Noise):
+      * 10 us TX blind zone (R_blind = 1.50 km; active RX starts at 1.574 km)
+        with bottom/top eclipsing & DDC roll-off bands (-15 dB).
+      * Real DEM terrain elevation, 4/3-Earth LOS masking, grazing angle psi(r),
+        2x2-tile two-way elevation gain, and discrete high-RCS reflectors.
+      * Parametric Leeson LO phase noise (-92 dBc/Hz @ 10 kHz default) with
+        range-correlation -> hazy horizontal stripes for CNR > ~65 dB + DC skirt.
+      * Symmetric center-stripe AM/PM modulation copies (+/- 2.8 kHz).
+  - Phase 2 (Intrinsic Clutter Motion & Mast Sway):
+      * Billingsley empirical exponential Doppler tails for wind-blown foliage
+        on land sites; Morchin/Gaussian wave spread + Bragg shift on ocean site.
+      * Coherent tripod/rooftop mast wind sway phase wobble across clutter wall.
+  - Phase 3 (Heavy-Tailed Spatial Texture & CFAR Suite):
+      * Compound-Gaussian K-distribution Gamma texture (site-specific shape nu:
+        0.9 spiky sea, 1.6 urban, 3.2 airfield) stressing Gaussian CA-CFAR.
+      * 2D OS-CFAR (75th-percentile order statistic) & 2D GO-CFAR (greatest-of
+        4 quadrants) with 3x3 NMS for direct A/B comparison against PL CA-CFAR.
+  - Phase 4 (Non-Stationary & Range-Folded Confusers):
+      * 2nd-trip range-folded clutter from real DEM terrain beyond R_ua (5.0-7.45 km
+        folding back into 1.574-2.45 km).
+      * Moving road vehicles / coastal vessel outside the +/-8 m/s MTI notch.
+      * Wind-turbine rotating blade-tip wide-Doppler flash signature.
+      * Range-extended diffuse rain/weather cell shifted by radial wind (-15 m/s).
+  - Front-End Mitigation (Ready for Live ZUBoard 1CG AXI-DMA MM2S):
+      * RF/IF STC+AGC dynamic-range scaling (prevents Q1.15 / R2SDF clipping).
+      * Pre-FFT 3-pulse binomial MTI canceller (y[m] = (x[m] - 2x[m-1] + x[m-2])/4).
 """
 
 from __future__ import annotations
@@ -45,14 +40,14 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from model.clutter_sites import DiscreteReflector, SiteDemProfile, load_site_profile
+from model.clutter_sites import SiteDemProfile, load_site_profile
 
 C_MPS = 299_792_458.0
 
 
 @dataclass
 class MonostaticRadarConfig:
-    """Monostatic pulsed Ku-band 2x2-tile radar waveform & RF front-end config."""
+    """Monostatic pulsed Ku-band 2x2-tile radar waveform, RF & clutter phase config."""
 
     fc_hz: float = 16.5e9
     prf_hz: float = 30_000.0  # 20-40 kHz supported (30 kHz -> R_ua = 5.0 km)
@@ -64,7 +59,7 @@ class MonostaticRadarConfig:
     # 2x2-tile phased array elevation pattern parameters
     el_beamwidth_deg: float = 4.6
     el_sidelobe_floor_db: float = -36.0
-    # Parametric RF front-end impairments
+    # Phase 1: Parametric RF front-end impairments
     lo_pn_10khz_dbc_hz: float = -92.0  # -92 dBc/Hz @ 10 kHz -> hazy stripe at CNR > ~65 dB
     lo_pn_corner_hz: float = 1_500.0  # 1/f^3 -> 1/f^2 corner frequency (close-in DC skirt)
     lo_pn_white_floor_offset_db: float = -3.0  # Broadband phase-noise floor relative to 10 kHz
@@ -78,13 +73,27 @@ class MonostaticRadarConfig:
     rolloff_frac_top: float = 0.075  # Top next-PRI eclipsing / DDC roll-off zone
     rolloff_depth_db: float = 15.0  # Edge attenuation depth in roll-off bands
     # ADC scaling for Q1.15 quantization (sets linear headroom before real clipping)
-    adc_noise_rms_lsb: float = 200.0  # Noise floor per I/Q channel before FFT (matches ZUBoard PL scaling)
-    # Clutter calibration constant (maps site sigma0 + radar equation to realistic CNR)
+    adc_noise_rms_lsb: float = 200.0  # Noise floor per I/Q channel before FFT (matches ZUBoard PL)
+    # Clutter calibration constants (maps site sigma0 + radar equation to realistic CNR)
     clutter_ref_cnr_db: float = 98.5  # Peak mainlobe reference at R=2 km, sigma0=0 dB
     discrete_ref_cnr_db: float = 48.0  # Peak mainlobe reference at R=2 km, RCS=0 dBsm
-    # Extension hooks for Phases 2-4 (defaults keep MVP 1 pure)
-    icm_sigma_mps: float = 0.0  # Phase 2: foliage/sea ICM velocity spread
-    k_dist_shape_nu: float | None = None  # Phase 3: K-distribution texture shape
+    # Phase 2: Intrinsic Clutter Motion (Billingsley foliage / sea wave spread) + Mast Sway
+    enable_icm_sway: bool = False
+    wind_mps: float = 6.5  # Moderate breeze driving Billingsley foliage / sea-wave spread
+    mast_sway_mps: float = 0.28  # Coherent tripod/rooftop wind-sway velocity amplitude
+    # Phase 3: Heavy-tailed K-distribution compound-Gaussian spatial texture
+    enable_k_dist: bool = False
+    k_dist_shape_nu: float | None = None  # None -> site-calibrated default (0.9 sea, 1.6 urban, 3.2 airfield)
+    # Phase 4: Non-stationary & range-folded confusers
+    enable_confusers: bool = False
+    enable_second_trip: bool = True
+    enable_road_traffic: bool = True
+    enable_weather_cell: bool = True
+    enable_wind_turbine: bool = True
+    # Front-end Mitigation (for live ZUBoard MM2S recovery A/B testing)
+    enable_stc_agc: bool = False  # Automatic IF/RF attenuation keeping fast-time peak <= 42% Q1.15 FS
+    enable_pre_fft_mti: bool = False  # 3-pulse binomial MTI canceller before Q1.15 packing / Doppler FFT
+    agc_target_peak_frac: float = 0.42  # Headroom fraction of 32767 so 18-bit R2SDF never wraps
 
     @property
     def wavelength_m(self) -> float:
@@ -129,8 +138,6 @@ class MonostaticRadarConfig:
     @property
     def velocity_mps_axis(self) -> np.ndarray:
         """Ascending radial velocity axis [inbound < 0 .. outbound > 0] matching physical fd = -2*v_r/lambda."""
-        # Standard physical convention (matching radar_sim_model.py & radar_tracker_core.c):
-        #   v_r = -f_d * lambda / 2  =>  reversing fftshifted Doppler gives ascending v_r!
         return (-self.doppler_hz_axis * (self.wavelength_m / 2.0))[::-1]
 
 
@@ -152,8 +159,8 @@ class ClutterSimResult:
     el_deg: float
     cfg: MonostaticRadarConfig
     range_axis_m: np.ndarray  # (N_range,) strictly after TX blind window
-    vel_axis_mps: np.ndarray  # (M_pulses,) fftshifted [-v_ua, +v_ua)
-    doppler_axis_hz: np.ndarray  # (M_pulses,) fftshifted
+    vel_axis_mps: np.ndarray  # (M_pulses,) ascending [-v_ua, +v_ua)
+    doppler_axis_hz: np.ndarray  # (M_pulses,) aligned with vel_axis_mps
     rdm_power_db_rel_noise: np.ndarray  # (N_range, M_pulses) float64, noise floor = 0 dB
     cnr_profile_db: np.ndarray  # (N_range,) pre-phase-noise clutter CNR per range bin
     rolloff_envelope_db: np.ndarray  # (N_range,) bottom/top eclipsing & DDC roll-off (dB)
@@ -165,25 +172,12 @@ class ClutterSimResult:
 
 
 def two_way_elevation_gain_db(delta_el_deg: np.ndarray, cfg: MonostaticRadarConfig) -> np.ndarray:
-    """Realistic 2x2-tile phased-array two-way elevation power gain (dB).
-
-    Models a 2x2 tile array (16-element elevation aperture with mild Taylor taper):
-      - Mainlobe width ~5.2 deg (-3 dB one-way)
-      - First elevation sidelobe ~-13.5 dB one-way (-27 dB two-way) near 8-10 deg
-      - Second elevation sidelobe ~-18 dB one-way (-36 dB two-way) near 13-16 deg
-      - Smooth sidelobe envelope floor beyond 18 deg
-    """
+    """Realistic 2x2-tile phased-array two-way elevation power gain (dB)."""
     d_abs = np.abs(np.asarray(delta_el_deg, dtype=np.float64))
-    # Normalized array-factor argument u = pi * L/lambda * sin(theta)
-    # Choose L/lambda so 3 dB one-way beamwidth matches cfg.el_beamwidth_deg
-    # For sinc(x)^2, 3 dB half-width is x = 0.443 -> L/lambda = 0.886 / sin(bw)
     l_over_lam = 0.886 / np.sin(np.deg2rad(cfg.el_beamwidth_deg))
     u = l_over_lam * np.sin(np.deg2rad(np.clip(d_abs, 0.0, 85.0)))
-    # One-way array factor with gentle cosine element pattern + small realistic
-    # tile-to-tile phase/amplitude error floor (~ -22 dB one-way sidelobe floor)
     af_sinc = np.sinc(u)
     elem = np.cos(np.deg2rad(np.clip(d_abs, 0.0, 89.0))) ** 1.2
-    # Sidelobe envelope decays gradually with angle (realistic 2x2 tile quantization)
     sl_env = 10.0 ** (-1.15 - 0.055 * np.minimum(d_abs, 22.0))
     one_way_pow = np.maximum((af_sinc * elem) ** 2, sl_env ** 2)
     two_way_db = 20.0 * np.log10(np.maximum(one_way_pow, 1e-8))
@@ -191,11 +185,7 @@ def two_way_elevation_gain_db(delta_el_deg: np.ndarray, cfg: MonostaticRadarConf
 
 
 def monostatic_rolloff_envelope(cfg: MonostaticRadarConfig) -> np.ndarray:
-    """Compute linear voltage envelope [0..1] for bottom & top monostatic roll-off zones.
-
-    Captures TX-blanking recovery / partial-chirp eclipsing at the bottom of the
-    receive window and next-PRI eclipsing + DDC edge taper at the top.
-    """
+    """Linear voltage envelope [0..1] for bottom & top monostatic roll-off zones."""
     n = cfg.n_range
     env = np.ones(n, dtype=np.float64)
     min_lin = 10.0 ** (-cfg.rolloff_depth_db / 20.0)
@@ -211,58 +201,37 @@ def monostatic_rolloff_envelope(cfg: MonostaticRadarConfig) -> np.ndarray:
     return env
 
 
-def compute_site_cnr_profile(
+def _site_area_cnr_at_ranges(
     prof: SiteDemProfile,
+    ranges_m: np.ndarray,
     el_deg: float,
     cfg: MonostaticRadarConfig,
     rng: np.random.Generator,
-) -> tuple[np.ndarray, np.ndarray, list[dict[str, Any]]]:
-    """Compute per-range-bin clutter CNR (dB) and Doppler (m/s) from real DEM + 2x2 beam.
-
-    Returns:
-      cnr_db: (N_range,) clutter-to-thermal-noise ratio (dB) per range bin
-      clut_vel_mps: (N_range,) mean radial velocity per range bin (0 for land, small surf drift for sea)
-      reflector_meta: list of discrete reflectors falling inside [r_start, r_end] with computed CNR
-    """
-    ranges_m = cfg.range_axis_m
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute area clutter CNR (linear) and mean radial velocity at arbitrary ranges_m."""
     spec = prof.spec
-
-    # Interpolate real-DEM arrays onto the monostatic receive window
     terr_el_deg = np.interp(ranges_m, prof.ranges_m, prof.terrain_el_deg)
     graz_deg = np.interp(ranges_m, prof.ranges_m, prof.grazing_angle_deg)
     los_frac = np.interp(ranges_m, prof.ranges_m, prof.los_vis_frac)
 
-    # Ku-band grazing-angle reflectivity sigma0(psi) (Barton/Billingsley land, GIT sea)
     psi_rad = np.deg2rad(np.clip(graz_deg, 0.03, 45.0))
     psi_ref_rad = np.deg2rad(10.0)
     if spec.surface_type == "ocean":
-        # Low-grazing sea clutter falls rapidly below ~1 deg (critical grazing angle)
         sigma0_db = spec.sigma0_ref_db + 12.0 * np.log10(psi_rad / psi_ref_rad)
     elif spec.surface_type == "urban":
-        # Urban vertical facades keep backscatter strong even at shallow grazing angles
         sigma0_db = spec.sigma0_ref_db + 4.5 * np.log10(psi_rad / psi_ref_rad)
     else:
-        # Flat airfield / rural grass + runways
         sigma0_db = spec.sigma0_ref_db + 8.5 * np.log10(psi_rad / psi_ref_rad)
 
-    # Real DEM shadowing: shadowed cells lose ~16-22 dB (diffraction/multipath floor remains)
     shadow_atten_db = 10.0 * np.log10(np.clip(los_frac, 0.015, 1.0))
-
-    # 2x2-tile two-way elevation gain on terrain/canopy surface
     g2_terr_db = two_way_elevation_gain_db(el_deg - terr_el_deg, cfg)
-
-    # Area clutter radar equation: CNR ~ G^2 * sigma0 / R^3 (normalized to R_ref = 2000 m)
     range_loss_db = -30.0 * np.log10(ranges_m / 2000.0)
 
-    # Subtle natural cell-to-cell terrain roughness texture (+/- 2.5 dB correlated across 2-3 bins)
-    tex_raw = rng.normal(0.0, 2.8, size=cfg.n_range)
-    tex_kernel = np.array([0.25, 0.5, 0.25], dtype=np.float64)
-    tex_db = np.convolve(tex_raw, tex_kernel, mode="same")
+    tex_raw = rng.normal(0.0, 2.8, size=ranges_m.size)
+    tex_db = np.convolve(tex_raw, np.array([0.25, 0.5, 0.25]), mode="same")
 
-    # Urban clutter has additional building-height scattering entering upper sidelobes
     urban_facade_boost_db = 0.0
     if spec.surface_type == "urban":
-        # Buildings up to ~35 m AGL sit slightly higher in elevation angle than bare earth
         bldg_el_deg = terr_el_deg + np.rad2deg(np.arctan2(18.0, ranges_m))
         g2_bldg_db = two_way_elevation_gain_db(el_deg - bldg_el_deg, cfg)
         g2_eff_db = np.maximum(g2_terr_db, g2_bldg_db - 2.0)
@@ -280,10 +249,23 @@ def compute_site_cnr_profile(
         + tex_db
     )
     cnr_lin = 10.0 ** (area_cnr_db / 10.0)
-    clut_vel_mps = np.zeros(cfg.n_range, dtype=np.float64)
+    clut_vel_mps = np.zeros(ranges_m.size, dtype=np.float64)
     if spec.surface_type == "ocean":
-        # Subtle Ku-band Bragg/wind wave drift (~ -0.8 m/s inbound surf)
-        clut_vel_mps[:] = -0.7
+        # Ku-band wind-driven Bragg / surf drift (-1.6 m/s with ICM on, -0.7 m/s MVP 1)
+        clut_vel_mps[:] = -1.6 if cfg.enable_icm_sway else -0.7
+    return cnr_lin, clut_vel_mps
+
+
+def compute_site_cnr_profile(
+    prof: SiteDemProfile,
+    el_deg: float,
+    cfg: MonostaticRadarConfig,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray, list[dict[str, Any]]]:
+    """Compute per-range-bin clutter CNR (dB) and Doppler (m/s) from real DEM + 2x2 beam."""
+    ranges_m = cfg.range_axis_m
+    spec = prof.spec
+    cnr_lin, clut_vel_mps = _site_area_cnr_at_ranges(prof, ranges_m, el_deg, cfg, rng)
 
     # Layer discrete high-RCS reflectors (buildings, hangars, ILS, surf/buoys)
     reflector_meta: list[dict[str, Any]] = []
@@ -291,19 +273,16 @@ def compute_site_cnr_profile(
         if ref.range_m < cfg.r_start_m or ref.range_m > cfg.r_end_m:
             continue
         r_idx = int(np.argmin(np.abs(ranges_m - ref.range_m)))
-        # Elevation angle to top of discrete structure
         h_terr = float(np.interp(ref.range_m, prof.ranges_m, prof.terrain_elev_m))
         earth_drop = (ref.range_m ** 2) / (2.0 * 6_371_000.0 * (4.0 / 3.0))
         ref_el_deg = float(np.rad2deg(np.arctan2(h_terr + ref.height_agl_m - prof.radar_abs_alt_m - earth_drop, ref.range_m)))
         g2_ref_db = float(two_way_elevation_gain_db(np.array([el_deg - ref_el_deg]), cfg)[0])
-        # Point-target 1/R^4 radar equation
         ref_cnr_db = (
             cfg.discrete_ref_cnr_db
             + ref.rcs_dbsm
             + g2_ref_db
             - 40.0 * np.log10(ref.range_m / 2000.0)
         )
-        # Spread discrete reflector realistically across ~1.5 range bins (range-bin straddling)
         ref_lin = 10.0 ** (ref_cnr_db / 10.0)
         for dr, w_bin in ((-1, 0.14), (0, 1.0), (1, 0.14)):
             j = r_idx + dr
@@ -322,7 +301,6 @@ def compute_site_cnr_profile(
             }
         )
 
-    # Apply bottom/top monostatic eclipsing roll-off to clutter CNR
     env_lin = monostatic_rolloff_envelope(cfg)
     cnr_lin *= env_lin ** 2
     cnr_db = 10.0 * np.log10(np.maximum(cnr_lin, 1e-12))
@@ -334,25 +312,13 @@ def _synthesize_leeson_phase_noise(
     cfg: MonostaticRadarConfig,
     rng: np.random.Generator,
 ) -> np.ndarray:
-    """Synthesize slow-time range-correlated LO phase noise phi_lo[r, m] (radians).
-
-    Uses a continuous Leeson PSD anchored to `cfg.lo_pn_10khz_dbc_hz` (default
-    -92 dBc/Hz @ 10 kHz), weighted by the monostatic range-correlation transfer
-    function 4 * sin^2(pi * f * tau(r)), where tau(r) = 2*r/c.
-
-    At -92 dBc/Hz @ 10 kHz with PRF=30 kHz, M=64 (ENBW ~700 Hz), the broadband
-    phase-noise floor sits at ~-65 dBc/bin, so any range bin with CNR > ~65 dB
-    throws a visible hazy horizontal stripe across all Doppler bins!
-    """
-    n_r = ranges_m.size
+    """Synthesize slow-time range-correlated LO phase noise phi_lo[r, m] (radians)."""
     m = cfg.m_pulses
-    # Slow-time frequency grid (exclude DC bin 0, since DC is carrier phase)
-    freqs = np.fft.fftfreq(m, d=cfg.pri_s)  # (M,)
+    freqs = np.fft.fftfreq(m, d=cfg.pri_s)
     f_abs = np.abs(freqs)
     f_min = max(cfg.prf_hz / m, 10.0)
     f_eff = np.maximum(f_abs, f_min)
 
-    # Single-sided phase-noise PSD L(f) in rad^2/Hz anchored at 10 kHz
     l_10k_lin = 10.0 ** (cfg.lo_pn_10khz_dbc_hz / 10.0)
     white_frac = 10.0 ** (cfg.lo_pn_white_floor_offset_db / 10.0)
     slope_frac = max(0.05, 1.0 - white_frac)
@@ -361,20 +327,12 @@ def _synthesize_leeson_phase_noise(
         + slope_frac * (10_000.0 / f_eff) ** 2
         + 0.12 * (cfg.lo_pn_corner_hz / f_eff) ** 3
     )
-    # Clamp close-in PSD so total integrated RMS phase error stays physical (< 0.45 rad)
     l_f = np.minimum(l_f, 10.0 ** (-42.0 / 10.0))
-    # Double-sided phase PSD S_phi(f) = 2 * L(f) (rad^2/Hz), zero at DC
-    s_phi = 2.0 * l_f
-    s_phi[0] = 0.0
 
-    # Common LO realization per CPI (real hardware shares ONE LO across all range gates,
-    # filtered by each range gate's differential delay tau(r) = 2*r/c!)
-    # Use Hermitian-symmetric complex Gaussian spectrum so phi(m) is strictly real.
     df = cfg.prf_hz / m
     z_re = rng.standard_normal(m)
     z_im = rng.standard_normal(m)
     spec_base = (z_re + 1j * z_im) / np.sqrt(2.0)
-    # Enforce Hermitian symmetry for real-valued phase time series
     spec_base[0] = 0.0
     if m % 2 == 0:
         spec_base[m // 2] = rng.standard_normal()
@@ -382,20 +340,14 @@ def _synthesize_leeson_phase_noise(
     else:
         spec_base[(m + 1) // 2 :] = np.conj(spec_base[1 : (m + 1) // 2][::-1])
 
-    # Range-correlation transfer function normalized to unity mean-square decorrelation
-    # at far range (E[4*sin^2(pi*f*tau)] = 2 => normalized by 1/sqrt(2) so L_10k matches
-    # the empirical -92 dBc/Hz @ 10 kHz single-sideband floor giving haze at CNR > ~65 dB).
-    tau_s = 2.0 * ranges_m[:, None] / C_MPS  # (N_r, 1)
+    tau_s = 2.0 * ranges_m[:, None] / C_MPS
     h_rc_exact = np.abs(2.0 * np.sin(np.pi * f_abs[None, :] * tau_s)) / np.sqrt(2.0)
     pulse_decorr = np.minimum(1.0, (f_abs[None, :] * cfg.tau_tx_us * 1e-6) * 2.5)
     h_rc = np.sqrt((1.0 - 0.5 * pulse_decorr) * (h_rc_exact ** 2) + (0.5 * pulse_decorr) * 1.0)
     h_rc[:, 0] = 0.0
 
-    # Parseval scaling: Var(ifft(X)) = (1/M^2) * sum |X[k]|^2 = sum S_phi(f_k) * df
-    # => |X[k]| = M * sqrt(L(f_k) * df) * H_rc(f_k, r)
     amp_spec = m * np.sqrt(l_f[None, :] * df) * h_rc
-    phi_lo = np.fft.ifft(amp_spec * spec_base[None, :], axis=1).real
-    return phi_lo
+    return np.fft.ifft(amp_spec * spec_base[None, :], axis=1).real
 
 
 def _apply_symmetric_modulation(
@@ -403,12 +355,11 @@ def _apply_symmetric_modulation(
     cfg: MonostaticRadarConfig,
     rng: np.random.Generator,
 ) -> np.ndarray:
-    """Apply periodic AM/PM ripple creating exact symmetric ghost copies around v_r=0."""
+    """Apply periodic PM ripple creating exact symmetric ghost copies around v_r=0."""
     if not cfg.mod_spur_enable:
         return clut_rc
     m = cfg.m_pulses
     t_m = np.arange(m, dtype=np.float64) * cfg.pri_s
-    # Pure symmetric PM (+ optional quadrature AM): each +/- f_mod sideband has power (beta/2)^2
     beta1 = 2.0 * (10.0 ** (cfg.mod_spur_dbc / 20.0))
     beta2 = 2.0 * (10.0 ** (cfg.mod_2nd_harmonic_dbc / 20.0))
     phi1 = float(rng.uniform(0.0, 2.0 * np.pi))
@@ -420,6 +371,229 @@ def _apply_symmetric_modulation(
     return clut_rc * np.exp(1j * pm)[None, :]
 
 
+def _apply_phase2_icm_and_sway(
+    clut_rc: np.ndarray,
+    surface_type: str,
+    cfg: MonostaticRadarConfig,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Phase 2: Billingsley wind-blown foliage / sea-wave ICM + coherent mast sway."""
+    if not cfg.enable_icm_sway:
+        return clut_rc
+    n_r, m = clut_rc.shape
+    freqs = np.fft.fftfreq(m, d=cfg.pri_s)
+    v_bins = np.abs(freqs) * (cfg.wavelength_m / 2.0)
+
+    # Site-dependent coherent-to-diffuse ratio r and Doppler spectral shape
+    wind = max(0.5, cfg.wind_mps)
+    if surface_type == "ocean":
+        # Spiky sea waves: largely diffuse Gaussian wave spread (sigma_v ~ 0.22 * wind)
+        r_dc = 0.25
+        sigma_v = max(0.6, 0.24 * wind)
+        psd = np.exp(-0.5 * (v_bins / sigma_v) ** 2)
+    elif surface_type == "urban":
+        # Rigid buildings (high DC r=10) + wind-blown trees/shrubs (Billingsley exp tails)
+        r_dc = 10.0
+        beta = max(0.35, 3.8 / (1.0 + 0.14 * wind))  # 1/beta ~ 0.5 m/s -> tails to +/-5 m/s
+        psd = np.exp(-beta * v_bins)
+    else:
+        # Airfield grass + perimeter treeline (moderate DC r=4.5 + Billingsley exp tails)
+        r_dc = 4.5
+        beta = max(0.30, 3.2 / (1.0 + 0.16 * wind))
+        psd = np.exp(-beta * v_bins)
+
+    psd[0] = 0.0
+    psd_sum = float(np.sum(psd))
+    if psd_sum > 0.0:
+        psd /= psd_sum
+    # Independent complex Gaussian slow-time AC fluctuation per range bin, normalized to unit variance
+    z = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
+    ac_mod = np.fft.ifft(z * (m * np.sqrt(psd)[None, :]), axis=1)
+
+    w_dc = np.sqrt(r_dc / (r_dc + 1.0))
+    w_ac = np.sqrt(1.0 / (r_dc + 1.0))
+    icm_factor = w_dc + w_ac * ac_mod
+
+    # Coherent tripod/mast wind sway: slow-time phase modulation across all range bins
+    t_m = np.arange(m, dtype=np.float64) * cfg.pri_s
+    # Effective instantaneous sway velocity during CPI (quasi-static + 150 Hz mechanical buzz)
+    v_sway = cfg.mast_sway_mps * np.cos(2.0 * np.pi * 180.0 * t_m + float(rng.uniform(0, 2 * np.pi)))
+    fd_sway = -2.0 * v_sway / cfg.wavelength_m
+    phi_sway = 2.0 * np.pi * np.cumsum(fd_sway) * cfg.pri_s
+    return clut_rc * icm_factor * np.exp(1j * phi_sway)[None, :]
+
+
+def _synthesize_phase4_confusers(
+    prof: SiteDemProfile,
+    el_deg: float,
+    cfg: MonostaticRadarConfig,
+    env_lin: np.ndarray,
+    g_coh_d: float,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Phase 4: 2nd-trip folded DEM clutter, road vehicles, weather cell & wind turbine."""
+    n_r = cfg.n_range
+    m = cfg.m_pulses
+    out = np.zeros((n_r, m), dtype=np.complex128)
+    meta: dict[str, Any] = {"enabled": cfg.enable_confusers, "active_confusers": []}
+    if not cfg.enable_confusers:
+        return out, meta
+
+    ranges_m = cfg.range_axis_m
+    t_m = np.arange(m, dtype=np.float64) * cfg.pri_s
+    spec = prof.spec
+
+    # 4A. 2nd-Trip Range-Folded Clutter (real DEM terrain beyond R_ua = 5.0 km folding into near RX window)
+    if cfg.enable_second_trip:
+        r_true_2nd = ranges_m + cfg.r_ua_m
+        valid_2nd = r_true_2nd <= float(prof.ranges_m[-1])
+        if np.any(valid_2nd):
+            cnr2_lin, v2 = _site_area_cnr_at_ranges(prof, r_true_2nd[valid_2nd], el_deg, cfg, rng)
+            # 2nd-trip suffers 1/R^3 naturally + partial pulse-to-pulse decorrelation
+            amp2 = np.sqrt(cnr2_lin / g_coh_d) * env_lin[valid_2nd]
+            ph2 = rng.uniform(0.0, 2.0 * np.pi, size=amp2.size)
+            # Slight frequency offset / decorrelation from 2nd-trip ambiguity
+            fd2 = -2.0 * (v2 + rng.normal(0.0, 0.35, size=amp2.size)) / cfg.wavelength_m
+            out[valid_2nd, :] += (amp2 * np.exp(1j * ph2))[:, None] * np.exp(1j * 2.0 * np.pi * fd2[:, None] * t_m[None, :])
+            peak_2nd_db = float(10.0 * np.log10(max(float(np.max(cnr2_lin * env_lin[valid_2nd] ** 2)), 1e-12)))
+            meta["second_trip_peak_cnr_db"] = round(peak_2nd_db, 2)
+            meta["active_confusers"].append(f"2nd-trip folded DEM ({peak_2nd_db:.1f} dB peak)")
+
+    # 4B. Moving Road Traffic / Coastal Vessel (outside +/- 8 m/s MTI notch!)
+    if cfg.enable_road_traffic:
+        if spec.surface_type == "urban":
+            vehicles = [("I-105 Freeway Truck", 2040.0, +24.5, 22.0), ("Imperial Hwy Vehicle", 3110.0, -19.0, 20.5)]
+        elif spec.surface_type == "airfield":
+            vehicles = [("US-45 Perimeter Truck", 2860.0, -22.0, 21.0)]
+        else:
+            vehicles = [("Coastal Fishing Boat", 3140.0, -11.5, 20.0)]
+        for v_lbl, v_r, v_vel, v_snr in vehicles:
+            if cfg.r_start_m <= v_r <= cfg.r_end_m:
+                r_idx = int(np.argmin(np.abs(ranges_m - v_r)))
+                a_v = np.sqrt((10.0 ** (v_snr / 10.0)) / g_coh_d) * env_lin[r_idx]
+                fd_v = -2.0 * v_vel / cfg.wavelength_m
+                out[r_idx, :] += a_v * np.exp(1j * (2.0 * np.pi * fd_v * t_m + float(rng.uniform(0, 2 * np.pi))))
+                meta["active_confusers"].append(f"{v_lbl} ({v_r/1e3:.2f} km, {v_vel:+.1f} m/s)")
+
+    # 4C. Range-Extended Diffuse Rain / Weather Cell (shifted by -15 m/s radial wind, sigma_v = 3.8 m/s)
+    if cfg.enable_weather_cell:
+        w_center_m = 3650.0
+        w_half_m = 380.0
+        w_mask = np.abs(ranges_m - w_center_m) <= w_half_m
+        if np.any(w_mask):
+            idx_w = np.where(w_mask)[0]
+            # Smooth Gaussian range profile for rain cell
+            r_env = np.exp(-0.5 * ((ranges_m[idx_w] - w_center_m) / (0.45 * w_half_m)) ** 2)
+            # Peak diffuse weather bin ~ 16 dB above thermal floor, broad sigma_v = 3.8 m/s around -15.5 m/s
+            v_w = -15.5
+            sigma_vw = 3.8
+            freqs = np.fft.fftfreq(m, d=cfg.pri_s)
+            v_grid = -freqs * (cfg.wavelength_m / 2.0)
+            w_psd = np.exp(-0.5 * ((v_grid - v_w) / sigma_vw) ** 2)
+            w_psd /= max(float(np.sum(w_psd)), 1e-12)
+            # Scale so peak spectral bin power = 10^(16.5/10) relative to thermal noise
+            # In FFT domain, E[|FFT(x)|^2] = sum(win^2) * Var(x) * M * w_psd[k]
+            # Wait: peak of M * w_psd is ~ M / (sqrt(2*pi)*sigma_bins) -> calibrate directly!
+            peak_psd_val = float(np.max(w_psd))
+            target_peak_lin = 10.0 ** (16.5 / 10.0)
+            # For unit-noise-variance signal x with spectrum m*sqrt(w_psd), E[|FFT(x)|^2] / (M) = M * w_psd
+            scale_w = np.sqrt(target_peak_lin / max(m * peak_psd_val, 1e-12))
+            z_w = (rng.standard_normal((idx_w.size, m)) + 1j * rng.standard_normal((idx_w.size, m))) / np.sqrt(2.0)
+            sig_w = np.fft.ifft(z_w * (m * np.sqrt(w_psd)[None, :]), axis=1) * (scale_w * r_env * env_lin[idx_w])[:, None]
+            out[idx_w, :] += sig_w
+            meta["weather_cell"] = {"range_km": [round((w_center_m - w_half_m) / 1e3, 2), round((w_center_m + w_half_m) / 1e3, 2)], "mean_vel_mps": v_w, "sigma_v_mps": sigma_vw}
+            meta["active_confusers"].append(f"Rain cell (3.27-4.03 km, {v_w:.1f} m/s)")
+
+    # 4D. Wind-Turbine / Rotating Blade Flash (land sites only; single range gate wide-Doppler flash)
+    if cfg.enable_wind_turbine and spec.surface_type != "ocean":
+        turb_r = 4180.0
+        if cfg.r_start_m <= turb_r <= cfg.r_end_m:
+            r_idx = int(np.argmin(np.abs(ranges_m - turb_r)))
+            # Blade-tip Doppler spans +/- 65 m/s (flat wideband blade flash across ~45% of Doppler axis)
+            freqs = np.fft.fftfreq(m, d=cfg.pri_s)
+            v_grid = np.abs(freqs) * (cfg.wavelength_m / 2.0)
+            blade_mask = v_grid <= 68.0
+            b_psd = blade_mask.astype(np.float64)
+            b_psd /= max(float(np.sum(b_psd)), 1e-12)
+            target_blade_lin = 10.0 ** (19.0 / 10.0)
+            scale_b = np.sqrt(target_blade_lin / max(m * float(np.max(b_psd)), 1e-12))
+            z_b = (rng.standard_normal(m) + 1j * rng.standard_normal(m)) / np.sqrt(2.0)
+            blade_sig = np.fft.ifft(z_b * (m * np.sqrt(b_psd))) * scale_b * env_lin[r_idx]
+            out[r_idx, :] += blade_sig
+            meta["active_confusers"].append(f"Wind-turbine blade flash ({turb_r/1e3:.2f} km, +/-68 m/s)")
+
+    return out, meta
+
+
+def cfar_2d_variants(
+    rdm_pow: np.ndarray,
+    alpha_ca: float = 12.5,
+    alpha_os: float = 16.0,
+    alpha_go: float = 12.5,
+    g_r: int = 1,
+    g_d: int = 1,
+    t_r: int = 3,
+    t_d: int = 2,
+    os_quantile: float = 0.75,
+    min_power: float = 32.0,
+) -> dict[str, list[dict[str, Any]]]:
+    """Compare 2D CA-CFAR vs. OS-CFAR (75th quantile) vs. GO-CFAR (greatest-of 4 quadrants) with 3x3 NMS."""
+    nr, nd = rdm_pow.shape
+    p = rdm_pow.astype(np.float64)
+    hr = g_r + t_r
+    hd = g_d + t_d
+
+    # Circular-wrap Doppler (periodic), clamp/reflect Range at edges
+    p_pad = np.pad(p, ((hr, hr), (0, 0)), mode="edge")
+    p_pad = np.pad(p_pad, ((0, 0), (hd, hd)), mode="wrap")
+
+    # Pre-build reference window mask (excluding CUT & guard cells)
+    win_h = 2 * hr + 1
+    win_w = 2 * hd + 1
+    rr_idx, dd_idx = np.meshgrid(np.arange(win_h) - hr, np.arange(win_w) - hd, indexing="ij")
+    guard_mask = (np.abs(rr_idx) <= g_r) & (np.abs(dd_idx) <= g_d)
+    ref_mask = ~guard_mask
+
+    # Sliding window view -> (nr, nd, win_h, win_w)
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    win = sliding_window_view(p_pad, (win_h, win_w))  # (nr, nd, win_h, win_w)
+    refs = win[:, :, ref_mask]  # (nr, nd, n_ref)
+
+    # 1. CA-CFAR (mean of all reference cells)
+    est_ca = np.mean(refs, axis=2)
+    # 2. OS-CFAR (75th-percentile order statistic -> immune to clutter spikes & nearby targets/spurs)
+    k_idx = int(round(os_quantile * (refs.shape[2] - 1)))
+    est_os = np.partition(refs, k_idx, axis=2)[:, :, k_idx]
+    # 3. GO-CFAR (greatest-of leading/lagging range & left/right Doppler halves -> immune to clutter edges!)
+    q_up = np.mean(win[:, :, :t_r, :], axis=(2, 3))
+    q_dn = np.mean(win[:, :, win_h - t_r :, :], axis=(2, 3))
+    q_lt = np.mean(win[:, :, :, :t_d], axis=(2, 3))
+    q_rt = np.mean(win[:, :, :, win_w - t_d :], axis=(2, 3))
+    est_go = np.maximum(np.maximum(q_up, q_dn), np.maximum(q_lt, q_rt))
+
+    # 3x3 NMS mask
+    p_nms = np.pad(p, ((1, 1), (0, 0)), mode="edge")
+    p_nms = np.pad(p_nms, ((0, 0), (1, 1)), mode="wrap")
+    win3 = sliding_window_view(p_nms, (3, 3))
+    is_local_max = p >= np.max(win3, axis=(2, 3))
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    for name, est, alpha in (("ca_cfar", est_ca, alpha_ca), ("os_cfar", est_os, alpha_os), ("go_cfar", est_go, alpha_go)):
+        mask = is_local_max & (p >= min_power) & (p > alpha * np.maximum(est, 1.0))
+        rs, ds = np.where(mask)
+        out[name] = [
+            {
+                "range_bin": int(r),
+                "doppler_bin": int(d),
+                "cut_power": int(p[r, d]),
+                "noise_est": int(max(1.0, est[r, d])),
+            }
+            for r, d in zip(rs, ds)
+        ]
+    return out
+
+
 def simulate_tower_clutter_cpi(
     site_key: str,
     el_deg: float,
@@ -428,11 +602,7 @@ def simulate_tower_clutter_cpi(
     seed: int = 20261203,
     doppler_window: str = "hann",
 ) -> ClutterSimResult:
-    """Simulate one full monostatic CPI with real-DEM clutter, LO phase noise & roll-off.
-
-    Returns both the float64 RDM (dB relative to thermal noise floor) and the
-    packed Q1.15 fast-time baseband I/Q stream ready for live ZUBoard MM2S DMA.
-    """
+    """Simulate one full monostatic CPI with configurable Phases 1-4 clutter & front-end MTI/STC."""
     if cfg is None:
         cfg = MonostaticRadarConfig()
     rng = np.random.default_rng(seed)
@@ -447,60 +617,46 @@ def simulate_tower_clutter_cpi(
     # 1. Real-DEM clutter CNR & radial velocity per range bin
     cnr_db, clut_vel_mps, reflector_meta = compute_site_cnr_profile(prof, el_deg, cfg, rng)
 
-    # Doppler window (used for RDM power normalization & coherent gain)
     if doppler_window == "hann":
         win_d = np.hanning(m)
     elif doppler_window == "hamming":
         win_d = np.hamming(m)
     else:
         win_d = np.ones(m, dtype=np.float64)
-    # Coherent gain vs noise power gain for Doppler FFT:
-    # For white complex noise of per-pulse variance sigma_n^2:
-    #   E[|FFT(win_d * n)|^2] = sigma_n^2 * sum(win_d^2)
-    # For a constant-amplitude tone A:
-    #   |FFT(win_d * A)|^2 = A^2 * (sum(win_d))^2
-    # => Post-Doppler-FFT SNR/CNR = (A^2 / sigma_n^2) * (sum(win_d))^2 / sum(win_d^2)
     g_coh_d = (np.sum(win_d) ** 2) / np.sum(win_d ** 2)
 
-    # Set unit-variance thermal noise in range-compressed domain (sigma_n^2 = 1.0)
-    # before applying the bottom/top receive-window roll-off envelope.
-    # Clutter amplitude A_c(r) such that post-Doppler-FFT CNR = cnr_db[r]:
     cnr_lin = 10.0 ** (cnr_db / 10.0)
     clut_amp = np.sqrt(cnr_lin / g_coh_d)
-    # Random stationary complex backscatter phase per range cell (Rayleigh envelope mod)
     clut_phase0 = rng.uniform(0.0, 2.0 * np.pi, size=n_r)
     clut_c0 = clut_amp * np.exp(1j * clut_phase0)
 
-    # Optional Phase-3 K-distribution texture hook
-    if cfg.k_dist_shape_nu is not None and cfg.k_dist_shape_nu > 0:
-        tex_gamma = rng.gamma(shape=cfg.k_dist_shape_nu, scale=1.0 / cfg.k_dist_shape_nu, size=n_r)
+    # Phase 3: Compound-Gaussian K-distribution heavy-tailed texture
+    eff_nu = cfg.k_dist_shape_nu
+    if cfg.enable_k_dist and (eff_nu is None or eff_nu <= 0):
+        eff_nu = {"ocean": 0.9, "urban": 1.6, "airfield": 3.2}.get(prof.spec.surface_type, 2.0)
+    if (cfg.enable_k_dist or cfg.k_dist_shape_nu is not None) and eff_nu is not None and eff_nu > 0:
+        tex_gamma = rng.gamma(shape=eff_nu, scale=1.0 / eff_nu, size=n_r)
         clut_c0 *= np.sqrt(tex_gamma)
 
     # Build slow-time clutter matrix (N_r, M) using physical Doppler convention fd = -2 * v_r / lambda
     t_m = np.arange(m, dtype=np.float64) * cfg.pri_s
-    fd_clut = -2.0 * clut_vel_mps / cfg.wavelength_m  # (N_r,)
+    fd_clut = -2.0 * clut_vel_mps / cfg.wavelength_m
     clut_rc = clut_c0[:, None] * np.exp(1j * 2.0 * np.pi * fd_clut[:, None] * t_m[None, :])
 
-    # Optional Phase-2 ICM slow-time decorrelation hook (AR(1) velocity spread)
-    if cfg.icm_sigma_mps > 0.0:
-        f_icm = 2.0 * cfg.icm_sigma_mps / cfg.wavelength_m
-        rho = float(np.exp(-2.0 * (np.pi * f_icm * cfg.pri_s) ** 2))
-        ar = np.zeros((n_r, m), dtype=np.complex128)
-        ar[:, 0] = (rng.standard_normal(n_r) + 1j * rng.standard_normal(n_r)) / np.sqrt(2.0)
-        innov_s = np.sqrt(max(1e-12, 1.0 - rho * rho))
-        for k in range(1, m):
-            w = (rng.standard_normal(n_r) + 1j * rng.standard_normal(n_r)) / np.sqrt(2.0)
-            ar[:, k] = rho * ar[:, k - 1] + innov_s * w
-        clut_rc *= ar
+    # Phase 2: Billingsley foliage / sea-wave ICM + coherent mast sway
+    clut_rc = _apply_phase2_icm_and_sway(clut_rc, prof.spec.surface_type, cfg, rng)
 
-    # 2. Apply range-correlated LO phase noise (-92 dBc/Hz @ 10 kHz default)
+    # Phase 1: Range-correlated LO phase noise (-92 dBc/Hz @ 10 kHz default)
     phi_lo = _synthesize_leeson_phase_noise(ranges_m, cfg, rng)
     clut_rc = clut_rc * np.exp(1j * phi_lo)
 
-    # 3. Apply symmetric center-stripe modulation (T/R PSU / HPA ripple spurs)
+    # Phase 1: Symmetric center-stripe modulation (T/R PSU / HPA ripple spurs)
     clut_rc = _apply_symmetric_modulation(clut_rc, cfg, rng)
 
-    # 4. Inject moving targets (with exact slow-time Doppler + bottom/top roll-off)
+    # Phase 4: 2nd-trip folded DEM clutter, road vehicles, weather cell, wind turbine
+    conf_rc, conf_meta = _synthesize_phase4_confusers(prof, el_deg, cfg, env_lin, g_coh_d, rng)
+
+    # Inject moving targets (physical Doppler fd = -2 * v_r / lambda)
     tgt_rc = np.zeros((n_r, m), dtype=np.complex128)
     for tgt in targets:
         if tgt.range_m < cfg.r_start_m or tgt.range_m > cfg.r_end_m:
@@ -509,73 +665,75 @@ def simulate_tower_clutter_cpi(
         r0 = int(np.floor(r_f))
         frac = r_f - r0
         a_tgt = np.sqrt((10.0 ** (tgt.snr_db / 10.0)) / g_coh_d)
-        fd_tgt = -2.0 * tgt.vel_mps / cfg.wavelength_m  # Physical sign matching radar_tracker_core.c
+        fd_tgt = -2.0 * tgt.vel_mps / cfg.wavelength_m
         ph0 = float(rng.uniform(0.0, 2.0 * np.pi))
         tone = a_tgt * np.exp(1j * (2.0 * np.pi * fd_tgt * t_m + ph0))
-        # Sinc-like 2-bin range straddling + eclipsing roll-off
         for idx, w in ((r0, 1.0 - frac), (r0 + 1, frac)):
             if 0 <= idx < n_r and w > 0.0:
                 tgt_rc[idx, :] += w * env_lin[idx] * tone
 
-    # 5. Add complex thermal AWGN (attenuated by DDC/gate roll-off at top & bottom edges)
+    # Complex thermal AWGN (attenuated by bottom/top DDC roll-off)
     noise_rc = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
     noise_rc *= env_lin[:, None]
 
     # Total range-compressed complex matrix (N_r, M)
-    x_rc = clut_rc + tgt_rc + noise_rc
+    x_rc = clut_rc + conf_rc + tgt_rc + noise_rc
 
-    # 6. Convert to fast-time Q1.15 baseband I/Q for live ZUBoard 1CG AXI-DMA MM2S playback!
-    #    Because sv_radar_rdm_cfar_top runs a 256-pt Range FFT along fast-time n=0..255,
-    #    taking unitary IFFT(x_rc, axis=0) * sqrt(N_r) produces the exact fast-time waveform
-    #    whose Range FFT recovers x_rc with exact Q1.15 ADC quantization & saturation!
-    #    Scale so thermal noise RMS per I/Q channel = cfg.adc_noise_rms_lsb (real clipping
-    #    naturally triggers at +/-32767 when extreme low-el clutter saturates the ADC!).
+    # Optional Front-End Pre-FFT 3-Pulse Binomial MTI Canceller (before Q1.15 packing & Doppler FFT!)
+    # Circular 3-pulse difference y[m] = (x[m] - 2*x[m-1] + x[m-2]) / sqrt(6) preserves unit white-noise
+    # variance while applying >45 dB stationary notch at v_r = 0!
+    mti_clutter_cancel_db = 0.0
+    if cfg.enable_pre_fft_mti:
+        pre_p = float(np.mean(np.abs(clut_rc) ** 2))
+        x_rc = (x_rc - 2.0 * np.roll(x_rc, 1, axis=1) + np.roll(x_rc, 2, axis=1)) / np.sqrt(6.0)
+        clut_post = (clut_rc - 2.0 * np.roll(clut_rc, 1, axis=1) + np.roll(clut_rc, 2, axis=1)) / np.sqrt(6.0)
+        post_p = float(np.mean(np.abs(clut_post) ** 2))
+        mti_clutter_cancel_db = round(10.0 * np.log10(max(pre_p, 1e-12) / max(post_p, 1e-12)), 2)
+
+    # Convert to fast-time Q1.15 baseband I/Q for live ZUBoard 1CG AXI-DMA MM2S playback
     x_fast = np.fft.ifft(x_rc, axis=0) * np.sqrt(n_r)
-    scale_lsb = cfg.adc_noise_rms_lsb * np.sqrt(2.0)  # per-channel std = adc_noise_rms_lsb
+    scale_lsb = cfg.adc_noise_rms_lsb * np.sqrt(2.0)
     x_fast_lsb = x_fast * scale_lsb
 
-    # Measure pre-clipping ADC saturation fraction (authentic low-el saturation diagnostic!)
     peak_lsb_unclipped = float(max(np.max(np.abs(x_fast_lsb.real)), np.max(np.abs(x_fast_lsb.imag))))
+    agc_atten_db = 0.0
+    if cfg.enable_stc_agc:
+        target_peak = cfg.agc_target_peak_frac * 32767.0
+        if peak_lsb_unclipped > target_peak:
+            gain = target_peak / peak_lsb_unclipped
+            x_fast_lsb = x_fast_lsb * gain
+            scale_lsb = scale_lsb * gain
+            agc_atten_db = round(-20.0 * np.log10(gain), 2)
+
     clip_mask = (np.abs(x_fast_lsb.real) > 32767.0) | (np.abs(x_fast_lsb.imag) > 32767.0)
     adc_clip_pct = float(np.mean(clip_mask) * 100.0)
 
-    # Quantize & saturate to Q1.15 int16 (for BOTH ZUBoard MM2S and ADC-impaired RDM)
     iq_i = np.clip(np.round(x_fast_lsb.real), -32768, 32767).astype(np.int16)
     iq_q = np.clip(np.round(x_fast_lsb.imag), -32768, 32767).astype(np.int16)
-    iq_q15 = (iq_i.astype(np.float64) + 1j * iq_q.astype(np.float64)) / scale_lsb
+    iq_q15 = (iq_i.astype(np.float64) + 1j * iq_q.astype(np.float64)) / max(scale_lsb, 1e-9)
 
-    # Pack pulse-major uint32 `{Q[15:0], I[15:0]}` matching ZUBoard AXI-DMA MM2S s_axis_tdata
-    # Order: for p in 0..M-1: for n in 0..N_r-1
     iq_i_pm = iq_i.T.reshape(-1).astype(np.uint16).astype(np.uint32)
     iq_q_pm = iq_q.T.reshape(-1).astype(np.uint16).astype(np.uint32)
     packed_u32 = (iq_q_pm << 16) | iq_i_pm
 
-    # 7. Compute Range-Doppler Map (using ADC-quantized baseband I/Q so clipping artifacts
-    #    appear identically in offline & ZUBoard RDMs!)
-    #    Reverse Doppler columns after fftshift so X-axis aligns with ascending v_r = -fd*lambda/2!
+    # Compute Range-Doppler Map (reverse Doppler columns so X-axis is ascending v_r = -fd*lambda/2)
     x_rc_q = np.fft.fft(iq_q15, axis=0) / np.sqrt(n_r)
     rdm_c = np.fft.fftshift(np.fft.fft(x_rc_q * win_d[None, :], axis=1), axes=1)[:, ::-1]
     rdm_pow = np.abs(rdm_c) ** 2
-    # Normalize to exact theoretical mid-band thermal noise floor (= sum(win_d^2))
     noise_pow_ref = float(np.sum(win_d ** 2))
     rdm_db = 10.0 * np.log10(np.maximum(rdm_pow / noise_pow_ref, 1e-12))
 
-    # 8. Physics Diagnostics (for skeptical-engineer verification!)
+    # Diagnostics
     vel_axis = cfg.velocity_mps_axis
-    dop_axis = -vel_axis * (2.0 / cfg.wavelength_m)  # Matches reversed columns of rdm_db
+    dop_axis = -vel_axis * (2.0 / cfg.wavelength_m)
     mid_mask = (np.arange(n_r) >= int(0.12 * n_r)) & (np.arange(n_r) <= int(0.88 * n_r))
-    far_dop_mask = np.abs(dop_axis) >= 6_000.0  # Well outside DC & 2.8 kHz spur
+    far_dop_mask = np.abs(dop_axis) >= 6_000.0
     peak_clut_bin = int(np.argmax(cnr_db))
     peak_cnr_db = float(cnr_db[peak_clut_bin])
-    # Measure horizontal haze elevation at the strongest clutter bin vs clean mid-band floor
     stripe_floor_db = float(np.median(rdm_db[peak_clut_bin, far_dop_mask]))
     clean_bins = np.where(mid_mask & (cnr_db < 45.0))[0]
-    if clean_bins.size > 0:
-        clean_floor_db = float(np.median(rdm_db[clean_bins][:, far_dop_mask]))
-    else:
-        clean_floor_db = 0.0
+    clean_floor_db = float(np.median(rdm_db[clean_bins][:, far_dop_mask])) if clean_bins.size > 0 else 0.0
     bins_gt_65db = int(np.sum(cnr_db >= 65.0))
-    # Symmetric modulation copy peak at +/- mod_freq_hz
     pos_spur_idx = int(np.argmin(np.abs(dop_axis - cfg.mod_freq_hz)))
     neg_spur_idx = int(np.argmin(np.abs(dop_axis + cfg.mod_freq_hz)))
     spur_pos_db = float(rdm_db[peak_clut_bin, pos_spur_idx])
@@ -600,6 +758,11 @@ def simulate_tower_clutter_cpi(
         "spur_neg_db": round(spur_neg_db, 2),
         "adc_peak_lsb_unclipped": round(peak_lsb_unclipped, 1),
         "adc_clip_pct": round(adc_clip_pct, 3),
+        "agc_atten_db": agc_atten_db,
+        "pre_fft_mti_cancel_db": mti_clutter_cancel_db,
+        "icm_sway_enabled": cfg.enable_icm_sway,
+        "k_dist_nu": eff_nu if cfg.enable_k_dist else None,
+        "confusers": conf_meta,
         "reflectors_in_window": reflector_meta,
     }
 
@@ -622,19 +785,15 @@ def simulate_tower_clutter_cpi(
 
 
 if __name__ == "__main__":
-    import json
-
-    for site, els in [
-        ("hawthorne_rooftop", (18.0, 12.0, 6.0, 2.0)),
-        ("columbus_afb_tripod", (8.0, 4.0, 2.0, 0.5)),
-        ("point_mugu_beach", (8.0, 4.0, 2.0, 0.5)),
+    tgts = [MovingTarget("In", 2460.0, -58.0, 26.0), MovingTarget("Out", 3680.0, +82.0, 28.0)]
+    for label, kw in [
+        ("MVP 1 (Hawthorne 8°)", dict()),
+        ("Phases 1-4 Full (Hawthorne 8°)", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True)),
+        ("Phases 1-4 + STC/AGC + 3-Pulse MTI (Hawthorne 8°)", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True, enable_stc_agc=True, enable_pre_fft_mti=True)),
     ]:
-        print(f"\n=== {site} ===")
-        for el in els:
-            res = simulate_tower_clutter_cpi(site, el_deg=el)
-            d = res.diagnostics
-            print(
-                f"  el={el:4.1f}° | peakCNR={d['peak_cnr_db']:5.1f} dB @ {d['peak_clutter_range_km']:.2f} km | "
-                f"bins>65dB={d['bins_above_65db_cnr']:3d} | hazeLift={d['haze_lift_db']:+5.1f} dB | "
-                f"spurs=({d['spur_neg_db']:5.1f}, {d['spur_pos_db']:5.1f}) dB | clip={d['adc_clip_pct']:.2f}%"
-            )
+        res = simulate_tower_clutter_cpi("hawthorne_rooftop", 8.0, cfg=MonostaticRadarConfig(**kw), targets=tgts, seed=20261203)
+        d = res.diagnostics
+        print(
+            f"{label:52s} | clip={d['adc_clip_pct']:4.1f}% | agc={d['agc_atten_db']:4.1f} dB | "
+            f"MTI_cancel={d['pre_fft_mti_cancel_db']:5.1f} dB | haze={d['haze_lift_db']:+5.1f} dB"
+        )

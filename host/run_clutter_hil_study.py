@@ -55,6 +55,7 @@ from model.radar_sim_model import run_rdm_pipeline_fixed
 from model.realistic_clutter import (
     MonostaticRadarConfig,
     MovingTarget,
+    cfar_2d_variants,
     simulate_tower_clutter_cpi,
 )
 
@@ -95,7 +96,7 @@ def _evaluate_r5f_tracking(
         time.sleep(0.01)
         client.reg_write(REG_RADAR_CTRL, RADAR_CTRL_SRC_SEL | RADAR_CTRL_WIN_DOPPLER)
         client.reg_write(REG_RADAR_CFAR_CFG, int(round(12.5 * 256)))
-        client.reg_write(REG_RADAR_CFAR_MIN_POW, 256)
+        client.reg_write(REG_RADAR_CFAR_MIN_POW, 32)
         client.set_r5f_scenario_override(dt_s=dt_s, mti_notch_mps=mti_notch_mps)
         # Flush 6 quiet CPIs so any tracks from the previous site/elevation coast out cleanly on live R5F
         quiet = np.zeros(cfg.n_range * cfg.m_pulses, dtype=np.uint32)
@@ -194,7 +195,7 @@ def _run_pl_frame(
         time.sleep(0.01)
         client.reg_write(REG_RADAR_CTRL, RADAR_CTRL_SRC_SEL | RADAR_CTRL_WIN_DOPPLER)
         client.reg_write(REG_RADAR_CFAR_CFG, int(round(12.5 * 256)))
-        client.reg_write(REG_RADAR_CFAR_MIN_POW, 256)
+        client.reg_write(REG_RADAR_CFAR_MIN_POW, 32)
         raw_u32 = client.dma_stream(res.iq_packed_u32_pulse_major, 16384).view(np.uint32)
         rdm_pow = raw_u32.reshape(256, 64).astype(np.int64)
         diff = np.abs(rdm_pow - ref.rdm_power)
@@ -388,6 +389,105 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
             "bins_above_65db": res_p.diagnostics["bins_above_65db_cnr"],
         }
 
+    # Full Phases 1-4 Clutter (ICM + K-Dist + 2nd-Trip + Road/Weather/Turbine) + Live Front-End Mitigation A/B
+    stress_cases = [
+        ("hawthorne_rooftop", 8.0, "Hawthorne Rooftop 8.0° (Urban + Ridge + I-105 + Rain + Turbine)"),
+        ("columbus_afb_tripod", 0.8, "Columbus AFB 0.8° (Airfield + Hangars + US-45 + Rain + Turbine)"),
+        ("point_mugu_beach", 0.8, "Point Mugu Beach 0.8° (Spiky Sea nu=0.9 + Surf + Boat + Rain)"),
+    ]
+    mitigation_modes = [
+        ("full_raw", "Full Phases 1-4 (Raw)", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True)),
+        ("full_stc", "Full Ph 1-4 + STC/AGC", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True, enable_stc_agc=True)),
+        ("full_stc_mti", "Full Ph 1-4 + STC + 3-Pulse MTI", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True, enable_stc_agc=True, enable_pre_fft_mti=True)),
+    ]
+
+    def _count_cfar_tgts(dets: list[dict[str, Any]], ranges_m: np.ndarray, v_ua: float) -> int:
+        hits = 0
+        for t in STUDY_TARGETS:
+            for det in dets:
+                rm = float(ranges_m[int(det["range_bin"])])
+                db = int(det["doppler_bin"])
+                ds = db if db < 32 else db - 64
+                vm = -ds * (2.0 * v_ua / 64.0)
+                if abs(rm - t.range_m) < 45.0 and abs(vm - t.vel_mps) < 10.0:
+                    hits += 1
+                    break
+        return hits
+
+    phases24_metrics: dict[str, Any] = {}
+    phases24_payload: dict[str, Any] = {}
+    for s_key, s_el, s_title in stress_cases:
+        site_m: dict[str, Any] = {"el_deg": s_el, "title": s_title, "modes": {}}
+        site_p: dict[str, Any] = {"el_deg": s_el, "title": s_title, "modes": {}}
+        for m_key, m_label, kw in mitigation_modes:
+            c256 = MonostaticRadarConfig(n_range=256, m_pulses=64, prf_hz=30_000.0, tau_tx_us=10.0, **kw)
+            chi = MonostaticRadarConfig(n_range=1536, m_pulses=1024, prf_hz=30_000.0, tau_tx_us=10.0, **kw)
+            r256 = simulate_tower_clutter_cpi(s_key, el_deg=s_el, cfg=c256, targets=STUDY_TARGETS, seed=20261203)
+            rhi = simulate_tower_clutter_cpi(s_key, el_deg=s_el, cfg=chi, targets=STUDY_TARGETS, seed=20261203)
+            pl_pow, _, pl_prov, pl_par = _run_pl_frame(r256, client)
+            cfars = cfar_2d_variants(pl_pow, min_power=32.0)
+            r5f_res = _evaluate_r5f_tracking(s_key, s_el, c256, mti_notch_mps=8.0, n_cpis=10, client=client)
+
+            pl_shift = np.fft.fftshift(pl_pow, axes=1)[:, ::-1].astype(np.float64)
+            nz = pl_shift[pl_shift > 0]
+            pl_fl = float(np.percentile(nz, 25)) if nz.size > 0 else 1.0
+            pl_db = 10.0 * np.log10(np.maximum(pl_shift / max(pl_fl, 1.0), 1e-4))
+            pl_pos = pl_db[pl_shift > 0]
+            pl_zmin = round(float(np.percentile(pl_pos, 10)) - 3.0, 2) if pl_pos.size > 0 else -4.0
+            pl_zmax = round(float(np.percentile(pl_pos, 99.9)), 2) if pl_pos.size > 0 else 50.0
+
+            hi_ds = _downsample_2d_max_avg(rhi.rdm_power_db_rel_noise, 256, 128)
+            hi_r_km = np.linspace(chi.r_start_m / 1e3, chi.r_end_m / 1e3, 256)
+            hi_v_mps = np.linspace(float(rhi.vel_axis_mps[0]), float(rhi.vel_axis_mps[-1]), 128)
+            hi_zmin = round(float(np.percentile(hi_ds, 10)) - 3.0, 2)
+            hi_zmax = round(float(np.percentile(hi_ds, 99.9)), 2)
+
+            ca_tgts = _count_cfar_tgts(cfars["ca_cfar"], r256.range_axis_m, c256.v_ua_mps)
+            os_tgts = _count_cfar_tgts(cfars["os_cfar"], r256.range_axis_m, c256.v_ua_mps)
+            go_tgts = _count_cfar_tgts(cfars["go_cfar"], r256.range_axis_m, c256.v_ua_mps)
+
+            entry_m = {
+                "label": m_label,
+                "pl_provenance": pl_prov,
+                "pl_silicon_parity": pl_par,
+                "adc_clip_pct": r256.diagnostics["adc_clip_pct"],
+                "agc_atten_db": r256.diagnostics["agc_atten_db"],
+                "pre_fft_mti_cancel_db": r256.diagnostics["pre_fft_mti_cancel_db"],
+                "k_dist_nu": r256.diagnostics["k_dist_nu"],
+                "active_confusers": r256.diagnostics["confusers"]["active_confusers"],
+                "ca_cfar_total": len(cfars["ca_cfar"]),
+                "ca_cfar_targets": ca_tgts,
+                "os_cfar_total": len(cfars["os_cfar"]),
+                "os_cfar_targets": os_tgts,
+                "go_cfar_total": len(cfars["go_cfar"]),
+                "go_cfar_targets": go_tgts,
+                "r5f_custody_pct": r5f_res["target_custody_pct"],
+                "r5f_false_tracks": r5f_res["max_false_confirmed_tracks"],
+                "r5f_cpi_us": r5f_res["mean_r5f_cpi_us"],
+            }
+            site_m["modes"][m_key] = entry_m
+            site_p["modes"][m_key] = {
+                "metrics": entry_m,
+                "hi_rdm_z": np.round(hi_ds, 1).tolist(),
+                "hi_r_km": np.round(hi_r_km, 3).tolist(),
+                "hi_v_mps": np.round(hi_v_mps, 2).tolist(),
+                "hi_zmin": hi_zmin,
+                "hi_zmax": hi_zmax,
+                "pl_rdm_z": np.round(pl_db, 1).tolist(),
+                "pl_r_km": np.round(r256.range_axis_m / 1e3, 3).tolist(),
+                "pl_v_mps": np.round(r256.vel_axis_mps, 2).tolist(),
+                "pl_zmin": pl_zmin,
+                "pl_zmax": pl_zmax,
+            }
+            print(
+                f"[PH1-4 {s_key:19s} {s_el:3.1f}° | {m_key:12s}] clip={entry_m['adc_clip_pct']:4.1f}% "
+                f"mti={entry_m['pre_fft_mti_cancel_db']:4.1f}dB mm={pl_par['mismatched_bins']:5d} | "
+                f"CA={entry_m['ca_cfar_total']:2d}({ca_tgts}/2) OS={entry_m['os_cfar_total']:2d}({os_tgts}/2) "
+                f"GO={entry_m['go_cfar_total']:2d}({go_tgts}/2) | R5F cust={entry_m['r5f_custody_pct']:5.1f}% false={entry_m['r5f_false_tracks']}"
+            )
+        phases24_metrics[s_key] = site_m
+        phases24_payload[s_key] = site_p
+
     # Independent Falsification Checks
     # 1. Phase-noise monotonicity (-110 < -92 < -80 dBc/Hz haze lift)
     pn_mono_ok = (
@@ -406,6 +506,14 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
         and float(res_chk.rolloff_envelope_db[0]) <= -12.0
         and float(res_chk.rolloff_envelope_db[-1]) <= -12.0
         and abs(float(res_chk.rolloff_envelope_db[128])) < 0.05
+    )
+    # 4. Pre-FFT 3-Pulse MTI + STC recovery check on Hawthorne 8 deg (0% clip, >25 dB cancel, 0-LSB parity, >=80% custody)
+    haw_mti = phases24_metrics["hawthorne_rooftop"]["modes"]["full_stc_mti"]
+    mti_recovery_ok = (
+        haw_mti["adc_clip_pct"] == 0.0
+        and haw_mti["pre_fft_mti_cancel_db"] >= 25.0
+        and haw_mti["pl_silicon_parity"]["mismatched_bins"] == 0
+        and haw_mti["r5f_custody_pct"] >= 80.0
     )
 
     if client is not None:
@@ -459,6 +567,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
             "grid_hires": "1536x1024",
         },
         "sites": sites_metrics,
+        "phases24_mitigation_ab": phases24_metrics,
         "phase_noise_sweep_hawthorne_8deg": pn_sweep_metrics,
         "prf_window_sweep": prf_sweep,
         "falsification_checks": {
@@ -480,6 +589,13 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
                 "bottom_edge_db": round(float(res_chk.rolloff_envelope_db[0]), 2),
                 "top_edge_db": round(float(res_chk.rolloff_envelope_db[-1]), 2),
             },
+            "pre_fft_mti_recovery": {
+                "passed": mti_recovery_ok,
+                "hawthorne_8deg_cancel_db": haw_mti["pre_fft_mti_cancel_db"],
+                "hawthorne_8deg_clip_pct": haw_mti["adc_clip_pct"],
+                "hawthorne_8deg_custody_pct": haw_mti["r5f_custody_pct"],
+                "hawthorne_8deg_pl_mismatches": haw_mti["pl_silicon_parity"]["mismatched_bins"],
+            },
         },
     }
 
@@ -487,6 +603,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
         "mode": mode,
         "targets": [{"name": t.name, "range_km": round(t.range_m / 1e3, 3), "vel_mps": t.vel_mps} for t in STUDY_TARGETS],
         "sites": sites_payload,
+        "phases24": phases24_payload,
         "pn_sweep": pn_sweep_payload,
         "prf_sweep": prf_sweep,
     }
@@ -508,9 +625,39 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
     haw = m["sites"]["hawthorne_rooftop"]
     col = m["sites"]["columbus_afb_tripod"]
     pmu = m["sites"]["point_mugu_beach"]
+    p24 = m["phases24_mitigation_ab"]
     rec = m["receipt"]
     data_json = json.dumps(payload, separators=(",", ":"))
     mode_badge = "LIVE SILICON MM2S PLAYBACK" if rec["mode"] == "live" else "REAL-DEM + BIT-EXACT PL RTL & C99 R5F"
+    n_pass = sum(1 for v in fc.values() if v.get("passed"))
+    n_tot = len(fc)
+
+    # Build Section 5 Mitigation & CA/OS/GO-CFAR rows with explicit data-metric bindings
+    p24_rows_html = ""
+    for sk, slbl in (
+        ("hawthorne_rooftop", "Hawthorne 8.0&deg;"),
+        ("columbus_afb_tripod", "Columbus AFB 0.8&deg;"),
+        ("point_mugu_beach", "Point Mugu 0.8&deg;"),
+    ):
+        for mk, mlbl in (
+            ("full_raw", "Full Ph 1&ndash;4 (Raw)"),
+            ("full_stc", "+ STC/AGC"),
+            ("full_stc_mti", "+ STC + 3-Pulse MTI"),
+        ):
+            e = p24[sk]["modes"][mk]
+            px = f"phases24_mitigation_ab.{sk}.modes.{mk}"
+            cust_style = "color:var(--ok);font-weight:700;" if e["r5f_custody_pct"] >= 95.0 else "color:var(--accent-2);font-weight:700;"
+            p24_rows_html += f"""
+          <tr>
+            <td><strong>{slbl}</strong> &middot; {mlbl}</td>
+            <td class="num"><span data-metric="{px}.adc_clip_pct">{e['adc_clip_pct']:.1f}%</span></td>
+            <td class="num"><span data-metric="{px}.pre_fft_mti_cancel_db">{e['pre_fft_mti_cancel_db']:.1f}</span> dB</td>
+            <td class="num"><span data-metric="{px}.pl_silicon_parity.mismatched_bins">{e['pl_silicon_parity']['mismatched_bins']:,}</span> / 16,384</td>
+            <td class="num"><span data-metric="{px}.ca_cfar_total">{e['ca_cfar_total']}</span> (<span data-metric="{px}.ca_cfar_targets">{e['ca_cfar_targets']}</span>/2)</td>
+            <td class="num"><span data-metric="{px}.os_cfar_total">{e['os_cfar_total']}</span> (<span data-metric="{px}.os_cfar_targets">{e['os_cfar_targets']}</span>/2)</td>
+            <td class="num"><span data-metric="{px}.go_cfar_total">{e['go_cfar_total']}</span> (<span data-metric="{px}.go_cfar_targets">{e['go_cfar_targets']}</span>/2)</td>
+            <td class="num" style="{cust_style}"><span data-metric="{px}.r5f_custody_pct">{e['r5f_custody_pct']:.0f}%</span> (<span data-metric="{px}.r5f_false_tracks">{e['r5f_false_tracks']}</span> false)</td>
+          </tr>"""
 
     return f"""<!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -578,7 +725,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
 <body>
 <div class="wrap">
   <div class="topbar">
-    <div><span class="badge ok">{mode_badge}</span> <span class="badge purple">MVP 1: Real DEM + LO Phase Noise + Monostatic Roll-Off</span></div>
+    <div><span class="badge ok">{mode_badge}</span> <span class="badge purple">Phases 1&ndash;4 Full Clutter + STC/AGC &amp; Pre-FFT 3-Pulse MTI</span></div>
     <button id="btnTheme" class="pill-btn">Switch to Dark Mode</button>
   </div>
 
@@ -614,8 +761,8 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
       </div>
       <div class="stat">
         <div class="lbl">Physics Falsification Checks</div>
-        <div class="val" style="color:var(--ok);">3 / 3 PASS</div>
-        <div class="sub">PN monotonicity (<span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus110_db">{fc['phase_noise_monotonicity']['haze_minus110_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus92_db">{fc['phase_noise_monotonicity']['haze_minus92_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus80_db">{fc['phase_noise_monotonicity']['haze_minus80_db']:.1f}</span> dB) &middot; roll-off <span data-metric="falsification_checks.monostatic_blind_and_rolloff.bottom_edge_db">{fc['monostatic_blind_and_rolloff']['bottom_edge_db']:.1f}</span> dB</div>
+        <div class="val" style="color:var(--ok);">{n_pass} / {n_tot} PASS</div>
+        <div class="sub">PN monotonicity (<span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus110_db">{fc['phase_noise_monotonicity']['haze_minus110_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus92_db">{fc['phase_noise_monotonicity']['haze_minus92_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus80_db">{fc['phase_noise_monotonicity']['haze_minus80_db']:.1f}</span> dB) &middot; 3P-MTI cancel <span data-metric="falsification_checks.pre_fft_mti_recovery.hawthorne_8deg_cancel_db">{fc['pre_fft_mti_recovery']['hawthorne_8deg_cancel_db']:.1f}</span> dB</div>
       </div>
     </div>
 
@@ -747,6 +894,53 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
         </tbody>
       </table>
     </div>
+  </div>
+
+  <div class="card">
+    <h2>5. Full Phases 1&ndash;4 Clutter (ICM, K-Dist, 2nd-Trip, Road/Rain/Turbine) &amp; Pre-FFT 3-Pulse MTI + CA/OS/GO-CFAR A/B</h2>
+    <p>
+      Adds <strong>Phase 2</strong> (Billingsley wind-blown foliage / Morchin sea-wave ICM + tripod sway), <strong>Phase 3</strong> (heavy-tailed K-distribution spatial texture, &nu;=0.9 sea / 1.6 urban / 3.2 airfield), and <strong>Phase 4</strong> (2nd-trip range-folded DEM clutter beyond 5 km, moving road traffic / coastal boat, -15.5 m/s diffuse rain cell, and &plusmn;68 m/s wind-turbine blade flash), then tests <strong>STC/AGC + Pre-FFT 3-Pulse Binomial MTI</strong> and <strong>2D CA / OS / GO-CFAR</strong> on the three hardest low-elevation clutter regimes.
+    </p>
+    <div class="controls">
+      <div class="ctrl-group">
+        <span class="ctrl-lbl">Stress Site:</span>
+        <button class="pill-btn p24-site-btn active" data-p24site="hawthorne_rooftop">Hawthorne 8.0&deg;</button>
+        <button class="pill-btn p24-site-btn" data-p24site="columbus_afb_tripod">Columbus AFB 0.8&deg;</button>
+        <button class="pill-btn p24-site-btn" data-p24site="point_mugu_beach">Point Mugu 0.8&deg;</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-lbl">Front-End Mode:</span>
+        <button class="pill-btn p24-mode-btn active" data-p24mode="full_raw">Full Ph 1&ndash;4 (Raw)</button>
+        <button class="pill-btn p24-mode-btn" data-p24mode="full_stc">+ STC/AGC</button>
+        <button class="pill-btn p24-mode-btn" data-p24mode="full_stc_mti">+ STC + 3-Pulse MTI</button>
+      </div>
+    </div>
+    <p id="p24Confusers" style="font-size:13px;color:var(--ink-muted);"></p>
+    <div class="plot-grid">
+      <div><div id="plotP24Hi" class="plot-box"></div></div>
+      <div><div id="plotP24Pl" class="plot-box"></div></div>
+    </div>
+    <div class="table-wrap" style="margin-top:14px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Stress Regime &amp; Front-End Mitigation</th>
+            <th class="num">ADC Clip</th>
+            <th class="num">3P-MTI Cancel</th>
+            <th class="num">PL 0-LSB Parity</th>
+            <th class="num">CA-CFAR (Tgts)</th>
+            <th class="num">OS-CFAR (Tgts)</th>
+            <th class="num">GO-CFAR (Tgts)</th>
+            <th class="num">R5F Custody (False)</th>
+          </tr>
+        </thead>
+        <tbody>{p24_rows_html}
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      <strong>Key takeaway on live silicon:</strong> Adding <strong>STC/AGC alone</strong> eliminates Q1.15 clipping (0 / 16,384 parity), yet still yields <strong>0% custody</strong> on Hawthorne 8&deg; and Columbus 0.8&deg; because AGC attenuates both clutter and moving targets by 16&ndash;21 dB into quantization noise. Pairing <strong>STC/AGC + Pre-FFT 3-Pulse MTI</strong> suppresses stationary urban/airfield clutter by <strong>33&ndash;35 dB</strong> (19 dB on Bragg-shifted sea clutter) before quantization/FFT, restores <strong>0 / 16,384</strong> live silicon parity, and lifts live Cortex-R5F custody from <strong>0% &rarr; <span data-metric="phases24_mitigation_ab.hawthorne_rooftop.modes.full_stc_mti.r5f_custody_pct">{p24['hawthorne_rooftop']['modes']['full_stc_mti']['r5f_custody_pct']:.1f}%</span></strong> at Hawthorne 8&deg;, <strong>0% &rarr; <span data-metric="phases24_mitigation_ab.columbus_afb_tripod.modes.full_stc_mti.r5f_custody_pct">{p24['columbus_afb_tripod']['modes']['full_stc_mti']['r5f_custody_pct']:.0f}%</span></strong> at Columbus 0.8&deg;, and <strong><span data-metric="phases24_mitigation_ab.point_mugu_beach.modes.full_raw.r5f_custody_pct">{p24['point_mugu_beach']['modes']['full_raw']['r5f_custody_pct']:.1f}%</span> &rarr; <span data-metric="phases24_mitigation_ab.point_mugu_beach.modes.full_stc_mti.r5f_custody_pct">{p24['point_mugu_beach']['modes']['full_stc_mti']['r5f_custody_pct']:.0f}%</span></strong> at Point Mugu 0.8&deg;. Remaining detections in the 3-pulse MTI output are legitimately moving Phase 4 confusers (freeway trucks, wind-blown rain cell, and rotating turbine blades) that require micro-Doppler or tracker-level classification.
+    </div>
     <p style="margin-top:12px;font-size:12.5px;color:var(--ink-muted);">
       Provenance receipt: <code>{rec['provenance']}</code> &middot; generated <code>{rec['generated_utc']}</code> &middot; commit <code>{rec['git_commit']}</code> &middot; command <code>{rec['command']}</code>.
     </p>
@@ -763,6 +957,63 @@ const PARULA = [
 
 let curSite = 'hawthorne_rooftop';
 let curEl = STUDY.sites[curSite].default_elevations[2]; // Start at Hawthorne 8.0 deg (hazy stripes!)
+let curP24Site = 'hawthorne_rooftop';
+let curP24Mode = 'full_stc_mti'; // Showcase full Phases 1-4 + 3-Pulse MTI recovery immediately!
+
+function renderP24() {{
+  const s = STUDY.phases24[curP24Site];
+  const d = s.modes[curP24Mode];
+  const m = d.metrics;
+  const tc = themeColors();
+  const cfgPlot = {{ responsive: true, displaylogo: false }};
+  const isNarrow = window.innerWidth < 600;
+  const titleFs = isNarrow ? 11 : 13;
+
+  document.getElementById('p24Confusers').textContent =
+    `${{s.title}} | Active Phase 2-4 physics: K-dist nu=${{m.k_dist_nu}}, ` +
+    (m.active_confusers || []).join(' · ') +
+    ` | Clip=${{m.adc_clip_pct.toFixed(1)}}%, 3P-MTI=${{m.pre_fft_mti_cancel_db.toFixed(1)}} dB, R5F Custody=${{m.r5f_custody_pct.toFixed(0)}}%`;
+
+  Plotly.react('plotP24Hi', [
+    {{
+      type: 'heatmap', z: d.hi_rdm_z, x: d.hi_v_mps, y: d.hi_r_km,
+      colorscale: PARULA, zmin: d.hi_zmin, zmax: d.hi_zmax,
+      colorbar: {{ title: 'dB rel. noise', thickness: 14 }}
+    }},
+    {{
+      type: 'scatter', mode: 'markers', name: 'Injected Moving Targets',
+      x: STUDY.targets.map(t => t.vel_mps), y: STUDY.targets.map(t => t.range_km),
+      marker: {{ symbol: 'circle-open', size: 12, color: '#FFFFFF', line: {{ width: 2.2, color: '#FFFFFF' }} }}
+    }}
+  ], {{
+    title: {{ text: isNarrow ? `1536×1024 (${{m.label}})` : `1536×1024 Full Ph 1–4 — ${{m.label}}`, font: {{ size: titleFs, color: tc.ink }} }},
+    paper_bgcolor: tc.paper, plot_bgcolor: tc.plot, font: {{ color: tc.ink }},
+    xaxis: {{ title: 'Radial Velocity v_r (m/s)', gridcolor: tc.grid }},
+    yaxis: {{ title: 'Range (km) [1.574–4.922 km]', gridcolor: tc.grid }},
+    margin: {{ l: 58, r: 14, t: 44, b: 50 }},
+    legend: {{ x: 0.02, y: 0.98, bgcolor: 'rgba(22,27,34,0.72)', font: {{ color: '#FFFFFF', size: 11 }} }}
+  }}, cfgPlot);
+
+  Plotly.react('plotP24Pl', [
+    {{
+      type: 'heatmap', z: d.pl_rdm_z, x: d.pl_v_mps, y: d.pl_r_km,
+      colorscale: PARULA, zmin: d.pl_zmin, zmax: d.pl_zmax,
+      colorbar: {{ title: 'dB rel. floor', thickness: 14 }}
+    }},
+    {{
+      type: 'scatter', mode: 'markers', name: 'Injected Moving Targets',
+      x: STUDY.targets.map(t => t.vel_mps), y: STUDY.targets.map(t => t.range_km),
+      marker: {{ symbol: 'circle-open', size: 12, color: '#FFFFFF', line: {{ width: 2.2, color: '#FFFFFF' }} }}
+    }}
+  ], {{
+    title: {{ text: isNarrow ? `256×64 PL (${{m.pl_provenance}})` : `ZUBoard 256×64 PL (${{m.pl_provenance}}) — ${{m.label}}`, font: {{ size: titleFs, color: tc.ink }} }},
+    paper_bgcolor: tc.paper, plot_bgcolor: tc.plot, font: {{ color: tc.ink }},
+    xaxis: {{ title: 'Radial Velocity v_r (m/s)', gridcolor: tc.grid }},
+    yaxis: {{ title: 'Range (km) [1.574–4.922 km]', gridcolor: tc.grid }},
+    margin: {{ l: 58, r: 14, t: 44, b: 50 }},
+    legend: {{ x: 0.02, y: 0.98, bgcolor: 'rgba(22,27,34,0.72)', font: {{ color: '#FFFFFF', size: 11 }} }}
+  }}, cfgPlot);
+}}
 
 function themeColors() {{
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -897,15 +1148,37 @@ document.querySelectorAll('.site-btn').forEach(btn => {{
   }};
 }});
 
+document.querySelectorAll('.p24-site-btn').forEach(btn => {{
+  btn.onclick = () => {{
+    document.querySelectorAll('.p24-site-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    curP24Site = btn.dataset.p24site;
+    renderP24();
+  }};
+}});
+
+document.querySelectorAll('.p24-mode-btn').forEach(btn => {{
+  btn.onclick = () => {{
+    document.querySelectorAll('.p24-mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    curP24Mode = btn.dataset.p24mode;
+    renderP24();
+  }};
+}});
+
 document.getElementById('btnTheme').onclick = () => {{
   const cur = document.documentElement.getAttribute('data-theme');
   const nxt = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', nxt);
   document.getElementById('btnTheme').textContent = nxt === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
   renderAll();
+  renderP24();
 }};
 
+// Sync initial active button for curP24Mode='full_stc_mti'
+document.querySelectorAll('.p24-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.p24mode === curP24Mode));
 renderAll();
+renderP24();
 </script>
 </body>
 </html>"""
