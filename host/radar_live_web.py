@@ -27,6 +27,7 @@ import argparse
 import base64
 from collections import deque
 import errno
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -35,6 +36,7 @@ import sys
 import threading
 import time
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 import webbrowser
 
 import numpy as np
@@ -292,13 +294,25 @@ class LiveRadarSession:
         self.hist_cfar_r: deque = deque(maxlen=self.hist_max)
         self.hist_tbd_r: deque = deque(maxlen=self.hist_max)
         self.latest_payload: dict[str, Any] | None = None
+        self._latest_seq: int = -1
+        self._latest_json_bytes: bytes | None = None
+        self._latest_gzip_bytes: bytes | None = None
+        self._latest_err_tag: str | None = None
+        self.cfg_rev: int = 0
+        self._cfg_changed_req: bool = False
 
         self.worker = threading.Thread(target=self._run_loop, daemon=True)
         self.worker.start()
 
     def update_config(self, updates: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(updates, dict):
+            with self.lock:
+                snap = dict(self.cfg_state)
+                snap["cfg_rev"] = self.cfg_rev
+                return snap
         with self.lock:
             changed_hw = False
+            changed_any = False
             for k in (
                 "site", "el_deg", "prf_khz", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
@@ -307,65 +321,73 @@ class LiveRadarSession:
             ):
                 if k not in updates:
                     continue
-                val = updates[k]
-                if k == "site":
-                    val = SITE_CLI_ALIASES.get(str(val), str(val))
-                elif k == "el_deg":
-                    val = float(val)
-                elif k == "prf_khz":
-                    val = float(val)
-                    if val < 15.0 or val > 45.0:
-                        val = 30.0
-                elif k == "tau_tx_us":
-                    val = max(1.0, min(25.0, float(val)))
-                elif k == "lfm_bw_mhz":
-                    val = max(1.0, min(60.0, float(val)))
-                elif k == "fs_mhz":
-                    val = max(10.0, min(200.0, float(val)))
-                elif k == "guard_us":
-                    val = max(0.1, min(5.0, float(val)))
-                elif k == "doppler_win":
-                    val = str(val)
-                    if val not in ("hann", "hamming", "blackman", "rect"):
-                        val = "hann"
-                elif k == "fc_ghz":
-                    val = max(3.0, min(35.0, float(val)))
-                elif k == "m_pulses":
-                    val = int(val)
-                    if val not in (64, 512, 1024):
-                        val = 1024
-                elif k == "cfar_mode":
-                    val = int(val)
-                    if val not in (0, 1, 2, 3, 4):
-                        val = 0
-                elif k == "overlay":
-                    val = str(val)
-                    if val not in ("none", "tbd_2p1d", "clutter_map"):
-                        val = "none"
-                elif k == "scenario":
-                    val = str(val)
-                    if val not in ("nominal", "dim_subcfar", "slow_hover"):
-                        val = "nominal"
-                elif k == "map_style":
-                    val = str(val)
-                    if val == "street":
-                        val = "open-street-map"
-                    elif val == "grid":
-                        val = "none"
-                    if val not in ("satellite", "open-street-map", "carto-positron", "none"):
-                        val = "satellite"
-                elif k == "zoner_mode":
-                    val = str(val)
-                    if val not in ("off", "gate", "blank"):
-                        val = "gate"
-                elif k == "zoner_width_mps":
-                    val = max(2.0, min(120.0, float(val)))
-                elif k in ("pl_mti", "stc_agc", "paused"):
-                    val = bool(val)
-                elif k == "r5f_notch_mps":
-                    val = float(val)
+                raw_v = updates[k]
+                try:
+                    if k == "site":
+                        val = SITE_CLI_ALIASES.get(str(raw_v), str(raw_v))
+                        if val not in SITES_INFO:
+                            continue
+                    elif k == "el_deg":
+                        val = max(0.2, min(60.0, float(raw_v)))
+                    elif k == "prf_khz":
+                        val = float(raw_v)
+                        if val < 15.0 or val > 45.0:
+                            val = 30.0
+                    elif k == "tau_tx_us":
+                        val = max(1.0, min(25.0, float(raw_v)))
+                    elif k == "lfm_bw_mhz":
+                        val = max(1.0, min(60.0, float(raw_v)))
+                    elif k == "fs_mhz":
+                        val = max(10.0, min(200.0, float(raw_v)))
+                    elif k == "guard_us":
+                        val = max(0.1, min(5.0, float(raw_v)))
+                    elif k == "doppler_win":
+                        val = str(raw_v)
+                        if val not in ("hann", "hamming", "blackman", "rect"):
+                            val = "hann"
+                    elif k == "fc_ghz":
+                        val = max(3.0, min(35.0, float(raw_v)))
+                    elif k == "m_pulses":
+                        val = int(raw_v)
+                        if val not in (64, 512, 1024):
+                            val = 1024
+                    elif k == "cfar_mode":
+                        val = int(raw_v)
+                        if val not in (0, 1, 2, 3, 4):
+                            val = 0
+                    elif k == "overlay":
+                        val = str(raw_v)
+                        if val not in ("none", "tbd_2p1d", "clutter_map"):
+                            val = "none"
+                    elif k == "scenario":
+                        val = str(raw_v)
+                        if val not in ("nominal", "dim_subcfar", "slow_hover"):
+                            val = "nominal"
+                    elif k == "map_style":
+                        val = str(raw_v)
+                        if val == "street":
+                            val = "open-street-map"
+                        elif val == "grid":
+                            val = "none"
+                        if val not in ("satellite", "open-street-map", "carto-positron", "none"):
+                            val = "satellite"
+                    elif k == "zoner_mode":
+                        val = str(raw_v)
+                        if val not in ("off", "gate", "blank"):
+                            val = "gate"
+                    elif k == "zoner_width_mps":
+                        val = max(2.0, min(120.0, float(raw_v)))
+                    elif k in ("pl_mti", "stc_agc", "paused"):
+                        val = bool(raw_v)
+                    elif k == "r5f_notch_mps":
+                        val = max(0.0, min(120.0, float(raw_v)))
+                    else:
+                        continue
+                except (TypeError, ValueError):
+                    continue
                 if self.cfg_state.get(k) != val:
                     self.cfg_state[k] = val
+                    changed_any = True
                     if k in ("site", "pl_mti", "cfar_mode", "r5f_notch_mps"):
                         changed_hw = True
                     if k in (
@@ -383,15 +405,21 @@ class LiveRadarSession:
                 if abs(float(self.cfg_state.get("r5f_notch_mps", 0.0)) - new_notch) > 1e-6:
                     self.cfg_state["r5f_notch_mps"] = new_notch
                     changed_hw = True
+                    changed_any = True
             if updates.get("step_once"):
                 self._step_once_req = True
             if updates.get("reset"):
                 self._reset_req = True
                 self._reset_aux_req = True
                 changed_hw = True
+                changed_any = True
             if changed_hw:
                 self._hw_dirty = True
+            if changed_any:
+                self.cfg_rev += 1
+                self._cfg_changed_req = True
             snap = dict(self.cfg_state)
+            snap["cfg_rev"] = self.cfg_rev
         self.wake_evt.set()
         return snap
 
@@ -512,6 +540,18 @@ class LiveRadarSession:
             cm_score, cm_dets, _ = self.clutter_map.step(rdm_pl, threshold=9.5, min_power=28.0, nms_en=True)
             if use_clutter_map_cfar:
                 pl_dets = cm_dets
+
+            # Apply DC-Centered Zoner gating in EchoGen mode too
+            if zoner_half_mps > 0.0:
+                kept_echo = []
+                for d in pl_dets:
+                    vd = self.physics.doppler_bin_to_vel_mps(d["doppler_bin"], 64)
+                    if abs(vd) <= zoner_half_mps:
+                        zoner_suppressed += 1
+                    else:
+                        kept_echo.append(d)
+                pl_dets = kept_echo
+
             if self.mock:
                 _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
                 _, raw_imm = self.mock_tracker.export_imm_mailbox()
@@ -529,18 +569,38 @@ class LiveRadarSession:
             p_pos = p_ord[p_ord > 0.0]
             noise_lin = float(np.median(p_pos)) if p_pos.size > 0 else 1.0
             rdm_db = 10.0 * np.log10(np.maximum(p_ord, noise_lin * 1e-4) / max(noise_lin, 1.0))
-            pos_db = rdm_db[p_ord > 0.0]
-            zmin_db = round(float(np.percentile(pos_db, 10)) - 3.0, 1) if pos_db.size > 0 else -4.0
-            zmax_db = round(max(float(np.percentile(pos_db, 99.9)), 20.0), 1) if pos_db.size > 0 else 50.0
 
-            det_v = [self.physics.doppler_bin_to_vel_mps(d["doppler_bin"], 64) for d in pl_dets]
-            det_r_km = [self.physics.bin_to_range_m(d["range_bin"], 256) / 1000.0 for d in pl_dets]
             disp_m = 64
             prf_khz_disp = round(self.physics.prf_hz / 1e3, 2)
             mod_alias_khz_disp = 0.0
             v_ua_disp = float(abs(self.physics.doppler_bin_to_vel_mps(32, 64)))
             r_start_km, r_end_km = float(r_axis_km[0]), float(r_axis_km[-1])
             dv_mps = 2.0 * v_ua_disp / 64.0
+            dwell_cfg_ref = MonostaticRadarConfig(
+                fc_hz=float(getattr(self.physics, "f0_hz", 13.6e9)),
+                prf_hz=self.physics.prf_hz,
+                tau_tx_us=10.0,
+                lfm_bw_hz=10_000_000.0,
+                fs_hz=67_500_000.0,
+                tau_guard_rx_us=0.5,
+                tau_pre_tx_us=0.5,
+                n_range=256,
+                m_pulses=64,
+            )
+            if zoner_mode == "blank" and zoner_half_mps > 0.0:
+                abs_v = np.abs(v_axis_mps)
+                edge_w = max(1.5 * dv_mps, 0.5)
+                taper = np.clip((abs_v - zoner_half_mps) / edge_w, 0.0, 1.0)
+                taper = 0.5 * (1.0 - np.cos(np.pi * taper))
+                rdm_db = rdm_db - 45.0 * (1.0 - taper)[None, :]
+            exo_mask = (np.abs(v_axis_mps) > zoner_half_mps) if zoner_mode == "blank" else np.ones_like(v_axis_mps, dtype=bool)
+            pos_mask = (p_ord > 0.0) & exo_mask[None, :]
+            pos_db = rdm_db[pos_mask]
+            zmin_db = round(float(np.percentile(pos_db, 10)) - 3.0, 1) if pos_db.size > 0 else -4.0
+            zmax_db = round(max(float(np.percentile(pos_db, 99.9)), zmin_db + 20.0), 1) if pos_db.size > 0 else 50.0
+
+            det_v = [self.physics.doppler_bin_to_vel_mps(d["doppler_bin"], 64) for d in pl_dets]
+            det_r_km = [self.physics.bin_to_range_m(d["range_bin"], 256) / 1000.0 for d in pl_dets]
             truth_disp = [
                 {"idx": 0, "name": "T0 EchoGen", "x_m": 0.0, "y_m": 1550.0, "range_m": 1550.0, "vel_mps": -58.0, "az_rad": 0.0},
                 {"idx": 1, "name": "T1 EchoGen", "x_m": 0.0, "y_m": 2850.0, "range_m": 2850.0, "vel_mps": +82.0, "az_rad": 0.0},
@@ -874,9 +934,11 @@ class LiveRadarSession:
             "r_km": tbd_payload["peaks_r_km"][:10] if tbd_payload["ready"] else [],
         })
 
-        # Pack RDM as compact Int16 (0.1 dB units) base64 for zero-freeze <2ms browser decode
-        rdm_q10 = np.clip(np.round(rdm_db * 10.0), -32000, 32000).astype("<i2")
-        rdm_b64 = base64.b64encode(rdm_q10.tobytes()).decode("ascii")
+        # Pack RDM as compact Uint8 (256-level quantized over [zmin, zmax]): 2x smaller & 2x faster browser decode!
+        zmax_db = round(max(float(zmax_db), float(zmin_db) + 6.0), 1)
+        z_span = max(float(zmax_db - zmin_db), 1e-3)
+        rdm_u8 = np.clip(np.round(((rdm_db - zmin_db) / z_span) * 255.0), 0, 255).astype(np.uint8)
+        rdm_u8_b64 = base64.b64encode(rdm_u8.tobytes()).decode("ascii")
 
         frame_ms = (time.perf_counter() - t0) * 1000.0
         knet_us = (mb.knet_step_ticks / 100.0) if mb.knet_step_ticks > 0 else float(mb.knet_step_us)
@@ -933,6 +995,7 @@ class LiveRadarSession:
 
         return {
             "seq": self.cpi_seq,
+            "cfg_rev": int(st.get("cfg_rev", 0)),
             "t_s": round(t_cur, 2),
             "frame_ms": round(frame_ms, 1),
             "mode_label": "MOCK (Bit-Exact PL + C99 R5F)" if self.mock else f"LIVE ZUBoard 1CG ({self.host}:{self.port})",
@@ -952,7 +1015,7 @@ class LiveRadarSession:
                 "v_mps": np.round(v_axis_mps, 2).tolist(),
                 "zmin": zmin_db,
                 "zmax": zmax_db,
-                "z_i16_b64": rdm_b64,
+                "z_u8_b64": rdm_u8_b64,
                 "r_start_km": round(r_start_km, 3),
                 "r_end_km": round(r_end_km, 3),
             },
@@ -1019,14 +1082,18 @@ class LiveRadarSession:
         while not self.stop_evt.is_set():
             with self.lock:
                 st = dict(self.cfg_state)
+                st["cfg_rev"] = self.cfg_rev
+                start_rev = self.cfg_rev
                 dirty = self._hw_dirty
                 step_req = self._step_once_req
                 reset_req = self._reset_req
                 reset_aux = self._reset_aux_req
+                cfg_changed = self._cfg_changed_req
                 self._hw_dirty = False
                 self._step_once_req = False
                 self._reset_req = False
                 self._reset_aux_req = False
+                self._cfg_changed_req = False
 
             if reset_aux:
                 self.clutter_map.reset()
@@ -1058,7 +1125,7 @@ class LiveRadarSession:
                     if not self.mock and self._consec_errors >= 2:
                         self._probe_hw_version()
 
-            if st["paused"] and not step_req and not dirty and self.latest_payload is not None:
+            if st["paused"] and not step_req and not dirty and not cfg_changed and self.latest_payload is not None:
                 self.wake_evt.wait(timeout=0.15)
                 self.wake_evt.clear()
                 continue
@@ -1066,34 +1133,64 @@ class LiveRadarSession:
             try:
                 payload = self._step_cpi(st)
                 self._consec_errors = 0
+                payload["hw_error"] = None
+                raw_json = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                gz_json = gzip.compress(raw_json, compresslevel=1)
                 with self.lock:
                     self.latest_payload = payload
+                    self._latest_seq = int(payload["seq"])
+                    self._latest_json_bytes = raw_json
+                    self._latest_gzip_bytes = gz_json
                     self.hw_error = None
+                    stale_rev = self.cfg_rev != start_rev
             except Exception as exc:
                 self._consec_errors += 1
+                stale_rev = False
                 print(f"[WEB-GUI WARN] CPI step error: {exc}", file=sys.stderr)
                 if not self.mock and self._consec_errors >= 2:
                     if not self._probe_hw_version():
                         print(f"[WEB-GUI ERROR] {self.hw_error}", file=sys.stderr)
                 time.sleep(0.25)
 
-            self.wake_evt.wait(timeout=self.interval_s)
+            # If user changed a config mid-frame, compute the fresh frame immediately with 0 delay
+            if not stale_rev:
+                self.wake_evt.wait(timeout=self.interval_s)
             self.wake_evt.clear()
 
-    def get_latest_json(self) -> bytes:
+    def get_latest_frame_response(
+        self,
+        since_seq: int | None = None,
+        accept_gzip: bool = False,
+    ) -> tuple[bytes, bool]:
+        """Return pre-serialized (body, is_gzipped) with fast unchanged short-circuit."""
         with self.lock:
-            if self.latest_payload is None:
-                return json.dumps(
-                    {
-                        "ready": False,
-                        "hw_version": f"0x{self.hw_version:08X}",
-                        "hw_error": self.hw_error,
-                    },
-                    separators=(",", ":"),
-                ).encode("utf-8")
-            out = dict(self.latest_payload)
-            out["hw_error"] = self.hw_error
-            return json.dumps(out, separators=(",", ":")).encode("utf-8")
+            if self._latest_json_bytes is None or self.hw_error is not None:
+                if self.latest_payload is None:
+                    raw = json.dumps(
+                        {
+                            "ready": False,
+                            "hw_version": f"0x{self.hw_version:08X}",
+                            "hw_error": self.hw_error,
+                        },
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                    return raw, False
+                out = dict(self.latest_payload)
+                out["hw_error"] = self.hw_error
+                raw = json.dumps(out, separators=(",", ":")).encode("utf-8")
+                return raw, False
+
+            if since_seq is not None and since_seq == self._latest_seq:
+                raw = f'{{"unchanged":true,"seq":{self._latest_seq},"cfg_rev":{self.cfg_rev},"hw_error":null}}'.encode("utf-8")
+                return raw, False
+
+            if accept_gzip and self._latest_gzip_bytes is not None:
+                return self._latest_gzip_bytes, True
+            return self._latest_json_bytes, False
+
+    def get_latest_json(self) -> bytes:
+        body, _ = self.get_latest_frame_response(since_seq=None, accept_gzip=False)
+        return body
 
     def close(self) -> None:
         self.stop_evt.set()
@@ -1305,9 +1402,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <label for="selGuard">T/R Guard Margin</label>
       <select id="selGuard">
         <option value="0.25">0.25 &mu;s each side</option>
-        <option value="0.5" selected>0.50 &mu;s each side</option>
-        <option value="1.0">1.00 &mu;s each side</option>
-        <option value="2.0">2.00 &mu;s each side</option>
+        <option value="0.50" selected>0.50 &mu;s each side</option>
+        <option value="1.00">1.00 &mu;s each side</option>
+        <option value="2.00">2.00 &mu;s each side</option>
       </select>
     </div>
     <div class="ctrl" title="Number of slow-time pulses integrated per CPI dwell: more pulses sharpen Doppler velocity resolution.">
@@ -1411,10 +1508,32 @@ const PLOT_CFG = { responsive: true, displaylogo: false };
 
 let controlsSynced = false;
 let lastSeq = -1;
+let appliedCfgRev = -1;
 let isPaused = false;
 let inFlight = false;
+let consecPollErrs = 0;
 let lastFrameData = null;
 let lastTrajMode = null;
+let lastShowAux = false;
+let lastTrkHtml = '';
+let pendingFrame = null;
+let rafScheduled = false;
+let mapInteractingUntil = 0;
+let mapPointerDown = false;
+let lastMapSig = '';
+
+const trajEl = document.getElementById('plotTraj2D');
+if (trajEl) {
+  trajEl.addEventListener('pointerdown', () => { mapPointerDown = true; mapInteractingUntil = performance.now() + 800; }, { passive: true });
+  window.addEventListener('pointerup', () => {
+    if (mapPointerDown) {
+      mapPointerDown = false;
+      mapInteractingUntil = performance.now() + 260;
+    }
+  }, { passive: true });
+  trajEl.addEventListener('pointermove', () => { if (mapPointerDown) mapInteractingUntil = performance.now() + 600; }, { passive: true });
+  trajEl.addEventListener('wheel', () => { mapInteractingUntil = performance.now() + 450; }, { passive: true });
+}
 
 function xyToLatLon(xKm, yKm, geo) {
   const az = ((geo && geo.look_az_deg) || 0) * Math.PI / 180.0;
@@ -1437,6 +1556,23 @@ function mapPts(xs, ys, geo) {
   return { lat: lats, lon: lons };
 }
 
+function decodeRdmU8(b64, nR, mD, zmin, zmax) {
+  const bin = atob(b64);
+  const len = bin.length;
+  const span = (zmax - zmin) / 255.0;
+  const rows = new Array(nR);
+  for (let r = 0; r < nR; r++) {
+    const off = r * mD;
+    const row = new Float32Array(mD);
+    for (let d = 0; d < mD; d++) {
+      const idx = off + d;
+      row[d] = idx < len ? (zmin + bin.charCodeAt(idx) * span) : zmin;
+    }
+    rows[r] = row;
+  }
+  return rows;
+}
+
 function decodeRdmI16(b64, nR, mD, scale = 0.1) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -1452,15 +1588,30 @@ function decodeRdmI16(b64, nR, mD, scale = 0.1) {
   return rows;
 }
 
+async function fetchWithTimeout(url, opts = {}, timeoutMs = 4500) {
+  const ac = new AbortController();
+  const tid = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...opts, signal: ac.signal });
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
 async function postConfig(patch) {
   try {
-    const r = await fetch('/api/config', {
+    const r = await fetchWithTimeout('/api/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch)
-    });
+    }, 4500);
+    if (!r.ok) return;
     const st = await r.json();
-    syncDropdowns(st);
+    const rev = Number(st.cfg_rev != null ? st.cfg_rev : 0);
+    if (rev >= appliedCfgRev) {
+      appliedCfgRev = rev;
+      syncDropdowns(st);
+    }
   } catch (e) { console.error(e); }
 }
 
@@ -1473,7 +1624,7 @@ function syncDropdowns(cfg) {
   document.getElementById('selTauTx').value = Number(cfg.tau_tx_us || 10.0).toFixed(1);
   document.getElementById('selBw').value = Number(cfg.lfm_bw_mhz || 10.0).toFixed(1);
   document.getElementById('selFs').value = Number(cfg.fs_mhz || 67.5).toFixed(1);
-  document.getElementById('selGuard').value = String(cfg.guard_us != null ? cfg.guard_us : 0.5);
+  document.getElementById('selGuard').value = Number(cfg.guard_us != null ? cfg.guard_us : 0.5).toFixed(2);
   document.getElementById('selWin').value = String(cfg.doppler_win || 'hann');
   document.getElementById('selFc').value = Number(cfg.fc_ghz || 16.5).toFixed(1);
   document.getElementById('selM').value = String(cfg.m_pulses);
@@ -1530,6 +1681,7 @@ function updateHwBanner(hwError) {
 function renderFrame(d) {
   lastFrameData = d;
   if (!controlsSynced) {
+    appliedCfgRev = Number(d.cfg_rev != null ? d.cfg_rev : 0);
     syncDropdowns(d.cfg);
     controlsSynced = true;
   }
@@ -1539,6 +1691,13 @@ function renderFrame(d) {
   const cardAux = document.getElementById('cardAux');
   rdmGrid.classList.toggle('split', showAux);
   cardAux.style.display = showAux ? '' : 'none';
+  if (lastShowAux !== showAux) {
+    if (!showAux) {
+      try { Plotly.purge('plotAux'); } catch (e) {}
+    }
+    lastShowAux = showAux;
+    setTimeout(() => { try { Plotly.Plots.resize('plotRdm'); } catch (e) {} }, 20);
+  }
 
   const prfStr = `PRF ${Number(d.rdm.prf_khz || 30.0).toFixed(1)} kHz`;
   document.getElementById('badgeMode').textContent = `${d.mode_label} (${d.hw_version})`;
@@ -1583,14 +1742,16 @@ function renderFrame(d) {
   }
 
   // 1. Top-Left Range-Doppler Map (256 x 512/1024/64)
-  const zRows = decodeRdmI16(d.rdm.z_i16_b64, d.rdm.n_range, d.rdm.m_pulses, 0.1);
+  const zRows = d.rdm.z_u8_b64
+    ? decodeRdmU8(d.rdm.z_u8_b64, d.rdm.n_range, d.rdm.m_pulses, d.rdm.zmin, d.rdm.zmax)
+    : decodeRdmI16(d.rdm.z_i16_b64, d.rdm.n_range, d.rdm.m_pulses, 0.1);
   const trkMatched = d.tracks.filter(t => t.matched !== 'Clutter/Confuser');
   const trkOther   = d.tracks.filter(t => t.matched === 'Clutter/Confuser');
 
   const rdmTraces = [
     {
       type: 'heatmap', z: zRows, x: d.rdm.v_mps, y: d.rdm.r_km,
-      colorscale: PARULA, zmin: d.rdm.zmin, zmax: d.rdm.zmax,
+      colorscale: PARULA, zmin: d.rdm.zmin, zmax: d.rdm.zmax, zsmooth: false,
       colorbar: { title: 'dB rel. floor', thickness: 14 }
     },
     {
@@ -1665,7 +1826,7 @@ function renderFrame(d) {
       Plotly.react('plotAux', [
         {
           type: 'heatmap', z: zTbd, x: d.tbd.v_mps, y: d.tbd.r_km,
-          colorscale: PARULA, zmin: d.tbd.zmin, zmax: d.tbd.zmax,
+          colorscale: PARULA, zmin: d.tbd.zmin, zmax: d.tbd.zmax, zsmooth: false,
           colorbar: { title: 'Logit (Q6.10)', thickness: 13 }
         },
         {
@@ -1699,7 +1860,7 @@ function renderFrame(d) {
     Plotly.react('plotAux', [
       {
         type: 'heatmap', z: zCm, x: d.cmap_view.v_mps, y: d.cmap_view.r_km,
-        colorscale: PARULA, zmin: d.cmap_view.zmin, zmax: d.cmap_view.zmax,
+        colorscale: PARULA, zmin: d.cmap_view.zmin, zmax: d.cmap_view.zmax, zsmooth: false,
         colorbar: { title: 'P / M(k-1) dB', thickness: 13 }
       },
       {
@@ -1735,12 +1896,21 @@ function renderFrame(d) {
   const geo = d.site_geo || null;
   const useMap = Boolean(geo) && mapSel !== 'none' && mapSel !== 'grid';
   const curTrajMode = useMap ? 'map' : 'xy';
-  if (lastTrajMode !== null && lastTrajMode !== curTrajMode) {
-    Plotly.purge('plotTraj2D');
-  }
-  lastTrajMode = curTrajMode;
+  const mapSig = `${d.cfg.site}|${mapSel}|${rBlindKm.toFixed(2)}|${rEndKm.toFixed(2)}`;
+  const forceMapUpdate = mapSig !== lastMapSig || lastTrajMode !== curTrajMode;
+  const skipMapForGesture = !forceMapUpdate && useMap && (mapPointerDown || performance.now() < mapInteractingUntil);
 
-  if (useMap) {
+  if (!skipMapForGesture) {
+    lastMapSig = mapSig;
+    if (lastTrajMode !== null && lastTrajMode !== curTrajMode) {
+      Plotly.purge('plotTraj2D');
+    }
+    lastTrajMode = curTrajMode;
+  }
+
+  if (skipMapForGesture) {
+    // Defer map redraw while user is actively panning/zooming for smooth 60fps map feel
+  } else if (useMap) {
     const isSat = mapSel === 'satellite';
     const plotlyMapStyle = isSat ? 'white-bg' : (mapSel === 'carto-positron' || mapSel === 'carto' ? 'carto-positron' : 'open-street-map');
     const colAc1 = isSat ? '#60A5FA' : '#1E4D8C';
@@ -1941,12 +2111,13 @@ function renderFrame(d) {
     legend: { orientation: 'h', y: -0.24, x: 0, font: { size: 10.5 } }
   }, PLOT_CFG);
 
-  // 4. Track Table
+  // 4. Track Table (skip DOM mutation when unchanged)
   const tb = document.getElementById('trkBody');
+  let trkHtml;
   if (!d.tracks.length) {
-    tb.innerHTML = '<tr><td colspan="8" style="color:#5C6778;text-align:center;">No active tracks yet — awaiting M-of-N initiation</td></tr>';
+    trkHtml = '<tr><td colspan="8" style="color:#5C6778;text-align:center;">No active tracks yet — awaiting M-of-N initiation</td></tr>';
   } else {
-    tb.innerHTML = d.tracks.slice(0, 8).map(t => {
+    trkHtml = d.tracks.slice(0, 8).map(t => {
       const ok = t.matched !== 'Clutter/Confuser';
       const stCol = ok ? '#157F5B' : '#C84B28';
       return `<tr>
@@ -1961,27 +2132,55 @@ function renderFrame(d) {
       </tr>`;
     }).join('');
   }
+  if (trkHtml !== lastTrkHtml) {
+    tb.innerHTML = trkHtml;
+    lastTrkHtml = trkHtml;
+  }
+}
+
+function scheduleRender(d) {
+  pendingFrame = d;
+  if (!rafScheduled) {
+    rafScheduled = true;
+    requestAnimationFrame(() => {
+      rafScheduled = false;
+      const frame = pendingFrame;
+      pendingFrame = null;
+      if (frame) {
+        try { renderFrame(frame); } catch (e) { console.error('[renderFrame]', e); }
+      }
+    });
+  }
 }
 
 async function pollLoop() {
-  if (!inFlight) {
+  if (!document.hidden && !inFlight) {
     inFlight = true;
     try {
-      const r = await fetch('/api/frame');
+      const r = await fetchWithTimeout(`/api/frame?since=${lastSeq}`, {}, 4500);
       const d = await r.json();
+      consecPollErrs = 0;
       updateHwBanner(d && d.hw_error ? d.hw_error : null);
-      if (d && d.hw_version && !d.seq) {
+      if (d && d.hw_version && !d.seq && !d.unchanged) {
         document.getElementById('badgeMode').textContent = `ZUBoard (${d.hw_version})`;
       }
-      if (d && d.seq && d.seq !== lastSeq) {
+      if (d && !d.unchanged && d.seq && d.seq !== lastSeq) {
         lastSeq = d.seq;
-        renderFrame(d);
+        scheduleRender(d);
       }
-    } catch (e) { /* transient */ }
+    } catch (e) {
+      consecPollErrs += 1;
+      if (consecPollErrs >= 3) {
+        updateHwBanner('Connection to local radar server interrupted — reconnecting automatically...');
+      }
+    }
     finally { inFlight = false; }
   }
-  setTimeout(pollLoop, 140);
+  setTimeout(pollLoop, document.hidden ? 600 : 140);
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !inFlight) pollLoop();
+});
 pollLoop();
 </script>
 </body>
@@ -2012,6 +2211,8 @@ def _bind_http_server(
 def serve_live_web_gui(args: argparse.Namespace) -> None:
     session = LiveRadarSession(args)
     requested_port = int(getattr(args, "web_port", 8765))
+    index_html_bytes = INDEX_HTML.encode("utf-8")
+    index_html_gzip = gzip.compress(index_html_bytes, compresslevel=6)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *a: Any) -> None:  # noqa: A002
@@ -2023,6 +2224,7 @@ def serve_live_web_gui(args: argparse.Namespace) -> None:
             content_type: str | None = None,
             body: bytes = b"",
             no_store: bool = False,
+            is_gzip: bool = False,
         ) -> None:
             try:
                 self.send_response(status)
@@ -2030,6 +2232,9 @@ def serve_live_web_gui(args: argparse.Namespace) -> None:
                     self.send_header("Content-Type", content_type)
                 if no_store:
                     self.send_header("Cache-Control", "no-store")
+                if is_gzip:
+                    self.send_header("Content-Encoding", "gzip")
+                    self.send_header("Vary", "Accept-Encoding")
                 if body:
                     self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -2039,10 +2244,23 @@ def serve_live_web_gui(args: argparse.Namespace) -> None:
                 return
 
         def do_GET(self) -> None:  # noqa: N802
-            if self.path in ("/", "/index.html"):
-                self._safe_send(200, "text/html; charset=utf-8", INDEX_HTML.encode("utf-8"))
-            elif self.path.startswith("/api/frame"):
-                self._safe_send(200, "application/json", session.get_latest_json(), no_store=True)
+            parsed = urlparse(self.path)
+            accept_gz = "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+            if parsed.path in ("/", "/index.html"):
+                if accept_gz:
+                    self._safe_send(200, "text/html; charset=utf-8", index_html_gzip, is_gzip=True)
+                else:
+                    self._safe_send(200, "text/html; charset=utf-8", index_html_bytes)
+            elif parsed.path == "/api/frame":
+                qs = parse_qs(parsed.query)
+                since_seq = -1
+                if "since" in qs and qs["since"]:
+                    try:
+                        since_seq = int(qs["since"][0])
+                    except ValueError:
+                        since_seq = -1
+                body, is_gz = session.get_latest_frame_response(since_seq=since_seq, accept_gzip=accept_gz)
+                self._safe_send(200, "application/json", body, no_store=True, is_gzip=is_gz)
             else:
                 self._safe_send(404)
 
@@ -2052,11 +2270,14 @@ def serve_live_web_gui(args: argparse.Namespace) -> None:
                     length = int(self.headers.get("Content-Length", "0"))
                     raw = self.rfile.read(length) if length > 0 else b"{}"
                     updates = json.loads(raw.decode("utf-8"))
-                except (BrokenPipeError, ConnectionResetError, TimeoutError, json.JSONDecodeError):
+                    if not isinstance(updates, dict):
+                        self._safe_send(400)
+                        return
+                except (BrokenPipeError, ConnectionResetError, TimeoutError, json.JSONDecodeError, ValueError):
                     self._safe_send(400)
                     return
                 st = session.update_config(updates)
-                self._safe_send(200, "application/json", json.dumps(st).encode("utf-8"))
+                self._safe_send(200, "application/json", json.dumps(st).encode("utf-8"), no_store=True)
             else:
                 self._safe_send(404)
 
