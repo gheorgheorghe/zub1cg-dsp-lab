@@ -17,6 +17,33 @@
   h1 { font-size: 25px; margin: 0 0 6px; }
   p.sub { color: #5C6778; margin: 0 0 18px; font-size: 14.5px; }
 
+  .companion-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: -6px 0 16px;
+    font-size: 13px;
+    color: #5C6778;
+  }
+  .companion-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1px solid #C9C4B8;
+    color: #1E4D8C;
+    font-weight: 700;
+    font-size: 12.4px;
+    text-decoration: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .companion-pill:hover { border-color: #1E4D8C; background: #EFF6FF; }
+  .companion-pill.green { color: #157F5B; border-color: rgba(21,127,91,0.38); }
+  .companion-pill.green:hover { border-color: #157F5B; background: #ECFDF5; }
+
   /* Search & Sort Toolbar */
   .toolbar {
     display: flex;
@@ -189,6 +216,11 @@
 <div class="wrap">
   <h1>ZUBoard 1CG Study Notes</h1>
   <p class="sub">Interactive offline engineering explainers, physics labs &amp; live silicon reports for Stage 1 CVG / DRG / HRG and Stage 2 Radar SoC.</p>
+  <div class="companion-bar">
+    <span><strong>Companion Repo &mdash; Weather Radar DSP:</strong></span>
+    <a class="companion-pill" href="https://gheorgheorghe.github.io/weather-radar-dsp/showcase.html" target="_blank" rel="noopener">Weather Radar Before/After Showcase &#x2197;</a>
+    <a class="companion-pill green" href="https://gheorgheorghe.github.io/weather-radar-dsp/" target="_blank" rel="noopener">Full Engineering Report (Days 1&ndash;5) &#x2197;</a>
+  </div>
 
   <div class="toolbar">
     <div class="search-wrap">
@@ -344,6 +376,20 @@ const STUDIES = [
     keywords: "rcs radar cross section modeling estimation t-38 talon polar signature 3d trajectory conops fade-in fade-out u-turn survivorship bias left censoring geometry snr filter measured snr trap tobit mle swerling log-normal mie resonance sphere trihedral calibration"
   },
   {
+    order: 2.88, href: "https://gheorgheorghe.github.io/weather-radar-dsp/showcase.html", thumb: "thumbs/weather_radar_showcase.png",
+    title: "Weather Radar AI+Physics Showcase: Before/After PPIs (X/Ku-Band & Wind-Farm Clutter) ↗",
+    desc: "Companion repo interactive showcase (Executive vs. Radar Engineer toggle): pixel-aligned curtain-swipe PPIs for KFWS X-band rain blind-zone recovery (91.8% severe / 75.3% <MDS), KDDC wind-farm clutter excision (98.5% recall, 100×–493× less tornadic supercell carveout), and real Furuno X-band scans.",
+    category: "Weather Radar", catClass: "", date: "2026-12-03", featured: "featured-blue",
+    keywords: "weather radar dsp ai physics showcase before after ppi nexrad furuno x-band ku-band rain attenuation blind zone mds kfws kddc wind farm turbine clutter excision supercell tornado polar unet zphi"
+  },
+  {
+    order: 2.89, href: "https://gheorgheorghe.github.io/weather-radar-dsp/", thumb: "thumbs/weather_radar_report.png",
+    title: "Weather Radar DSP — Full Engineering Report (Days 1–5 · NEXRAD & Furuno) ↗",
+    desc: "Companion repo Observatory Light report (11 site-disjoint NOAA NEXRAD Level-II storms + Furuno X-band hardware): PolarAttenuationUNet v1/v2 (X & Ku-band), PolarClutterUNet + E2E coupled cascade, USGS/SPC external verification, and ONNX FP32/INT8 edge benchmarks.",
+    category: "Weather Radar", catClass: "green", date: "2026-12-03", featured: "featured-green",
+    keywords: "weather radar dsp report days 1 5 nexrad level-ii furuno x-band ku-band polarattenuationunet polarclutterunet cascade zphi hitschfeld bordan cmd usgs spc onnx int8 fp32 edge latency"
+  },
+  {
     order: 2.8, href: "hil_imu_ins_startracker.html", thumb: "thumbs/hil_imu_benchmark.png",
     title: "ZUBoard 1CG HIL IMU Benchmark: Walk, Malibu Auto, 737 LAX→SFO, BQM-167A Target Drone & Star-Tracker",
     desc: "27 EuRoC CSV datasets across 3 sensor tiers & 5 missions + 10-min live silicon ADEV soak, audited against 7 independent oracles: 1e-6 m 4-mission closure, 3D SO(3) 84.45-min Schuler, 2-floor ZUPT patrol, 17.3 km Malibu Canyon drive, 567 km Boeing 737 LAX→SFO flight, Mach 0.87–0.92 7g BQM-167A aerial target drone, and 4-platform M45 Pleiades MCI Star-Tracker.",
@@ -490,9 +536,12 @@ function renderList() {
   }
   emptyEl.style.display = 'none';
 
-  listEl.innerHTML = items.map(s => `
-    <a class="card ${s.featured}" href="${s.href}">
-      <div class="thumb"><img src="${s.thumb}?v=light" alt="${s.title}" /></div>
+  listEl.innerHTML = items.map(s => {
+    const extAttrs = /^https?:\/\//.test(s.href) ? ' target="_blank" rel="noopener"' : '';
+    const thumbSrc = s.thumb.includes('?') ? s.thumb : `${s.thumb}?v=light`;
+    return `
+    <a class="card ${s.featured}" href="${s.href}"${extAttrs}>
+      <div class="thumb"><img src="${thumbSrc}" alt="${s.title}" /></div>
       <div class="body">
         <h2>${s.title}</h2>
         <p class="desc">${s.desc}</p>
@@ -500,7 +549,8 @@ function renderList() {
       <div class="col-cat"><span class="cat-pill ${s.catClass}">${s.category}</span></div>
       <div class="col-date">${s.date}</div>
     </a>
-  `).join('');
+  `;
+  }).join('');
 }
 
 renderList();
