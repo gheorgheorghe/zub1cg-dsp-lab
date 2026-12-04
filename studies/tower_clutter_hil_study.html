@@ -72,11 +72,9 @@
     <div class="kicker">Ku-Band <span style="text-transform:none">16.5 GHz</span> &middot; 2&times;2-Tile Monostatic Pulsed Radar &middot; <span style="text-transform:none">10 &micro;s</span> TX Blind Window &middot; <span style="text-transform:none">-92 dBc/Hz @ 10 kHz</span> LO Phase Noise</div>
     <h1>Realistic Tower &amp; Tripod Monostatic Clutter Study (Real DEMs + ZUBoard 1CG PL/R5F HIL)</h1>
     <p>
-      Replaces the uniform zero-Doppler clutter bar in <code>sv_radar_echo_gen.sv</code> with a first-principles monostatic baseband I/Q clutter engine anchored to real <code>terrain-radar</code> DEM/LOS exports at three actual field deployment sites:
-      <strong>Hawthorne Rooftop</strong> (One Rocket Rd parking structure near Lowe&rsquo;s, 20 m AGL, N 0&deg;),
-      <strong>Columbus AFB Tripod</strong> (SW of Runways 13/31, 2.5 m AGL, NE 45&deg;), and
-      <strong>Point Mugu Beach Tripod</strong> (Shoreline, 2.5 m AGL, SW 225&deg;).
-      Baseband Q1.15 frames stream cleanly through the existing ZUBoard 1CG AXI-DMA MM2S path (<code>CTRL[0] src_sel=1</code>, zero PL CLB cost) and the bit-exact <code>256&times;64</code> PL R2SDF FFT + 2D CA-CFAR + Cortex-R5F post-CFAR MTI notch (<code>&plusmn;8.0 m/s</code>).
+      This study replaces the uniform zero-Doppler clutter bar in <code>sv_radar_echo_gen.sv</code> with a first-principles monostatic clutter engine grounded in real digital elevation and line-of-sight exports.
+      It models three field sites: the <strong>Hawthorne Rooftop</strong> parking structure, a <strong>Columbus Air Force Base</strong> runway tripod, and a <strong>Point Mugu Beach</strong> coastal tripod.
+      Fixed-point baseband frames stream directly through the existing ZUBoard DMA path at zero extra logic cost, feeding the bit-exact programmable-logic range-Doppler pipeline, two-dimensional detector, and Cortex-R5F moving-target notch.
     </p>
   </div>
 
@@ -233,9 +231,9 @@
         </tbody>
       </table>
     </div>
-    <p style="margin-top:12px;font-size:12.5px;color:var(--ink-muted);">
+    <div style="margin-top:12px;font-size:12.5px;color:var(--ink-muted);">
       Provenance receipt: <code>live-silicon-mm2s (ZUBoard 1CG 150 MHz PL MM2S + real terrain-radar DEMs)</code> &middot; generated <code>2026-12-04T07:12:10Z</code> &middot; commit <code>1bafcd8</code> &middot; command <code>python host/run_clutter_hil_study.py --live</code>.
-    </p>
+    </div>
   </div>
 </div>
 

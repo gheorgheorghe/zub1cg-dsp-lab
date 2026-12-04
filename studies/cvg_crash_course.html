@@ -394,7 +394,7 @@
   <!-- SECTION 4: ADEV INTUITION -->
   <section>
     <h2><span class="badge purple">4. Noise &amp; Drift</span> Reading an Allan Deviation (ADEV) Bathtub Like a Pro</h2>
-    <p>How do engineers grade a gyroscope? Put it <strong>completely stationary</strong> on a granite table for an hour, record its rate output <code>&Omega;(t)</code>, and chop the recording into chunks of length <strong><code>&tau;</code></strong> (<code>0.1 s</code>, <code>1 s</code>, <code>10 s</code>, <code>100 s</code>, <code>1000 s</code>). Average each chunk, then measure how much <strong>adjacent chunk averages disagree with each other</strong>:</p>
+    <p>How do engineers grade a gyroscope? Place it <strong>completely stationary</strong> on a granite table for an hour, record its rate output <code>&Omega;(t)</code>, and divide the trace into windows of length <strong><code>&tau;</code></strong> ranging from tenths of a second to <code>1000 s</code>. Average each chunk, then measure how much <strong>adjacent chunk averages disagree with each other</strong>:</p>
 
     <div class="fig fig-diagram" data-title="Allan Deviation (ADEV) Bathtub Guide">
       <svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg">
@@ -470,7 +470,7 @@
 
   <section>
     <h2><span class="badge green">Next Steps</span> Ready to Go Deeper?</h2>
-    <p style="margin:0; font-size:14.5px; color:#364152;">Now that you know the 2D wineglass, <code>DX/DY/SX/SY</code>, the 4 loop forces, and the ADEV bathtub, explore the next interactive labs:</p>
+    <p style="margin:0; font-size:14.5px; color:#364152;">Now that you know the 2D wineglass mode, the four demodulated drive and sense envelopes, the four loop forces, and the Allan Deviation bathtub, explore the next interactive labs:</p>
     <ul style="margin:8px 0 0; font-size:14.5px;">
       <li><a href="pi_vs_pid_cvg_explainer.html" style="color:var(--blue)">Wait: PI, but no D?</a> &mdash; why lock-in demodulation turns a 2nd-order ring into a 1st-order plant.</li>
       <li><a href="drg_quadrature_and_vacuum_explainer.html" style="color:var(--blue)">100+ °/s Quadrature &amp; Gold Getter Vacuum</a> &mdash; how micron flaws &amp; vacuum pressure govern Q.</li>

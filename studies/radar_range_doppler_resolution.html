@@ -304,9 +304,9 @@
       <div class="kicker">Stage 2 Radar Waveform &amp; CPI Physics &middot; Matched Filter &amp; Slow-Time Zero-Padding</div>
       <h1>Range &amp; Doppler Resolution Lab: 1D Matched Filter &amp; FFT Zero-Padding</h1>
       <p>
-        Inspect single-target point-spread functions (PSFs) or toggle to <strong>2 closely spaced targets</strong> to test Rayleigh resolution limits.
-        <strong>Part A</strong> breaks down the 5-stage FFT matched filter (Rx input, reference chirp, FFT of both, spectral product, IFFT) and 2D Range-Res RDM as chirp bandwidth B and sample rate f<sub>s</sub> vary.
-        <strong>Part B</strong> demonstrates why slow-time FFT zero-padding removes scalloping/straddling loss on a single target, yet <em>cannot</em> resolve two targets closer than &Delta;f<sub>res</sub> = PRF / N<sub>p</sub> = 1 / T<sub>CPI</sub>.
+        Inspect single-target point-spread functions or toggle to <strong>two closely spaced targets</strong> to test Rayleigh resolution limits.
+        <strong>Part A</strong> steps through the five-stage frequency-domain matched filter and range-Doppler map as chirp bandwidth and sample rate vary.
+        <strong>Part B</strong> shows why slow-time zero-padding removes straddling loss on one target, yet <em>cannot</em> separate two targets closer than the coherent dwell resolution limit &Delta;f<sub>res</sub> = 1 / T<sub>CPI</sub>.
       </p>
     </header>
 
@@ -391,7 +391,7 @@
           <div class="kicker" style="color:var(--ok);margin-bottom:2px">Part B &middot; Coherent Processing Interval (CPI) &amp; Zero-Padding</div>
           <h2>Part B &mdash; Slow-Time Doppler Resolution &amp; FFT Zero-Padding</h2>
           <p class="sub">
-            Zero-padding interpolates the underlying DTFT smoothly &mdash; recovering straddling/scalloping loss on <strong>1 Target</strong> (off-bin Doppler) &mdash; but <strong>cannot</strong> separate <strong>2 Targets</strong> closer than the Rayleigh CPI limit &Delta;f<sub>res</sub> = PRF / N<sub>p</sub> = 1 / T<sub>CPI</sub>.
+            Zero-padding interpolates the underlying discrete-time Fourier spectrum smoothly, recovering straddling loss for an off-bin <strong>single target</strong>. However, it <strong>cannot</strong> separate <strong>two targets</strong> closer than the Rayleigh dwell limit &Delta;f<sub>res</sub> = 1 / T<sub>CPI</sub>.
           </p>
         </div>
         <div class="preset-bar">

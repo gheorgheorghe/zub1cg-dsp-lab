@@ -102,12 +102,12 @@
   <header>
     <div class="kicker">Inertial Physics Deep Dive · Road to 0.01 °/hr</div>
     <h1>Biggest Hurdles to Navigation-Grade MEMS DRG Bias Stability</h1>
-    <p>Why tactical Silicon DRGs stall around <code>0.15&ndash;0.30 °/hr</code>, the 5 physical mechanisms holding them back from the <code>&le; 0.01 °/hr</code> navigation-grade bar, and how each engineering breakthrough drops the Allan Deviation bathtub.</p>
+    <p>Tactical silicon DRGs typically stall around <code>0.15&ndash;0.30 °/hr</code> bias instability. This study breaks down the five physical mechanisms holding them back from the <code>&le; 0.01 °/hr</code> navigation-grade bar and shows how each engineering upgrade lowers the Allan Deviation bathtub.</p>
   </header>
 
   <section>
     <h2><span class="badge green">ADEV Waterfall</span> Tactical Silicon DRG &rarr; Navigation-Grade DRG</h2>
-    <p>Closing the ~30&ndash;50&times; bias stability gap requires attacking <strong>all three regions of the ADEV bathtub simultaneously</strong>: short-&tau; thermal ARW (<code>&minus;1/2</code> slope), mid-&tau; flicker/phase-leakage BI (<code>0</code> slope), and long-&tau; thermal/anisodamping RRW (<code>+1/2</code> slope).</p>
+    <p>Closing the roughly 30&ndash;50&times; bias stability gap requires attacking <strong>all three regions of the Allan Deviation bathtub simultaneously</strong>. Engineers must lower short-term thermal random walk, flatten mid-term flicker and phase-leakage bias instability, and suppress long-term thermal and anisodamping rate random walk.</p>
     <div class="plot">
       <div id="pltHurdlesA" style="width:100%;height:345px;"></div>
       <div id="pltHurdlesB" style="width:100%;height:260px;margin-top:8px;"></div>
@@ -178,13 +178,13 @@
 
     <div class="hurdle">
       <h3><span class="badge amber">Hurdle 4</span> Thermal Drift, Package Stress &amp; Mode Split &Delta;f(T)</h3>
-      <p>Silicon's <code>&minus;30 ppm/°C</code> TCF shifts f<sub>0</sub> by <code>&minus;0.33 Hz/°C</code>, and CTE mismatch between the die and ceramic LCC package bends the center anchor stem, driving long-&tau; Rate Random Walk (<code>+1/2</code> ADEV uptick above 100 s).</p>
+      <p>Silicon's <code>&minus;30 ppm/°C</code> thermal frequency coefficient shifts resonance by <code>&minus;0.33 Hz/°C</code>. At the same time, thermal expansion mismatch between the die and ceramic package bends the center anchor stem, driving long-term Rate Random Walk above <code>100 s</code>.</p>
       <div class="fix"><strong>Fix:</strong> Stress-isolated single center anchor + <strong>in-situ resonator self-thermometry</strong> using the 40-bit PLL frequency readout (verified to <strong>0.006 °C RMS</strong> live on our ZUBoard 1CG!) + micro-ovenization (&plusmn;0.01 °C) to freeze die stress and TCF completely.</div>
     </div>
 
     <div class="hurdle">
       <h3><span class="badge green">Hurdle 5</span> Front-End 1/f Noise, Capacitive Feedthrough &amp; Digital Quantization</h3>
-      <p>Femtofarad parasitic capacitance couples the large AC drive voltage directly into the sense node, op-amp <code>1/f</code> flicker noise creates an electronic BI floor, and coarse digital controllers (like our Stage 1 v1 <code>Q10.14</code> FTR) impose a <code>2.75 °/hr</code> fixed-point floor!</p>
+      <p>Femtofarad parasitic capacitance couples the large AC drive voltage directly into the sense node, while op-amp <code>1/f</code> flicker noise creates an electronic bias instability floor. In addition, coarse digital controllers such as our Stage 1 <code>Q10.14</code> rebalance loop impose a <code>2.75 °/hr</code> fixed-point floor.</p>
       <div class="fix"><strong>Fix:</strong> High-frequency electromechanical carrier modulation (1&ndash;5 MHz HF pickoff, cleanly separating sense signal from drive feedthrough &amp; op-amp 1/f corner) + <strong>24-bit &Delta;&Sigma; ADC &amp; 32-bit <code>Q10.22</code> FTR</strong> (just like our ZUBoard Stage 1 v2 upgrade, which dropped our FPGA floor <strong>100&times;</strong> to <code>0.027 °/hr</code>!).</div>
     </div>
   </section>

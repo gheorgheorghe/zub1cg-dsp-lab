@@ -127,8 +127,12 @@
   @media (max-width: 760px) { .mini-grid4 { grid-template-columns: 1fr; } }
   .gloss { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
   @media (max-width: 700px) { .gloss { grid-template-columns: 1fr; } }
+  .chain-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+  @media (max-width: 900px) { .chain-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .chain-grid { grid-template-columns: 1fr; } }
   .gcard { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #364152; }
   .gcard strong { color: #161B22; }
+  .ctrl-label { font-size: 11.4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); align-self: center; margin-right: 4px; }
 </style>
 </head>
 <body>
@@ -138,17 +142,17 @@
   <header>
     <div class="kicker">Interactive MEMS Bench Simulator · Nonlinear Electrostatic Mode-Matching</div>
     <h1>Electrostatic DRG Tuning via Gauss-Newton Optimization (<code>BT1, BT2, BX1, BX2</code>)</h1>
-    <p>Electrostatically tune a 100 V biased Disk Resonator Gyroscope in real time: poke each tuning electrode by <code>+&delta;V</code> to measure the live <strong>Jacobian</strong> <code>&part;(LoopAdj)/&part;V</code>, solve damped <strong>Gauss-Newton / Levenberg-Marquardt</strong> steps, and watch frequency split <code>&Delta;f</code> and quadrature <code>CLQAdj</code> collapse quadratically to zero even under quadratic <code>(100&minus;V)&sup2;</code> softening, electrode tilt crosstalk, gap nonlinearity, and DAC quantization!</p>
+    <p>Tune a Disk Resonator Gyroscope in real time by probing each tuning electrode to measure the live Jacobian, then solving damped Gauss-Newton steps. Watch both mode split and quadrature collapse toward zero even with nonlinear electrostatic softening, electrode crosstalk, gap mismatch, and DAC quantization.</p>
   </header>
 
   <!-- PRIMER / GLOSSARY -->
   <section>
     <h2><span class="badge blue">Primer</span> What Are <code>BT1, BT2, BX1, BX2</code> and Why Nonlinear Gauss-Newton?</h2>
     <div class="gloss">
-      <div class="gcard"><strong><code>BT1</code> &amp; <code>BT2</code> (0&deg; / 90&deg; Diagonal Tuning):</strong> Symmetric electrostatic electrodes aligned with the Drive (<code>0&deg;</code>) and Sense (<code>90&deg;</code>) axes. Differential <code>BT1 &minus; BT2</code> tunes mode split <code>&Delta;f<sub>diag</sub> = f<sub>x</sub> &minus; f<sub>y</sub></code>; common-mode <code>BT1 + BT2</code> shifts center frequency <code>f<sub>0</sub></code> (the famous <em>BT-Sweep</em>!).</div>
-      <div class="gcard"><strong><code>BX1</code> &amp; <code>BX2</code> (&plusmn;22.5&deg; Cross Quadrature Tuning):</strong> Electrodes aligned with the <code>&plusmn;45&deg;</code> modal axes. Differential <code>BX1 &minus; BX2</code> cancels off-diagonal fabrication stiffness <code>k<sub>xy</sub></code>, driving the closed-loop quadrature effort <code>CLQAdj &rarr; 0</code>.</div>
-      <div class="gcard"><strong>Why Nonlinear?</strong> Electrostatic softening goes as <code>k<sub>elec</sub> &prop; &minus;(V<sub>bias</sub> &minus; V<sub>k</sub>)&sup2; / (d<sub>0</sub> + &delta;d<sub>k</sub>)&sup3;</code> at <code>V<sub>bias</sub> = 100 V</code>, plus lithographic tilt couples <code>BT &harr; BX</code>. A single linear step misses; <strong>Gauss-Newton</strong> re-linearizes via the measured Jacobian <code>J = &part;r/&part;v</code> and converges in 3&ndash;5 steps!</div>
-      <div class="gcard"><strong>4 Voltages, 3 Physical Modes (Nullspace!):</strong> <code>[BT1, BT2, BX1, BX2]</code> control 3 physical quantities (<code>f<sub>0</sub></code>, <code>&Delta;f<sub>diag</sub></code>, <code>CLQAdj</code>). Adding a 4th rail-centering residual <code>r<sub>4</sub> = mean(V)</code> (or LM damping <code>&lambda;I</code>) eliminates the 1-D nullspace so voltages stay away from the <code>&plusmn;20 V</code> DAC rails!</div>
+      <div class="gcard"><strong><code>BT1</code> &amp; <code>BT2</code> (Diagonal Tuning):</strong> Electrodes aligned with the Drive and Sense axes. Their difference (<code>BT1 &minus; BT2</code>) adjusts the diagonal frequency split, while their sum shifts the center frequency <code>f<sub>0</sub></code> (the <em>BT-Sweep</em>).</div>
+      <div class="gcard"><strong><code>BX1</code> &amp; <code>BX2</code> (Cross Quadrature Tuning):</strong> Electrodes aligned with the 45&deg; modal axes. Their difference (<code>BX1 &minus; BX2</code>) cancels off-diagonal stiffness mismatch, driving the closed-loop quadrature effort <code>CLQAdj</code> toward zero.</div>
+      <div class="gcard"><strong>Why Nonlinear?</strong> Electrostatic softening scales quadratically with voltage around the 100 V bias, and small fabrication tilt couples the <code>BT</code> and <code>BX</code> axes. Because a single linear jump overshoots, Gauss-Newton re-measures the Jacobian and converges in a few steps.</div>
+      <div class="gcard"><strong>Four Voltages, Three Modes:</strong> Four electrodes control three physical targets (center frequency, mode split, and quadrature), leaving a redundant common-mode direction. Adding a gentle rail-centering penalty keeps all four voltages comfortably inside the &plusmn;20 V DAC limits.</div>
     </div>
     <div class="eq">
       Residual vector:    r(v) = [ PLLFreqAdj &minus; f_target,   ModeSplit &Delta;f_diag,   CLQAdj (k_xy),   w_cm &middot; mean(v) ]^T<br/>
@@ -312,18 +316,68 @@
     </div>
   </section>
 
+  <!-- 4B. PHYSICS BRIDGE: ELECTROSTATIC FORCES -> F1/F2 -> 4D COST FUNCTION -->
+  <section id="secForce4D">
+    <h2><span class="badge blue">Force &rarr; Modes &rarr; 4D Cost</span> How Electrostatic Forces Shift <code>f<sub>1</sub></code> &amp; <code>f<sub>2</sub></code> and Create the 4D Cost Function</h2>
+    <p style="margin:0 0 8px;color:#364152;font-size:13.8px;">
+      Every tuning electrode pulls radially on the vibrating ring with an attractive electrostatic force that grows stronger as the gap narrows.
+      That negative spring softens local stiffness and shifts both resonant frequencies at once.
+      Because each voltage moves center frequency, diagonal split, and cross-axis quadrature together, mode matching becomes a coupled four-dimensional optimization problem.
+    </p>
+
+    <div class="chain-grid">
+      <div class="gcard"><strong>1. Negative Electrostatic Spring:</strong> As the ring flexes toward an electrode, the attractive pull rises faster than a mechanical spring restores it. Increasing the voltage difference <code>(V<sub>bias</sub> &minus; V<sub>k</sub>)</code> softens that axis and lowers frequency quadratically.</div>
+      <div class="gcard"><strong>2. Coupled 2&times;2 Modal Matrix:</strong> Diagonal electrodes control the drive-sense stiffness split, while cross electrodes tune off-diagonal quadrature coupling. Every electrode also softens the shared center frequency <code>f<sub>0</sub></code>.</div>
+      <div class="gcard"><strong>3. Eigenvalues &amp; Avoided Crossing:</strong> The measured peaks <code>f<sub>1</sub></code> and <code>f<sub>2</sub></code> are eigenvalues of that stiffness matrix. When quadrature is nonzero, sweeping one pair forces <code>f<sub>1</sub></code> and <code>f<sub>2</sub></code> to veer apart instead of crossing.</div>
+      <div class="gcard"><strong>4. The 4D Cost Surface:</strong> Center-frequency error, diagonal split, quadrature, and rail centering combine into one scalar cost over all four voltages. Sweeping one axis or slicing two axes at a time exposes this 4D bowl.</div>
+    </div>
+
+    <div class="eq">
+      Electrostatic softening:  F_k(x) = &frac12; &epsilon;<sub>0</sub> A (V<sub>bias</sub> &minus; V_k)&sup2; / (d_k &minus; x)&sup2;   &rArr;   &Delta;k_k(V_k) = &minus;&part;F_k/&part;x = &minus;&epsilon;<sub>0</sub> A (V<sub>bias</sub> &minus; V_k)&sup2; / d_k&sup3;<br/>
+      Modal eigenvalues:        f<sub>1,2</sub>(V) = f<sub>0</sub>(V) &plusmn; &frac12; &middot; &radic;( &Delta;f<sub>diag</sub>(V)&sup2; + f<sub>quad</sub>(V)&sup2; )<br/>
+      4D scalar cost function:  C(BT1, BT2, BX1, BX2) = ||r(V)||<sub>2</sub> = &radic;( (f<sub>0</sub> &minus; f<sub>target</sub>)&sup2; + &Delta;f<sub>diag</sub>&sup2; + f<sub>quad</sub>&sup2; + (w<sub>cm</sub> &middot; mean(V))&sup2; )
+    </div>
+
+    <div class="btn-row" id="sweepAxisRow">
+      <span class="ctrl-label">1D Sweep:</span>
+      <button class="btn active" data-sweep="bt1" onclick="selectForceSweep('bt1')">BT1 (0&deg;)</button>
+      <button class="btn" data-sweep="bt2" onclick="selectForceSweep('bt2')">BT2 (90&deg;)</button>
+      <button class="btn" data-sweep="bx1" onclick="selectForceSweep('bx1')">BX1 (+22.5&deg;)</button>
+      <button class="btn" data-sweep="bx2" onclick="selectForceSweep('bx2')">BX2 (&minus;22.5&deg;)</button>
+      <button class="btn" data-sweep="vbt" onclick="selectForceSweep('vbt')">V<sub>BT</sub> Diff</button>
+      <button class="btn" data-sweep="vcm" onclick="selectForceSweep('vcm')">V<sub>cm</sub> All 4</button>
+      <button class="btn purple" id="btnForceAnchor" onclick="toggleForceAnchor()" style="margin-left:auto;">Anchor: Live Bench V</button>
+    </div>
+
+    <div class="btn-row" id="slicePairRow">
+      <span class="ctrl-label">2D Slice of 4D Space:</span>
+      <button class="btn active" data-pair="vbt_vbx" onclick="selectForcePair('vbt_vbx')">(V<sub>BT</sub>, V<sub>BX</sub>) Modal Cone</button>
+      <button class="btn" data-pair="bt1_bt2" onclick="selectForcePair('bt1_bt2')">(BT1, BT2) Diagonal Pair</button>
+      <button class="btn" data-pair="bx1_bx2" onclick="selectForcePair('bx1_bx2')">(BX1, BX2) Cross Pair</button>
+      <button class="btn" data-pair="bt1_bx1" onclick="selectForcePair('bt1_bx1')">(BT1, BX1) Crosstalk</button>
+      <button class="btn" data-pair="vcm_vbt" onclick="selectForcePair('vcm_vbt')">(V<sub>cm</sub>, V<sub>BT</sub>) Center vs Split</button>
+    </div>
+
+    <div class="run-meta" id="force4DMetaBar"></div>
+
+    <div class="fig">
+      <div class="grid2">
+        <div id="pltForceF1F2" style="width:100%;height:330px;"></div>
+        <div id="pltForceCost1D" style="width:100%;height:330px;"></div>
+        <div id="pltForce4DSlice2D" style="width:100%;height:380px;cursor:crosshair;" title="Click any point to jump the live bench voltages there"></div>
+        <div id="pltForceF1F2Surf3D" style="width:100%;height:380px;"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- 5 EXAMPLE RUNS & GRADIENT DESCENT COST (dF) IN BT / BX SPACE -->
   <section id="secBtBx">
     <h2><span class="badge green">BT / BX Cost Landscape</span> Example Runs &amp; Gradient Descent Cost (<code>&Delta;f</code>) in <code>BT / BX</code> Space</h2>
     <p style="margin:0 0 8px;color:#364152;font-size:13.8px;">
-      Projecting the 4-electrode tuning problem onto the differential modal plane
-      <code>V<sub>BT</sub> = (BT1 &minus; BT2)/2</code> and <code>V<sub>BX</sub> = (BX1 &minus; BX2)/2</code>
-      (sliced at each run&rsquo;s converged common-mode voltage) exposes the <strong>mode-split cost surface</strong>
-      <code>&Delta;f(V<sub>BT</sub>, V<sub>BX</sub>) = |f<sub>1</sub> &minus; f<sub>2</sub>|</code>.
-      Compare how <strong>Steepest Gradient Descent</strong> (<code>&Delta;v = &minus;&eta; J<sup>T</sup>r</code>, orthogonal to contours)
-      crawls down tilted/anisotropic valleys caused by lithographic tilt and gap asymmetry, while
-      <strong>Gauss-Newton</strong> (<code>&Delta;v = &minus;(J<sup>T</sup>J + &lambda;I)<sup>&minus;1</sup>J<sup>T</sup>r</code>)
-      jumps straight into the <code>&Delta;f = 0</code> bullseye in 2&ndash;5 steps.
+      Projecting the four electrode voltages onto the differential tuning plane reveals the
+      <strong>mode-split cost surface</strong> at each run&rsquo;s converged common-mode bias.
+      Steepest gradient descent moves perpendicular to the contours and crawls down tilted valleys caused by electrode tilt and gap asymmetry.
+      Gauss-Newton accounts for that curvature through the Jacobian and jumps straight to the zero-split minimum in just a few steps.
     </p>
 
     <div class="btn-row" id="runSelectorRow">
@@ -722,6 +776,9 @@ function onSolverParam() {
   document.getElementById('vDacBits').textContent = p.dacBits === 0 ? 'Float64' : `${p.dacBits}-bit`;
   document.getElementById('vNoise').textContent = `${p.noiseMHz.toFixed(1)} mHz`;
   renderComparisonPlot();
+  if (typeof renderForce4DSection === 'function') {
+    renderForce4DSection();
+  }
   if (typeof selectedRunId !== 'undefined' && selectedRunId === 'live') {
     renderBtBxSection();
   }
@@ -863,6 +920,9 @@ function updateUI() {
   ], lay('C. Dual-Mode Resonance Spectrum (Merging to Δf = 0)', 'Frequency Offset f − f_target (Hz)', 'Norm |H(f)|'), cfg);
 
   renderComparisonPlot();
+  if (typeof renderForce4DSection === 'function') {
+    renderForce4DSection();
+  }
   if (typeof selectedRunId !== 'undefined' && selectedRunId === 'live') {
     renderBtBxSection();
   }
@@ -956,6 +1016,361 @@ function drawRing() {
 }
 
 // ============================================================================
+// 5B. Physics Bridge: Electrostatic Softening -> f1/f2 Modes -> 4D Cost Surface
+// ============================================================================
+let forceSweepKey = 'bt1';
+let forcePairKey = 'vbt_vbx';
+let forceAnchorMode = 'live'; // 'live' or 'opt'
+let forceSliceClickBound = false;
+
+const SWEEP_META = {
+  bt1: { label: 'BT1 (0° Drive Tune)', short: 'BT1', unit: 'V' },
+  bt2: { label: 'BT2 (90° Sense Tune)', short: 'BT2', unit: 'V' },
+  bx1: { label: 'BX1 (+22.5° Quad Tune)', short: 'BX1', unit: 'V' },
+  bx2: { label: 'BX2 (−22.5° Quad Tune)', short: 'BX2', unit: 'V' },
+  vbt: { label: 'V_BT = (BT1 − BT2)/2', short: 'V_BT', unit: 'V' },
+  vcm: { label: 'V_cm = mean(BT1..BX2)', short: 'V_cm', unit: 'V' },
+};
+
+const PAIR_META = {
+  vbt_vbx: { xLbl: 'V_BT = (BT1−BT2)/2 (V)', yLbl: 'V_BX = (BX1−BX2)/2 (V)', short: '(V_BT, V_BX)', fixedDesc: 'common-mode biases held at anchor' },
+  bt1_bt2: { xLbl: 'BT1 (V)', yLbl: 'BT2 (V)', short: '(BT1, BT2)', fixedDesc: 'BX1 & BX2 held at anchor' },
+  bx1_bx2: { xLbl: 'BX1 (V)', yLbl: 'BX2 (V)', short: '(BX1, BX2)', fixedDesc: 'BT1 & BT2 held at anchor' },
+  bt1_bx1: { xLbl: 'BT1 (V)', yLbl: 'BX1 (V)', short: '(BT1, BX1)', fixedDesc: 'BT2 & BX2 held at anchor' },
+  vcm_vbt: { xLbl: 'V_cm = mean(V) (V)', yLbl: 'V_BT = (BT1−BT2)/2 (V)', short: '(V_cm, V_BT)', fixedDesc: 'V_BX held at anchor' },
+};
+
+function solveConvergedOptimum(params) {
+  const pClean = { ...params, dacBits: 0, noiseMHz: 0 };
+  const traj = simulateOptimizerRun(pClean, 'gn', 10, [0, 0, 0, 0], 4242);
+  return [...traj[traj.length - 1].v];
+}
+
+function evalSweepPoint(vAnchor, key, s) {
+  const v = [...vAnchor];
+  if (key === 'bt1') return [s, v[1], v[2], v[3]];
+  if (key === 'bt2') return [v[0], s, v[2], v[3]];
+  if (key === 'bx1') return [v[0], v[1], s, v[3]];
+  if (key === 'bx2') return [v[0], v[1], v[2], s];
+  if (key === 'vbt') {
+    const cmBT = 0.5 * (v[0] + v[1]);
+    return [cmBT + s, cmBT - s, v[2], v[3]];
+  }
+  const curMean = 0.25 * (v[0] + v[1] + v[2] + v[3]);
+  const shift = s - curMean;
+  return v.map(x => x + shift);
+}
+
+function getSweepCoord(v, key) {
+  if (key === 'bt1') return v[0];
+  if (key === 'bt2') return v[1];
+  if (key === 'bx1') return v[2];
+  if (key === 'bx2') return v[3];
+  if (key === 'vbt') return 0.5 * (v[0] - v[1]);
+  return 0.25 * (v[0] + v[1] + v[2] + v[3]);
+}
+
+function evalPairPoint(vAnchor, pairKey, x, y) {
+  const [v0, v1, v2, v3] = vAnchor;
+  if (pairKey === 'vbt_vbx') {
+    const cmBT = 0.5 * (v0 + v1);
+    const cmBX = 0.5 * (v2 + v3);
+    return [cmBT + x, cmBT - x, cmBX + y, cmBX - y];
+  }
+  if (pairKey === 'bt1_bt2') return [x, y, v2, v3];
+  if (pairKey === 'bx1_bx2') return [v0, v1, x, y];
+  if (pairKey === 'bt1_bx1') return [x, v1, y, v3];
+  // vcm_vbt: x = mean(V), y = (BT1 - BT2)/2, preserving V_BX and (cmBT - cmBX)
+  const dBX = 0.5 * (v2 - v3);
+  const cmDiff = 0.5 * (v0 + v1) - 0.5 * (v2 + v3);
+  const cmBT = x + 0.5 * cmDiff;
+  const cmBX = x - 0.5 * cmDiff;
+  return [cmBT + y, cmBT - y, cmBX + dBX, cmBX - dBX];
+}
+
+function getPairCoords(v, pairKey) {
+  if (pairKey === 'vbt_vbx') return [0.5 * (v[0] - v[1]), 0.5 * (v[2] - v[3])];
+  if (pairKey === 'bt1_bt2') return [v[0], v[1]];
+  if (pairKey === 'bx1_bx2') return [v[2], v[3]];
+  if (pairKey === 'bt1_bx1') return [v[0], v[2]];
+  return [0.25 * (v[0] + v[1] + v[2] + v[3]), 0.5 * (v[0] - v[1])];
+}
+
+function selectForceSweep(key) {
+  forceSweepKey = key;
+  renderForce4DSection();
+}
+
+function selectForcePair(key) {
+  forcePairKey = key;
+  renderForce4DSection();
+}
+
+function toggleForceAnchor() {
+  forceAnchorMode = (forceAnchorMode === 'live') ? 'opt' : 'live';
+  renderForce4DSection();
+}
+
+function renderForce4DSection() {
+  if (typeof Plotly === 'undefined') return;
+  const p = getPlantParams();
+  const pCont = { ...p, dacBits: 0, noiseMHz: 0 };
+  const vStar = solveConvergedOptimum(p);
+  const vAnchor = (forceAnchorMode === 'opt') ? vStar : [...V];
+  const stAnchor = evalPlant(vAnchor, false, pCont);
+
+  // Sync button highlights
+  document.querySelectorAll('#sweepAxisRow button[data-sweep]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-sweep') === forceSweepKey);
+  });
+  document.querySelectorAll('#slicePairRow button[data-pair]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-pair') === forcePairKey);
+  });
+  const btnAnchor = document.getElementById('btnForceAnchor');
+  if (btnAnchor) {
+    btnAnchor.textContent = forceAnchorMode === 'opt' ? 'Anchor: Converged V*' : 'Anchor: Live Bench V';
+    btnAnchor.classList.toggle('active', forceAnchorMode === 'opt');
+  }
+
+  // Per-electrode electrostatic frequency pull at anchor (relative to V=0)
+  const baseC = 0.0045;
+  const cArr = [
+    baseC * (1.0 + 0.85 * p.gapAsym),
+    baseC * (1.0 - 0.65 * p.gapAsym),
+    baseC * (1.0 + 0.55 * p.gapAsym),
+    baseC * (1.0 - 0.75 * p.gapAsym),
+  ];
+  const pulls = vAnchor.map((vk, idx) => {
+    const dv = V_BIAS - vk;
+    const q2 = cArr[idx] * (dv * dv - V_BIAS * V_BIAS);
+    const q3 = cArr[idx] * (0.22 * p.gapAsym) * ((dv * dv * dv - V_BIAS * V_BIAS * V_BIAS) / V_BIAS);
+    return -(q2 + q3);
+  });
+  const fS = x => `${x >= 0 ? '+' : ''}${x.toFixed(2)}`;
+  const metaBar = document.getElementById('force4DMetaBar');
+  if (metaBar) {
+    metaBar.innerHTML =
+      `<div><strong>${forceAnchorMode === 'opt' ? 'Converged V*' : 'Live Bench Anchor'}:</strong> ` +
+      `<code>V = [${vAnchor.map(x => fS(x)).join(', ')}] V</code> &rarr; ` +
+      `Electrode pulls <code>&Delta;f<sub>elec</sub> = [${pulls.map(x => fS(x)).join(', ')}] Hz</code></div>` +
+      `<div style="font-family:monospace;font-size:12px;">` +
+      `f<sub>1</sub>=${fS(stAnchor.f1 - F_TARGET)} Hz &middot; f<sub>2</sub>=${fS(stAnchor.f2 - F_TARGET)} Hz &middot; ` +
+      `<strong>|f<sub>1</sub>&minus;f<sub>2</sub>|=${formatDf(stAnchor.splitNet)}</strong> &middot; ` +
+      `<span style="color:var(--purple);font-weight:700;">||r||<sub>2</sub>=${stAnchor.cost.toFixed(3)}</span></div>`;
+  }
+
+  // --- Plot G & Plot H: 1D Sweep along chosen electrode/mode axis ---
+  const sm = SWEEP_META[forceSweepKey];
+  const xs = [], f1s = [], f2s = [], f0s = [], rTot = [], r1s = [], r2s = [], r3s = [], r4s = [];
+  let minGap = Infinity;
+  const n1d = 121;
+  for (let i = 0; i < n1d; i++) {
+    const s = -20.0 + (40.0 * i) / (n1d - 1);
+    const st = evalPlant(evalSweepPoint(vAnchor, forceSweepKey, s), false, pCont);
+    xs.push(s);
+    f1s.push(st.f1 - F_TARGET);
+    f2s.push(st.f2 - F_TARGET);
+    f0s.push(st.f0 - F_TARGET);
+    rTot.push(st.cost);
+    r1s.push(Math.abs(st.r[0]));
+    r2s.push(Math.abs(st.r[1]));
+    r3s.push(Math.abs(st.r[2]));
+    r4s.push(Math.abs(st.r[3]));
+    if (st.splitNet < minGap) minGap = st.splitNet;
+  }
+  const sAnc = getSweepCoord(vAnchor, forceSweepKey);
+  const gapTag = minGap < 0.05 ? 'Modes Touch!' : `Avoided Crossing (${minGap.toFixed(2)} Hz gap)`;
+
+  Plotly.react('pltForceF1F2', [
+    { x: xs, y: f1s, name: 'Upper Mode f₁ − f_target', mode: 'lines', line: { color: '#1E4D8C', width: 2.8 } },
+    { x: xs, y: f2s, name: 'Lower Mode f₂ − f_target', mode: 'lines', line: { color: '#C84B28', width: 2.8 } },
+    { x: xs, y: f0s, name: 'Center f₀ = (f₁+f₂)/2', mode: 'lines', line: { color: '#5C6778', width: 1.7, dash: 'dash' } },
+    { x: [-20, 20], y: [0, 0], name: 'Target f_target', mode: 'lines', line: { color: '#157F5B', width: 1.3, dash: 'dot' } },
+    {
+      x: [sAnc, sAnc],
+      y: [stAnchor.f1 - F_TARGET, stAnchor.f2 - F_TARGET],
+      name: `Anchor (${sm.short}=${sAnc.toFixed(1)} V)`,
+      mode: 'lines+markers',
+      line: { color: '#7A4B94', width: 2.2, dash: 'dot' },
+      marker: { size: 8, color: ['#1E4D8C', '#C84B28'], line: { color: '#FFFFFF', width: 1.6 } },
+    },
+  ], lay(`G. Eigenmodes f₁ & f₂ vs. ${sm.short} (${gapTag})`, `${sm.label} (V)`, 'Frequency Offset f − f_target (Hz)', {
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 }, x: 0.01, y: 0.99 },
+  }), cfg);
+
+  Plotly.react('pltForceCost1D', [
+    { x: xs, y: rTot, name: 'Total 4D Cost ||r(V)||₂', mode: 'lines', line: { color: '#161B22', width: 3.0 } },
+    { x: xs, y: r1s, name: '|r₁| Center Err |f₀−f_target|', mode: 'lines', line: { color: '#1E4D8C', width: 2.0 } },
+    { x: xs, y: r2s, name: '|r₂| Diag Split |Δf_diag|', mode: 'lines', line: { color: '#B45309', width: 2.0 } },
+    { x: xs, y: r3s, name: '|r₃| Quad |f_quad|', mode: 'lines', line: { color: '#C84B28', width: 2.0 } },
+    { x: xs, y: r4s, name: '|r₄| Rail Penalty 0.15|mean(V)|', mode: 'lines', line: { color: '#7A4B94', width: 1.8, dash: 'dash' } },
+    {
+      x: [sAnc], y: [stAnchor.cost], name: `Anchor ||r||₂=${stAnchor.cost.toFixed(2)}`,
+      mode: 'markers', marker: { size: 9, color: '#F6C437', line: { color: '#161B22', width: 1.8 } },
+    },
+  ], lay(`H. 4D Cost Breakdown ||r(V)||₂ Along ${sm.short}`, `${sm.label} (V)`, 'Residual / Cost (Hz eq.)', {
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 8.8 }, x: 0.01, y: 0.99 },
+  }), cfg);
+
+  // --- Plot I & Plot J: 2D Parula Slice of 4D Cost & 3D Parula Two-Sheet f1/f2 Surface ---
+  const pm = PAIR_META[forcePairKey];
+  const n2d = 39;
+  const gxs = [], gys = [];
+  for (let i = 0; i < n2d; i++) {
+    const val = -20.0 + (40.0 * i) / (n2d - 1);
+    gxs.push(val);
+    gys.push(val);
+  }
+  const costLogMat = [], costLinMat = [], f1Mat = [], f2Mat = [], splitMat = [];
+  const allLogCosts = [], allSplits = [];
+  for (let j = 0; j < n2d; j++) {
+    const rowCL = [], rowLin = [], rowF1 = [], rowF2 = [], rowSp = [];
+    for (let i = 0; i < n2d; i++) {
+      const st = evalPlant(evalPairPoint(vAnchor, forcePairKey, gxs[i], gys[j]), false, pCont);
+      const cLog = Math.log10(Math.max(st.cost, 1e-3));
+      rowCL.push(cLog);
+      rowLin.push(st.cost);
+      rowF1.push(st.f1 - F_TARGET);
+      rowF2.push(st.f2 - F_TARGET);
+      rowSp.push(st.splitNet);
+      allLogCosts.push(cLog);
+      allSplits.push(st.splitNet);
+    }
+    costLogMat.push(rowCL);
+    costLinMat.push(rowLin);
+    f1Mat.push(rowF1);
+    f2Mat.push(rowF2);
+    splitMat.push(rowSp);
+  }
+  allLogCosts.sort((a, b) => a - b);
+  allSplits.sort((a, b) => a - b);
+  const cMinLog = Math.max(-2.4, allLogCosts[0] - 0.1);
+  const cMaxLog = Math.max(cMinLog + 0.8, allLogCosts[Math.floor(allLogCosts.length * 0.995)]);
+  const spMax = Math.max(1.0, allSplits[Math.floor(allSplits.length * 0.99)]);
+
+  const [ax, ay] = getPairCoords(vAnchor, forcePairKey);
+  const [sx, sy] = getPairCoords(vStar, forcePairKey);
+
+  // Plot I: 2D Parula Contour of full 4D Cost log10(||r(V)||2)
+  Plotly.react('pltForce4DSlice2D', [
+    {
+      type: 'contour',
+      x: gxs, y: gys, z: costLogMat,
+      customdata: costLinMat,
+      zmin: cMinLog, zmax: cMaxLog,
+      colorscale: COST_COLORSCALE,
+      contours: { coloring: 'heatmap', showlines: true, ncontours: 16 },
+      line: { color: 'rgba(22,27,34,0.22)', width: 0.7 },
+      colorbar: {
+        title: { text: '||r(V)||₂', side: 'right', font: { size: 10.5 } },
+        tickvals: [-2, -1, 0, 0.7, 1, 1.4, 1.7],
+        ticktext: ['0.01', '0.1', '1', '5', '10', '25', '50'],
+        thickness: 12, len: 0.9,
+      },
+      hovertemplate: `${pm.xLbl.split(' ')[0]}=%{x:.1f} V<br>${pm.yLbl.split(' ')[0]}=%{y:.1f} V<br>||r(V)||₂=%{customdata:.2f} Hz eq.<extra>4D Cost Slice</extra>`,
+    },
+    {
+      type: 'scatter', x: [ax], y: [ay],
+      name: forceAnchorMode === 'opt' ? 'Converged Anchor V*' : 'Live Bench V',
+      mode: 'markers',
+      marker: { size: 10, color: '#FFFFFF', line: { color: '#161B22', width: 2.2 } },
+      hovertemplate: `Anchor (${ax.toFixed(1)} V, ${ay.toFixed(1)} V)<br>||r||₂=${stAnchor.cost.toFixed(3)}<extra></extra>`,
+    },
+    {
+      type: 'scatter', x: [sx], y: [sy],
+      name: '4D Optimum V* ★',
+      mode: 'markers',
+      marker: { size: 13, color: '#F59E0B', symbol: 'star', line: { color: '#161B22', width: 1.3 } },
+      hovertemplate: `4D Optimum V* projection<br>(${sx.toFixed(1)} V, ${sy.toFixed(1)} V)<extra></extra>`,
+    },
+  ], {
+    title: { text: `I. 2D Parula Slice of 4D Cost ||r(V)||₂ in ${pm.short} (Click to Probe)`, font: { size: 11.8, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10.2 },
+    margin: { l: 54, r: 68, t: 38, b: 46 },
+    xaxis: { title: pm.xLbl, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
+    yaxis: { title: pm.yLbl, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', scaleanchor: 'x', scaleratio: 1 },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 }, x: 0.01, y: 0.99 },
+    hovermode: 'closest',
+  }, cfg).then(() => {
+    const sliceDiv = document.getElementById('pltForce4DSlice2D');
+    if (sliceDiv && !forceSliceClickBound && typeof sliceDiv.on === 'function') {
+      forceSliceClickBound = true;
+      sliceDiv.on('plotly_click', ev => {
+        if (!ev || !ev.points || !ev.points.length) return;
+        const pt = ev.points[0];
+        if (typeof pt.x !== 'number' || typeof pt.y !== 'number') return;
+        const pNow = getPlantParams();
+        const baseAnchor = (forceAnchorMode === 'opt') ? solveConvergedOptimum(pNow) : [...V];
+        if (autoTimer) toggleAutoTune();
+        forceAnchorMode = 'live';
+        V = quantizeV(evalPairPoint(baseAnchor, forcePairKey, pt.x, pt.y), pNow.dacBits);
+        syncSliders();
+        const stNew = evalPlant(V, false);
+        history.push({ k: history.length, v: [...V], st: stNew });
+        const pmNow = PAIR_META[forcePairKey];
+        logMsg(
+          `🎯 Probed ${pmNow.short} at (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}) V → V=[${V.map(x => (x>=0?'+':'')+x.toFixed(2)).join(', ')}] V, |Δf|=${formatDf(stNew.splitNet)}, ||r||₂=${stNew.cost.toFixed(3)}`,
+          '#7A4B94'
+        );
+        updateUI();
+      });
+    }
+  });
+
+  // Plot J: 3D Two-Sheet Eigenmode Surface f1(x,y) & f2(x,y) (Parula colored by local split |f1-f2|!)
+  Plotly.react('pltForceF1F2Surf3D', [
+    {
+      type: 'surface',
+      name: 'Upper Sheet f₁(x,y)',
+      x: gxs, y: gys, z: f1Mat,
+      surfacecolor: splitMat,
+      cmin: 0, cmax: spMax,
+      colorscale: COST_COLORSCALE,
+      opacity: 0.90,
+      colorbar: { title: { text: '|f₁−f₂| (Hz)', side: 'right', font: { size: 10 } }, thickness: 11, len: 0.78 },
+      contours: { z: { show: true, usecolormap: false, color: 'rgba(22,27,34,0.20)', width: 1 } },
+      hovertemplate: `${pm.xLbl.split(' ')[0]}=%{x:.1f} V<br>${pm.yLbl.split(' ')[0]}=%{y:.1f} V<br>f₁−f_t=%{z:.2f} Hz<extra>Upper Mode f₁</extra>`,
+    },
+    {
+      type: 'surface',
+      name: 'Lower Sheet f₂(x,y)',
+      x: gxs, y: gys, z: f2Mat,
+      surfacecolor: splitMat,
+      cmin: 0, cmax: spMax,
+      colorscale: COST_COLORSCALE,
+      opacity: 0.82,
+      showscale: false,
+      contours: { z: { show: true, usecolormap: false, color: 'rgba(22,27,34,0.16)', width: 1 } },
+      hovertemplate: `${pm.xLbl.split(' ')[0]}=%{x:.1f} V<br>${pm.yLbl.split(' ')[0]}=%{y:.1f} V<br>f₂−f_t=%{z:.2f} Hz<extra>Lower Mode f₂</extra>`,
+    },
+    {
+      type: 'scatter3d',
+      name: `Live Gap |f₁−f₂| = ${formatDf(stAnchor.splitNet)}`,
+      x: [ax, ax],
+      y: [ay, ay],
+      z: [stAnchor.f2 - F_TARGET, stAnchor.f1 - F_TARGET],
+      mode: 'lines+markers',
+      line: { color: '#C84B28', width: 7 },
+      marker: { size: 5.5, color: '#FFFFFF', line: { color: '#161B22', width: 1.5 } },
+    },
+  ], {
+    title: { text: `J. 3D Eigenmode Sheets f₁ & f₂ in ${pm.short} (Indigo = Mode Match)`, font: { size: 11.8, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 10 },
+    margin: { l: 8, r: 8, t: 36, b: 10 },
+    legend: { bgcolor: 'rgba(255,255,255,0.90)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 }, x: 0.01, y: 0.99 },
+    scene: {
+      bgcolor: '#FAF9F6',
+      xaxis: { title: pm.xLbl.split(' ')[0] + ' (V)', range: [-20, 20], gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },
+      yaxis: { title: pm.yLbl.split(' ')[0] + ' (V)', range: [-20, 20], gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },
+      zaxis: { title: 'f − f_target (Hz)', gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },
+      camera: { eye: { x: 1.55, y: -1.45, z: 0.85 } },
+    },
+  }, cfg);
+}
+
+// ============================================================================
 // 6. Example Runs & Gradient Descent Cost (dF) Landscape in BT / BX Space
 // ============================================================================
 let selectedRunId = 'run1';
@@ -963,14 +1378,12 @@ let btBxLogScale = true;
 let printAllRunsMode = false;
 let cachedExampleRuns = null;
 
-// Observatory Light sequential palette (deep indigo at dF->0, warm cream/amber at high dF)
+// MATLAB Parula-like colorscale for 2D/3D cost surfaces (deep indigo at dF->0, teal-green mid, bright yellow at high dF)
 const COST_COLORSCALE = [
-  [0.00, '#0B3558'],
-  [0.18, '#1E5F8A'],
-  [0.38, '#3FA3A0'],
-  [0.62, '#B6DEC4'],
-  [0.82, '#F3E5B1'],
-  [1.00, '#E29E73'],
+  [0.0000, '#352A87'], [0.0667, '#2E3DA4'], [0.1333, '#1D56C1'], [0.2000, '#0F6CD6'],
+  [0.2667, '#0B7FD2'], [0.3333, '#1090C3'], [0.4000, '#1AA0B2'], [0.4667, '#29AD9F'],
+  [0.5333, '#46B78B'], [0.6000, '#6EBE74'], [0.6667, '#96C25E'], [0.7333, '#BFC34B'],
+  [0.8000, '#E0C03D'], [0.8667, '#F6C437'], [0.9333, '#FCD733'], [1.0000, '#F9FB0E'],
 ];
 
 function btBxCoords(v) {
@@ -1023,7 +1436,7 @@ function buildExampleRuns() {
       id: 'run1',
       name: 'Run 1: Nominal Wafer Die',
       shortName: 'Run 1 · Nominal Die',
-      desc: 'Typical fabrication split (+12.5 Hz) & quadrature (+135 dps) with 6.5° tilt, 12% gap asymmetry, 16-bit DAC.',
+      desc: 'Typical wafer die with moderate fabrication split, quadrature, tilt, and gap asymmetry on a 16-bit DAC.',
       params: p1,
       vInit: [0, 0, 0, 0],
     },
@@ -1031,7 +1444,7 @@ function buildExampleRuns() {
       id: 'run2',
       name: 'Run 2: Severe Crosstalk & Gap Asymmetry',
       shortName: 'Run 2 · 14° Tilt + 24% Asym',
-      desc: 'Strong 14° electrode tilt (56° modal rotation) + 24% gap asymmetry stretches Δf(BT, BX) into a tilted anisotropic valley.',
+      desc: 'Large electrode tilt and gap asymmetry stretch the cost landscape into a narrow, tilted valley.',
       params: { dfFab: -16.0, quadFab: 175.0, tiltDeg: 14.0, gapAsym: 0.24, deltaV: 0.50, lam: 0.02, dacBits: 16, noiseMHz: 0.5, tempOffsetHz: 0.0 },
       vInit: [0, 0, 0, 0],
     },
@@ -1039,7 +1452,7 @@ function buildExampleRuns() {
       id: 'run3',
       name: 'Run 3: +30 °C Thermal Shock Re-Lock',
       shortName: 'Run 3 · +30 °C Shock',
-      desc: 'Starts from Run 1 room-temp lock, hit by +30 °C Si TCF kick (Δf₀ = −7.50 Hz, +1.6 Hz split drift); re-locks common + diff modes.',
+      desc: 'Starts from a room-temperature lock and recovers from a +30 °C thermal frequency shift across all four electrodes.',
       params: { dfFab: 14.1, quadFab: 135.0, tiltDeg: 6.5, gapAsym: 0.12, deltaV: 0.50, lam: 0.02, dacBits: 16, noiseMHz: 0.5, tempOffsetHz: -7.5 },
       vInit: vRoomLocked,
     },
@@ -1047,7 +1460,7 @@ function buildExampleRuns() {
       id: 'run4',
       name: 'Run 4: Corner Die + 12-bit DAC + Noise',
       shortName: 'Run 4 · 12-bit + 8 mHz Noise',
-      desc: 'Large +18.5 Hz / −165 dps corner die on coarse 12-bit DAC (9.77 mV LSB) & 8 mHz loop noise; settles to quantization floor.',
+      desc: 'Worst-case fabrication corner paired with a coarse 12-bit DAC and elevated loop noise, settling to the quantization floor.',
       params: { dfFab: 18.5, quadFab: -165.0, tiltDeg: 10.5, gapAsym: 0.20, deltaV: 0.50, lam: 0.05, dacBits: 12, noiseMHz: 8.0, tempOffsetHz: 0.0 },
       vInit: [0, 0, 0, 0],
     },

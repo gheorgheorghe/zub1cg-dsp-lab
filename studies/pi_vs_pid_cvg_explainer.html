@@ -268,7 +268,7 @@
     <h2><span class="badge">1</span> Demodulation Collapses 2nd-Order → 1st-Order</h2>
     <p>In the lab frame, a silicon DRG or fused-silica HRG is a stiff <strong>2nd-order</strong> harmonic oscillator vibrating at 11 kHz:</p>
     <div class="eq">ẍ + (ω₀/Q) ẋ + ω₀² x = F(t)</div>
-    <p>Once the I/Q lock-in demodulator strips off the 11 kHz carrier, you are only controlling the <strong>slow baseband envelopes</strong> (<code>DX, DY, SX, SY</code>). Factoring out the carrier collapses the dynamics to a clean <strong>1st-order</strong> plant:</p>
+    <p>Once the I/Q lock-in demodulator strips off the 11 kHz carrier, you are only controlling the <strong>slow baseband drive and sense envelopes</strong>. Factoring out the carrier collapses the dynamics to a clean <strong>1st-order</strong> plant:</p>
     <div class="eq green">2 · d(DX)/dt + γₓ · DX = AGCAdj &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(Drive Amplitude)
 2 · d(SX)/dt + γᵧ · SX = FTRAdj − 2·Ag·DX·Ωz &nbsp;&nbsp;(Sense Coriolis Rate)
 2 · d(SY)/dt + γᵧ · SY = CLQAdj − kₓᵧ·DX &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(Sense Quadrature)</div>

@@ -106,14 +106,14 @@
   <header>
     <div class="kicker">Capacitive Transducer Physics · Push-Pull vs. Single-Ended</div>
     <h1>Differential Electrode Pairs in MEMS DRG &amp; HRG</h1>
-    <p>Why opposing push-pull pairs (<code>+ / &minus;</code>) &mdash; and 4-quadrant <code>0&deg;/180&deg; vs. 90&deg;/270&deg;</code> wiring &mdash; are mandatory for navigation-grade gyros, what happens with real DRIE gap mismatch (<code>&delta;</code>), and what our ZUBoard 1CG simulation models today vs. what an explicit gap-transducer upgrade adds.</p>
+    <p>Opposing push-pull pairs (<code>+ / &minus;</code>) and four-quadrant rim wiring are mandatory for navigation-grade gyros. This study shows what happens under real DRIE gap mismatch (<code>&delta;</code>), what our ZUBoard 1CG simulation models today, and what an explicit gap-transducer upgrade adds.</p>
   </header>
 
   <section>
     <h2><span class="badge purple">Sim Status</span> Does Our ZUBoard 1CG Sim Have Differential Electrode Pairs?</h2>
     <div class="callout">
       <p><strong>Short answer: Implicitly YES (ideal), Explicitly NO (not yet as individual nonlinear gaps).</strong></p>
-      <p>Both our Python golden model (<code>model/mems_gyro_model.py</code>) and our 48-bit FPGA RTL plant (<code>rtl/mems_hil/mems_plant_2dof.sv</code>) operate directly in <strong>clean linear modal coordinates</strong> (<code>x, y</code>) with bipolar linear modal accelerations (<code>u<sub>x</sub>, u<sub>y</sub></code>) and linear pickoffs (<code>x<sub>q22</sub>, y<sub>q22</sub></code>).</p>
+      <p>Both our Python golden model (<code>model/mems_gyro_model.py</code>) and our 48-bit FPGA RTL plant (<code>rtl/mems_hil/mems_plant_2dof.sv</code>) operate directly in <strong>clean linear modal coordinates</strong> (<code>x, y</code>). They use bipolar linear modal accelerations (<code>u<sub>x</sub>, u<sub>y</sub></code>) and linear pickoffs (<code>x<sub>q22</sub>, y<sub>q22</sub></code>).</p>
       <p><strong>Physically, that means our current sim assumes perfectly matched (<code>&delta; = 0%</code>) differential push-pull pairs</strong> &mdash; where DC pull force (<code>V<sub>p</sub>&sup2;</code>), quadratic FTR distortion (<code>v<sub>d</sub>&sup2;</code>), even capacitive distortion (<code>x&sup2;</code>), common-mode feedthrough, and <code>n=1</code> linear shock have already cancelled to zero! Adding an explicit <code>d<sub>+</sub>(x), d<sub>&minus;</sub>(x)</code> capacitive transducer wrapper in Python lets us inject real single-ended distortion or finite DRIE etch mismatch (<code>&delta; = 0.5&ndash;2.5%</code>).</p>
     </div>
   </section>
@@ -168,7 +168,7 @@
 
   <section>
     <h2><span class="badge blue">The Math</span> Why Push-Pull Kills Every Even-Order Garbage Term</h2>
-    <p>On an <code>n=2</code> wineglass resonator, when the <code>0&deg;/180&deg;</code> rim moves <strong>outward</strong> (<code>+x</code>, shrinking gap <code>d<sub>+</sub> = d<sub>0</sub> &minus; x</code>), the <code>90&deg;/270&deg;</code> rim moves <strong>inward</strong> by the exact same amount (<code>&minus;x</code>, widening gap <code>d<sub>&minus;</sub> = d<sub>0</sub> + x</code>). Applying <code>+v<sub>d</sub></code> on one side and <code>&minus;v<sub>d</sub></code> on the other gives:</p>
+    <p>On an <code>n=2</code> wineglass resonator, when one opposing rim pair moves <strong>outward</strong> (<code>+x</code>, shrinking gap <code>d<sub>+</sub></code>), the orthogonal rim pair moves <strong>inward</strong> by the exact same amount (<code>&minus;x</code>, widening gap <code>d<sub>&minus;</sub></code>). Applying <code>+v<sub>d</sub></code> on one side and <code>&minus;v<sub>d</sub></code> on the other yields the differential force equations below:</p>
     <div class="eq red">
       Single-Ended Force: &nbsp; F<sub>+</sub> = (&epsilon;<sub>0</sub>A / 2d<sub>0</sub>&sup2;) &middot; [V<sub>p</sub>&sup2; + 2V<sub>p</sub>v<sub>d</sub> + v<sub>d</sub>&sup2;] &middot; [1 + 2(x/d<sub>0</sub>) + 3(x/d<sub>0</sub>)&sup2; + 4(x/d<sub>0</sub>)&sup3; + &hellip;]<br/>
       &nbsp;&nbsp;&rarr; Contaminated by DC pull (V<sub>p</sub>&sup2;), quadratic FTR bow (v<sub>d</sub>&sup2;), asymmetric x&sup2;, and V<sub>p</sub> ripple!
@@ -181,11 +181,11 @@
     <div class="grid2" style="margin-top:12px;">
       <div class="box">
         <h3>Why 2-Electrode Differential Isn't Enough for Shock</h3>
-        <p>A 2-electrode pair (<code>0&deg;</code> minus <code>90&deg;</code>) cancels <code>x&sup2;</code>, <code>v<sub>d</sub>&sup2;</code>, and <code>n=0</code> common-mode feedthrough &mdash; <strong>but does NOT cancel <code>n=1</code> lateral shock</strong> (shaking the package sideways pushes the <code>0&deg;</code> wall closer while leaving <code>90&deg;</code> untouched!).</p>
+        <p>A two-electrode pair (<code>0&deg;</code> minus <code>90&deg;</code>) cancels <code>x&sup2;</code>, <code>v<sub>d</sub>&sup2;</code>, and breathing-mode common-mode feedthrough, <strong>but it does not cancel <code>n=1</code> lateral shock</strong>. Shaking the package sideways pushes one wall closer to its electrode while leaving the perpendicular gap untouched.</p>
       </div>
       <div class="box">
         <h3>Why 4-Quadrant Wiring Cancels n=1 Shock Too!</h3>
-        <p>Wire <code>0&deg; + 180&deg;</code> together as <strong>Node <code>+</code></strong> and <code>90&deg; + 270&deg;</code> together as <strong>Node <code>&minus;</code></strong>! For the <code>n=2</code> gyro mode, <code>0&deg;</code> and <code>180&deg;</code> move in phase (signals ADD!). Under lateral <code>n=1</code> shock, <code>0&deg;</code> shrinks while <code>180&deg;</code> widens (shock CANCELS inside each node!).</p>
+        <p>Wire opposing electrodes across the ring together as <strong>Node <code>+</code></strong> (<code>0&deg; + 180&deg;</code>) and the orthogonal pair together as <strong>Node <code>&minus;</code></strong>. For the <code>n=2</code> gyro mode, opposing rim faces move in phase so the signals add. Under lateral <code>n=1</code> shock, one gap shrinks while its opposite widens, canceling shock inside each node.</p>
       </div>
     </div>
   </section>

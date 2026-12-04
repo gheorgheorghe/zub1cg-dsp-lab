@@ -168,13 +168,13 @@
   <header>
     <div class="kicker">ZUBoard 1CG Bring-Up Postmortem · Bug #01</div>
     <h1>A53 / R5F LPDDR4 Memory Collision</h1>
-    <p>How default Vitis 2024.2 linker scripts caused Cortex-A53 and Cortex-R5F to overwrite each other in 1 GB LPDDR4—causing a silent double-crash right after a clean JTAG boot—and the exact two-part fix.</p>
+    <p>Default Vitis 2024.2 linker scripts placed both processors into the same shared memory space, causing them to overwrite each other right after a clean JTAG boot. This note traces the silent double-crash and the exact two-part fix.</p>
   </header>
 
   <!-- SECTION 1: Symptom -->
   <section>
     <h2><span class="badge">Symptom</span> Clean JTAG Boot, Dead Ethernet Ping</h2>
-    <p><code>make boot</code> programmed the Stage 1.5 FPGA bitstream and loaded both processors with zero JTAG errors—yet <code>ping 192.168.1.10</code> returned 100% unreachable:</p>
+    <p>Running <code>make boot</code> programmed the Stage 1.5 FPGA bitstream and loaded both processors with zero JTAG errors. Even so, pinging the board over Ethernet returned completely unreachable:</p>
     <pre class="red">Programming PL bitstream...
 Loading Cortex-R5F #0...
 Loading Cortex-A53 #0...
@@ -187,7 +187,7 @@ From 192.168.1.229 icmp_seq=1 Destination Host Unreachable</pre>
   <!-- SECTION 2: Visual Memory Map Before vs After -->
   <section>
     <h2><span class="badge">Root Cause</span> Default Vitis Linker Scripts Overlap in LPDDR4</h2>
-    <p>When Vitis generates standalone bare-metal apps for an AMP (Asymmetric Multi-Processing) ZynqMP system, <strong>each CPU domain independently assumes it owns all 1 GB of LPDDR4</strong>:</p>
+    <p>When Vitis generates standalone bare-metal apps for an asymmetric dual-core Zynq system, <strong>each processor domain independently assumes it owns the entire 1 GB memory bank</strong>:</p>
     <ul>
       <li><code>a53_net_bridge/src/lscript.ld</code> placed A53 at <code>0x0000_0000</code> (with <strong>6.4 MB</strong> of <code>lwip220</code> <code>.bss</code> buffers spanning <code>0x0000_0000 .. 0x0062_5000</code>).</li>
       <li><code>r5f_realtime/src/lscript.ld</code> placed R5F right at <code>0x0010_0000</code>—<strong>dead center inside A53's lwIP RAM!</strong></li>

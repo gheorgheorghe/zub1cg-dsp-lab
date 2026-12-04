@@ -191,7 +191,7 @@
   <header>
     <div class="kicker">Physical Hardware &amp; Venture Feasibility · Grounded in ZUBoard 1CG Stage 1 v4 (0x5A550104)</div>
     <h1>From FPGA HIL to a Real MEMS Gyro / IMU Control Node</h1>
-    <p>A first-principles systems, physics, silicon-foundry, CapEx, and startup-sizing engineering study mapping our live <code>XCZU1CG</code> closed-loop DRG/HRG controller (<code>mems_ctrl_top.sv</code> + Cortex-R5F SelfCal/Gauss-Newton) onto a physical tactical/navigation-grade inertial sensor.</p>
+    <p>A first-principles systems, physics, silicon-foundry, capital, and startup-sizing engineering study. It maps our live <code>XCZU1CG</code> closed-loop resonator controller (<code>mems_ctrl_top.sv</code> plus Cortex-R5F SelfCal and Gauss-Newton tuning) onto a physical tactical or navigation-grade inertial sensor.</p>
     <nav class="toc">
       <a href="#baseline">1. ZU1CG Baseline Audit</a>
       <a href="#stack">2. 7-Layer Physical Stack</a>
@@ -206,9 +206,9 @@
   <section>
     <h2><span class="badge green">Executive Verdict</span> What It Actually Takes</h2>
     <div class="verdict">
-      <p><strong>1. Our Digital Core Is Already Production-Class &mdash; The Real Battle Is Physics, Packaging &amp; Test:</strong> Our live <code>XCZU1CG</code> Stage 1 v4 control engine (<code>0.91 &mu;Hz</code> 40-bit NCO, 24-bit <code>Q2.22</code> lock-in, 32-bit <code>Q10.22</code> PI loops, <code>0xB0/0xB4</code> <code>DRIVE_PHI_TEMPCO</code>, Schmitt Slew-Freeze, <code>CTRL[9]</code> Mode-Reversal, and Cortex-R5F Gauss-Newton tuner) already sits below <code>0.027 &deg;/hr</code> fixed-point floor and fits <strong>all 3 gyro axes inside a single <code>$75</code> <code>XCZU1CG</code></strong> once the synthetic HIL plant is removed. Turning it into a physical gyro shifts 85% of technical risk to <strong>zeptofarad capacitive pickoff, HV electrostatic bias stability, sub-mTorr NEG getter vacuum longevity, and thermal/stress hysteresis</strong>.</p>
-      <p><strong>2. The Optimal Startup Architecture Is Path B (Custom Foundry WLVP MEMS + Discrete Low-Noise AFE + <code>XCZU1CG</code>):</strong> Commercial tactical MEMS vendors (Silicon Sensing, TDK Tronics, Sensonor, ADI) almost never sell raw bare resonator dies with exposed analog pickoffs. Conversely, jumping straight to a custom 180 nm HV mixed-signal ASIC (<strong>Path C</strong>) adds <code>+$2.2M&ndash;$2.8M</code> NRE + <code>4</code> IC designers + <code>12&ndash;18 mo</code> and does not break even on BOM until <strong>~4,200 3-axis IMUs</strong> (<code>12,600</code> gyro axes) unless sub-<code>15 cm&sup3; / 0.5 W</code> SWaP is mandatory from day one.</p>
-      <p><strong>3. Capital &amp; Team Reality Check:</strong> Reaching a qualified tactical/near-nav 3-axis IMU via Path B requires <strong>~36 months</strong>, scaling from <strong>4 &rarr; 8 &rarr; 14 FTE</strong>, and <strong>~$9.5M</strong> total fully-burdened capital (<strong>$1.03M</strong> benchtop prototype &rarr; <strong>$3.94M</strong> cum. engineering sample &rarr; <strong>$9.51M</strong> cum. qualified product; <strong>~$1.45M</strong> of which is direct fab NRE, vacuum packaging, PCB spins, and rate-table/probe-station CapEx).</p>
+      <p><strong>1. Our Digital Core Is Already Production-Class &mdash; The Real Battle Is Physics, Packaging &amp; Test:</strong> Our live Stage 1 control engine combines high-resolution lock-in demodulation, proportional-integral loops, thermal phase compensation, slew gating, mode reversal, and autonomous Gauss-Newton tuning. It already sits below a <code>0.027 &deg;/hr</code> fixed-point floor and fits <strong>all three gyro axes inside a single <code>$75</code> <code>XCZU1CG</code></strong> once the synthetic plant is removed. Turning it into a physical gyro shifts 85% of technical risk to <strong>zeptofarad capacitive pickoff, high-voltage bias stability, vacuum getter longevity, and thermal stress hysteresis</strong>.</p>
+      <p><strong>2. The Optimal Startup Architecture Is Path B (Custom Foundry Vacuum-Packaged MEMS + Discrete Front End + <code>XCZU1CG</code>):</strong> Commercial tactical sensor vendors almost never sell bare resonator dies with exposed analog pickoffs. Jumping straight to a custom mixed-signal ASIC (<strong>Path C</strong>) adds roughly <code>$2.2M&ndash;$2.8M</code> in engineering cost along with four chip designers and over a year of schedule. That ASIC does not break even on unit cost until roughly <strong>4,200 three-axis IMUs</strong> unless extreme size and power limits are mandatory from day one.</p>
+      <p><strong>3. Capital &amp; Team Reality Check:</strong> Reaching a qualified tactical three-axis inertial unit via Path B takes about <strong>36 months</strong> and roughly <strong>$9.5M</strong> in fully-burdened capital. Headcount scales from four to eight to fourteen full-time engineers across the three milestones. Roughly <strong>$1.45M</strong> of that total goes to direct foundry engineering, vacuum packaging, board spins, and test-lab capital equipment.</p>
     </div>
 
     <div class="kpis">
@@ -238,7 +238,7 @@
   <!-- SECTION 1: BASELINE AUDIT -->
   <section id="baseline">
     <h2><span class="badge">Section 1</span> Grounding in <code>/gemini/zub1cg-dsp-lab</code>: What Stays, What Strips, What Must Be Built</h2>
-    <p>Every hardware requirement below is anchored to the exact live-silicon architecture verified in <code>rtl/mems_hil/mems_ctrl_top.sv</code>, <code>mems_hil_axis_wrap.sv</code> (<code>VERSION = 0x5A550104</code>), <code>sw/r5f_realtime/src/drg_selfcal_gn.h</code>, <code>hw/build/zub1cg_stage1_mems_utilization.rpt</code>, and <code>hw/board_files/zub1cg/1.0/part0_pins.xml</code>.</p>
+    <p>Every hardware requirement below is anchored to the live-silicon architecture verified in <code>rtl/mems_hil/mems_ctrl_top.sv</code> and <code>mems_hil_axis_wrap.sv</code>. Pinout, resource, and firmware constraints come directly from <code>drg_selfcal_gn.h</code>, the Vivado utilization report, and the ZUBoard board-file pin map.</p>
 
     <div class="fig fig-diagram" data-title="End-to-End Physical MEMS Gyro / IMU Control Node Architecture (Anchored to ZU1CG Stage 1 v4)">
       <svg viewBox="0 0 1000 445" xmlns="http://www.w3.org/2000/svg">
@@ -400,7 +400,7 @@
   <!-- SECTION 2: FULL HARDWARE & PHYSICS STACK -->
   <section id="stack">
     <h2><span class="badge amber">Section 2</span> Full Hardware &amp; Physics Stack Beyond ADCs/DACs (7 Subsystems)</h2>
-    <p>Grounded in our calibrated Silicon DRG baseline (<code>f<sub>0</sub> = 11.0 kHz</code>, <code>Q = 100k</code>, <code>m<sub>eff</sub> = 2.0 mg</code>, <code>A<sub>g</sub> = 0.40</code>, <code>d<sub>0</sub> = 2.0 &mu;m</code>, <code>x<sub>max</sub> = 0.30 &mu;m</code>, <code>C<sub>0</sub> = 0.30 pF/sector</code>, symmetric 16-sector ring: 6 pickoff + 2 forcer per axis combined on-die, Brownian ARW floor = <code>0.0157 &deg;/&radic;hr</code>):</p>
+    <p>The calculations below use our calibrated <code>11.0 kHz</code> silicon disk resonator baseline with a quality factor of <code>100k</code> and a <code>2.0 &mu;m</code> capacitive gap. This symmetric sixteen-sector ring combines six pickoff and two forcer electrodes per axis on-die, yielding a Brownian angle random walk floor of <code>0.0157 &deg;/&radic;hr</code>:</p>
 
     <div class="eq blue">
       Coriolis Force = 2·m·A_g·ω₀·x_max·Ω = 579.0 pN/(°/s) &nbsp;|&nbsp; At 0.01 °/hr (Nav-Grade): F_cor = 1.61 aN (attonewtons!)<br/>
@@ -449,19 +449,19 @@
     <h3>The 3 Physical Traps That Kill First-Time MEMS Gyro Boards (Quantified)</h3>
     <div class="trap">
       <h3>Trap 1: The Forcer DAC Noise Inversion at High <code>V<sub>p</sub></code></h3>
-      <p>Raising polarization bias <code>V<sub>p</sub></code> shrinks TIA/C2V pickoff noise (<code>&prop; 1/V<sub>p</sub></code>), <strong>but amplifies forcer DAC voltage noise linearly into mechanical force noise</strong> (<code>F<sub>n,DAC</sub> = N<sub>D</sub>&eta;<sub>0</sub>e<sub>DAC</sub> &prop; V<sub>p</sub></code>). At <code>V<sub>p</sub> = 40 V</code> on our 2 &mu;m DRG, driving FTR directly from a <code>40 nV/&radic;Hz</code> multi-channel DAC (<code>LTC2688</code>) injects <strong><code>0.050 &deg;/&radic;hr</code></strong> &mdash; <strong>3.2&times; louder than the sensor's Brownian floor!</strong></p>
+      <p>Raising polarization bias <code>V<sub>p</sub></code> shrinks pickoff amplifier noise inversely, <strong>but amplifies forcer DAC voltage noise linearly into mechanical force noise</strong> (<code>F<sub>n,DAC</sub> = N<sub>D</sub>&eta;<sub>0</sub>e<sub>DAC</sub> &prop; V<sub>p</sub></code>). At <code>40 V</code> bias on our two-micron resonator, driving the rebalance channel directly from a <code>40 nV/&radic;Hz</code> multi-channel converter injects <strong><code>0.050 &deg;/&radic;hr</code></strong>. That single noise term runs over three times louder than the sensor's Brownian floor.</p>
       <div class="fix"><strong>Fix:</strong> Use a 20-bit <code>AD5791</code> (<code>7.5 nV/&radic;Hz</code>) followed by a precision <code>20 dB</code> resistive attenuator (<code>10:1</code>) right before the forcer buffer (keeping spin-up headroom at ~1 V<sub>pk</sub> while dropping DAC force ARW below <code>0.001 &deg;/&radic;hr</code>).</div>
     </div>
 
     <div class="trap amber">
       <h3>Trap 2: Unbypassed HV Protection Resistor (<code>R<sub>tune</sub></code>) Destroying Resonator Q</h3>
-      <p>Adding a <code>100 k&Omega;</code> current-limiting resistor in series with <code>BT1/BT2/BX1/BX2</code> tuning pins without a local AC ground shunt dissipates motional current as <code>I&sup2;R</code> heat: <code>Q<sub>elec</sub> = m&omega;<sub>0</sub> / (R<sub>ser</sub>&eta;<sub>tune</sub>&sup2;)</code>. At <code>V<sub>p</sub> = 15 V</code>, <code>100 k&Omega;</code> drops <code>Q<sub>elec</sub> = 68,262</code> (cutting a <code>100k</code> resonator to <code>40.6k</code>); at <code>V<sub>p</sub> = 40 V</code>, it collapses <code>Q<sub>elec</sub></code> to <strong><code>9,599</code></strong> &mdash; and because <code>BT1 &ne; BT2</code>, it injects massive <strong>artificial anisodamping bias!</strong></p>
+      <p>Adding a <code>100 k&Omega;</code> current-limiting resistor in series with the electrostatic tuning pins without a local ground shunt dissipates motional current as heat. At <code>15 V</code> bias, that resistance drops electrical quality factor to <code>68,262</code>, cutting a <code>100k</code> resonator nearly in half. At <code>40 V</code> bias, electrical quality factor collapses to <strong><code>9,599</code></strong>, and uneven tuning voltages inject massive <strong>artificial anisodamping bias</strong>.</p>
       <div class="fix"><strong>Fix:</strong> Place a low-ESR <code>10&ndash;100 nF</code> C0G/NP0 shunt capacitor directly at every DC tuning &amp; <code>V<sub>bias</sub></code> package pin (<code>R<sub>ac</sub> &lt; 10 &Omega; @ 11 kHz</code> &rarr; <code>Q<sub>elec</sub> &gt; 95M</code>).</div>
     </div>
 
     <div class="trap purple">
       <h3>Trap 3: The 10-Year Vacuum Leak-Rate Mirage (Why MIL-STD-883 He Leak Testing Isn't Enough)</h3>
-      <p>Free-molecular squeeze-film damping scales as <code>Q<sub>gas</sub> &approx; 250&middot;(d<sub>0</sub>/2.5 &mu;m)/P<sub>Torr</sub></code>: holding <code>Q &ge; 100k</code> needs <code>P &lt; 1 mTorr</code> (and nav-grade <code>Q = 800k&ndash;2M</code> needs <code>P &lt; 10&ndash;50 &mu;Torr</code>). For a tiny <code>4&times;4&times;0.3 mm</code> (<code>0.0048 cm&sup3;</code>) WLVP cavity to stay under <code>1 mTorr</code> for 10 years without active pumping requires a leak rate of <strong><code>L<sub>max</sub> &le; 2.0 &times; 10<sup>&minus;17</sup> atm&middot;cm&sup3;/s</code></strong> (<code>2.45 &times; 10<sup>&minus;16</sup></code> for a 28-pin LCC). Standard <strong>MIL-STD-883 Method 1014</strong> Helium mass-spec fine leak testing bottoms out around <code>10<sup>&minus;10</sup>&ndash;10<sup>&minus;11</sup> atm&middot;cm&sup3;/s</code> &mdash; <strong>six orders of magnitude too coarse!</strong></p>
+      <p>Free-molecular squeeze-film damping scales inversely with cavity pressure: holding a quality factor above <code>100k</code> requires less than <code>1 mTorr</code>, while navigation-grade vacuum needs tens of microTorr. Keeping a tiny wafer-level cavity below that threshold for ten years without active pumping demands a leak rate below <strong><code>2.0 &times; 10<sup>&minus;17</sup> atm&middot;cm&sup3;/s</code></strong>. Standard helium mass-spectrometer leak testing bottoms out near <code>10<sup>&minus;10</sup> atm&middot;cm&sup3;/s</code> &mdash; <strong>six orders of magnitude too coarse</strong>.</p>
       <div class="fix"><strong>Fix:</strong> Integrate a Non-Evaporable Getter (<strong>SAES <code>PageWafer</code></strong> thin-film TiZrV/ZrVFe inside WLVP or <strong><code>PaGeLid</code>/<code>St172</code></strong> in ceramic LCC, activated at <code>300&ndash;450 &deg;C</code> during vacuum seal) to pump continuous surface outgassing (H<sub>2</sub>, H<sub>2</sub>O, CO, CO<sub>2</sub>) &mdash; AND qualify every lot by running our ZUBoard's <strong>in-situ ringdown <code>Q(t)</code> fit (<code>CTRL[10]</code>)</strong> before and after a <code>150 &deg;C / 168 hr</code> accelerated bake!</div>
     </div>
   </section>
@@ -469,7 +469,7 @@
   <!-- SECTION 3: INTERACTIVE SIGNAL-CHAIN & VACUUM LAB -->
   <section id="explorer">
     <h2><span class="badge blue">Section 3 · Interactive Lab</span> Physical Signal-Chain, Pull-In &amp; Vacuum Budget Explorer</h2>
-    <p style="font-size:14px; color:var(--muted); margin-top:0;">Tune polarization bias <code>V<sub>p</sub></code>, capacitive gap <code>d<sub>0</sub></code>, cavity pressure <code>P</code>, and front-end electronics below. Every equation matches our verified Python model (<code>drg_11khz_q100k</code> / <code>quartz_drg_12khz_q800k</code>, 16-sector symmetric 75/25 ring).</p>
+    <p style="font-size:14px; color:var(--muted); margin-top:0;">Tune polarization bias <code>V<sub>p</sub></code>, capacitive gap <code>d<sub>0</sub></code>, cavity pressure <code>P</code>, and front-end electronics below. Every curve runs the verified silicon and quartz disk-resonator equations for our symmetric sixteen-sector ring.</p>
 
     <div class="btn-row">
       <button class="pbtn active" onclick="setCfg(15, 2.0, -3.5, 'c2v', 'ad5791_att', 'si', this)">Si DRG 15V + C2V + Atten AD5791 (Sweet Spot)</button>
@@ -531,7 +531,7 @@
   <!-- SECTION 4: REAL FABRICATION & PACKAGING PATHS -->
   <section id="fabpaths">
     <h2><span class="badge purple">Section 4</span> Real Fabrication &amp; Packaging Paths: Path A vs. Path B vs. Path C</h2>
-    <p>A critical market reality check before choosing a path: <strong>commercial tactical MEMS vendors (Silicon Sensing <code>CRH03</code>, TDK Tronics <code>GYPRO4300</code>, Safran/Sensonor <code>STIM210/300</code>, ADI <code>ADIS16505</code>) do not sell bare open-loop resonator dies</strong> because wafer-level vacuum sealing and proprietary ASIC calibration are their competitive moat. Therefore, Path A splits cleanly into <strong>Path A1</strong> (COTS packaged tactical gyro/IMU) and <strong>Path A2</strong> (MPW/academic/OEM bare resonator die).</p>
+    <p>Before choosing a hardware path, note one market reality: <strong>commercial tactical gyro vendors such as Silicon Sensing, TDK Tronics, Sensonor, and Analog Devices do not sell bare open-loop resonator dies</strong>. Wafer-level vacuum sealing and proprietary calibration electronics form their competitive moat. Path A therefore splits into <strong>Path A1</strong> (off-the-shelf packaged tactical modules) and <strong>Path A2</strong> (foundry shuttle or academic bare resonator dies).</p>
 
     <div class="tbl-wrap">
       <table>
@@ -676,7 +676,7 @@
   <!-- SECTION 5: END-TO-END COST BREAKDOWN -->
   <section id="costs">
     <h2><span class="badge green">Section 5</span> Realistic End-to-End Cost Breakdown (NRE, Test Lab CapEx &amp; Unit BOM)</h2>
-    <p>Below is a reconciled bottom-up financial model separating <strong>Direct Hardware NRE &amp; Test Equipment CapEx</strong> from <strong>Low-Volume 3-Axis IMU Unit COGS</strong> (all part prices verified against DigiKey / manufacturer list pricing and foundry MPW/e-lot quotes).</p>
+    <p>Below is a reconciled bottom-up financial model separating <strong>direct hardware engineering and test-equipment capital</strong> from <strong>low-volume three-axis unit cost</strong>. Component prices are checked against distributor list pricing and foundry shuttle quotes.</p>
 
     <div class="grid2">
       <div class="fig"><div id="pltNre" style="width:100%;height:310px;"></div></div>
@@ -825,7 +825,7 @@
   <!-- SECTION 6: STARTUP SIZING, ROLES & MILESTONES -->
   <section id="startup">
     <h2><span class="badge red">Section 6</span> Startup Sizing, Specialist Roles &amp; Milestone Roadmap</h2>
-    <p>Inertial sensor startups rarely fail because of FPGA DSP or Kalman filters &mdash; they fail by under-hiring <strong>MEMS process/packaging physics</strong> or <strong>ultra-low-noise analog PCB craft</strong>, or by burning 2 years building a premature ASIC before proving resonator yield. Below is the minimum viable org chart and milestone plan for <strong>Path B</strong> (with the optional <strong>Path C</strong> ASIC fork called out explicitly).</p>
+    <p>Inertial sensor startups rarely fail over digital control or Kalman filters &mdash; they fail by under-hiring <strong>resonator process and vacuum packaging physics</strong> or <strong>low-noise analog board craft</strong>. Another common trap is spending two years on a premature custom chip before proving resonator yield. Below is the minimum viable team and milestone plan for <strong>Path B</strong>, with the optional <strong>Path C</strong> custom-chip fork called out explicitly.</p>
 
     <div class="btn-row">
       <button class="pbtn active" onclick="renderPlan('pathB', this)">Path B: Custom MEMS + XCZU1CG (Recommended · $9.5M / 36 mo)</button>
@@ -845,8 +845,8 @@
         <span class="ms-title">Milestone 1: Benchtop Closed-Loop Prototype on ZUBoard 1CG + Real Silicon Die</span>
         <span class="ms-meta">Months 1&ndash;9 &nbsp;|&nbsp; 4 FTE &nbsp;|&nbsp; $1.03M Phase ($220k HW/NRE)</span>
       </div>
-      <p><strong>Goal:</strong> Replace synthetic <code>mems_plant_2dof.sv</code> with a real physical MEMS resonator die inside a benchtop vacuum chamber wired to a custom <code>1.2 V</code>-translated analog carrier card mating to ZUBoard 1CG (<code>J6/J1</code>). Prove live autonomous PLL/AGC/CLQ/FTR lock, ringdown <code>Q</code>-fit, <code>BT/BX</code> Gauss-Newton mode-matching, and room-temp ADEV on a 1-axis rate table.</p>
-      <p><strong>Core 4 Founding Roles:</strong> (1) <strong>MEMS Physicist / Resonator Designer</strong> (COMSOL/Coventor FEM, DRIE layout, foundry interface, MPW tape-out on <code>XMB10</code>/<code>SOIMUMPs</code>/nanofab); (2) <strong>Principal Analog / Mixed-Signal EE</strong> (femtoamp C2V/TIA, HF-carrier, 24-bit ADC, attenuated 20-bit DAC, HV <code>V<sub>bias</sub></code>, guarded 8-layer PCB); (3) <strong>FPGA / Control &amp; Embedded Lead</strong> (evolves <code>/gemini/zub1cg-dsp-lab</code> RTL, multi-lane ADC/DAC masters, R5F SelfCal/GN); (4) <strong>Test &amp; Systems / Calibration Engineer</strong> (vacuum probe station, Zurich lock-in validation, Python ADEV/rate-table automation). <em>(Contract mechanical/CNC + wirebonding.)</em></p>
+      <p><strong>Goal:</strong> Replace synthetic <code>mems_plant_2dof.sv</code> with a physical resonator die inside a benchtop vacuum chamber wired to a custom level-shifted analog carrier on the ZUBoard. Prove live four-loop lock, ringdown quality-factor fits, Gauss-Newton mode-matching, and room-temperature Allan deviation on a single-axis rate table.</p>
+      <p><strong>Core Four Founding Roles:</strong> First, a <strong>MEMS Physicist and Resonator Designer</strong> owns finite-element modeling, deep etch layout, and foundry shuttle tape-out. Second, a <strong>Principal Analog Engineer</strong> designs the low-noise charge pickoff, high-voltage bias, converters, and guarded carrier board. Third, an <strong>FPGA and Embedded Lead</strong> evolves the <code>zub1cg-dsp-lab</code> control logic, converter interfaces, and real-time SelfCal firmware. Fourth, a <strong>Test and Calibration Engineer</strong> runs the vacuum probe station, lock-in verification, and automated rate-table scripts, with mechanical machining and wirebonding contracted out.</p>
     </div>
 
     <div class="milestone m2">
@@ -854,8 +854,8 @@
         <span class="ms-title">Milestone 2: 3-Axis Engineering Sample IMU (Custom Foundry E-Lot + Compact ZU1CG PCB)</span>
         <span class="ms-meta">Months 10&ndash;21 &nbsp;|&nbsp; 8 FTE &nbsp;|&nbsp; $2.92M Phase ($3.94M Cum. · $820k Fab/Lab)</span>
       </div>
-      <p><strong>Goal:</strong> Tape out 2 iterative custom thick-SOI (60&ndash;100 &mu;m <code>&lt;111&gt;</code> Si) or quartz engineering lots at Teledyne DALSA / Silex / X-FAB with integrated WLVP + SAES getter; design the custom <strong>3-axis <code>XCZU1CG</code> 1.8 V-HP rigid-flex carrier</strong> (~40 cm&sup3;) with tactical accelerometer triad, <code>SiT5356</code> Super-TCXO, and CNC isolator mount; demonstrate <code>&le; 0.1 &deg;/hr</code> BI &amp; <code>&le; 0.015 &deg;/&radic;hr</code> ARW across <code>&minus;40..+85 &deg;C</code> on an in-house thermal rate table.</p>
-      <p><strong>+4 Specialist Hires (Total 8 FTE):</strong> (5) <strong>MEMS Process &amp; Vacuum Packaging Engineer</strong> (owns foundry DRIE sidewall taper, AuSn/WLVP bond yield, SAES getter activation, 150 &deg;C bake Q-drift); (6) <strong>Precision Mechanical / Thermal / Isolation Engineer</strong> (orthogonal triad CNC housing, <code>f<sub>iso</sub></code> vib isolation, low-stress die-attach FEA, thermal modeling); (7) <strong>Inertial Navigation / Calibration &amp; Firmware Engineer</strong> (multi-temp bias/SF/g-sens/misalignment polynomial fitting, R5F 15-state ES-EKF, RS-422/CAN/MIL-STD protocols); (8) <strong>Hardware / PCB Layout &amp; Power Integrity EE</strong> (10-layer rigid-flex HDI, EMI shielding, thermal/HV creepage, DFM).</p>
+      <p><strong>Goal:</strong> Tape out two custom thick-silicon or quartz engineering lots at a commercial foundry with integrated wafer-level vacuum packaging and getter activation. Build the compact <strong>three-axis <code>XCZU1CG</code> rigid-flex carrier</strong> (about <code>40 cm&sup3;</code>) integrating a tactical accelerometer triad, a precision clock, and a machined isolator mount. Demonstrate <code>&le; 0.1 &deg;/hr</code> bias instability and <code>&le; 0.015 &deg;/&radic;hr</code> angle random walk across temperature on an in-house thermal rate table.</p>
+      <p><strong>Four Specialist Hires (Eight Total):</strong> Add a <strong>MEMS Process and Vacuum Packaging Engineer</strong> to own etch uniformity, wafer-bond yield, getter activation, and thermal bake drift. Add a <strong>Precision Mechanical and Thermal Engineer</strong> for the orthogonal housing, vibration isolation, and low-stress die attach. Add an <strong>Inertial Calibration and Firmware Engineer</strong> for multi-temperature compensation, navigation filtering, and field bus interfaces. Add a <strong>Board Layout and Power Integrity Engineer</strong> for the ten-layer rigid-flex assembly, electromagnetic shielding, and high-voltage spacing.</p>
     </div>
 
     <div class="milestone m3">
@@ -863,8 +863,8 @@
         <span class="ms-title">Milestone 3: Qualified Tactical / Navigation-Grade Product &amp; Pilot Production</span>
         <span class="ms-meta">Months 22&ndash;36 &nbsp;|&nbsp; 14 FTE &nbsp;|&nbsp; $5.56M Phase ($9.51M Cum. · $950k Pilot/Qual)</span>
       </div>
-      <p><strong>Goal:</strong> Freeze MEMS mask set and run pilot production wafer lot (yielding 500&ndash;1,500 good gyro dies/lot); build multi-unit automated thermal rate-table calibration cell (8&ndash;16 IMUs/batch to drive cal labor below $150/IMU); pass MIL-STD-883 Method 1014/2002/2007 &amp; DO-160 environmental qualification (random vib, 1000g shock, thermal shock, 10-yr vacuum life extrapolation); ship first 25&ndash;100 paid customer evaluation units.</p>
-      <p><strong>+6 Hires (Total 14 FTE):</strong> (9) <strong>Reliability / Quality &amp; Environmental Test Lead</strong> (MIL-STD-883 / AS9100 / DO-160, HALT/HASS, yield SPC); (10&ndash;11) <strong>2&times; Manufacturing / Calibration Automation Engineers</strong> (multi-unit rate-table fixtures, wafer-level KGD sorting, MES traceability); (12) <strong>2nd MEMS / Yield Failure-Analysis Engineer</strong> (SEM/cross-section, etch uniformity, getter screening); (13) <strong>Field Applications / Customer Integration Engineer</strong> (flight-test support, ICDs); (14) <strong>Operations / Supply-Chain &amp; Program Manager</strong> (foundry contracts, long-lead IC/ceramic procurement, ITAR/EAR compliance).</p>
+      <p><strong>Goal:</strong> Freeze the resonator mask set and run a pilot production wafer lot yielding <code>500&ndash;1,500</code> good dies. Build an automated multi-unit thermal calibration cell that trims calibration labor below <code>$150</code> per unit. Pass standard aerospace and military environmental qualification—covering random vibration, <code>1000g</code> shock, thermal cycling, and ten-year vacuum life—and ship the first <code>25&ndash;100</code> paid evaluation units.</p>
+      <p><strong>Six Production Hires (Fourteen Total):</strong> Add a <strong>Reliability and Environmental Test Lead</strong> to run aerospace quality standards, stress screening, and statistical yield tracking. Add <strong>two Manufacturing and Calibration Automation Engineers</strong> for multi-unit rate-table fixtures, known-good-die sorting, and traceability. Add a <strong>second Yield and Failure-Analysis Engineer</strong> for microscopy, etch checks, and getter screening. Round out the team with a <strong>Field Applications Engineer</strong> for flight-test support and an <strong>Operations and Supply-Chain Manager</strong> for foundry contracts, long-lead sourcing, and export compliance.</p>
     </div>
 
     <div class="callout amber">

@@ -120,7 +120,7 @@
     <div class="verdict">
       <p><strong>Emphatically NO.</strong> Some of the best planar MEMS DRGs ever demonstrated (sub-<code>0.01 °/hr</code> lab demos from Stanford, JPL, and Boeing) are <strong>single-crystal Silicon</strong>.</p>
       <p>Quartz / fused silica wins primarily on one material parameter &mdash; lower <strong>Thermoelastic Damping (TED)</strong> (&alpha; &approx; 0.55 vs. 2.6 ppm/K) &mdash; which makes it the undisputed king of <strong>3D shells (HRG / micro-HRG)</strong>. For <em>planar multi-ring DRGs</em>, however, insulating quartz/silica is harder to deep-etch and requires conformal metallization inside micron-wide trenches (where metal surface loss can erase much of the theoretical Q advantage!).</p>
-      <p><strong>The Silicon Superpower:</strong> Using <strong><code>&lt;111&gt;</code> isotropic Silicon</strong> + <strong>lumped-mass low-f<sub>0</sub> thin flexures</strong> (<code>b = 12 &mu;m, f<sub>0</sub> = 3 kHz</code>) slides Silicon far down the isothermal flank of Zener's TED curve to <strong><code>Q<sub>TED</sub> = 1.57M</code></strong> (net <code>Q &approx; 750k</code>, <code>&tau; &approx; 80 s</code>!) &mdash; while keeping conductive DRIE, wafer-level Epi-Seal vacuum, and built-in <code>PLLAdj</code> self-thermometry.</p>
+      <p><strong>The Silicon Superpower:</strong> Pairing isotropic <code>&lt;111&gt;</code> silicon with lumped-mass, thin flexural rings pushes the resonator far down the isothermal flank of Zener's damping curve. That geometry lifts thermoelastic quality factor past <strong><code>1.5M</code></strong> and extends ringdown time to roughly <strong><code>80 s</code></strong>, while keeping conductive deep reactive-ion etching, wafer-level Epi-Seal vacuum packaging, and built-in phase-locked self-thermometry.</p>
     </div>
   </section>
 
@@ -187,7 +187,7 @@
     <div class="grid2">
       <div class="path-card">
         <h3>1. Lumped-Mass Low-f<sub>0</sub> Rings (Beat TED!)</h3>
-        <p>Hang large silicon mass blocks on thin (<code>10&ndash;15 &mu;m</code>) flexural rings to lower <code>f<sub>0</sub></code> from <code>11 kHz &rarr; 2&ndash;4 kHz</code>. Pushes Silicon far into the isothermal TED flank while boosting both <code>m<sub>eff</sub></code> and ringdown time <code>&tau; = Q/(&pi;f<sub>0</sub>)</code>.</p>
+        <p>Hang large silicon mass blocks on thin flexural rings to drop resonant frequency from <code>11 kHz</code> into the low-kilohertz band. Lowering frequency moves silicon deep into the isothermal damping flank while raising effective modal mass and extending ringdown time.</p>
         <span class="gain">Q: 100k &rarr; 750k+ · &tau;: 3 s &rarr; 80 s</span>
       </div>
       <div class="path-card">
@@ -197,22 +197,22 @@
       </div>
       <div class="path-card">
         <h3>3. Thicker SOI + Duffing Cancellation</h3>
-        <p>Scale SOI device thickness (<code>100 &rarr; 300&ndash;500 &mu;m</code>) and diameter (<code>4 &rarr; 10 mm</code>) for 4&ndash;10&times; higher modal mass. Balance positive mechanical hardening against negative parallel-plate electrostatic softening (<code>&beta;<sub>3,mech</sub> + &beta;<sub>3,elec</sub> &approx; 0</code>) to double linear <code>x<sub>max</sub></code>.</p>
+        <p>Thicken the silicon-on-insulator device layer and expand ring diameter up to <code>10 mm</code> to multiply modal mass several times over. Canceling positive mechanical spring hardening with negative electrostatic softening then roughly doubles the linear drive amplitude.</p>
         <span class="gain">3&ndash;5&times; lower Brownian ARW</span>
       </div>
       <div class="path-card">
         <h3>4. Higher-Order n=3 Mode (on &lt;100&gt; Si)</h3>
-        <p>If staying on lower-cost <code>&lt;100&gt;</code> wafers, the <code>n=3</code> wineglass mode (6 antinodes) is naturally frequency-degenerate by crystal symmetry, rejects <code>n=1</code> vibration better, and decouples well from central anchor stress.</p>
+        <p>On lower-cost <code>&lt;100&gt;</code> wafers, the third-order wineglass mode with six antinodes is naturally frequency-degenerate by crystal symmetry. It also rejects first-order linear vibration more effectively and decouples cleanly from central anchor stress.</p>
         <span class="gain">Zero crystal mode-split on &lt;100&gt;</span>
       </div>
       <div class="path-card">
         <h3>5. Symmetric 75/25 Diff. Pins + Mode Reversal</h3>
-        <p>Keep Axis 1 and Axis 2 symmetric (75% Pickoff / 25% Forcer on each, on-die combined + 4-quadrant differential) so you can run <strong>Mode Reversal</strong> &mdash; chopping Silicon's residual anisodamping bias <code>&Delta;(1/&tau;)</code> to AC zero!</p>
+        <p>Keep both resonator axes electrically symmetric with a 75% pickoff and 25% forcer split using on-die, four-quadrant differential sensing. That symmetry enables <strong>Mode Reversal</strong>, which chops silicon's residual anisodamping bias to zero average error.</p>
         <span class="gain">10&ndash;30&times; lower Bias Instability</span>
       </div>
       <div class="path-card">
         <h3>6. Turn Silicon's TCF Into Self-Thermometry</h3>
-        <p>Silicon's strong <code>&minus;30 ppm/°C</code> TCF is a superpower when measured via a 40-bit NCO PLL (<code>0.006 °C RMS</code> live on our ZUBoard 1CG!). Zero-lag internal die thermometry + stress-decoupled anchors crush long-&tau; thermal RRW.</p>
+        <p>Silicon's strong <code>&minus;30 ppm/°C</code> frequency-temperature slope becomes an asset when tracked by a high-resolution digital phase-locked loop, achieving <code>0.006 °C</code> root-mean-square resolution on our ZUBoard hardware. Pairing zero-lag internal die thermometry with stress-decoupled anchors sharply cuts long-term thermal rate random walk.</p>
         <span class="gain">10&ndash;20&times; lower thermal RRW</span>
       </div>
     </div>

@@ -113,7 +113,7 @@
     <h2><span class="badge purple">Sim Status</span> Are We Modeling Pinning From Fab Asymmetry Today?</h2>
     <div class="callout">
       <p><strong>Yes &mdash; implicitly via <code>mode_split_hz</code> (&Delta;f), <code>quad_equiv_dps</code> (k<sub>xy</sub>), and <code>anisodamp_bias_dps</code> (g<sub>xy</sub>) in both Python &amp; FPGA RTL!</strong></p>
-      <p>In closed-loop FTR mode, the <code>CLQ</code> and <code>FTR</code> loops forcibly hold the standing wave pinned at <code>0&deg;</code> (drive axis), hiding the natural pinning motion. When you run in <strong>open-loop / Whole-Angle / isotropic energy-sustain mode</strong> (like a 64-probe die test station!), the off-diagonal stiffness <code>k<sub>xy</sub></code> and damping asymmetry <code>&Delta;(1/&tau;)</code> physically rotate the 4-lobed cloverleaf until it settles onto the <strong>principal high-Q / stiffness pinning angle <code>&theta;<sub>pin</sub></code></strong>!</p>
+      <p>In closed-loop force-to-rebalance mode, the control loops hold the standing wave fixed at <code>0&deg;</code>, hiding its natural pinning drift. In open-loop or whole-angle operation, off-diagonal stiffness <code>k<sub>xy</sub></code> and uneven damping rotate the four-lobed wave until it locks onto the high-Q pinning axis <code>&theta;<sub>pin</sub></code>.</p>
     </div>
   </section>
 
@@ -221,7 +221,7 @@
       </div>
       <div class="box">
         <h3>2. Why 64 Probes on the Die Are Pure Gold in HITL</h3>
-        <p>With 64 radial ADCs spaced every <code>5.625&deg;</code>, a single spatial FFT directly resolves the <code>n=2</code> amplitude, exact pattern angle <code>&theta;(t)</code>, quadrature ellipticity <code>Q(t)</code>, AND parasitic <code>n=1</code> (lateral wobble) and <code>n=3</code> modes simultaneously &mdash; letting you map <code>&theta;<sub>pin</sub></code> in seconds and dial <code>100 V &plusmn; 20 V</code> trim voltages until pinning disappears!</p>
+        <p>With 64 radial probes around the perimeter, a single spatial FFT measures the main wineglass amplitude, pattern angle <code>&theta;(t)</code>, and quadrature ellipticity in one pass. It also exposes parasitic wobble modes at the same time, so you can map <code>&theta;<sub>pin</sub></code> in seconds and trim the bias voltages until pinning disappears.</p>
       </div>
     </div>
   </section>
@@ -805,10 +805,16 @@ function buildCloverPlotly() {
     legend: { x: 0.01, y: -0.05, orientation: 'h', font: { size: 9.5 }, bgcolor: 'rgba(255,255,255,0.92)' }
   }, cfg);
 
-  // Panel B: 64-channel ADC Heatmap
+  // Panel B: 64-channel ADC Heatmap (MATLAB Parula colorscale)
+  const PARULA = [
+    [0.0000, '#352A87'], [0.0667, '#2E3DA4'], [0.1333, '#1D56C1'], [0.2000, '#0F6CD6'],
+    [0.2667, '#0B7FD2'], [0.3333, '#1090C3'], [0.4000, '#1AA0B2'], [0.4667, '#29AD9F'],
+    [0.5333, '#46B78B'], [0.6000, '#6EBE74'], [0.6667, '#96C25E'], [0.7333, '#BFC34B'],
+    [0.8000, '#E0C03D'], [0.8667, '#F6C437'], [0.9333, '#FCD733'], [1.0000, '#F9FB0E'],
+  ];
   Plotly.newPlot('pltCloverB', [{
     type: 'heatmap', z: sp.envMat, x: sp.t, y: Array.from({length: 64}, (_, k) => k),
-    colorscale: 'Inferno', zmin: 0, zmax: 1.05,
+    colorscale: PARULA, zmin: 0, zmax: 1.05,
     colorbar: { title: '|ADC|', thickness: 10, len: 0.85, tickfont: { size: 9 } },
     hovertemplate: 't=%{x:.2f}s<br>Probe #%{y}<br>|ADC|=%{z:.3f}<extra></extra>'
   }], {

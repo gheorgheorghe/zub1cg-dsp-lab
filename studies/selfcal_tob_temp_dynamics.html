@@ -105,7 +105,7 @@
   <header>
     <div class="kicker">MEMS DRG SelfCal Deep Dive · Python ODE Golden Model + Interactive Plotly</div>
     <h1>SelfCal Performance Study: Turn-On Bias, Temperature Stability &amp; 1000 &deg;/s&sup2; Dynamics</h1>
-    <p>First-principles control analysis and nonlinear ODE validation of an autonomous MEMS Disk Resonator Gyro (DRG) SelfCal architecture across three navigation-grade frontiers &mdash; <strong>Turn-On Bias (TOB)</strong>, <strong>290&ndash;320 K Temperature Stability</strong>, and <strong>1000 &deg;/s&sup2; High-Dynamics Rate Ramps</strong> &mdash; with exact control-code specifications verified in <code>model/sim_selfcal_suite.py</code> and Zynq UltraScale+ RTL.</p>
+    <p>This study presents a first-principles control analysis and nonlinear simulation of an autonomous disk resonator gyro SelfCal architecture. It addresses three navigation-grade frontiers: <strong>Turn-On Bias</strong>, <strong>290&ndash;320 K temperature stability</strong>, and <strong>1000 &deg;/s&sup2; rate ramps</strong>. Exact control-code specifications are verified in <code>model/sim_selfcal_suite.py</code> and Zynq UltraScale+ RTL.</p>
   </header>
 
   <section>
@@ -194,7 +194,7 @@
   <!-- GLOSSARY FOR NEWCOMERS -->
   <section id="glossary">
     <h2><span class="badge blue">Primer &amp; Glossary</span> Key DRG Signals, Control Loops &amp; SelfCal Parameters</h2>
-    <p style="font-size:14.1px; color:#364152; margin-top:0;">A <strong>Disk Resonator Gyroscope (DRG)</strong> vibrates a symmetric silicon ring in a 2-axis standing wave at resonance <code>f<sub>0</sub></code> (~10&ndash;15 kHz). Under rotation <code>&Omega;</code>, Coriolis acceleration transfers energy from the <strong>Drive axis</strong> into the orthogonal <strong>Sense axis</strong>. Every signal is lock-in demodulated at <code>f<sub>0</sub></code> into in-phase (<code>X</code>) and 90&deg;-quadrature (<code>Y</code>) baseband envelopes, controlled by four closed loops plus SelfCal:</p>
+    <p style="font-size:14.1px; color:#364152; margin-top:0;">A <strong>Disk Resonator Gyroscope (DRG)</strong> vibrates a symmetric silicon ring in a two-axis standing wave at resonance <code>f<sub>0</sub></code> (~10&ndash;15 kHz). Under rotation <code>&Omega;</code>, Coriolis acceleration transfers energy from the <strong>Drive axis</strong> into the orthogonal <strong>Sense axis</strong>. Every signal is lock-in demodulated at <code>f<sub>0</sub></code> into in-phase (<code>X</code>) and 90&deg;-quadrature (<code>Y</code>) baseband envelopes, controlled by four closed loops plus SelfCal:</p>
 
     <div class="gloss-grid">
       <div class="gcard">
@@ -313,7 +313,7 @@
   <!-- PILLAR 1 -->
   <section>
     <h2><span class="badge green">Pillar 1</span> Turn-On-Bias (TOB) Stability (&lt; 0.16 dph STDEV Target)</h2>
-    <p style="font-size:14.2px; color:#364152; margin-top:0;">Across consecutive turn-ons, small scatter in initial quadrature nulling (<code>SY</code>) and anisodamping (<code>dQ</code>) leaks through a misaligned <code>DITHER_DEMOD_PHASE</code> (<code>128.2&deg;</code> vs. optimal <code>131.1&deg;</code>, just <code>2.9&deg;</code> off!). Toggle each fix below and drag the phase slider to explore the exact V-curve from Slide 3:</p>
+    <p style="font-size:14.2px; color:#364152; margin-top:0;">Across consecutive turn-ons, small scatter in initial quadrature nulling (<code>SY</code>) and anisodamping (<code>dQ</code>) leaks through a misaligned <code>DITHER_DEMOD_PHASE</code>. Moving that reference just <code>2.9&deg;</code> from <code>128.2&deg;</code> to the optimal <code>131.1&deg;</code> collapses the leak. Toggle each fix below and drag the phase slider to explore the exact V-curve from Slide 3:</p>
 
     <div class="btn-row" id="p1Btns">
       <button class="mbtn active" data-mode="baseline" onclick="setP1Mode('baseline')">Baseline (128.2&deg;, std CLQ)</button>
@@ -344,7 +344,7 @@
   <!-- PILLAR 2 -->
   <section>
     <h2><span class="badge blue">Pillar 2</span> Temperature Stability (290&ndash;320 K, &lt; 0.05 dph/K &amp; Flattening the U-Curve)</h2>
-    <p style="font-size:14.2px; color:#364152; margin-top:0;">As temperature steps across <code>290&ndash;320 K</code>, Silicon TCF shifts <code>PLLFreqAdj</code> by <code>&minus;0.25 Hz/K</code>, which shifts the optimal electrical drive phase by <code>d(DRIVE_PHI)/dF &approx; +0.020 deg/Hz</code>. Below we verify <strong>Fix 2A (<code>BT-Sweep</code> at 300 K)</strong>, <strong>Fix 2B (Open-Loop <code>DRIVE_PHI_TEMPCO</code>)</strong>, and <strong>Fix 2C (Joint <code>DITHER_DEMOD_PHASE(F)</code> scheduling + Mode Reversal for thermal stress hysteresis)</strong>:</p>
+    <p style="font-size:14.2px; color:#364152; margin-top:0;">As temperature steps across <code>290&ndash;320 K</code>, silicon thermal drift shifts <code>PLLFreqAdj</code> by <code>&minus;0.25 Hz/K</code>. That frequency shift moves the optimal electrical drive phase by roughly <code>+0.020 deg/Hz</code>. Below we verify room-temperature <code>BT-Sweep</code> calibration (<strong>Fix 2A</strong>), open-loop <code>DRIVE_PHI_TEMPCO</code> compensation (<strong>Fix 2B</strong>), and joint demodulator scheduling with Mode Reversal for thermal stress hysteresis (<strong>Fix 2C</strong>):</p>
 
     <div class="fig">
       <div class="grid2">
@@ -367,7 +367,7 @@
   <!-- PILLAR 3 -->
   <section>
     <h2><span class="badge amber">Pillar 3 · Unfinished Deck Frontier!</span> High Angular Acceleration (1&ndash;1000 &deg;/s&sup2;) &amp; Dynamic Range</h2>
-    <p style="font-size:14.2px; color:#364152; margin-top:0;">Picking up directly where Slides 8&ndash;10 left off (<em>Tasks 8 &amp; 9</em>): during a <code>15 dps</code> ramp at <code>1000 &deg;/s&sup2;</code> (15 ms!), finite FTR bandwidth lets <code>SX</code> kick transiently, and residual mode split <code>&Delta;&omega;&middot;SX</code> + phase error <code>u<sub>FTR</sub>sin(&delta;&phi;)</code> rotates that kick straight into <code>SY</code> &mdash; causing the sharp <strong><code>CLQCORR</code> transient spike</strong>, rate undershoot, and (with <strong>SelfCal ON</strong>) poisoning the online <code>dQ</code> bias estimator! Tap each acceleration below:</p>
+    <p style="font-size:14.2px; color:#364152; margin-top:0;">Picking up where the prior slide deck left off, we test a rapid <code>15 dps</code> ramp at <code>1000 &deg;/s&sup2;</code>. Finite rebalance bandwidth lets the sense signal <code>SX</code> kick briefly, and residual mode split plus phase error rotate that kick straight into quadrature <code>SY</code>. This coupling drives a sharp <strong><code>CLQCORR</code> transient spike</strong>, causes rate undershoot, and poisons the online <code>dQ</code> bias estimator when <strong>SelfCal</strong> is active. Tap each acceleration below:</p>
 
     <div class="btn-row" id="p3Btns">
       <button class="mbtn" data-a="1" onclick="setP3Alpha('1')">1 &deg;/s&sup2; (15 s ramp)</button>

@@ -369,7 +369,7 @@ PYTHONPATH=. .venv/bin/python host/run_v4_selfcal_fpga_demo.py --mock</pre>
     </div>
 
     <h3>Configure Host PC Static Ethernet &amp; Serial Console</h3>
-    <p>The Cortex-A53 firmware assigns the ZUBoard static IP <code>192.168.1.10/24</code> (gateway <code>192.168.1.1</code>, UDP port <code>5000</code>). Put your Linux PC's Ethernet interface on the same <code>192.168.1.x/24</code> subnet:</p>
+    <p>The application firmware assigns the ZUBoard static IP <code>192.168.1.10</code> and listens on UDP port <code>5000</code>. Configure your Linux host's wired Ethernet interface on the same local subnet before connecting:</p>
     <div class="code-box">
       <div class="code-hdr"><span>bash · Host Linux Ethernet + UART setup</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
 <pre><span class="c-dim"># 1. Find your wired Ethernet interface name (e.g., enp4s0, eth0, enx...)</span>
@@ -398,7 +398,7 @@ screen /dev/ttyUSB1 115200   <span class="c-dim"># Exit screen with: Ctrl-A then
   <!-- SECTION 4: FLASHING THE BITSTREAM & BOOTING -->
   <section id="flash">
     <h2><span class="badge">Live Silicon</span> Flashing the Bitstream &amp; Booting Over JTAG</h2>
-    <p>A single command (<code>make boot</code>) invokes AMD <code>xsdb</code> with <code>sw/boot_jtag.tcl</code> to reset the SoC, initialize LPDDR4 and clocks, program the FPGA Programmable Logic (PL) bitstream, and launch both ARM cores (Cortex-R5F #0 + Cortex-A53 #0).</p>
+    <p>Running <code>make boot</code> invokes AMD <code>xsdb</code> with <code>sw/boot_jtag.tcl</code> to reset the system, bring up memory and clocks, and program the FPGA bitstream. Once the fabric is active, the script launches both the real-time and application ARM cores:</p>
 
     <div class="code-box">
       <div class="code-hdr"><span>bash · Source Vitis 2024.2 and flash bitstream + dual-core firmware</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
@@ -479,7 +479,7 @@ make boot PROJECT=stage0</pre>
     </div>
 
     <h3>Verify the Board Came Up Cleanly</h3>
-    <p>On the UART console (<code>/dev/ttyUSB1 @ 115200</code>) you should see the KSZ9131 PHY negotiate 1000 Mbps and print the DSP slot version:</p>
+    <p>On the serial console at <code>/dev/ttyUSB1</code> running at 115200 baud, you should see the Ethernet transceiver negotiate a gigabit link and print the hardware slot version:</p>
     <div class="code-box">
       <div class="code-hdr"><span>UART1 expected output &amp; quick host ping check</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
 <pre><span class="c-ok">=== ZUBoard 1CG A53 UDP-DMA Bridge (Stage 1) ===
@@ -501,7 +501,7 @@ PYTHONPATH=. .venv/bin/python -c "from host.zuboard_client import ZUBoardClient;
   <!-- SECTION 5: RUNNING LIVE SILICON EXPERIMENTS -->
   <section id="live">
     <h2><span class="badge">Live Experiments</span> Running Every Live FPGA Sim &amp; Expected Plots</h2>
-    <p>Once <code>ping 192.168.1.10</code> succeeds and register <code>0xEC</code> reads <code>0x5A550104</code>, run any of the turnkey Python host scripts below. Each script configures the FPGA's 48-bit Strang-split plant and 4-loop DSP controller over AXI-Lite (via UDP), triggers AXI-DMA bursts, and plots the live hardware telemetry.</p>
+    <p>Once Ethernet ping succeeds and the version register confirms the expected hardware ID, run any of the turnkey Python host scripts below. Each script configures the FPGA's 48-bit Strang-split gyro plant and four-loop digital controller over UDP, triggers DMA captures, and plots the live silicon telemetry.</p>
 
     <h3>Experiment A — Closed-Loop Step, Quadrature Rejection, Bode &amp; ADEV Dashboard</h3>
     <div class="code-box">
@@ -559,7 +559,7 @@ PYTHONPATH=. .venv/bin/python host/gyro_dashboard.py --host 192.168.1.10 --prese
       <div class="code-hdr"><span>bash · host/run_v4_selfcal_fpga_demo.py</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
 <pre>PYTHONPATH=. .venv/bin/python host/run_v4_selfcal_fpga_demo.py</pre>
     </div>
-    <p>Below are the <strong>actual live silicon measurements</strong> captured from ZUBoard 1CG (<code>studies/fpga_v4_selfcal_demos.json</code>, <code>mock: false</code>): Demo 1 shows hardware <code>DRIVE_PHI_TEMPCO</code> flattening thermal bias drift across 25&ndash;55 °C, and Demo 4 proves the full 3-slope ADEV bathtub (ARW &minus;1/2 &rarr; BI floor 79.9 °/hr &rarr; RRW +1/2) over 120 gyro-seconds:</p>
+    <p>Below are the <strong>actual live silicon measurements</strong> captured from ZUBoard 1CG and saved to <code>studies/fpga_v4_selfcal_demos.json</code> with mock mode disabled. The thermal demo shows hardware phase-temperature compensation flattening bias drift across a 25 to 55 °C sweep. The stability demo captures a 120-second Allan deviation curve revealing angle random walk, a 79.9 °/hr bias-instability floor, and rate random walk:</p>
     <div class="grid2">
       <div class="fig" style="margin:0">
         <div id="plotV4Temp" class="plot-box"></div>

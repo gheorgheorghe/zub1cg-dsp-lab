@@ -165,7 +165,7 @@
   <header>
     <div class="kicker">ZUBoard 1CG (XCZU1CG) · Stage 2 Radar RF DSP · Verilator + cocotb Sign-Off</div>
     <h1>Pulse-Doppler Range-Doppler Map &amp; 2D CA-CFAR SystemVerilog RTL</h1>
-    <p>Synthesizable SystemVerilog-2012 streaming radar processor (<code>sv_fft_radix2</code> &rarr; <code>sv_bram_corner_turn</code> &rarr; Doppler FFT &rarr; Mag&sup2; &rarr; <code>sv_ca_cfar_2d</code>) verified cycle-accurately against Ku-band LFM baseband echoes (13.6 GHz, PRF 30 kHz, R<sub>unamb</sub> = 5.0 km) and sized to co-exist with the INT8 Hybrid-KalmanNet neural tracker on AMD XCZU1CG.</p>
+    <p>This synthesizable SystemVerilog streaming radar processor chains range pulse compression (<code>sv_fft_radix2</code>), block-memory corner-turn (<code>sv_bram_corner_turn</code>), Doppler transform, power detection, and constant false-alarm thresholding (<code>sv_ca_cfar_2d</code>). The design is cycle-verified against Ku-band chirp echoes at <code>13.6 GHz</code> and sized to coexist with our eight-bit Hybrid-KalmanNet tracker on the ZUBoard programmable logic.</p>
   </header>
 
   <section>
@@ -239,7 +239,7 @@
 
   <section>
     <h2><span class="badge">Chart 1</span> RTL Fixed-Point Range-Doppler Map &amp; 2D CA-CFAR Detections</h2>
-    <p>Full 32&times;64 Ku-band CPI (<code>f0 = 13.6 GHz</code>, <code>PRF = 30.0 kHz</code>, <code>R_unamb = 4.997 km</code>, Doppler span <code>&plusmn;15.0 kHz</code> / <code>&plusmn;165.3 m/s</code>) processed end-to-end by <code>sv_radar_rdm_cfar_top</code> in Verilator. The continuous dB clutter/AWGN noise floor sits around <code>&minus;49 dB FS</code> while both moving targets rise cleanly above the division-free 2D CA-CFAR threshold (<code>G_R=1, G_D=1, T_R=3, T_D=2, N_ref=54, &alpha;=14.0</code>).</p>
+    <p>Verilator processes a full 32&times;64 Ku-band coherent interval end to end through <code>sv_radar_rdm_cfar_top</code>, spanning roughly <code>5 km</code> in unambiguous range. The continuous clutter and thermal noise floor sits near <code>&minus;49 dB FS</code>, while both moving targets rise clearly above the division-free 2D CFAR threshold built from 54 reference cells.</p>
     <div class="plot-box">
       <div id="pltRdmRtl" style="width:100%;height:430px;"></div>
       <div class="cap">RTL Q1.15 Range-Doppler Power Surface (dB FS) on physical Range (km) &times; Doppler (kHz) axes with true targets (diamonds) and bit-exact RTL 2D CA-CFAR detections (circles).</div>
@@ -266,7 +266,7 @@
 
   <section>
     <h2><span class="badge accent2">Chart 2</span> Python Float64 Golden vs. RTL Quantization Error &amp; 1D Cuts</h2>
-    <p>Adding just 2 internal guard bits inside <code>sv_fft_radix2</code> (18-bit signed BRAM &amp; DSP48E2 butterfly datapath — zero extra BRAM36 or DSP48E2 slices on UltraScale+) suppresses per-stage <code>&gt;&gt;&gt; 1</code> rounding noise to <code>&minus;67</code> to <code>&minus;78 dB FS</code> across the entire 2D surface, yielding <strong>54.96 dB Complex 2D SQNR</strong> and <strong>71.04 dB Power SQNR</strong>.</p>
+    <p>Adding two internal guard bits inside <code>sv_fft_radix2</code> widens the butterfly datapath to 18-bit signed arithmetic without using any extra memory or multiply-accumulate slices on UltraScale+. That headroom pushes per-stage rounding noise down to between <code>&minus;67</code> and <code>&minus;78 dB FS</code> across the map. As a result, the hardware achieves <strong>54.96 dB complex SQNR</strong> and <strong>71.04 dB power SQNR</strong> against the floating-point reference.</p>
     <div class="grid2">
       <div class="plot-box">
         <div id="pltRdmErr" style="width:100%;height:370px;"></div>
@@ -288,7 +288,7 @@
 
   <section>
     <h2><span class="badge">Chart 3</span> XCZU1CG Resource Budget: Radar RTL + INT8 Neural Tracker Co-Existence</h2>
-    <p>Because both FFT engines use iterative in-place radix-2 BRAM scheduling (4 DSP48E2 each), the corner-turn uses single-buffer BRAM, and <code>sv_ca_cfar_2d</code> uses a streaming <code>(2H_R+1)=9</code>-column line buffer instead of storing the full RDM, the entire Stage 2 Radar front-end co-exists comfortably alongside the Stage 2 INT8 Hybrid-KalmanNet neural tracker (12,085 params, 9.79 &mu;s latency) and PS-PL AXI-DMA infrastructure on a single Avnet ZUBoard 1CG (<code>XCZU1CG</code>).</p>
+    <p>Both transform engines rely on iterative in-place block-memory scheduling, while the corner-turn uses a single memory buffer. Downstream, <code>sv_ca_cfar_2d</code> streams through a nine-column line buffer rather than storing the full map. Because of this compact footprint, the entire radar front end coexists comfortably alongside our eight-bit Hybrid-KalmanNet neural tracker (9.79 &mu;s latency) and processor-to-logic data movement on a single Avnet ZUBoard.</p>
     <div class="ctrl-row">
       <span style="font-size:12.5px;font-weight:600;color:var(--ink-muted);">Radar Configuration:</span>
       <button class="pill-btn active" id="btnCfg512" type="button">Full Silicon (512&times;128 CPI)</button>

@@ -124,7 +124,7 @@
   <header>
     <div class="kicker">Gyro Physics &amp; SelfCal Technical Brief · Prepared for Matt</div>
     <h1>Arguments Around the <code>BT-Sweep</code> vs. Temperature-Sweep Sign Flip</h1>
-    <p>A first-principles audit of every competing physical and control-loop explanation for why <code>Standard BT-Sweep = 0</code> while <code>Upgraded BT-Sweep = &minus;1&times; T-Sweep</code>, why <code>CLQAdv = 0 &rarr; 1</code> collapsed BT-Sweep, and why <code>DITHER_DEMOD_PHASE</code> inverted <code>dBias/dT</code>. Built from the coupled 2-DOF slow-envelope + <code>RotateDrive2</code> equations (zero hard-coded <code>&plusmn;B</code> fits), verified numerically in <code>model/sim_sign_flip_audit.py</code>, and closed with an orthogonal 4-test bench falsification matrix.</p>
+    <p>This audit evaluates every competing physical and control-loop explanation for why the standard bias-tuning sweep gave zero slope while the upgraded sweep gave <code>&minus;1&times;</code> the thermal slope. It also explains why enabling <code>CLQAdv</code> collapsed the standard sweep and why <code>DITHER_DEMOD_PHASE</code> inverted <code>dBias/dT</code>. Everything is derived from the coupled two-axis slow-envelope and <code>RotateDrive2</code> equations with no hard-coded fits, verified in <code>model/sim_sign_flip_audit.py</code>, and closed with a four-test bench falsification matrix.</p>
     <div class="meta-bar">
       <span><strong>Audience:</strong> Matt (Gyro Physics &amp; SelfCal Lead)</span>
       <span><strong>Primary Sources:</strong> <code>mems_gyro_model.py</code>, <code>mems_ctrl_top.sv</code> (L311&ndash;346), <code>fpga_v4_selfcal_demos.json</code>, PPTX bench observables</span>
@@ -135,7 +135,7 @@
   <!-- 1. EXECUTIVE SUMMARY & CORE DICHOTOMY -->
   <section>
     <h2><span class="badge amber">Executive Thesis</span> Two Theorems That Frame the Entire Sign-Flip Debate</h2>
-    <p style="margin-top:0; color:#364152;">Before arguing for or against any single explanation of the sign flip, two model-independent constraints follow directly from the four bench experiments (<code>Row 1: T-Sweep uncomp = +B</code>, <code>Row 2: T-Sweep + OL DRIVE_PHI = 0</code>, <code>Row 3: Standard BT = 0</code>, <code>Row 4: Upgraded BT = &minus;B</code>, where <code>+B = +10.24 dph/Hz = &minus;2.56 dph/K</code> at Silicon's <code>&minus;0.25 Hz/K</code> TCF):</p>
+    <p style="margin-top:0; color:#364152;">Before arguing for or against any single explanation of the sign flip, two model-independent constraints follow directly from the four bench rows summarized below. Here <code>+B</code> denotes the uncompensated thermal slope of <code>+10.24 dph/Hz</code>, equivalent to <code>&minus;2.56 dph/K</code> at silicon's thermal frequency coefficient:</p>
 
     <div class="kpis">
       <div class="kpi">
@@ -183,7 +183,7 @@
   <!-- 2. FIRST-PRINCIPLES SYMBOLIC SIGN AUDIT -->
   <section>
     <h2><span class="badge green">&sect;1 Sign Audit</span> Exact 2-DOF Slow-Envelope &amp; <code>RotateDrive2</code> Sign Derivation</h2>
-    <p style="margin-top:0; color:#364152;">To eliminate convention ambiguity before comparing hypotheses, we trace every minus sign directly from <code>model/mems_gyro_model.py</code> (L10&ndash;13, L357&ndash;405) and <code>rtl/mems_hil/mems_ctrl_top.sv</code> (L311&ndash;346). With the Drive PLL locked to drive pickoff <code>DY = 0</code> so physical drive displacement is <code>x(t) = A sin(&omega;t + &omega;&tau;<sub>adc</sub>)</code>:</p>
+    <p style="margin-top:0; color:#364152;">To eliminate convention ambiguity before comparing hypotheses, we trace every minus sign directly from <code>model/mems_gyro_model.py</code> and <code>rtl/mems_hil/mems_ctrl_top.sv</code>. With the drive phase-locked loop holding pickoff <code>DY = 0</code>, physical drive displacement follows <code>x(t) = A sin(&omega;t + &omega;&tau;<sub>adc</sub>)</code>:</p>
 
     <div class="eq green">
       1. Why &tau;<sub>adc</sub> + &tau;<sub>dac</sub> DOES NOT CANCEL even for 100% matched Drive &amp; Sense front-ends:<br/>
@@ -286,7 +286,7 @@
     <div class="grid2">
       <div class="hyp-card" style="border-top-color:var(--green);">
         <h3 style="color:var(--green);">H1: LTI Delay (&tau;<sub>d</sub> = 55.6 &mu;s) + Electrostatic V<sub>BT</sub><sup>2</sup> Coupling</h3>
-        <p><strong>Mechanism:</strong> <code>E<sub>f</sub> = +B</code> (causal delay <code>&minus;0.020 &deg;/Hz</code>), <code>P = &minus;B</code> (<code>RotateDrive2</code> lead <code>+0.020 &deg;/Hz</code>), <code>E<sub>T</sub> = 0</code>, and sweeping <code>BT1/BT2</code> injects an electrostatic bias <code>E<sub>BT</sub> &approx; &minus;B</code>.</p>
+        <p><strong>Mechanism:</strong> Carrier frequency delay produces <code>E<sub>f</sub> = +B</code> (<code>&minus;0.020 &deg;/Hz</code> lag), while <code>RotateDrive2</code> lead cancels it with <code>P = &minus;B</code> (<code>+0.020 &deg;/Hz</code>). Direct thermal drift is assumed zero, and sweeping the tuning electrodes injects a compensating electrostatic bias <code>E<sub>BT</sub> &approx; &minus;B</code>.</p>
         <ul>
           <li><strong>Why V<sub>BT</sub><sup>2</sup> is naturally linear in &Delta;f<sub>BT</sub>:</strong> Since <code>&Delta;f<sub>BT</sub>/f<sub>0</sub> = &minus;C<sub>0</sub>V<sub>BT</sub><sup>2</sup>/(2k<sub>eff</sub>g<sub>0</sub><sup>2</sup>)</code>, bias-resistor Ohmic Q-loading obeys the parameter-light exact identity <code>&Delta;(1/Q<sub>elec</sub>) = 2(&omega;<sub>0</sub>C<sub>0</sub>R<sub>tune</sub>)|&Delta;f<sub>BT</sub>/f<sub>0</sub>|</code> (see &sect;3 calculator: <code>R<sub>tune</sub> = 1&ndash;5 k&Omega;</code> with 5% asymmetry lands right at <code>4.5&ndash;22 dph/Hz</code>!).</li>
           <li><strong>What it explains cleanly:</strong> 2.5% slope match (<code>+0.02025</code> vs <code>+0.01974 &deg;/Hz</code>), Row 2 flattening, <code>+0.022&deg;</code> intercept shift, and repeatable DAC-step S-curve.</li>
@@ -296,7 +296,7 @@
 
       <div class="hyp-card" style="border-top-color:var(--amber);">
         <h3 style="color:var(--amber);">H4: Direct Thermal Bias (E<sub>T</sub> = +B), Zero E<sub>f</sub> &amp; Zero V<sub>BT</sub> Parasitic</h3>
-        <p><strong>Mechanism (Strongest Physics Counter-Argument to H1):</strong> What if <code>Standard BT-Sweep = 0</code> is telling the literal truth &mdash; <code>E<sub>f</sub> = 0</code> and <code>E<sub>BT</sub> = 0</code> &mdash; and the <code>&minus;2.56 dph/K</code> thermal slope is a direct thermal effect <code>E<sub>T</sub></code> (TED anisodamping <code>Q(T)</code>, die-attach stress, or analog tempco), while <code>DRIVE_PHI = +&alpha;&Delta;f</code> injects a synthetic <code>P = &minus;B</code> slope?</p>
+        <p><strong>Mechanism (Strongest Physics Counter-Argument to H1):</strong> Suppose the standard tuning sweep is telling the literal truth, so both frequency-delay bias and electrostatic tuning bias are zero. In this picture, the <code>&minus;2.56 dph/K</code> thermal slope comes from direct thermal effects such as thermoelastic damping, die-attach stress, or analog tempco, while <code>DRIVE_PHI = +&alpha;&Delta;f</code> injects a synthetic <code>P = &minus;B</code> slope.</p>
         <ul>
           <li><strong>Why it is compelling:</strong> Explains <code>Row 3 = 0</code> AND <code>Row 4 = &minus;1&times;</code> with <strong>ZERO hidden V<sub>BT</sub> parasitic and ZERO Row-3 coincidence!</strong></li>
           <li><strong>Its two severe vulnerabilities:</strong> (1) It trades Row-3 fine-tuning for <strong>Row-2 fine-tuning</strong>: why would synthetic phase leak <code>P = &minus;&Omega;<sub>quad</sub>&middot;&alpha;</code> (using <code>&alpha;</code> from <code>measure_drive_basis()</code>!) happen to cancel an unrelated thermal <code>E<sub>T</sub></code> to <code>&lt;2%</code> across 290&ndash;320 K? (2) If <code>measure_drive_basis()</code> measured <code>+0.020 &deg;/Hz</code> identically in BOTH sweeps, then <code>&phi;<sub>e</sub>(f<sub>0</sub>)</code> <em>is</em> real &mdash; so H4 requires a physical reason why <code>&phi;<sub>cmd</sub></code> biases FTR (<code>P = &minus;B</code>) while <code>&phi;<sub>e</sub>(f<sub>0</sub>)</code> does not (<code>E<sub>f</sub> = 0</code>)!</li>
@@ -419,7 +419,7 @@
     </div>
 
     <h3>Interactive First-Principles Check: Can Bias-Resistor Ohmic Q-Loading Explain <code>E<sub>BT</sub> &approx; &minus;10.24 dph/Hz</code>?</h3>
-    <p style="font-size:13.8px; color:#364152; margin-top:0;">Plug Matt's actual board parameters into the exact dimensionless electrostatic Ohmic Q-loading relation <code>&Delta;(1/Q<sub>elec</sub>) = 2(&omega;<sub>0</sub>C<sub>0</sub>R<sub>tune</sub>)|&Delta;f<sub>BT</sub>/f<sub>0</sub>|</code> (derived by taking the ratio of <code>P<sub>diss</sub>/(&omega;<sub>0</sub>E)</code> to electrostatic softening <code>&Delta;f<sub>BT</sub>/f<sub>0</sub></code>, canceling <code>V<sub>BT</sub></code>, <code>k<sub>eff</sub></code>, and <code>g<sub>0</sub></code> identically!):</p>
+    <p style="font-size:13.8px; color:#364152; margin-top:0;">Plug Matt's actual board parameters into the exact dimensionless electrostatic Ohmic Q-loading relation <code>&Delta;(1/Q<sub>elec</sub>) = 2(&omega; C R<sub>tune</sub>)|&Delta;f<sub>BT</sub>/f|</code>. Taking the ratio of dissipated power to electrostatic frequency softening cancels tuning voltage, modal stiffness, and nominal gap identically:</p>
 
     <div class="ctrl-grid">
       <div class="ctrl">

@@ -127,15 +127,15 @@
   <header>
     <div class="kicker">Transducer Architecture &amp; Readout Physics · DRG / HRG</div>
     <h1>More Resonator Contact Points &amp; Sense vs. Drive Pin Trades</h1>
-    <p>How scaling from 8 &rarr; 16 &rarr; 24 &rarr; 32+ electrodes improves a 2D wineglass gyro, why <strong>more sense pins win decisively</strong> on high-Q resonators, and the 4 subtle engineering traps (<code>C<sub>pad</sub></code> saturation, DAC clipping, feedthrough, and X/Y softening asymmetry) that define the true optimum.</p>
+    <p>Scaling from 8 up to 32+ electrodes improves a 2D wineglass gyro, and <strong>more sense pins win decisively</strong> on high-Q resonators. Here we examine the four subtle engineering traps (<code>C<sub>pad</sub></code> saturation, DAC clipping, feedthrough, and axis softening asymmetry) that define the true optimum.</p>
   </header>
 
   <section>
     <h2><span class="badge green">The Short Answer</span> My Take: Your Finding Is Right &mdash; With One Crucial Twist</h2>
     <div class="verdict">
-      <p><strong>1. Yes &mdash; More Sense Pins Win (Usually ~70&ndash;85% Pickoff / 15&ndash;30% Forcer):</strong> On a high-Q DRG or HRG (<code>Q = 100k&ndash;5M</code>), the resonator is an enormous mechanical amplifier on the drive side. Sustaining full linear amplitude (<code>x<sub>max</sub></code>) takes only <strong>a few millivolts</strong> on 1 differential drive pair! Every extra drive electrode past the minimum sits nearly idle &mdash; whereas every extra sense electrode directly lifts tiny femto-amp Coriolis currents out of TIA/C2V thermal &amp; <code>1/f</code> noise.</p>
-      <p><strong>2. The Bonus Most People Miss (Smaller Forcers = Quieter DACs!):</strong> If your forcer DAC has a fixed voltage rail &amp; noise floor (<code>e<sub>DAC</sub></code>), over-provisioning drive/FTR electrodes actually <em>amplifies</em> DAC voltage noise into mechanical force noise (<code>F<sub>n</sub> = N<sub>D</sub> &middot; &eta;<sub>0</sub> &middot; e<sub>DAC</sub></code>). Shrinking drive pins down toward the minimum needed for full-scale spin rate &amp; fast startup makes <em>both</em> pickoff SNR and DAC force noise better at the same time!</p>
-      <p><strong>3. The Crucial Architectural Twist &mdash; Skew <em>Pickoff vs. Forcer</em>, NOT <em>Sense-Axis vs. Drive-Axis</em>:</strong> If you naively put 14 electrodes on the 45&deg; Sense axis and only 2 on the 0&deg; Drive axis, electrostatic softening (<code>&Delta;f &prop; &minus;(N<sub>S</sub>&minus;N<sub>D</sub>)V<sub>p</sub>&sup2;</code>) creates a voltage-sensitive mode split <em>and</em> kills <strong>Mode Reversal</strong>. The gold-standard fix is <strong>symmetric X &amp; Y axes</strong> where <em>each</em> axis is split ~75% Pickoff / ~25% Forcer (with sectors combined on-die to avoid paying the <code>C<sub>pad</sub></code> bondpad tax).</p>
+      <p><strong>1. Yes &mdash; More Sense Pins Win:</strong> A typical optimum assigns roughly 70&ndash;85% of area to pickoff and the remainder to forcers. On a high-Q DRG or HRG (<code>Q = 100k&ndash;5M</code>), the resonator acts as an enormous mechanical amplifier on the drive side. Sustaining full linear amplitude (<code>x<sub>max</sub></code>) takes only <strong>a few millivolts</strong> on one differential drive pair! Every extra drive electrode past the minimum sits nearly idle, while every extra sense electrode lifts tiny femto-amp Coriolis currents above amplifier thermal and <code>1/f</code> noise.</p>
+      <p><strong>2. The Bonus Most People Miss (Smaller Forcers Mean Quieter DACs):</strong> If your forcer DAC has a fixed voltage rail and noise floor (<code>e<sub>DAC</sub></code>), extra drive and rebalance electrodes actually <em>amplify</em> voltage noise into mechanical force noise (<code>F<sub>n</sub> = N<sub>D</sub> &middot; &eta;<sub>0</sub> &middot; e<sub>DAC</sub></code>). Shrinking drive pins toward the minimum needed for full-scale spin rate and fast startup improves <em>both</em> pickoff SNR and forcer force noise at the same time!</p>
+      <p><strong>3. The Crucial Architectural Twist &mdash; Skew <em>Pickoff versus Forcer</em>, Not <em>Sense-Axis versus Drive-Axis</em>:</strong> Putting 14 electrodes on the sense axis and only two on the drive axis creates unequal electrostatic softening (<code>&Delta;f &prop; &minus;(N<sub>S</sub>&minus;N<sub>D</sub>)V<sub>p</sub>&sup2;</code>). That imbalance introduces a voltage-sensitive mode split <em>and</em> breaks <strong>Mode Reversal</strong>. The gold-standard fix is <strong>symmetric X and Y axes</strong> where <em>each</em> axis uses roughly 75% pickoff and 25% forcer area, with sectors combined on-die to avoid paying the <code>C<sub>pad</sub></code> bondpad tax.</p>
     </div>
   </section>
 
@@ -219,22 +219,22 @@
       </div>
       <div class="box">
         <h3>2. Differential Push-Pull Cancellation</h3>
-        <p>Going from 4 to 8+ pins unlocks true differential pairs (<code>0&deg;/180&deg;</code> vs. <code>90&deg;/270&deg;</code>). Push-pull cancels <strong>common-mode electrical feedthrough</strong>, suppresses <strong>2nd-order electrostatic force nonlinearity (<code>x&sup2;</code>)</strong>, and rejects external <strong><code>n=1</code> linear vibration / shock</strong>.</p>
+        <p>Moving from four to eight or more pins unlocks true differential opposing pairs around the ring. Push-pull wiring cancels <strong>common-mode electrical feedthrough</strong>, suppresses <strong>second-order electrostatic force nonlinearity (<code>x&sup2;</code>)</strong>, and rejects external <strong><code>n=1</code> linear vibration and shock</strong>.</p>
       </div>
       <div class="box">
         <h3>3. Spatial Fourier Mode Filtering (n=2 Only!)</h3>
-        <p>A 4- or 8-electrode ring has coarse angular sampling that leaks drive energy into parasitic <code>n=0, 1, 3, 4</code> modes. Packing 16&ndash;32 discrete sectors around <code>360&deg;</code> acts as a <strong>spatial matched filter</strong> for <code>cos(2&theta;)</code> and <code>sin(2&theta;)</code> while staying orthogonal to parasitic modes.</p>
+        <p>A four- or eight-electrode ring samples the rim too coarsely, leaking drive energy into parasitic lower and higher harmonics. Packing 16&ndash;32 discrete sectors around the full perimeter acts as a <strong>spatial matched filter</strong> for the <code>n=2</code> wineglass pattern while staying orthogonal to parasitic modes.</p>
       </div>
       <div class="box">
         <h3>4. Dedicated DC Trim &amp; Guard Shield Pins</h3>
-        <p>High-pin-count packages (24&ndash;44 pin LCC) let you dedicate separate electrodes to <strong>DC quadrature nulling (<code>22.5&deg;</code>)</strong>, <strong>DC mode-matching (<code>0&deg;/45&deg;</code>)</strong>, and <strong>grounded AC guard pins</strong> separating Drive from Sense (cutting parasitic feedthrough <code>C<sub>ft</sub></code> by 20&ndash;40 dB).</p>
+        <p>High-pin-count ceramic packages (24&ndash;44 pins) let you dedicate separate electrodes to <strong>DC quadrature nulling</strong> and <strong>static mode-matching</strong>. They also leave room for <strong>grounded guard pins</strong> between drive and sense nodes, cutting parasitic feedthrough <code>C<sub>ft</sub></code> by 20&ndash;40 dB.</p>
       </div>
     </div>
   </section>
 
   <section>
     <h2><span class="badge green">Part 2 · Interactive Plotly</span> Quantitative 4-Panel Trade Analysis</h2>
-    <p>Simulated for our calibrated Silicon DRG baseline (<code>f<sub>0</sub> = 11 kHz</code>, <code>Q = 100k</code>, <code>m<sub>eff</sub> = 2 mg</code>, <code>d<sub>0</sub> = 2 &mu;m</code>, <code>V<sub>p</sub> = 15 V</code>, <code>x<sub>max</sub> = 0.30 &mu;m</code>, Brownian floor <code>0.0157 °/&radic;hr</code>). Hover any trace to inspect exact numbers; drag to zoom.</p>
+    <p>These four panels simulate our calibrated <code>11 kHz</code> silicon DRG baseline at <code>Q = 100k</code> with a <code>0.0157 °/&radic;hr</code> Brownian floor. The model uses a two-milligram effective mass, two-micron gaps, and a fifteen-volt bias. Hover any trace to inspect exact numbers, or drag to zoom.</p>
     <div class="grid2" style="margin-bottom:12px;">
       <div class="cbox"><div id="pltElA" style="width:100%;height:285px;"></div></div>
       <div class="cbox"><div id="pltElB" style="width:100%;height:285px;"></div></div>
@@ -256,19 +256,19 @@
 
     <div class="gotcha">
       <h3>1. The Capacitive Bondpad Saturation Wall (<code>C<sub>pad</sub></code> Tax)</h3>
-      <p>In a Charge Amplifier (C2V), input-referred displacement noise scales with <em>total</em> capacitance on the summing node: <code>y<sub>n</sub> &prop; e<sub>n</sub> &middot; [C<sub>par</sub> + N<sub>S</sub>(C<sub>0</sub> + C<sub>pad</sub>)] / N<sub>S</sub></code>. If you route <code>N<sub>S</sub></code> separate resonator electrodes out to <code>N<sub>S</sub></code> separate bondpads/package pins and short them together at ONE PCB op-amp, every pin adds <code>~1&ndash;1.5 pF</code> of ESD/pad/trace capacitance &mdash; causing SNR to hit a flat asymptote (red curve in Panel B)!</p>
+      <p>In a charge amplifier (C2V), input-referred displacement noise scales with <em>total</em> capacitance on the summing node: <code>y<sub>n</sub> &prop; e<sub>n</sub> &middot; [C<sub>par</sub> + N<sub>S</sub>(C<sub>0</sub> + C<sub>pad</sub>)] / N<sub>S</sub></code>. If you route each electrode to its own bondpad and short all pins together at one board-level op-amp, every pin adds <code>~1&ndash;1.5 pF</code> of pad and trace capacitance. That parasitic load forces pickoff SNR onto a flat asymptote (red curve in Panel B).</p>
       <div class="fix"><strong>Fix:</strong> Combine same-phase sense sectors <strong>on-die (in silicon/metal routing)</strong> into a single differential pair of bondpads so you pay <code>1&times; C<sub>pad</sub></code> instead of <code>N<sub>S</sub>&times; C<sub>pad</sub></code> (blue curve in Panel B) &mdash; or use parallel front-ends summed in DSP (<code>1/&radic;N<sub>S</sub></code> scaling at higher power).</div>
     </div>
 
     <div class="gotcha amber">
       <h3>2. FTR High-Rate Clipping &amp; Spin-Up Ceiling (<code>N<sub>D,min</sub></code>)</h3>
-      <p>Steady-state drive only needs millivolts, so it's tempting to shrink drive/forcer down to 1 tiny finger. Don't! Your minimum forcer count <code>N<sub>D,min</sub></code> is set by the <strong>worst-case transient</strong>, not steady state: (a) fast spin-up from rest to <code>x<sub>max</sub></code> in <code>&lt;20&ndash;50 ms</code>, (b) closed-loop FTR rebalancing <code>&plusmn;300&ndash;1000 °/s</code> bursts + <code>120 °/s</code> quadrature without clipping a 3.3 V / 10 V DAC, and (c) keeping <code>N<sub>D</sub> &ge; 2</code> per axis for differential push-pull cancellation.</p>
+      <p>Steady-state drive only needs millivolts, so it is tempting to shrink the forcer down to a single tiny finger. Instead, your minimum forcer count <code>N<sub>D,min</sub></code> is set by three <strong>worst-case transients</strong>: rapid spin-up to <code>x<sub>max</sub></code> within <code>20&ndash;50 ms</code>, and keeping at least two electrodes per axis for push-pull cancellation. The forcers must also rebalance high-rate bursts up to <code>1000 °/s</code> plus <code>120 °/s</code> of quadrature without clipping the drive DAC.</p>
       <div class="fix"><strong>Fix:</strong> Size <code>N<sub>D</sub></code> to hit ~60&ndash;80% of DAC full scale at your worst-case <code>&Omega;<sub>max</sub></code> / startup spec (typically <code>15&ndash;25%</code> of electrode area, i.e., 1 differential pair per axis), then give the remaining <code>75&ndash;85%</code> to Pickoff!</div>
     </div>
 
     <div class="gotcha">
       <h3>3. Asymmetric Electrostatic Softening &amp; Losing Mode Reversal</h3>
-      <p>Every electrode biased at <code>V<sub>p</sub></code> adds negative electrostatic spring stiffness <code>k<sub>e</sub> = &minus;N<sub>axis</sub>&varepsilon;<sub>0</sub>A<sub>0</sub>V<sub>p</sub>&sup2;/d<sub>0</sub>&sup3;</code>. If you naively allocate 14 electrodes to the 45&deg; Sense axis and only 2 to the 0&deg; Drive axis, the Sense axis softens much more than Drive, creating a built-in frequency split <code>&Delta;f<sub>e</sub> &prop; &minus;(N<sub>S</sub>&minus;N<sub>D</sub>)V<sub>p</sub>&sup2;</code>! Any microvolt drift in <code>V<sub>p</sub></code> now shifts <code>&Delta;f</code> (raising mid/long-&tau; bias drift in Panel D) &mdash; <strong>and you can no longer run Mode Reversal</strong> because swapping axes would drop you to a terrible 2-pin pickoff!</p>
+      <p>Every electrode biased at <code>V<sub>p</sub></code> adds negative electrostatic spring stiffness <code>k<sub>e</sub> = &minus;N<sub>axis</sub>&varepsilon;<sub>0</sub>A<sub>0</sub>V<sub>p</sub>&sup2;/d<sub>0</sub>&sup3;</code>. Putting 14 electrodes on the sense axis and only two on the drive axis softens the sense mode far more, creating a built-in frequency split <code>&Delta;f<sub>e</sub> &prop; &minus;(N<sub>S</sub>&minus;N<sub>D</sub>)V<sub>p</sub>&sup2;</code>. Any microvolt drift in <code>V<sub>p</sub></code> then shifts <code>&Delta;f</code> and raises bias drift in Panel D, <strong>while breaking Mode Reversal</strong> because swapping axes leaves a poor two-pin pickoff.</p>
       <div class="fix"><strong>Fix (The Gold Standard):</strong> Keep <strong>Axis 1 (0&deg;/90&deg;)</strong> and <strong>Axis 2 (45&deg;/135&deg;)</strong> 100% geometrically symmetric! Inside <em>each</em> axis, allocate <strong>75% area to Pickoff</strong> and <strong>25% area to Forcer</strong>. You get high sense SNR, ultra-low PLL phase noise on Drive pickoff, zero <code>V<sub>p</sub></code> softening split, and full Mode-Reversal / Whole-Angle compatibility!</div>
     </div>
 

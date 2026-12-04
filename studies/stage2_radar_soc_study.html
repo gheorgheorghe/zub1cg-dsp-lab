@@ -187,13 +187,9 @@
     <div class="kicker">Avnet ZUBoard 1CG (XCZU1CG-1SBVA484E) &middot; Stage 2 Milestone 2.6/2.7 Sign-Off (150 MHz AI+Radar Live Capture &middot; 200 MHz Radar-Only PL Closure)</div>
     <h1>Stage 2 Pulse-Doppler Radar SoC: End-to-End Visual Verification &amp; Silicon Dashboard</h1>
     <p>
-      Full-stack verification pairing the <strong>256&times;64 XCZU1CG Programmable Logic (PL) Radar DSP pipeline</strong>
-      (Echo Gen &rarr; Radix-2 Single-Path Delay Feedback (R2SDF) Range FFT &rarr; Ping-Pong Block RAM (BRAM) Corner-Turn &rarr;
-      R2SDF Doppler FFT &rarr; O(1) 2D Cell-Averaging CFAR (CA-CFAR))
-      with the <strong>bare-metal Cortex-R5F zero-float INT8 3D Split-KalmanNet + Hungarian Global Nearest Neighbor (GNN) tracker</strong>
-      over the 640-byte shared DDR4 mailbox (<code>CMD_TRACK_READ = 0x06</code>, <code>VERSION = 0x5A550201</code>).
+      This study documents full-stack verification of the <strong>256&times;64 programmable-logic radar processing pipeline</strong> on the Avnet ZUBoard. The hardware chains an echo synthesizer, streaming range transform, ping-pong block-memory corner-turn, Doppler transform, and constant-time 2D cell-averaging detector. Detections stream over a 640-byte shared memory mailbox to a <strong>bare-metal integer Split-KalmanNet and Hungarian nearest-neighbor tracker</strong> running on the Cortex-R5F processor.
     </p>
-    <p style="margin-top:8px;font-size:13.5px;color:var(--ink-muted);"><strong>Live-board HIL provenance (<code>stage2_radar_ai</code> @ 150 MHz PL via MMCM (<code>clk_wiz_pl</code>)):</strong> All scenario RDM captures, Cortex-R5F tracks, and on-chip <code>tbd_2p1d_0</code> TTC timings below were captured on a connected Avnet ZUBoard 1CG running the <strong>150 MHz <code>stage2_radar_ai</code> AI+Radar coexistence bitstream</strong> (<code>109.23 &micro;s/CPI</code>) over GbE UDP (<code>192.168.1.10:5000</code>), using the in-PL digital echo synthesizer (<code>u_echo_gen</code>, hardware-in-the-loop stimulus — no external RF front-end or ADC). Identical tracking accuracy (1.83/1.24 m nominal RMSE, 0 swaps, 100% custody) was independently verified on the 200 MHz <code>stage2_radar</code> bitstream (<code>81.92 &micro;s/CPI</code>; see <code>studies/live/stage2_radar_live_200mhz.json</code>). Scenario CPI <code>dt</code> and MTI notch are synced via PL <code>SCRATCH</code> (<code>0xE8</code>) with lost-chunk recovery via <code>CMD_DMA_RESEND</code> (<code>0x07</code>).</p>
+    <p style="margin-top:8px;font-size:13.5px;color:var(--ink-muted);"><strong>Live-board hardware-in-the-loop provenance:</strong> All range-Doppler captures, Cortex-R5F tracks, and on-chip neural detector timings below come from a connected Avnet ZUBoard running the <strong>150 MHz coexistence bitstream</strong> (<code>stage2_radar_ai</code>) over Gigabit Ethernet. Each coherent interval finishes in <code>109.23 &micro;s</code> using the on-chip digital echo synthesizer (<code>u_echo_gen</code>), with no external radio front end or analog-to-digital converter. Identical tracking accuracy, including zero identity swaps and 100% custody, was independently confirmed on the 200 MHz radar-only bitstream at <code>81.92 &micro;s</code> per interval. Scenario timing and moving-target notch settings synchronize through a shared scratch register, with automatic resend recovery for dropped network chunks.</p>
   </header>
 
   <section>
@@ -515,13 +511,9 @@
       <span class="badge ok">silicon-synthesis</span>
     </h3>
     <p>
-      Post-route Vivado 2024.2 sign-off proving that the full <code>256&times;64</code> II=1 Radar DSP pipeline
-      (<code>dsp_slot_0</code>) and the distilled INT8 <code>(2+1)D</code> Neural Track-Before-Detect HLS accelerator
-      (<code>U=16</code>, ROC-AUC <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.roc_auc">0.99971</span>,
-      <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.pd_at_1e4_pct">98.94%</span> P<sub>d</sub>@10<sup>&minus;4</sup>,
-      <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.c99_parity_lsb_error">0</span> LSB C99 parity)
-      coexist inside a <strong>single <code>XCZU1CG</code> bitstream</strong> alongside the bare-metal Cortex-R5F
-      zero-float INT8 Split-KalmanNet tracker (<code>make bit PROJECT=stage2_radar_ai PL_CLK_MHZ=150</code>).
+      Post-route Vivado 2024.2 sign-off proves that the full-rate radar processing pipeline (<code>dsp_slot_0</code>) and the distilled eight-bit neural track-before-detect accelerator fit together inside a <strong>single <code>XCZU1CG</code> bitstream</strong>.
+      Both cores coexist alongside the bare-metal integer Split-KalmanNet tracker on the Cortex-R5F processor.
+      The co-hosted neural detector achieves <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.roc_auc">0.99971</span> area under the receiver operating curve and <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.pd_at_1e4_pct">98.94%</span> detection probability at low false-alarm rates, with <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.c99_parity_lsb_error">0</span> bit-exact parity error against the reference model.
     </p>
     <div class="kpi-grid">
       <div class="stat">

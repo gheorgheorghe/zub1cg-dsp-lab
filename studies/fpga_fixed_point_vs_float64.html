@@ -82,7 +82,7 @@
   <header>
     <div class="kicker">Live XCZU1CG Silicon Verification · Stage 1.5</div>
     <h1>Does FPGA Fixed-Point Arithmetic Cause Rounding Error?</h1>
-    <p>Measured live on physical ZUBoard 1CG hardware (<code>VERSION = 0x5A550101</code>, 1 MHz HIL physics, GbE UDP + AXI-DMA) across all 3 gyro presets against the 64-bit <code>float64</code> Python golden model.</p>
+    <p>These live measurements come straight from physical ZUBoard 1CG silicon running a 1 MHz physics loop over Gigabit Ethernet and DMA. We compare all three gyro presets against the double-precision Python golden model.</p>
   </header>
 
   <section>
@@ -165,7 +165,7 @@
 
   <section>
     <h2><span class="badge amber">30 s ADEV</span> Pure Fixed-Point Floor vs. On-Chip PRNG Noise</h2>
-    <p>Capturing 30 seconds at 200 Hz (6,000 live DMA frames after discarding a 2.5 s warmup burst) directly separates the FPGA's fixed-point quantization noise floor from the on-chip thermal + RRW noise engine:</p>
+    <p>We record 30 seconds of telemetry at 200 Hz after discarding a 2.5 s warmup burst. That capture directly separates the FPGA fixed-point quantization floor from the on-chip thermal and rate-random-walk noise engine:</p>
     <div class="plot">
       <div id="pltAdevV1" style="width:100%;height:320px;"></div>
       <div class="plt-fallback" style="display:none;"><img src="hw_adev_30s_clean.png" alt="30s Live Hardware ADEV comparing PRNG ON vs PRNG OFF" /></div>
@@ -189,7 +189,7 @@
 
   <section>
     <h2><span class="badge green">Stage 1 v2 Upgrade</span> Live Silicon Before vs. After (<code>0x5A550101</code> &rarr; <code>0x5A550102</code>)</h2>
-    <p>We upgraded all four high-Q bottlenecks in RTL (<strong>40-bit NCO</strong> <code>0.91 &micro;Hz/LSB</code>, <strong>32-bit <code>Q10.22</code> PI</strong> <code>0.06&ndash;0.09 °/hr/LSB</code>, <strong>24-bit <code>Q2.22</code> &Delta;&Sigma; pickoff</strong>, and <strong><code>Q-6.42</code></strong> plant kick coeffs) &mdash; costing only +10 DSP48E2s (<code>46/216 = 21.3%</code>) while <em>improving</em> timing slack to <code>WNS = +1.343 ns @ 100 MHz</code>:</p>
+    <p>We widened all four high-Q precision bottlenecks in hardware: the phase oscillator, the controller integrators, the pickoff demodulator, and the plant damping coefficients. The upgrade adds only ten DSP slices while <em>improving</em> 100 MHz timing slack to +1.343 ns:</p>
     <div class="tbl-wrap">
       <table>
         <thead>
@@ -223,7 +223,7 @@
 
   <section>
     <h2><span class="badge blue">Live Thermal Ramp</span> +30 °C Self-Thermometry on ZUBoard 1CG</h2>
-    <p>Streaming a live <code>25 °C &rarr; 55 °C</code> Silicon TCF ramp (<code>&minus;30 ppm/°C = &minus;9.90 Hz</code>) over GbE UDP while simultaneously applying a <code>+50.0 °/s</code> rotation rate proves our 40-bit NCO PLL tracks resonator temperature to <strong>6 millikelvin RMS</strong> with zero loss of rate accuracy:</p>
+    <p>We streamed a live thermal ramp from <code>25 °C</code> to <code>55 °C</code> over Gigabit Ethernet while applying a steady <code>+50.0 °/s</code> rotation rate. The 40-bit phase-locked oscillator tracked resonator temperature to <strong>6 millikelvin RMS</strong> with zero loss of rate accuracy:</p>
     <div class="plot">
       <div class="grid2">
         <div id="pltTempA" style="width:100%;height:260px;"></div>

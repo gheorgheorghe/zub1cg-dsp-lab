@@ -109,7 +109,7 @@
   <header>
     <div class="kicker">MEMS DRG Technical Postmortem · First-Principles Physics &amp; Design-Review Audit</div>
     <h1>The <code>BT-Sweep</code> vs. Temperature-Sweep Sign Paradox &amp; SelfCal Lever-Arm Audit</h1>
-    <p>An objective, equation-level postmortem of a MEMS DRG SelfCal design review: proving why the implemented <strong><code>DRIVE_PHI_TEMPCO</code></strong> sign was provably <strong>correct</strong>, solving the <strong><code>Standard BT = 0</code> vs. <code>Retuned BT = &minus;1&times;</code></strong> paradox via a 2&times;2 experimental truth table, separating valid empirical breakthroughs from legitimate review critiques, and specifying the 3-experiment closure protocol. <em>New to DRG terms like <code>CLQAdv</code>, <code>DITHER_DEMOD_PHASE</code>, or <code>DRIVE_PHI</code>? See the <a href="selfcal_tob_temp_dynamics.html#glossary" style="color:#1E4D8C;font-weight:700;">DRG Glossary &amp; Control-Code Spec &rarr;</a></em></p>
+    <p>This equation-level postmortem audits a disk resonator gyro SelfCal design review and proves why the implemented <strong><code>DRIVE_PHI_TEMPCO</code></strong> sign was <strong>correct</strong>. It resolves the <strong><code>Standard BT = 0</code> versus <code>Retuned BT = &minus;1&times;</code></strong> paradox with a two-by-two truth table, separates valid breakthroughs from legitimate review critiques, and defines a three-experiment closure protocol. <em>New to terms like <code>CLQAdv</code>, <code>DITHER_DEMOD_PHASE</code>, or <code>DRIVE_PHI</code>? See the <a href="selfcal_tob_temp_dynamics.html#glossary" style="color:#1E4D8C;font-weight:700;">DRG Glossary &amp; Control-Code Spec &rarr;</a></em></p>
   </header>
 
   <!-- EXECUTIVE VERDICT -->
@@ -146,7 +146,7 @@
   <!-- SELFCAL PERFORMANCE OPTIMIZATION ROADMAP & SCORECARD -->
   <section>
     <h2><span class="badge purple">Project Scope &amp; Scorecard</span> SelfCal Performance Optimization Goals &mdash; Progress &amp; Technical Audit</h2>
-    <p style="font-size:14.3px; color:#364152; margin-top:0;">The overarching engineering objective of this SelfCal effort was to mature an autonomous, room-temperature-calibrated MEMS DRG control architecture (using FTR-setpoint sine dither <code>SX<sub>ref</sub></code> to observe and cancel drift in real time) across <strong>three navigation-grade performance pillars</strong>: (1) Turn-On Bias (TOB) repeatability, (2) <code>290&ndash;320 K</code> temperature stability without per-unit thermal oven ramps, and (3) high-dynamics stability up to <code>1000 &deg;/s&sup2;</code>. Below is an objective retrospective of how far each pillar progressed, whether the underlying physics and fixes held up under audit, and how the remaining open items were closed in this lab:</p>
+    <p style="font-size:14.3px; color:#364152; margin-top:0;">This SelfCal effort aimed to mature an autonomous, room-temperature-calibrated gyro control architecture using sine dither on <code>SX<sub>ref</sub></code> to cancel drift in real time. The work targeted <strong>three navigation-grade performance pillars</strong>: turn-on bias repeatability, thermal stability across <code>290&ndash;320 K</code> without per-unit oven ramps, and high-dynamics stability up to <code>1000 &deg;/s&sup2;</code>. Below is an objective audit of how far each pillar progressed and how the remaining open items were closed in this lab:</p>
 
     <div class="tbl-wrap">
       <table>
@@ -184,7 +184,7 @@
   <!-- THE 2x2 TRUTH TABLE -->
   <section>
     <h2><span class="badge amber">The Proof</span> Solving the <code>Standard BT = 0</code> vs. <code>Retuned BT = &minus;1&times;</code> Paradox</h2>
-    <p style="font-size:14.3px; color:#364152; margin-top:0;">Let <code>+B</code> denote the uncompensated Temperature-Sweep bias slope (<code>+10.2 dph/Hz</code>, equivalent to <code>&minus;2.56 dph/K</code> at Silicon's <code>&minus;0.25 Hz/K</code> TCF), and let <code>+&alpha; = +0.020 &deg;/Hz</code> be the measured optimal <code>DRIVE_PHI</code> slope vs. frequency. Placing all four bench experiments into a single <strong>2&times;2 truth table</strong> resolves the sign debate by pure algebra:</p>
+    <p style="font-size:14.3px; color:#364152; margin-top:0;">Let <code>+B</code> denote the uncompensated temperature-sweep bias slope of <code>+10.2 dph/Hz</code>, which corresponds to <code>&minus;2.56 dph/K</code> under silicon's thermal frequency coefficient. Let <code>+&alpha; = +0.020 &deg;/Hz</code> be the measured optimal <code>DRIVE_PHI</code> slope with frequency. Placing all four bench experiments into a single <strong>two-by-two truth table</strong> resolves the sign debate by pure algebra:</p>
 
     <div class="tbl-wrap">
       <table>
@@ -344,7 +344,7 @@
   <!-- MYSTERY 2: CHANGING MODE ANGLE ACROSS TURN-ONS -->
   <section>
     <h2><span class="badge red">Mystery #2</span> What Drives Changing Mode Angle (<code>&theta;<sub>&omega;</sub></code>) Across Turn-Ons?</h2>
-    <p style="font-size:14.3px; color:#364152; margin-top:0;">During design reviews of mode-matched SelfCal DRGs, one of the toughest physics questions is: <em>"If the silicon ring is a rigid etched crystal, why does the principal mode angle <code>&theta;<sub>&omega;</sub></code> shift from turn-on to turn-on?!"</em> The answer is a classic eigenvalue degeneracy effect amplified by <code>100 V</code> electrostatic biasing:</p>
+    <p style="font-size:14.3px; color:#364152; margin-top:0;">Design reviews of mode-matched SelfCal gyros often raise a puzzling question: if the silicon ring is a rigid etched crystal, why does its principal mode angle <code>&theta;<sub>&omega;</sub></code> shift between turn-ons? The answer is a classic eigenvalue degeneracy effect amplified by <code>100 V</code> electrostatic biasing:</p>
 
     <div class="eq">
       Principal Mode Angle Law:       tan(4&theta;<sub>&omega;</sub>) = f<sub>quad</sub> / &Delta;f<sub>diag</sub><br/>

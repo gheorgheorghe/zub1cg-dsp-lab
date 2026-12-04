@@ -291,7 +291,7 @@
   <header>
     <div class="kicker">Zynq UltraScale+ MPSoC Crash Course &middot; Anchored to Live ZUBoard 1CG Silicon</div>
     <h1>PS, PL, AXI, <code>.xsa</code> &amp; Device Tree: Zero to Fluent in One Sitting</h1>
-    <p>An illustrated, interactive architectural guide explaining how the AMD <code>XCZU1CG</code> Processing System (Cortex-A53 &amp; Cortex-R5F), Programmable Logic fabric, AXI interconnects, <code>.xsa</code> hardware handoffs, and <code>.dts/.dtb</code> Device Trees work together in <code>zub1cg-dsp-lab</code>&mdash;and how bare-metal Vitis differs from Linux on the A53.</p>
+    <p>This interactive architectural guide explains how the Zynq Processing System, Programmable Logic fabric, and AXI interconnects work together in <code>zub1cg-dsp-lab</code>. It also traces <code>.xsa</code> hardware handoffs, <code>.dts</code> and <code>.dtb</code> Device Trees, and how bare-metal Vitis differs from running Linux on the application cores.</p>
     <div class="toc">
       <a href="#mental-model">0. The 60-Second Mental Model</a>
       <a href="#ps-pl">1. PS vs. PL Anatomy</a>
@@ -308,18 +308,18 @@
   <!-- SECTION 0: 60-SECOND MENTAL MODEL -->
   <section id="mental-model">
     <h2><span class="badge">0. Mental Model</span> Two Completely Different Chips Sharing One Package</h2>
-    <p>When you pick up the <strong>Avnet ZUBoard 1CG</strong>, the main square chip (<code>XCZU1CG-1SBVA484E</code>) is not just an FPGA and not just an ARM processor. It is a <strong>System-on-Chip (SoC)</strong> that fuses two worlds onto the same die:</p>
+    <p>When you pick up the <strong>Avnet ZUBoard 1CG</strong>, its main <code>XCZU1CG</code> package combines both an FPGA and an ARM processor in one chip. This <strong>System-on-Chip</strong> fuses two distinct computing worlds onto the same silicon die:</p>
 
     <div class="grid2">
       <div class="mini-card" style="border-top: 3px solid var(--purple);">
         <div class="t">1. PS &mdash; Processing System <span class="badge purple">Fixed ASIC Silicon</span></div>
         <div class="sub">Always exists at power-on &middot; Runs C / C++ / Linux</div>
-        <p>Hardened ARM CPUs (Dual <strong>Cortex-A53</strong> @ 1.2 GHz + Dual <strong>Cortex-R5F</strong> @ 500 MHz), LPDDR4 controller, Gigabit Ethernet (<code>GEM2</code>), UART, QSPI, SD, USB, and boot/power controllers (<code>CSU</code> + <code>PMU</code>). You cannot add a third A53 core or move <code>GEM2</code>'s address&mdash;it is etched into silicon.</p>
+        <p>Hardened ARM application and real-time cores sit alongside the memory controller, Gigabit Ethernet, serial ports, flash storage, USB, and boot-management units. Because these peripherals are etched directly into silicon, you cannot add another processor core or move their fixed base addresses.</p>
       </div>
       <div class="mini-card" style="border-top: 3px solid var(--green);">
         <div class="t">2. PL &mdash; Programmable Logic <span class="badge green">Reconfigurable FPGA</span></div>
         <div class="sub">Blank RAM at power-on &middot; Runs SystemVerilog (.bit)</div>
-        <p>A sea of <strong>37,440 LUTs</strong>, <strong>74,880 Flip-Flops</strong>, <strong>216 DSP48E2 slices</strong>, and <strong>3.8 Mb BRAM</strong>. Empty until you flash a bitstream! In Stage 1 v4 (<code>VERSION = 0x5A550104</code>), we turn this blank fabric into a 100 MHz 48-bit MEMS gyro physics twin, lock-in/PI controller, and AXI-DMA engine.</p>
+        <p>A reconfigurable fabric holding <strong>37,440 lookup tables</strong>, <strong>216 DSP slices</strong>, and <strong>3.8 Mb of block RAM</strong> that stays blank until you flash a bitstream. In Stage 1, we turn this fabric into a 100 MHz gyro physics twin, digital lock-in controller, and DMA streaming engine.</p>
       </div>
     </div>
 
@@ -594,18 +594,18 @@
   <!-- SECTION 2: AXI INTERCONNECTS -->
   <section id="axi">
     <h2><span class="badge blue">2. AXI Buses</span> How PS &amp; PL Talk: AXI4-Lite, AXI4-Full &amp; AXI4-Stream</h2>
-    <p>Every connection inside the ZUBoard 1CG block design speaks <strong>AXI (Advanced eXtensible Interface)</strong>, an ARM standard based on one simple rule: <strong>nothing moves until <code>VALID</code> (sender) and <code>READY</code> (receiver) are both HIGH on the same rising clock edge</strong>. This project uses all three AXI flavors, each for a distinct job:</p>
+    <p>Every connection inside the ZUBoard 1CG block design speaks <strong>AXI</strong>, an ARM bus standard built on a single handshake rule. Data moves only when the sender's <code>VALID</code> signal and the receiver's <code>READY</code> signal are both high on the same rising clock edge. This project uses all three bus flavors, each for a distinct job:</p>
 
     <div class="grid3">
       <div class="mini-card" style="border-top: 3px solid var(--blue);">
         <div class="t">AXI4-Lite <span class="badge">Control Plane</span></div>
         <div class="sub">zynq_ps/M_AXI_HPM0_LPD &rarr; smc_ctrl</div>
-        <p>Single 32-bit register reads/writes (no bursts). Used by A53 &amp; R5F CPUs to read/write <code>axi_dma_0</code> (<code>0x8000_0000</code>) and <code>dsp_slot_0</code> (<code>0x8001_0000</code>). Five independent channels: <code>AW</code>, <code>W</code>, <code>B</code>, <code>AR</code>, <code>R</code>.</p>
+        <p>Handles single 32-bit register reads and writes with no bursts. Both processors use this bus across five independent handshake channels to configure <code>axi_dma_0</code> and the custom <code>dsp_slot_0</code> control registers.</p>
       </div>
       <div class="mini-card" style="border-top: 3px solid var(--green);">
         <div class="t">AXI4 (Full MM) <span class="badge green">DDR4 DMA Plane</span></div>
         <div class="sub">axi_dma_0 &rarr; smc_dma &rarr; S_AXI_HP0_FPD</div>
-        <p>High-throughput burst transfers (8 or 16 beats &times; 64-bit) straight into 1 GB LPDDR4 at hundreds of MB/s. <strong>Non-cache-coherent</strong> on <code>HP0_FPD</code>&mdash;CPU must invalidate D-Cache!</p>
+        <p>Moves high-throughput 64-bit burst transfers straight into main memory at hundreds of megabytes per second. Because the <code>HP0_FPD</code> port is <strong>not cache-coherent</strong>, software must invalidate the data cache before reading new frames.</p>
       </div>
       <div class="mini-card" style="border-top: 3px solid var(--amber);">
         <div class="t">AXI4-Stream <span class="badge amber">DSP Pipe</span></div>
@@ -721,7 +721,7 @@ XAxiDma_SimpleTransfer(&amp;axi_dma, (UINTPTR)dma_rx_buf, nbytes, XAXIDMA_DEVICE
   <!-- SECTION 3: INTERACTIVE MEMORY & ADDRESS MAP -->
   <section id="memmap">
     <h2><span class="badge green">3. Address Space</span> Live ZUBoard 1CG Physical Memory &amp; MMIO Visualizer</h2>
-    <p>How does a line of C like <code>Xil_In32(0x800100EC)</code> actually talk to SystemVerilog? Because Zynq UltraScale+ maps <strong>RAM, PS peripherals, and PL AXI slaves into one unified physical address space</strong>. Switch views below and click any block (or type any hex address) to inspect its exact bus path and real repo source:</p>
+    <p>How does a line of C like <code>Xil_In32(0x800100EC)</code> actually talk to SystemVerilog? Zynq UltraScale+ maps <strong>main memory, hardened processor peripherals, and custom FPGA registers into one unified physical address space</strong>. Switch views below and click any block, or type a hex address, to inspect its exact bus path and repo source:</p>
 
     <div class="tab-bar" id="memTabs">
       <button type="button" class="tab-btn active-g" onclick="setMemView('soc', this)">SoC Global Map (0x0000_0000 .. 0xFFFF_FFFF)</button>
@@ -826,7 +826,7 @@ XAxiDma_SimpleTransfer(&amp;axi_dma, (UINTPTR)dma_rx_buf, nbytes, XAXIDMA_DEVICE
   <section id="devicetree">
     <h2><span class="badge amber">5. Device Tree</span> <code>.dts</code>, <code>.dtb</code>, Vitis SDT/Lopper &amp; Linux Contrast</h2>
     <p>If you come from x86 PCs, you're used to PCIe and USB hardware announcing itself at boot (<em>"Hi OS, I'm an Intel NIC at Vendor 0x8086!"</em>). On an ARM embedded SoC + FPGA, <strong>AXI buses have zero hardware auto-discovery</strong>. If software guesses and reads <code>0x8001_0000</code> when nothing is mapped there, the CPU stalls forever or faults.</p>
-    <p>The <strong>Device Tree</strong> solves this by providing a canonical tree of every CPU, memory bank, clock, interrupt controller, PS peripheral, and PL IP block.</p>
+    <p>The <strong>Device Tree</strong> solves this by providing a canonical description of every processor core, memory bank, clock, interrupt controller, hardened peripheral, and custom FPGA block.</p>
 
     <div class="grid3">
       <div class="mini-card">
@@ -847,7 +847,7 @@ XAxiDma_SimpleTransfer(&amp;axi_dma, (UINTPTR)dma_rx_buf, nbytes, XAXIDMA_DEVICE
     </div>
 
     <h3>Interactive Inspector: Real Project DTS Files vs. Bare-Metal C vs. Linux Overlay</h3>
-    <p>Explore the <strong>actual files generated inside <code>sw/build/ws_stage1_mems/</code></strong> from our Stage 1 v4 <code>.xsa</code>, and compare them directly against how Linux uses the same nodes on Cortex-A53:</p>
+    <p>Explore the <strong>actual files generated inside <code>sw/build/ws_stage1_mems/</code></strong> from our Stage 1 hardware archive, and compare them directly against how Linux uses the same nodes on the application cores:</p>
 
     <div class="tab-bar" id="dtsTabs">
       <button type="button" class="tab-btn active-a" onclick="setDtsTab('pl', this)">Real pl.dtsi (PL IP)</button>

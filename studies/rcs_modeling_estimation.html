@@ -427,7 +427,7 @@
       <div class="kicker">Stage 2 Radar Metrology &middot; Target Modeling, Polar RCS &amp; Statistical Bias Audit</div>
       <h1>Radar Cross Section (RCS) Modeling, Polar Signatures &amp; Unbiased Estimation</h1>
       <p>
-        How to model realistic multi-scatterer aircraft RCS (anchored to a calibrated <strong>T-38 Talon</strong> profile: &minus;2 dBsm nose, +2 dBsm sides, &minus;1 dBsm tail; 3&ndash;4 dB local scintillation; ~6 dB all-aspect global std), invert calibrated radar SNR + TSPI truth tracks into polar RCS measurements, and eliminate <strong>survivorship / left-censoring bias</strong> using high predicted geometry SNR or Tobit censored MLE.
+        This study walks through realistic multi-scatterer aircraft radar cross-section modeling, anchored to a calibrated <strong>T-38 Talon</strong> profile. It shows how to invert calibrated signal-to-noise measurements and truth tracks into polar backscatter estimates. Finally, it demonstrates how to remove <strong>survivorship and left-censoring bias</strong> using predicted geometry filtering or Tobit censored maximum-likelihood estimation.
       </p>
     </header>
 
@@ -550,7 +550,7 @@
         <div>
           <div class="kicker" style="margin-bottom:2px">3 &middot; Dynamic Aspect-Sweeping Pass Engagement</div>
           <h2>3D Radar &amp; Target Trajectory: Detection Fade-In, Peak Track &amp; Fade-Out</h2>
-          <p class="sub" id="conops-subtitle">True 3D radial inbound &rarr; banking U-turn &rarr; radial outbound geometry showing how aspect angle (&phi;: 0&deg; nose &rarr; 90&deg; broadside &rarr; 180&deg; tail), slant range, and scan angle drive detection fade-in, peak track, and fade-out.</p>
+          <p class="sub" id="conops-subtitle">This three-dimensional flight pass transitions from a radial inbound leg through a banking turn to an outbound leg. Watch how target aspect angle from nose to broadside to tail, slant range, and array scan angle govern detection fade-in, peak track, and fade-out.</p>
         </div>
         <div class="preset-bar">
           <button id="btn-cam-iso" class="btn active">3D Isometric</button>
@@ -708,7 +708,7 @@
           <div class="kicker" style="margin-bottom:2px">6 &middot; Backscatter Physics &amp; Fluctuation Models</div>
           <h2>Scintillation PDFs (Swerling 1/3 vs. Log-Normal) &amp; Mie Frequency Scaling</h2>
           <p class="sub">
-            Why complex aircraft exhibit ~3&ndash;4 dB local dBsm spread inside a 5&deg; aspect window (between Swerling 3 and Swerling 1), and how canonical metallic calibration spheres transition from Rayleigh (f<sup>4</sup>) through Mie resonance to the optical plateau (&pi;a&sup2;).
+            Complex aircraft typically show a few decibels of local backscatter spread within a 5&deg; aspect window, falling between Swerling 3 and Swerling 1 fluctuation statistics. Alongside those curves, inspect how metallic calibration spheres transition from Rayleigh scattering through Mie resonance to the optical plateau (&pi;a&sup2;).
           </p>
         </div>
       </div>

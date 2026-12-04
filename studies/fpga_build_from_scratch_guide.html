@@ -188,7 +188,7 @@
   <!-- PHASE 0: END-TO-END PIPELINE -->
   <section id="pipeline">
     <h2><span class="badge blue">Phase 0</span> The Modern Post-MATLAB FPGA SoC Pipeline</h2>
-    <p>Instead of opaque GUI clicks or MATLAB HDL Coder, this lab uses a <strong>100% Git-reproducible, industry-standard open+AMD toolchain</strong>. Every stage verifies the previous one before you spend minutes synthesizing silicon:</p>
+    <p>Instead of opaque point-and-click menus or MATLAB code generation, this lab uses a <strong>100% Git-reproducible, industry-standard open and AMD toolchain</strong>. Every stage verifies the previous one before you spend minutes synthesizing silicon:</p>
 
     <div class="fig fig-diagram" data-title="End-to-End FPGA Simulation Build Pipeline (Python -> SV RTL -> cocotb -> Vivado -> Vitis -> Silicon)">
       <svg viewBox="0 0 900 250" xmlns="http://www.w3.org/2000/svg">
@@ -341,7 +341,7 @@ sudo chown -R "$USER:$USER" /tools/Xilinx</pre>
     </div>
 
     <h3>Step 1.3 — Install JTAG Cable Drivers &amp; USB Serial Permissions</h3>
-    <p>The ZUBoard 1CG uses an onboard FTDI <code>FT2232H</code> on micro-USB port <code>J16</code> for both JTAG flashing and UART1 console. Without udev rules, <code>xsdb</code> will not see the board as a normal user:</p>
+    <p>The ZUBoard 1CG routes both JTAG flashing and the serial console through its onboard FTDI bridge chip on micro-USB port <code>J16</code>. Without udev rules, <code>xsdb</code> cannot access the board from a regular user account:</p>
     <div class="code-box">
       <div class="code-hdr"><span>bash · Install Xilinx JTAG udev rules &amp; add dialout group</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
 <pre>cd /tools/Xilinx/Vivado/2024.2/data/xicom/cable_drivers/lin64/install_script/install_drivers
@@ -359,7 +359,7 @@ which xsdb</pre>
     </div>
 
     <h3>Step 1.4 — Clone Lab Repo, Create Python venv &amp; Install Avnet ZUBoard 1CG Board Files</h3>
-    <p>Vivado does <em>not</em> ship Avnet ZUBoard 1CG PS presets (LPDDR4 timings, GEM2 RGMII MIO pins, UART1 MIO pins) out of the box. Our <code>Makefile</code> fetches them cleanly via a sparse checkout of <code>XilinxBoardStore</code>:</p>
+    <p>Vivado does <em>not</em> ship Avnet ZUBoard 1CG processing-system presets out of the box, including memory timings, Ethernet pin routing, and serial console pins. Our <code>Makefile</code> fetches them via a sparse checkout of <code>XilinxBoardStore</code>:</p>
     <div class="code-box">
       <div class="code-hdr"><span>bash · Repo Python venv + ZUBoard 1CG board presets</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
 <pre>cd /gemini/zub1cg-dsp-lab
@@ -386,7 +386,7 @@ ls hw/board_files/zub1cg/1.0/</pre>
     </div>
 
     <h3>Why Strang-Split Exact Rotation Beats Forward Euler on FPGAs</h3>
-    <p>A 2-DOF vibratory gyro oscillating at <i>f</i><sub>0</sub> = 11 kHz with <i>Q</i> = 10<sup>5</sup>&ndash;5&times;10<sup>6</sup> sampled at <i>f</i><sub>s</sub> = 1 MHz loses only <i>e</i><sup>&minus;&omega;<sub>0</sub>&Delta;t/Q</sup> &approx; 1 &minus; 6.9&times;10<sup>&minus;7</sup> of its energy per microsecond step:</p>
+    <p>A two-axis vibratory gyro resonating at 11 kHz with an ultrahigh quality factor loses less than one part per million of its energy on each microsecond step. That tiny physical damping rate makes naive time-stepping integrators unstable:</p>
     <ul>
       <li><strong>Forward Euler fails catastrophically:</strong> Its artificial numerical energy growth +&frac12;(&omega;<sub>0</sub>&Delta;t)<sup>2</sup> &approx; +2.4&times;10<sup>&minus;3</sup> per step is <strong>3,500&times; larger</strong> than physical damping&mdash;causing instant exponential blowup!</li>
       <li><strong>Strang-Split Exact Rotation (used in <code>rtl/mems_hil/mems_plant_2dof.sv</code>):</strong> Split each step into (1) half-kick velocity update (damping + quadrature + Coriolis + drive force), (2) exact 2&times;2 orthogonal rotation by (cos&thinsp;&theta;, sin&thinsp;&theta;) in 36-bit <code>Q2.34</code>, and (3) second half-kick. Energy is symplectically conserved to machine precision.</li>
@@ -495,7 +495,7 @@ ls hw/board_files/zub1cg/1.0/</pre>
     <div class="grid2">
       <div class="mini-card">
         <div class="t">1. Time-Multiplex Multi-Cycle DSP48E2 Math</div>
-        <p>Your FPGA runs at <code>100 MHz</code>, while your physics step runs at <code>1 MHz</code> (<code>TICK_DIV=100</code>). That gives you <strong>100 clock cycles per step</strong>! Sequentially reusing DSP multipliers via a small FSM cuts DSP48E2 usage by 5&times; and keeps timing slack huge (+1.56 ns WNS).</p>
+        <p>The fabric clock runs at <code>100 MHz</code> while the physics loop steps at <code>1 MHz</code>, leaving a hundred cycles for every update. Reusing multipliers through a compact state machine cuts DSP slice usage fivefold and preserves +1.56 ns of timing slack.</p>
       </div>
       <div class="mini-card">
         <div class="t">2. Independent AXI4-Lite AW &amp; W Latches</div>
@@ -731,7 +731,7 @@ vivado hw/build/zub1cg_stage1_mems/zub1cg_stage1_mems.xpr &amp;</pre>
   <!-- PHASE 6: VITIS 2024.2 FIRMWARE -->
   <section id="vitis">
     <h2><span class="badge purple">Phase 6</span> Vitis 2024.2 Bare-Metal Firmware &amp; Dual-Core LPDDR4 Map</h2>
-    <p>Once <code>hw/build/zub1cg_stage1_mems.xsa</code> is exported, build both bare-metal ARM applications in one scripted Python command using Vitis Unified IDE 2024.2's CLI API:</p>
+    <p>Once <code>hw/build/zub1cg_stage1_mems.xsa</code> is exported, build both bare-metal ARM applications with one scripted Python command using the Vitis 2024.2 command-line interface:</p>
 
     <div class="code-box">
       <div class="code-hdr"><span>bash · Scripted Vitis 2024.2 Platform + A53 + R5F build (~1m 50s)</span><button class="copy-btn" onclick="copyCode(this)">Copy</button></div>
@@ -801,7 +801,7 @@ make sw PROJECT=stage1_mems
     </div>
 
     <h3>6-Step Recipe: Plug Your Own Brand-New FPGA Sim Into This Shell</h3>
-    <p>Want to build a completely new simulation (e.g., Stage 2 FMCW Radar 2D FFT, RF DDC, or a custom motor/plant HIL)? You do <strong>not</strong> need to touch the Zynq PS, LPDDR4, AXI-DMA, lwIP Ethernet, or JTAG boot scripts:</p>
+    <p>Want to build a completely new simulation, such as a radar processor, radio downconverter, or custom motor plant? You do <strong>not</strong> need to touch the Zynq processor setup, memory controller, DMA engine, Ethernet stack, or JTAG boot scripts:</p>
     <ol class="recipe">
       <li><strong>Prototype &amp; Quantize in Python (<code>model/</code>):</strong> Write your float64 golden model and a fixed-point bit-width script that outputs expected reference vectors and LSB scaling factors.</li>
       <li><strong>Write Your SystemVerilog Core (<code>rtl/&lt;my_sim&gt;/</code>):</strong> Reuse <code>rtl/common/</code> primitives (<code>axil_regfile.sv</code>, <code>sv_nco_cordic.sv</code>, <code>sv_lockin.sv</code>, <code>sv_pi_ctrl.sv</code>) and expose a standard 32-bit AXI4-Lite slave + 32-bit AXI4-Stream master/slave with <code>TLAST</code> burst framing.</li>

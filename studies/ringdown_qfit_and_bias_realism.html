@@ -107,7 +107,7 @@
   <header>
     <div class="kicker">Live Bench Characterization &amp; Model Realism Roadmap</div>
     <h1>Gyro Ringdown, Q-Fit, 100 V &plusmn; 20 V Tuning &amp; Real-World Bias Drivers</h1>
-    <p>Interactive DRG ringdown &amp; semi-log Q-fitting bench simulator with <code>100 V</code> DC bias + <code>&plusmn;20 V</code> bipolar electrostatic mode-matching, plus a complete engineering checklist of the next real-world physics effects (<code>g</code>-sensitivity, quad setpoint error, 100 V dielectric charging, Ohmic tuning damping, and thermal hysteresis).</p>
+    <p>This interactive DRG ringdown and semi-log Q-fitting bench simulator models <code>100 V</code> DC bias with <code>&plusmn;20 V</code> bipolar electrostatic mode-matching. It also includes an engineering checklist of key real-world bias effects: <code>g</code>-sensitivity, quadrature setpoint error, dielectric charging, Ohmic tuning damping, and thermal hysteresis.</p>
   </header>
 
   <section>
@@ -175,7 +175,7 @@
 
   <section>
     <h2><span class="badge amber">100 V &plusmn; 20 V Physics</span> Electrostatic Mode-Matching &amp; Its Two Hidden Traps</h2>
-    <p>Biasing the resonator proof mass at <code>V<sub>bias</sub> = 100 V</code> and driving tuning electrodes with <code>V<sub>tune</sub> &isin; [&minus;20 V, +20 V]</code> is a classic high-authority DRG/HRG technique because the cross-term <code>&minus;2 V<sub>bias</sub> V<sub>tune</sub></code> gives <strong>bipolar, nearly linear frequency &amp; quadrature control</strong>:</p>
+    <p>Biasing the resonator proof mass at <code>V<sub>bias</sub> = 100 V</code> and driving the tuning electrodes across <code>&plusmn;20 V</code> is a classic high-authority DRG/HRG technique. The quadratic cross-term <code>&minus;2 V<sub>bias</sub> V<sub>tune</sub></code> gives <strong>bipolar, nearly linear frequency and quadrature control</strong>:</p>
     <div class="eq">
       k<sub>elec</sub>(V<sub>t</sub>) = &minus;(&epsilon;<sub>0</sub>A / d<sub>0</sub>&sup3;) &middot; (V<sub>bias</sub> &minus; V<sub>tune</sub>)&sup2; &nbsp;&nbsp;&rarr;&nbsp;&nbsp; (100 &mp; 20)&sup2; = 6,400 to 14,400 V&sup2; (2.25&times; span!)<br/>
       V<sub>tune</sub> &gt; 0 reduces softening (pushes f UP) &nbsp;|&nbsp; V<sub>tune</sub> &lt; 0 increases softening (pulls f DOWN)
@@ -183,18 +183,18 @@
     <div class="grid2">
       <div class="driver red">
         <h3>Trap 1 at 100 V: Dielectric Charging &amp; HV Reference Drift</h3>
-        <p>At <code>100 V</code> across micron gaps/anchors, trapped oxide charges slowly drift <code>V<sub>eff</sub>(t) = V<sub>bias</sub> &minus; V<sub>trap</sub>(t)</code> over minutes to days, causing turn-on bias transients and long-&tau; RRW. Meanwhile, <code>&part;k<sub>e</sub>/&part;V &prop; 2(V<sub>bias</sub>&minus;V<sub>t</sub>) &approx; 200 V</code> means even <code>1 mV</code> (10 ppm) of HV supply ripple shifts mode split &amp; quadrature! <strong>Fix:</strong> ultra-low-noise HV reference + periodic bipolar <code>&plusmn;V<sub>bias</sub></code> reversal.</p>
+        <p>At <code>100 V</code> across micron gaps and anchors, trapped oxide charges slowly drift <code>V<sub>eff</sub>(t) = V<sub>bias</sub> &minus; V<sub>trap</sub>(t)</code> over minutes to days, causing turn-on bias transients and long-term drift. Because stiffness sensitivity scales with twice the bias gap voltage (<code>~200 V</code>), even <code>1 mV</code> of supply ripple shifts mode split and quadrature. <strong>Fix:</strong> use an ultra-low-noise HV reference and periodic bipolar <code>&plusmn;V<sub>bias</sub></code> reversal.</p>
       </div>
       <div class="driver amber">
         <h3>Trap 2 at 100 V: Tuning-Resistor Ohmic Q-Loading</h3>
-        <p>Adding a <code>100 k&Omega;&ndash;1 M&Omega;</code> HV protection resistor on a tuning pin without an AC bypass capacitor to ground dissipates motional current as <code>I&sup2;R</code> heat: <code>Q<sub>elec</sub><sup>&minus;1</sup> = R<sub>ser</sub>&eta;&sup2; / (m&omega;<sub>0</sub>)</code>. Worse, if <code>V<sub>tx</sub> &ne; V<sub>ty</sub></code>, one axis gets damped harder than the other &mdash; <strong>injecting artificial anisodamping bias <code>&Delta;(1/&tau;)</code>!</strong> <strong>Fix:</strong> low-ESR shunt cap right at the package pin.</p>
+        <p>Adding a <code>100 k&Omega;&ndash;1 M&Omega;</code> HV protection resistor on a tuning pin without an AC bypass capacitor dissipates motional current as <code>I&sup2;R</code> heat, adding electrical damping <code>Q<sub>elec</sub><sup>&minus;1</sup> = R<sub>ser</sub>&eta;&sup2; / (m&omega;)</code>. Worse, if <code>V<sub>tx</sub> &ne; V<sub>ty</sub></code>, one axis gets damped harder than the other &mdash; <strong>injecting artificial anisodamping bias <code>&Delta;(1/&tau;)</code>!</strong> <strong>Fix:</strong> place a low-ESR shunt capacitor right at the package pin.</p>
       </div>
     </div>
   </section>
 
   <section>
     <h2><span class="badge purple">Next Realism Upgrades</span> Major Real-World Bias Processes Not Yet in Our Modal Sim</h2>
-    <p style="font-size:14.2px; color:var(--muted); margin-top:0;">Our current ZUBoard 1CG HIL covers Brownian ARW, ADC quantization, quadrature stiffness, anisodamping, TCF thermal drift, and slow RRW. Here are the <strong>6 biggest remaining real-world bias mechanisms</strong> to add when hardening the model toward real flight hardware:</p>
+    <p style="font-size:14.2px; color:var(--muted); margin-top:0;">Our current ZUBoard 1CG simulation covers Brownian random walk, ADC quantization, quadrature stiffness, anisodamping, thermal frequency drift, and slow rate random walk. Here are the <strong>six biggest remaining real-world bias mechanisms</strong> to add when hardening the model toward flight hardware:</p>
 
     <div class="tbl-wrap">
       <table>
