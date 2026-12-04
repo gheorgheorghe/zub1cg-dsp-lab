@@ -43,6 +43,7 @@
 //                                  [8] mti_en (Pre-FFT 3-pulse binomial MTI canceller)
 //     0x04 (RW)     CFAR_CFG       [15:0] alpha_q8 (default 16'h0C00 = 12.0)
 //                                  [16]   nms_disable (0=3x3 NMS enabled, 1=off)
+//                                  [18:17] cfar_mode (0=CA, 1=GO, 2=SO, 3=OS-MED)
 //     0x08 (RW)     CFAR_MIN_POW   [31:0] min_power floor (default 32'h0000_0100)
 //     0x0C (RW)     ECHO_NOISE_CFG [15:0] noise_amp, [19:16] noise_shift
 //     0x10 (RW)     ECHO_CLUT_TGT  [15:0] clutter_amp, [19:16] tgt_enable[3:0]
@@ -430,6 +431,7 @@ module radar_rf_axis_wrap #(
         .mti_en          (reg_mti_en),
         .cfar_alpha_q8   (reg_cfar_cfg[15:0]),
         .cfar_nms_en     (reg_cfar_nms_en),
+        .cfar_mode       (reg_cfar_cfg[18:17]),
         .s_axis_tdata    (pipe_s_tdata),
         .s_axis_tvalid   (pipe_s_tvalid),
         .s_axis_tready   (pipe_s_tready),

@@ -33,11 +33,17 @@ if str(_REPO_ROOT) not in sys.path:
 
 from host.r5f_tracker_bridge import HostR5FRadarTracker
 from host.zuboard_client import (
+    RADAR_CFAR_MODE_NAMES,
+    RADAR_CTRL_DET_FIFO_CLR,
     RADAR_CTRL_MTI_EN,
+    RADAR_CTRL_SOFT_RESET,
+    RADAR_CTRL_SRC_SEL,
+    RADAR_CTRL_WIN_DOPPLER,
     RADAR_TRK_COASTING,
     RADAR_TRK_CONFIRMED,
     RADAR_TRK_FREE,
     RADAR_TRK_TENTATIVE,
+    REG_RADAR_CFAR_CFG,
     REG_RADAR_CFAR_MIN_POW,
     REG_RADAR_CPI_COUNT,
     REG_RADAR_CTRL,
@@ -47,6 +53,11 @@ from host.zuboard_client import (
     RadarImmMailbox,
     RadarTrackMailbox,
     ZUBoardClient,
+)
+from model.realistic_clutter import (
+    MonostaticRadarConfig,
+    MovingTarget,
+    simulate_tower_clutter_cpi,
 )
 from model.radar_sim_model import (
     RadarEchoConfig,
@@ -98,6 +109,8 @@ def make_parula_cmap():
 def rdm_to_velocity_axis_db(
     rdm_power: np.ndarray,
     physics: RadarPhysics,
+    range_axis_km: np.ndarray | None = None,
+    vel_axis_override_mps: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float, float]:
     """Reorder RDM power `(N_RANGE, M_PULSES)` so Y=Range (km) ascending and X=Velocity (m/s) ascending.
 
@@ -106,12 +119,18 @@ def rdm_to_velocity_axis_db(
         where `vmin_db = noise_floor_db - 4.0` ensures the noise floor is always clearly visible.
     """
     n_r, m_d = rdm_power.shape
-    range_km = np.arange(n_r, dtype=np.float64) * (physics.range_bin_m(n_r) / 1000.0)
-    v_raw = np.array([physics.doppler_bin_to_vel_mps(d, m_d) for d in range(m_d)], dtype=np.float64)
-    col_order = np.argsort(v_raw)
-    vel_mps = v_raw[col_order]
-
-    p_ordered = np.asarray(rdm_power[:, col_order], dtype=np.float64)
+    if range_axis_km is not None and len(range_axis_km) == n_r:
+        range_km = np.asarray(range_axis_km, dtype=np.float64)
+    else:
+        range_km = np.arange(n_r, dtype=np.float64) * (physics.range_bin_m(n_r) / 1000.0)
+    if vel_axis_override_mps is not None and len(vel_axis_override_mps) == m_d:
+        p_ordered = np.fft.fftshift(np.asarray(rdm_power, dtype=np.float64), axes=1)[:, ::-1]
+        vel_mps = np.asarray(vel_axis_override_mps, dtype=np.float64)
+    else:
+        v_raw = np.array([physics.doppler_bin_to_vel_mps(d, m_d) for d in range(m_d)], dtype=np.float64)
+        col_order = np.argsort(v_raw)
+        vel_mps = v_raw[col_order]
+        p_ordered = np.asarray(rdm_power[:, col_order], dtype=np.float64)
     p_pos = p_ordered[p_ordered > 0.0]
     eps = max(float(np.percentile(p_pos, 5)) * 1e-3, 1e-6) if p_pos.size > 0 else 1e-6
     rdm_db = 10.0 * np.log10(np.maximum(p_ordered, eps))
@@ -144,6 +163,7 @@ class MockRadarEngine:
         self.m_pulses = int(m_pulses)
         self.dt_s = float(dt_s)
         self.mti_en = False
+        self.cfar_mode = 0
         self.physics = RadarPhysics()
         self.alpha_q8 = int(round(12.5 * 256))
         self.noise_amp = noise_amp_for_complex_sigma(0.08, noise_shift=0)
@@ -217,6 +237,7 @@ class MockRadarEngine:
             alpha_q8=self.alpha_q8,
             nms_en=True,
             mti_en=self.mti_en,
+            cfar_mode=self.cfar_mode,
         )
         dets = [d for d in res.detections if d["cut_power"] >= 256]
 
@@ -231,6 +252,79 @@ class MockRadarEngine:
         mb = client.read_radar_tracks(strict=True)
         imm_mb = client.read_radar_imm(strict=True)
         return rdm_cap, dets, mb, imm_mb, truth
+
+
+class RealDemStreamEngine:
+    """Real-DEM monostatic Ku-band clutter streamer for live AXI-DMA MM2S or --mock GUI."""
+
+    def __init__(
+        self,
+        site_key: str = "torrance_rooftop",
+        el_deg: float = 12.0,
+        n_range: int = SILICON_GRID.n_range,
+        m_pulses: int = SILICON_GRID.m_pulses,
+        dt_s: float = 0.10,
+        enable_stc_agc: bool = False,
+        seed: int = 20261203,
+    ) -> None:
+        self.site_key = str(site_key)
+        self.el_deg = float(el_deg)
+        self.n_range = int(n_range)
+        self.m_pulses = int(m_pulses)
+        self.dt_s = float(dt_s)
+        self.seed = int(seed)
+        self.cpi_idx = 0
+        self.alpha_q8 = int(round(12.5 * 256))
+        self.min_pow = 32
+        self.cfg = MonostaticRadarConfig(
+            n_range=self.n_range,
+            m_pulses=self.m_pulses,
+            prf_hz=30_000.0,
+            tau_tx_us=10.0,
+            enable_icm_sway=True,
+            enable_k_dist=True,
+            enable_confusers=True,
+            enable_pre_fft_mti=False,
+            enable_stc_agc=bool(enable_stc_agc),
+        )
+        self.range_axis_m = self.cfg.range_axis_m
+        self.vel_axis_mps = self.cfg.velocity_mps_axis
+        self.tracker = HostR5FRadarTracker(
+            n_range=self.n_range,
+            m_pulses=self.m_pulses,
+            m_confirm=2,
+            n_confirm=3,
+            max_coast=5,
+            gate_chi2=25.0,
+            sigma_a_mps2=12.0,
+            cluster_radius=1,
+        )
+        self._truth_init = [
+            ("Inbound-UAS", 2680.0, -58.0, 26.0),
+            ("Outbound-Jet", 3420.0, +82.0, 28.0),
+        ]
+
+    def next_cpi(self) -> tuple[Any, list[dict[str, float]]]:
+        t_cur = self.cpi_idx * self.dt_s
+        self.cpi_idx += 1
+        r_lo = float(self.range_axis_m[12])
+        r_hi = float(self.range_axis_m[-12])
+        span = max(r_hi - r_lo, 500.0)
+        targets: list[MovingTarget] = []
+        truth: list[dict[str, float]] = []
+        for idx, (name, r0, v0, snr_db) in enumerate(self._truth_init):
+            # Wrap smoothly inside the active monostatic RX window (1.574-4.922 km)
+            r_cur = r_lo + ((r0 + v0 * t_cur - r_lo) % span)
+            targets.append(MovingTarget(name=name, range_m=r_cur, vel_mps=v0, snr_db=snr_db))
+            truth.append({"idx": idx, "name": name, "range_m": r_cur, "vel_mps": v0})
+        sim = simulate_tower_clutter_cpi(
+            self.site_key,
+            el_deg=self.el_deg,
+            cfg=self.cfg,
+            targets=targets,
+            seed=self.seed + self.cpi_idx * 17,
+        )
+        return sim, truth
 
 
 def compute_frame_errors(
@@ -282,6 +376,8 @@ def render_dashboard_figure(
     truth: list[dict[str, float]] | None = None,
     imm_mb: RadarImmMailbox | None = None,
     pl_mti_en: bool = False,
+    cfar_mode: int = 0,
+    real_dem_engine: RealDemStreamEngine | None = None,
 ) -> None:
     """Update the Observatory Light RDM + Error Strip + R5F HUD Matplotlib figure."""
     ax_rdm = axes_bundle["ax_rdm"]
@@ -290,7 +386,11 @@ def render_dashboard_figure(
     ax_hud = axes_bundle["ax_hud"]
     cmap = axes_bundle["cmap"]
 
-    rdm_db, range_km, vel_mps, noise_db, vmin_db, vmax_db = rdm_to_velocity_axis_db(rdm_power, physics)
+    range_override_km = (real_dem_engine.range_axis_m / 1000.0) if real_dem_engine is not None else None
+    vel_override_mps = real_dem_engine.vel_axis_mps if real_dem_engine is not None else None
+    rdm_db, range_km, vel_mps, noise_db, vmin_db, vmax_db = rdm_to_velocity_axis_db(
+        rdm_power, physics, range_axis_km=range_override_km, vel_axis_override_mps=vel_override_mps
+    )
     rdm_rel_db = rdm_db - noise_db
     vmin_rel = vmin_db - noise_db  # -4.0 dB rel. noise floor
     vmax_rel = vmax_db - noise_db
@@ -334,15 +434,35 @@ def render_dashboard_figure(
         )
         axes_bundle["overlays"].append(sc_gt)
 
-    # 2D CA-CFAR detections
+    # 2D CFAR detections
     if dets:
-        dx = [physics.doppler_bin_to_vel_mps(d["doppler_bin"], m_d) for d in dets]
-        dy = [physics.bin_to_range_m(d["range_bin"], n_r) / 1000.0 for d in dets]
+        if real_dem_engine is not None:
+            v_ua_rd = real_dem_engine.cfg.v_ua_mps
+            dx = [
+                -(d["doppler_bin"] if d["doppler_bin"] < (m_d // 2) else d["doppler_bin"] - m_d)
+                * (2.0 * v_ua_rd / m_d)
+                for d in dets
+            ]
+            dy = [float(real_dem_engine.range_axis_m[d["range_bin"]]) / 1000.0 for d in dets]
+        else:
+            dx = [physics.doppler_bin_to_vel_mps(d["doppler_bin"], m_d) for d in dets]
+            dy = [physics.bin_to_range_m(d["range_bin"], n_r) / 1000.0 for d in dets]
+        cfar_lbl = f"2D {RADAR_CFAR_MODE_NAMES.get(cfar_mode, 'CA')}-CFAR"
         sc_det = ax_rdm.scatter(
             dx, dy, s=52, c="#FFFFFF", edgecolors=OBS_INK, linewidths=0.9,
-            marker="^", zorder=5, label="2D CA-CFAR",
+            marker="^", zorder=5, label=cfar_lbl,
         )
         axes_bundle["overlays"].append(sc_det)
+
+    # Helper to map R5F linear range/vel onto real-DEM monostatic window when active
+    def _map_trk_rv(r_m: float, v_mps: float) -> tuple[float, float]:
+        if real_dem_engine is None:
+            return r_m / 1000.0, v_mps
+        frac_r = r_m / max(physics.r_unamb_m, 1.0)
+        r_km_m = float(range_km[0] + frac_r * (range_km[-1] - range_km[0]))
+        v_ua_r5f = max(abs(physics.doppler_bin_to_vel_mps(m_d // 2, m_d)), 1.0)
+        v_scale = real_dem_engine.cfg.v_ua_mps / v_ua_r5f
+        return r_km_m, v_mps * v_scale
 
     # Active Split-KNet + live R5F IMM-CV/CA tracks + velocity projection arrows
     imm_map = imm_mb.by_track_id if imm_mb is not None else {}
@@ -356,16 +476,17 @@ def render_dashboard_figure(
                 OBS_SERIES[2] if trk.status == RADAR_TRK_CONFIRMED else OBS_SERIES[3]
             )
         )
-        rx_km = trk.range_m / 1000.0
+        rx_km, vx_mps = _map_trk_rv(trk.range_m, trk.vel_mps)
         sc_t = ax_rdm.scatter(
-            [trk.vel_mps], [rx_km], s=68, c=col, edgecolors="#FFFFFF", linewidths=1.2,
+            [vx_mps], [rx_km], s=68, c=col, edgecolors="#FFFFFF", linewidths=1.2,
             marker="D", zorder=6, label=(None if knet_labeled else "R5F Split-KNet"),
         )
         knet_labeled = True
         axes_bundle["overlays"].append(sc_t)
         if isl is not None:
+            imm_r_km, imm_v_mps = _map_trk_rv(isl.imm_range_m, isl.imm_vel_mps)
             sc_imm = ax_rdm.scatter(
-                [isl.imm_vel_mps], [isl.imm_range_m / 1000.0], s=130,
+                [imm_v_mps], [imm_r_km], s=130,
                 facecolors="none", edgecolors="#F9FB0E" if is_man else "#38BDF8",
                 linewidths=1.8, marker="s", zorder=6,
                 label=(None if imm_labeled else "R5F IMM-CV/CA"),
@@ -373,11 +494,11 @@ def render_dashboard_figure(
             imm_labeled = True
             axes_bundle["overlays"].append(sc_imm)
         # 5-second projected range displacement vector
-        dr_proj_km = (trk.vel_mps * 5.0) / 1000.0
+        dr_proj_km = (vx_mps * 5.0) / 1000.0
         arr = ax_rdm.annotate(
             "",
-            xy=(trk.vel_mps, max(0.05, min(range_km[-1] - 0.05, rx_km + dr_proj_km))),
-            xytext=(trk.vel_mps, rx_km),
+            xy=(vx_mps, max(float(range_km[0]) + 0.05, min(float(range_km[-1]) - 0.05, rx_km + dr_proj_km))),
+            xytext=(vx_mps, rx_km),
             arrowprops=dict(arrowstyle="->", color="#FFFFFF", lw=1.6),
             zorder=6,
         )
@@ -385,9 +506,9 @@ def render_dashboard_figure(
         lbl = f"T{trk.track_id} ({trk.status_name[0]})"
         if isl is not None:
             lbl += f" P_CA={isl.imm_p_ca:.2f}"
-        align_right = trk.vel_mps > 70.0
+        align_right = vx_mps > 70.0
         txt = ax_rdm.text(
-            trk.vel_mps - 4.5 if align_right else trk.vel_mps + 4.5,
+            vx_mps - 4.5 if align_right else vx_mps + 4.5,
             rx_km + 0.06,
             lbl,
             color="#FFFFFF",
@@ -406,14 +527,23 @@ def render_dashboard_figure(
         )
         axes_bundle["overlays"].append(leg)
 
-    mti_tag = "In-PL 3P-MTI: ON" if pl_mti_en else "In-PL 3P-MTI: OFF"
+    mti_tag = "PL-MTI: ON" if pl_mti_en else "PL-MTI: OFF"
+    cfar_tag = f"CFAR: {RADAR_CFAR_MODE_NAMES.get(cfar_mode, 'CA')}"
+    src_tag = (
+        f"Real-DEM {real_dem_engine.site_key} @ {real_dem_engine.el_deg:.1f}°"
+        if real_dem_engine is not None
+        else f"RDM ({n_r}×{m_d}, Parula)"
+    )
     ax_rdm.set_title(
-        f"Range-Doppler Map ({n_r}×{m_d}, Parula) — CPI #{mb.cpi_count} | {mti_tag}\n"
+        f"{src_tag} — CPI #{mb.cpi_count} | {mti_tag} | {cfar_tag}\n"
         f"Noise Floor {noise_db:.1f} dB, Peak +{vmax_rel:.1f} dB",
-        color=OBS_INK, fontsize=10.2, fontweight="bold", pad=8,
+        color=OBS_INK, fontsize=10.0, fontweight="bold", pad=8,
     )
     ax_rdm.set_xlabel("Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]", color=OBS_INK, fontsize=9.5)
-    ax_rdm.set_ylabel("Range (km)", color=OBS_INK, fontsize=9.5)
+    ax_rdm.set_ylabel(
+        "Range (km) [Monostatic RX 1.57–4.92 km]" if real_dem_engine is not None else "Range (km)",
+        color=OBS_INK, fontsize=9.5,
+    )
     ax_rdm.tick_params(colors=OBS_MUTED, labelsize=8.5)
 
     # Error / Telemetry strip vs CPI
@@ -470,9 +600,10 @@ def render_dashboard_figure(
         sp.set_linewidth(1.0)
 
     knet_us_disp = (mb.knet_step_ticks / 100.0) if mb.knet_step_ticks > 0 else float(mb.knet_step_us)
-    pl_mti_str = "ON (CTRL[8]=1)" if pl_mti_en else "OFF (CTRL[8]=0)"
+    pl_mti_str = "ON" if pl_mti_en else "OFF"
+    cfar_str = RADAR_CFAR_MODE_NAMES.get(cfar_mode, "CA")
     lines = [
-        f"ZUBoard 1CG Stage 2 Radar HUD  [{mode_label}]  |  PL-MTI: {pl_mti_str}",
+        f"ZUBoard 1CG Radar HUD [{mode_label}] | MTI:{pl_mti_str} | CFAR:{cfar_str}",
         f"PL VER: 0x{STAGE2_VERSION:08X} | Grid: {mb.n_range}x{mb.m_pulses} | Seq: {mb.seq_begin}/{mb.seq_end} | CFAR: {mb.det_raw_count}/{mb.det_clust_count}",
         f"R5F TTC: KNet {knet_us_disp:.1f}us | IMM {mb.imm_step_us:.2f}us | CV {mb.cv_step_us:.2f}us | CPI {mb.cpi_exec_us}us",
         "-" * 66,
@@ -511,13 +642,34 @@ def _style_mti_button(btn, ax_btn, enabled: bool) -> None:
     """Update the live CTRL[8] In-PL 3P-MTI button appearance in Observatory Light."""
     if enabled:
         bg, hover, edge, fg = "#E6F4EE", "#D2ECE1", "#157F5B", "#0F5E43"
-        lbl = "CTRL[8] In-PL 3P-MTI: ON  (3-Pulse Binomial Active — Click to Disable)"
+        lbl = "CTRL[8] In-PL 3P-MTI: ON  (Active — Click to Toggle)"
     else:
         bg, hover, edge, fg = "#F5EFE6", "#EDE3D4", "#C84B28", "#8F3116"
         lbl = "CTRL[8] In-PL 3P-MTI: OFF  (Bypass — Click to Enable)"
     btn.label.set_text(lbl)
     btn.label.set_color(fg)
-    btn.label.set_fontsize(8.4)
+    btn.label.set_fontsize(8.3)
+    btn.label.set_fontweight("bold")
+    btn.color = bg
+    btn.hovercolor = hover
+    ax_btn.set_facecolor(bg)
+    for sp in ax_btn.spines.values():
+        sp.set_color(edge)
+        sp.set_linewidth(1.4)
+
+
+def _style_cfar_button(btn, ax_btn, cfar_mode: int) -> None:
+    """Update the live CFAR_CFG[18:17] 2D CFAR mode button in Observatory Light."""
+    palette = {
+        0: ("#EDF3FA", "#DCE7F5", "#1E4D8C", "#163A6B", "CA (Cell-Avg)"),
+        1: ("#E6F4EE", "#D2ECE1", "#157F5B", "#0F5E43", "GO (Greatest-Of)"),
+        2: ("#FBF3E0", "#F5E6C4", "#C48A14", "#8A5F0A", "SO (Smallest-Of)"),
+        3: ("#F3ECF8", "#E7DAF2", "#7A4B94", "#553268", "OS-MED (3-Sector)"),
+    }
+    bg, hover, edge, fg, desc = palette.get(int(cfar_mode) & 0x3, palette[0])
+    btn.label.set_text(f"CFAR_CFG[18:17] Mode: {desc} — Click to Cycle")
+    btn.label.set_color(fg)
+    btn.label.set_fontsize(8.3)
     btn.label.set_fontweight("bold")
     btn.color = bg
     btn.hovercolor = hover
@@ -532,20 +684,24 @@ def create_gui_figure():
     from matplotlib.gridspec import GridSpec
     from matplotlib.widgets import Button
 
-    fig = plt.figure(figsize=(14.0, 8.6), facecolor=OBS_BG)
+    fig = plt.figure(figsize=(14.0, 8.8), facecolor=OBS_BG)
     gs = GridSpec(
         3, 2, figure=fig,
         width_ratios=[1.35, 1.0], height_ratios=[1.0, 1.0, 1.25],
-        top=0.89, bottom=0.07, left=0.06, right=0.97, wspace=0.22, hspace=0.40,
+        top=0.865, bottom=0.07, left=0.06, right=0.97, wspace=0.22, hspace=0.40,
     )
     ax_rdm = fig.add_subplot(gs[:, 0])
     ax_err_r = fig.add_subplot(gs[0, 1])
     ax_err_v = fig.add_subplot(gs[1, 1])
     ax_hud = fig.add_subplot(gs[2, 1])
 
-    ax_btn_mti = fig.add_axes([0.555, 0.935, 0.415, 0.044])
+    ax_btn_mti = fig.add_axes([0.06, 0.942, 0.45, 0.042])
     btn_mti = Button(ax_btn_mti, "CTRL[8] In-PL 3P-MTI: OFF", color="#F5EFE6", hovercolor="#EDE3D4")
     _style_mti_button(btn_mti, ax_btn_mti, enabled=False)
+
+    ax_btn_cfar = fig.add_axes([0.54, 0.942, 0.43, 0.042])
+    btn_cfar = Button(ax_btn_cfar, "CFAR_CFG[18:17] Mode: CA", color="#EDF3FA", hovercolor="#DCE7F5")
+    _style_cfar_button(btn_cfar, ax_btn_cfar, cfar_mode=0)
 
     ax_rdm.set_facecolor(OBS_SURFACE)
     return fig, {
@@ -555,6 +711,8 @@ def create_gui_figure():
         "ax_hud": ax_hud,
         "ax_btn_mti": ax_btn_mti,
         "btn_mti": btn_mti,
+        "ax_btn_cfar": ax_btn_cfar,
+        "btn_cfar": btn_cfar,
         "im": None,
         "cbar": None,
         "overlays": [],
@@ -571,60 +729,123 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
 
     client = ZUBoardClient(host=args.host, port=args.port, timeout=3.0, mock=args.mock)
     physics = RadarPhysics()
-    mock_engine = MockRadarEngine(dt_s=args.dt_s) if args.mock else None
+    source_mode = getattr(args, "source", "echo-gen")
+    real_dem_engine = (
+        RealDemStreamEngine(
+            site_key=getattr(args, "site", "torrance_rooftop"),
+            el_deg=float(getattr(args, "el", 12.0)),
+            dt_s=args.dt_s,
+            enable_stc_agc=bool(getattr(args, "stc", False)),
+        )
+        if source_mode == "real-dem"
+        else None
+    )
+    mock_engine = MockRadarEngine(dt_s=args.dt_s) if (args.mock and real_dem_engine is None) else None
 
     pl_mti_mode = getattr(args, "pl_mti", "auto")
+    cfar_mode_arg = getattr(args, "cfar_mode", "auto")
+    cfar_name_to_id = {"ca": 0, "go": 1, "so": 2, "os-med": 3}
     pl_mti_en = False
+    cfar_mode = 0
 
     def apply_pl_mti_state(enabled: bool) -> None:
         nonlocal pl_mti_en
         pl_mti_en = bool(enabled)
         if args.mock:
-            assert mock_engine is not None
-            mock_engine.mti_en = pl_mti_en
+            if mock_engine is not None:
+                mock_engine.mti_en = pl_mti_en
         else:
             cur_ctrl = client.reg_read(REG_RADAR_CTRL)
             # Clear W1P bits [2],[4],[5] while toggling persistent bit [8]
-            new_ctrl = (cur_ctrl & ~((1 << 2) | (1 << 4) | (1 << 5) | RADAR_CTRL_MTI_EN))
+            new_ctrl = cur_ctrl & ~((1 << 2) | (1 << 4) | (1 << 5) | RADAR_CTRL_MTI_EN)
             if pl_mti_en:
                 new_ctrl |= RADAR_CTRL_MTI_EN
             client.reg_write(REG_RADAR_CTRL, new_ctrl)
             print(f"[GUI] Live CTRL[8] In-PL 3P-MTI -> {'ON' if pl_mti_en else 'OFF'} (REG_RADAR_CTRL=0x{new_ctrl:08X})")
 
+    def apply_cfar_mode(mode_id: int) -> None:
+        nonlocal cfar_mode
+        cfar_mode = int(mode_id) & 0x3
+        if args.mock:
+            if mock_engine is not None:
+                mock_engine.cfar_mode = cfar_mode
+        else:
+            cur_cfg = client.reg_read(REG_RADAR_CFAR_CFG)
+            new_cfg = (cur_cfg & ~(0x3 << 17)) | (cfar_mode << 17)
+            client.reg_write(REG_RADAR_CFAR_CFG, new_cfg)
+            print(
+                f"[GUI] Live CFAR_CFG[18:17] -> {RADAR_CFAR_MODE_NAMES[cfar_mode]} "
+                f"(REG_RADAR_CFAR_CFG=0x{new_cfg:08X})"
+            )
+
     if not args.mock:
         ver = client.reg_read(REG_RADAR_VERSION)
         n_r, m_p = client.read_stage2_grid_info()
-        cur_ctrl = client.reg_read(REG_RADAR_CTRL)
-        if pl_mti_mode == "on":
-            apply_pl_mti_state(True)
-        elif pl_mti_mode == "off":
-            apply_pl_mti_state(False)
+        if real_dem_engine is not None:
+            # Configure AXI-DMA MM2S input path (src_sel=1) + Doppler Hann + min_pow=32
+            init_mti = (pl_mti_mode == "on")
+            init_cfar = cfar_name_to_id.get(cfar_mode_arg, 0)
+            ctrl_base = RADAR_CTRL_SRC_SEL | RADAR_CTRL_WIN_DOPPLER | (RADAR_CTRL_MTI_EN if init_mti else 0)
+            client.reg_write(REG_RADAR_CTRL, ctrl_base | RADAR_CTRL_SOFT_RESET | RADAR_CTRL_DET_FIFO_CLR)
+            time.sleep(0.01)
+            client.reg_write(REG_RADAR_CTRL, ctrl_base)
+            client.reg_write(REG_RADAR_CFAR_CFG, (real_dem_engine.alpha_q8 & 0xFFFF) | (init_cfar << 17))
+            client.reg_write(REG_RADAR_CFAR_MIN_POW, real_dem_engine.min_pow)
+            pl_mti_en = init_mti
+            cfar_mode = init_cfar
+            client.set_r5f_scenario_override(dt_s=args.dt_s, mti_notch_mps=args.mti_notch_mps)
+            # Flush stale tracks on R5F with quiet CPIs before starting real-DEM burst
+            quiet = np.zeros(n_r * m_p, dtype=np.uint32)
+            for _ in range(7):
+                _ = client.dma_stream(quiet, n_r * m_p)
+                time.sleep(0.01)
         else:
-            pl_mti_en = bool(cur_ctrl & RADAR_CTRL_MTI_EN)
+            cur_ctrl = client.reg_read(REG_RADAR_CTRL)
+            cur_cfg = client.reg_read(REG_RADAR_CFAR_CFG)
+            if pl_mti_mode == "on":
+                apply_pl_mti_state(True)
+            elif pl_mti_mode == "off":
+                apply_pl_mti_state(False)
+            else:
+                pl_mti_en = bool(cur_ctrl & RADAR_CTRL_MTI_EN)
+            if cfar_mode_arg in cfar_name_to_id:
+                apply_cfar_mode(cfar_name_to_id[cfar_mode_arg])
+            else:
+                cfar_mode = (cur_cfg >> 17) & 0x3
+            client.set_r5f_scenario_override(dt_s=0.0, mti_notch_mps=args.mti_notch_mps)
         print(
             f"Connected to ZUBoard 1CG ({args.host}:{args.port}): VERSION=0x{ver:08X} "
-            f"GRID={n_r}x{m_p} PL_MTI={'ON' if pl_mti_en else 'OFF'}"
+            f"GRID={n_r}x{m_p} SRC={source_mode} PL_MTI={'ON' if pl_mti_en else 'OFF'} "
+            f"CFAR={RADAR_CFAR_MODE_NAMES[cfar_mode]}"
         )
-        # Free-running GUI: keep R5F wall-clock dt, but force a known MTI notch (overrides any
-        # stale scenario override left in SCRATCH by run_stage2_radar_hw.py).
-        client.set_r5f_scenario_override(dt_s=0.0, mti_notch_mps=args.mti_notch_mps)
     else:
         if pl_mti_mode == "on":
             apply_pl_mti_state(True)
+        if cfar_mode_arg in cfar_name_to_id:
+            apply_cfar_mode(cfar_name_to_id[cfar_mode_arg])
+        if real_dem_engine is not None:
+            real_dem_engine.tracker.set_mti_notch(args.mti_notch_mps)
         print(
-            f"Running Stage 2 Radar GUI in --mock mode (256x64 fixed-point + C99 R5F tracker, "
-            f"PL_MTI={'ON' if pl_mti_en else 'OFF'})"
+            f"Running Stage 2 Radar GUI in --mock mode (SRC={source_mode}, "
+            f"PL_MTI={'ON' if pl_mti_en else 'OFF'}, CFAR={RADAR_CFAR_MODE_NAMES[cfar_mode]})"
         )
 
     fig, axes_bundle = create_gui_figure()
     _style_mti_button(axes_bundle["btn_mti"], axes_bundle["ax_btn_mti"], pl_mti_en)
+    _style_cfar_button(axes_bundle["btn_cfar"], axes_bundle["ax_btn_cfar"], cfar_mode)
 
     def _on_toggle_mti(_event) -> None:
         apply_pl_mti_state(not pl_mti_en)
         _style_mti_button(axes_bundle["btn_mti"], axes_bundle["ax_btn_mti"], pl_mti_en)
         fig.canvas.draw_idle()
 
+    def _on_cycle_cfar(_event) -> None:
+        apply_cfar_mode((cfar_mode + 1) & 0x3)
+        _style_cfar_button(axes_bundle["btn_cfar"], axes_bundle["ax_btn_cfar"], cfar_mode)
+        fig.canvas.draw_idle()
+
     axes_bundle["btn_mti"].on_clicked(_on_toggle_mti)
+    axes_bundle["btn_cfar"].on_clicked(_on_cycle_cfar)
     history: dict[str, deque] = {
         "cpi": deque(maxlen=120),
         "knet_r_err": deque(maxlen=120),
@@ -640,7 +861,15 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         "mean_p_ca": deque(maxlen=120),
     }
 
-    mode_label = "MOCK 256x64 + C99 R5F" if args.mock else f"LIVE {args.host}:{args.port}"
+    mode_label = (
+        f"MOCK DEM {real_dem_engine.site_key} {real_dem_engine.el_deg:.0f}°"
+        if (args.mock and real_dem_engine is not None)
+        else (
+            f"LIVE MM2S {real_dem_engine.site_key} {real_dem_engine.el_deg:.0f}°"
+            if real_dem_engine is not None
+            else ("MOCK 256x64 + C99 R5F" if args.mock else f"LIVE {args.host}:{args.port}")
+        )
+    )
     last_mb: RadarTrackMailbox | None = None
     last_imm_mb: RadarImmMailbox | None = None
     last_rdm: np.ndarray | None = None
@@ -649,7 +878,63 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
 
     def step_once() -> None:
         nonlocal last_mb, last_imm_mb, last_rdm, last_dets, last_truth
-        if args.mock:
+        if real_dem_engine is not None:
+            sim, truth = real_dem_engine.next_cpi()
+            if args.mock:
+                res = run_rdm_pipeline_fixed(
+                    sim.iq_i_pulse_major,
+                    sim.iq_q_pulse_major,
+                    win_range_en=False,
+                    win_doppler_en=True,
+                    alpha_q8=real_dem_engine.alpha_q8,
+                    nms_en=True,
+                    mti_en=pl_mti_en,
+                    cfar_mode=cfar_mode,
+                )
+                rdm = res.rdm_power.astype(np.uint32)
+                dets = [d for d in res.detections if d["cut_power"] >= real_dem_engine.min_pow]
+                _, raw_mb = real_dem_engine.tracker.step(real_dem_engine.cpi_idx, dets, real_dem_engine.dt_s)
+                _, raw_imm = real_dem_engine.tracker.export_imm_mailbox()
+                client.set_mock_radar_frame(rdm, dets)
+                client.set_mock_track_mailbox(raw_mb)
+                client.set_mock_imm_mailbox(raw_imm)
+                mb = client.read_radar_tracks(strict=True)
+                imm_mb = client.read_radar_imm(strict=True)
+            else:
+                mb_prev = client.read_radar_tracks(strict=True)
+                rx = client.dma_stream(
+                    sim.iq_packed_u32_pulse_major,
+                    real_dem_engine.n_range * real_dem_engine.m_pulses,
+                )
+                rdm = np.asarray(rx, dtype=np.uint32).reshape(
+                    (real_dem_engine.n_range, real_dem_engine.m_pulses)
+                )
+                mb = mb_prev
+                for _ in range(40):
+                    time.sleep(0.004)
+                    mb = client.read_radar_tracks(strict=True)
+                    if mb.cpi_count != mb_prev.cpi_count:
+                        break
+                try:
+                    imm_mb = client.read_radar_imm(strict=True)
+                except Exception:
+                    imm_mb = None
+                dets = [
+                    d
+                    for d in ca_cfar_2d_int(
+                        rdm, alpha_q8=real_dem_engine.alpha_q8, nms_en=True, cfar_mode=cfar_mode
+                    )
+                    if d["cut_power"] >= real_dem_engine.min_pow
+                ]
+            p_cas = [s.imm_p_ca for s in imm_mb.by_track_id.values()] if imm_mb is not None else []
+            history["cpi"].append(mb.cpi_count)
+            history["n_conf"].append(mb.num_confirmed)
+            history["n_det"].append(mb.det_clust_count)
+            history["cpi_us"].append(mb.cpi_exec_us)
+            history["max_p_ca"].append(max(p_cas) if p_cas else 0.0)
+            history["mean_p_ca"].append(float(np.mean(p_cas)) if p_cas else 0.0)
+            last_truth = None
+        elif args.mock:
             assert mock_engine is not None
             rdm, dets, mb, imm_mb, truth = mock_engine.step(client)
             kr, kv, cr, cv, ir, iv = compute_frame_errors(mb, truth, imm_mb=imm_mb)
@@ -670,7 +955,10 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
                 imm_mb = None
             hw_min_pow = client.reg_read(REG_RADAR_CFAR_MIN_POW)
             dets = [
-                d for d in ca_cfar_2d_int(rdm, alpha_q8=int(round(12.5 * 256)), nms_en=True)
+                d
+                for d in ca_cfar_2d_int(
+                    rdm, alpha_q8=int(round(12.5 * 256)), nms_en=True, cfar_mode=cfar_mode
+                )
                 if d["cut_power"] >= hw_min_pow
             ]
             p_cas = [s.imm_p_ca for s in imm_mb.by_track_id.values()] if imm_mb is not None else []
@@ -692,7 +980,8 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         assert last_rdm is not None and last_mb is not None
         render_dashboard_figure(
             fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label,
-            truth=last_truth, imm_mb=last_imm_mb, pl_mti_en=pl_mti_en,
+            truth=last_truth, imm_mb=last_imm_mb, pl_mti_en=pl_mti_en, cfar_mode=cfar_mode,
+            real_dem_engine=real_dem_engine,
         )
         out_path = Path(args.headless_snapshot)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -727,7 +1016,8 @@ def run_gui(args: argparse.Namespace) -> dict[str, Any]:
         assert last_rdm is not None and last_mb is not None
         render_dashboard_figure(
             fig, axes_bundle, last_rdm, last_dets, last_mb, physics, history, mode_label,
-            truth=last_truth, imm_mb=last_imm_mb, pl_mti_en=pl_mti_en,
+            truth=last_truth, imm_mb=last_imm_mb, pl_mti_en=pl_mti_en, cfar_mode=cfar_mode,
+            real_dem_engine=real_dem_engine,
         )
         return []
 
@@ -754,6 +1044,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="auto",
         help="Initial hardware CTRL[8] In-PL 3-Pulse Binomial MTI state (auto reads board CTRL[8])",
     )
+    ap.add_argument(
+        "--cfar-mode",
+        choices=("auto", "ca", "go", "so", "os-med"),
+        default="auto",
+        help="Initial hardware CFAR_CFG[18:17] 2D CFAR mode (auto reads board register)",
+    )
+    ap.add_argument(
+        "--source",
+        choices=("echo-gen", "real-dem"),
+        default="echo-gen",
+        help="Input stream: internal PL echo-gen (src_sel=0) or real-DEM tower clutter MM2S (src_sel=1)",
+    )
+    ap.add_argument(
+        "--site",
+        choices=("torrance_rooftop", "columbus_afb_tripod", "point_mugu_beach"),
+        default="torrance_rooftop",
+        help="Real-DEM deployment site when --source real-dem is active",
+    )
+    ap.add_argument("--el", type=float, default=12.0, help="Antenna elevation angle (deg) for --source real-dem")
+    ap.add_argument("--stc", action="store_true", help="Enable front-end STC/AGC for extreme grazing --source real-dem")
     ap.add_argument(
         "--headless-snapshot",
         default="",

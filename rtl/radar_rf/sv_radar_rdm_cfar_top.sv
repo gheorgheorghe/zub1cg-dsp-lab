@@ -34,6 +34,7 @@ module sv_radar_rdm_cfar_top #(
     input  logic                        mti_en,         // 1 = pre-FFT 3-pulse binomial MTI canceller
     input  logic [15:0]                 cfar_alpha_q8,  // Unsigned Q8.8 threshold factor
     input  logic                        cfar_nms_en,    // 1 = 3x3 local maximum filter
+    input  logic [1:0]                  cfar_mode,      // 0=CA, 1=GO, 2=SO, 3=OS-MED
 
     // AXI4-Stream baseband I/Q input: s_axis_tdata = {Q[15:0], I[15:0]}
     input  logic [2*DATA_W-1:0]         s_axis_tdata,
@@ -367,6 +368,7 @@ module sv_radar_rdm_cfar_top #(
         .rst_n           (rst_n),
         .alpha_q8        (cfar_alpha_q8),
         .nms_en          (cfar_nms_en),
+        .cfar_mode       (cfar_mode),
         .in_valid        (mag_valid),
         .in_ready        (cfar_in_ready),
         .in_range_idx    (mag_range_reg),

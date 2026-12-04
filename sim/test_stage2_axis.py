@@ -752,6 +752,71 @@ async def tb_stage2_radar_axis_full_suite(dut):
         f"dc_max={dc_max} vs tgt_max={tgt_max}!"
     )
 
+    # =========================================================================
+    # TEST 6: Selectable 2D CFAR Modes (CFAR_CFG[18:17] = 0:CA, 1:GO, 2:SO, 3:OS-MED)
+    #   Verify exact 0-LSB detection + noise_est parity across all 4 modes on
+    #   a clutter-edge + closely-spaced-target RDM over MM2S!
+    # =========================================================================
+    rng_6 = np.random.default_rng(6060)
+    iq_6 = 380.0 * (
+        rng_6.standard_normal((m_pulses, n_range))
+        + 1j * rng_6.standard_normal((m_pulses, n_range))
+    )
+    # Clutter edge at Doppler bin 0 + closely spaced target pair (r=22, d=10 & r=22, d=14)
+    iq_6 += 5200.0 * np.exp(1j * 2.0 * np.pi * (22.0 * n_idx / n_range))
+    iq_6 += 3100.0 * np.exp(1j * 2.0 * np.pi * (22.0 * n_idx / n_range + 10.0 * p_idx / m_pulses))
+    iq_6 += 2600.0 * np.exp(1j * 2.0 * np.pi * (22.0 * n_idx / n_range + 14.0 * p_idx / m_pulses))
+    iq_6 += 2800.0 * np.exp(1j * 2.0 * np.pi * (44.0 * n_idx / n_range + 24.0 * p_idx / m_pulses))
+    iq_6_i = np.clip(np.round(iq_6.real), -32768, 32767).astype(np.int16)
+    iq_6_q = np.clip(np.round(iq_6.imag), -32768, 32767).astype(np.int16)
+    words_6 = pack_iq_axis(iq_6_i, iq_6_q).ravel()
+
+    mode_det_counts = {}
+    for cfar_mode, mname in ((0, "CA"), (1, "GO"), (2, "SO"), (3, "OS-MED")):
+        await axil_write(
+            dut, REG_CTRL, CTRL_SRC_SEL | CTRL_WIN_RANGE_EN | CTRL_WIN_DOPPLER_EN | CTRL_SOFT_RESET
+        )
+        await RisingEdge(dut.aclk)
+        await RisingEdge(dut.aclk)
+        await axil_write(dut, REG_CFAR_CFG, (alpha_q8_int & 0xFFFF) | ((cfar_mode & 0x3) << 17))
+        await axil_write(dut, REG_CFAR_MIN_POW, 32)
+        await axil_write(dut, REG_CTRL, CTRL_SRC_SEL | CTRL_WIN_RANGE_EN | CTRL_WIN_DOPPLER_EN)
+
+        tx_task_6 = cocotb.start_soon(drive_s_axis_mm2s(words_6))
+        rdm_w6, _ = await capture_m_axis_frame(
+            dut, max_words=n_range * m_pulses + 16, stall_prob=0.25, rng_seed=6100 + cfar_mode
+        )
+        await tx_task_6
+        await wait_for_cpi_count(dut, 1)
+        mb_6 = await drain_det_fifo_axil(dut)
+
+        ref_6 = run_rdm_pipeline_fixed(
+            iq_6_i, iq_6_q,
+            win_range_en=True, win_doppler_en=True,
+            alpha_q8=alpha_q8_int, nms_en=True, cfar_mode=cfar_mode,
+        )
+        ref_6_dets = [d for d in ref_6.detections if d["cut_power"] >= 32]
+        assert len(mb_6) == len(ref_6_dets), (
+            f"CFAR mode {mname} count mismatch: RTL={len(mb_6)} REF={len(ref_6_dets)}"
+        )
+        for got, exp in zip(mb_6, ref_6_dets):
+            assert got["range_bin"] == exp["range_bin"]
+            assert got["doppler_bin"] == exp["doppler_bin"]
+            assert got["cut_power"] == exp["cut_power"]
+            assert got["noise_est"] == exp["noise_est"], (
+                f"CFAR mode {mname} noise_est mismatch at ({got['range_bin']},{got['doppler_bin']}): "
+                f"RTL={got['noise_est']} REF={exp['noise_est']}"
+            )
+        mode_det_counts[mname] = len(mb_6)
+
+    assert mode_det_counts["GO"] <= mode_det_counts["CA"] <= mode_det_counts["SO"], (
+        f"Expected GO <= CA <= SO det count monotonicity, got {mode_det_counts}"
+    )
+    cocotb.log.info(
+        f"[Test 6 PASS] Selectable 2D CFAR Modes (CFAR_CFG[18:17]): 0-LSB exact across all 4 modes! "
+        f"Det counts = {mode_det_counts}"
+    )
+
 
 def test_stage2_axis_wrap():
     """Run cocotb + Verilator verification of radar_rf_axis_wrap (64x32)."""

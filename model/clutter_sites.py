@@ -5,10 +5,10 @@ Extracts beam-integrated range profiles (elevation, ray-traced LOS visibility,
 from multi-resolution `terrain-radar` DEM/LOS exports for three real Ku-band
 2x2-tile deployment sites:
 
-  1. `hawthorne_rooftop` — Parking structure rooftop (~20 m AGL) across One Rocket Rd
-     near Lowe's in Hawthorne, CA (33.9215 N, -118.3268 W), looking North (0 deg)
-     across dense urban Hawthorne toward the Inglewood / Baldwin Hills ridge
-     (71.2 m peak at 4.86 km). Clutter degrades RDM below ~10-15 deg elevation.
+  1. `torrance_rooftop` — Commercial parking structure rooftop (~20 m AGL) in
+     Torrance, CA (South Bay LA, 33.8358 N, -118.3406 W), looking South (180 deg)
+     across dense South Bay urban/commercial roofs toward the Palos Verdes
+     foothills (62.9 m peak at 5 km). Clutter degrades RDM below ~10-15 deg elevation.
   2. `columbus_afb_tripod` — Ground tripod (~2.5 m AGL) just SW of Columbus AFB
      (KCBM) runways 13/31 (33.6330 N, -88.4520 W), looking NE (45 deg) perpendicular
      to the airstrips across flat concrete/grass and treeline. Clutter saturates
@@ -69,35 +69,35 @@ class SiteSpec:
 
 
 SITE_SPECS: dict[str, SiteSpec] = {
-    "hawthorne_rooftop": SiteSpec(
-        key="hawthorne_rooftop",
-        name="Hawthorne Rooftop (One Rocket Rd, 20 m AGL, Look N 0°)",
-        short_label="Hawthorne Rooftop (20 m)",
-        lat=33.9215,
-        lon=-118.3268,
+    "torrance_rooftop": SiteSpec(
+        key="torrance_rooftop",
+        name="Torrance Rooftop (South Bay LA, 20 m AGL, Look S 180°)",
+        short_label="Torrance Rooftop (20 m)",
+        lat=33.8358,
+        lon=-118.3406,
         radar_height_agl_m=20.0,
-        look_az_deg=0.0,
+        look_az_deg=180.0,
         az_beamwidth_deg=9.0,
         surface_type="urban",
         sigma0_ref_db=-6.0,  # Dense Ku-band urban/industrial vertical facades + dihedral corner reflectors
         canopy_height_m=16.0,
         clutter_onset_el_deg=12.0,
         default_elevations_deg=(18.0, 12.0, 8.0, 2.0),
-        dem_export_filename="hawthorne_rooftop_los_r7km_z14.npz",
+        dem_export_filename="torrance_rooftop_r7km_z14.npz",
         description=(
-            "2x2-tile Ku-band tripod atop parking structure (~20 m AGL) across from SpaceX "
-            "on One Rocket Rd near Lowe's, facing North (0 deg) over dense urban Hawthorne "
-            "commercial roofs and rising Inglewood / Baldwin Hills terrain (71.2 m at 4.86 km). "
+            "2x2-tile Ku-band tripod atop a commercial parking structure (~20 m AGL) in "
+            "Torrance, CA (South Bay LA), facing South (180 deg) over dense urban "
+            "commercial rooftops and rising Palos Verdes foothill terrain. "
             "Urban rooftops & vertical facades enter elevation sidelobes below ~10-15 deg."
         ),
         discrete_reflectors=(
             DiscreteReflector(1720.0, 56.0, 20.0, "Industrial Warehouse Dihedral Wall (1.72 km)"),
             DiscreteReflector(2180.0, 53.0, 24.0, "Commercial Rooftop / HVAC Array (2.18 km)"),
-            DiscreteReflector(2690.0, 58.5, 26.0, "Inglewood Ridge Commercial Complex (2.69 km)"),
-            DiscreteReflector(3240.0, 54.0, 22.0, "Mid-Hill Midrise Facade (3.24 km)"),
-            DiscreteReflector(3910.0, 57.0, 28.0, "Ridge Crest Telecom Tower / Building (3.91 km)"),
-            DiscreteReflector(4580.0, 53.5, 24.0, "Upper Hill Urban Cluster (4.58 km)"),
-            DiscreteReflector(5450.0, 49.0, 20.0, "Far Urban Ridge Facade (5.45 km)"),
+            DiscreteReflector(2690.0, 58.5, 26.0, "South Bay Retail Plaza Facade (2.69 km)"),
+            DiscreteReflector(3240.0, 54.0, 22.0, "Foothill Midrise Corridor (3.24 km)"),
+            DiscreteReflector(3910.0, 57.0, 28.0, "Palos Verdes Foothill Ridge Tower (3.91 km)"),
+            DiscreteReflector(4580.0, 53.5, 24.0, "Upper Hillside Residential Cluster (4.58 km)"),
+            DiscreteReflector(5450.0, 49.0, 20.0, "Far Palos Verdes Ridge Facade (5.45 km)"),
         ),
     ),
     "columbus_afb_tripod": SiteSpec(

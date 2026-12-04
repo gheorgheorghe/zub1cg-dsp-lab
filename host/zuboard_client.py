@@ -69,6 +69,12 @@ RADAR_CTRL_WIN_RANGE    = 1 << 6
 RADAR_CTRL_WIN_DOPPLER  = 1 << 7
 RADAR_CTRL_MTI_EN       = 1 << 8
 
+RADAR_CFAR_MODE_CA      = 0  # Cell-Averaging (all 54 ref cells)
+RADAR_CFAR_MODE_GO      = 1  # Greatest-Of 3 sectors (clutter-edge FA suppression)
+RADAR_CFAR_MODE_SO      = 2  # Smallest-Of 3 sectors (multi-target masking immunity)
+RADAR_CFAR_MODE_OS_MED  = 3  # 3-Sector Ordered-Statistic Median
+RADAR_CFAR_MODE_NAMES   = {0: "CA", 1: "GO", 2: "SO", 3: "OS-MED"}
+
 # Stage 2 STATUS (0x80) bitmasks
 RADAR_STATUS_ECHO_BUSY    = 1 << 0
 RADAR_STATUS_RDM_BUSY     = 1 << 1
@@ -945,6 +951,7 @@ class ZUBoardClient:
         cfar_alpha_q8: int = 0x0C00,
         cfar_min_pow: int = 256,
         cfar_nms_en: bool = True,
+        cfar_mode: int = 0,
         prng_seed: int | None = None,
         win_range_en: bool = True,
         win_doppler_en: bool = True,
@@ -970,7 +977,11 @@ class ZUBoardClient:
         if soft_reset:
             self.reg_write(REG_RADAR_CTRL, RADAR_CTRL_SOFT_RESET | RADAR_CTRL_DET_FIFO_CLR)
 
-        cfar_cfg = (int(cfar_alpha_q8) & 0xFFFF) | (0 if cfar_nms_en else (1 << 16))
+        cfar_cfg = (
+            (int(cfar_alpha_q8) & 0xFFFF)
+            | (0 if cfar_nms_en else (1 << 16))
+            | ((int(cfar_mode) & 0x3) << 17)
+        )
         self.reg_write(REG_RADAR_CFAR_CFG, cfar_cfg)
         self.reg_write(REG_RADAR_CFAR_MIN_POW, int(cfar_min_pow) & 0xFFFFFFFF)
         noise_cfg = (int(noise_amp) & 0xFFFF) | ((int(noise_shift) & 0xF) << 16)

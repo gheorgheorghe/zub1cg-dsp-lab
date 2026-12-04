@@ -462,7 +462,7 @@ def _synthesize_phase4_confusers(
     # 4B. Moving Road Traffic / Coastal Vessel (outside +/- 8 m/s MTI notch!)
     if cfg.enable_road_traffic:
         if spec.surface_type == "urban":
-            vehicles = [("I-105 Freeway Truck", 2040.0, +24.5, 22.0), ("Imperial Hwy Vehicle", 3110.0, -19.0, 20.5)]
+            vehicles = [("PCH Highway Truck", 2040.0, +24.5, 22.0), ("Torrance Blvd Vehicle", 3110.0, -19.0, 20.5)]
         elif spec.surface_type == "airfield":
             vehicles = [("US-45 Perimeter Truck", 2860.0, -22.0, 21.0)]
         else:
@@ -787,11 +787,11 @@ def simulate_tower_clutter_cpi(
 if __name__ == "__main__":
     tgts = [MovingTarget("In", 2460.0, -58.0, 26.0), MovingTarget("Out", 3680.0, +82.0, 28.0)]
     for label, kw in [
-        ("MVP 1 (Hawthorne 8°)", dict()),
-        ("Phases 1-4 Full (Hawthorne 8°)", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True)),
-        ("Phases 1-4 + STC/AGC + 3-Pulse MTI (Hawthorne 8°)", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True, enable_stc_agc=True, enable_pre_fft_mti=True)),
+        ("MVP 1 (Torrance 8°)", dict()),
+        ("Phases 1-4 Full (Torrance 8°)", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True)),
+        ("Phases 1-4 + STC/AGC + 3-Pulse MTI (Torrance 8°)", dict(enable_icm_sway=True, enable_k_dist=True, enable_confusers=True, enable_stc_agc=True, enable_pre_fft_mti=True)),
     ]:
-        res = simulate_tower_clutter_cpi("hawthorne_rooftop", 8.0, cfg=MonostaticRadarConfig(**kw), targets=tgts, seed=20261203)
+        res = simulate_tower_clutter_cpi("torrance_rooftop", 8.0, cfg=MonostaticRadarConfig(**kw), targets=tgts, seed=20261203)
         d = res.diagnostics
         print(
             f"{label:52s} | clip={d['adc_clip_pct']:4.1f}% | agc={d['agc_atten_db']:4.1f} dB | "

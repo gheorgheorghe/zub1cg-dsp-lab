@@ -100,6 +100,7 @@ module tb_echo_to_rdm_cfar #(
         .mti_en          (1'b0),
         .cfar_alpha_q8   (cfar_alpha_q8),
         .cfar_nms_en     (cfar_nms_en),
+        .cfar_mode       (2'd0),
         .s_axis_tdata    (axis_tdata),
         .s_axis_tvalid   (axis_tvalid),
         .s_axis_tready   (axis_tready),

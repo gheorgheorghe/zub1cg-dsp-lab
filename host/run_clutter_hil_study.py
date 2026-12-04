@@ -3,7 +3,7 @@
 
 Benchmarks first-principles monostatic pulsed Ku-band clutter across three real
 deployment sites backed by `terrain-radar` DEM/LOS profiles:
-  1. Hawthorne Rooftop (One Rocket Rd parking garage near Lowe's, 20 m AGL, N 0 deg)
+  1. Torrance Rooftop (South Bay LA parking structure, 20 m AGL, S 180 deg)
   2. Columbus AFB Tripod (SW of Runways 13/31, 2.5 m AGL, NE 45 deg)
   3. Point Mugu Beach Tripod (Shoreline, 2.5 m AGL, SW 225 deg)
 
@@ -360,13 +360,13 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
             "elevations": elev_payloads,
         }
 
-    # LO Phase-Noise Parametric Sweep on Hawthorne 8.0 deg (-110 vs -92 vs -80 dBc/Hz @ 10 kHz)
+    # LO Phase-Noise Parametric Sweep on Torrance 8.0 deg (-110 vs -92 vs -80 dBc/Hz @ 10 kHz)
     pn_sweep_metrics: dict[str, Any] = {}
     pn_sweep_payload: dict[str, Any] = {}
     for pn_dbc in (-110.0, -92.0, -80.0):
         pn_key = f"{int(pn_dbc)}"
         cfg_pn = MonostaticRadarConfig(n_range=256, m_pulses=64, prf_hz=30_000.0, tau_tx_us=10.0, lo_pn_10khz_dbc_hz=pn_dbc)
-        res_pn = simulate_tower_clutter_cpi("hawthorne_rooftop", el_deg=8.0, cfg=cfg_pn, targets=STUDY_TARGETS, seed=20261203)
+        res_pn = simulate_tower_clutter_cpi("torrance_rooftop", el_deg=8.0, cfg=cfg_pn, targets=STUDY_TARGETS, seed=20261203)
         pb = int(np.argmax(res_pn.cnr_profile_db))
         pn_sweep_metrics[pn_key] = res_pn.diagnostics
         pn_sweep_payload[pn_key] = {
@@ -382,7 +382,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
     prf_sweep: dict[str, Any] = {}
     for prf_khz in (20, 30, 40):
         cfg_p = MonostaticRadarConfig(n_range=256, m_pulses=64, prf_hz=prf_khz * 1e3, tau_tx_us=10.0)
-        res_p = simulate_tower_clutter_cpi("hawthorne_rooftop", el_deg=8.0, cfg=cfg_p, seed=20261203)
+        res_p = simulate_tower_clutter_cpi("torrance_rooftop", el_deg=8.0, cfg=cfg_p, seed=20261203)
         prf_sweep[str(prf_khz)] = {
             "prf_khz": prf_khz,
             "pri_us": round(cfg_p.pri_s * 1e6, 2),
@@ -399,7 +399,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
 
     # Full Phases 1-4 Clutter (ICM + K-Dist + 2nd-Trip + Road/Weather/Turbine) + Live Front-End Mitigation A/B
     stress_cases = [
-        ("hawthorne_rooftop", 8.0, "Hawthorne Rooftop 8.0° (Urban + Ridge + I-105 + Rain + Turbine)"),
+        ("torrance_rooftop", 8.0, "Torrance Rooftop 8.0° (Urban + Foothills + PCH + Rain + Turbine)"),
         ("columbus_afb_tripod", 0.8, "Columbus AFB 0.8° (Airfield + Hangars + US-45 + Rain + Turbine)"),
         ("point_mugu_beach", 0.8, "Point Mugu Beach 0.8° (Spiky Sea nu=0.9 + Surf + Boat + Rain)"),
     ]
@@ -503,20 +503,20 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
         < pn_sweep_metrics["-92"]["haze_lift_db"]
         < pn_sweep_metrics["-80"]["haze_lift_db"]
     )
-    # 2. Symmetric modulation copy balance (|pos - neg| < 2.0 dB on Hawthorne 8 deg)
-    haw8 = sites_metrics["hawthorne_rooftop"]["elevations"]["8.0"]["diagnostics_256x64"]
+    # 2. Symmetric modulation copy balance (|pos - neg| < 2.0 dB on Torrance 8 deg)
+    haw8 = sites_metrics["torrance_rooftop"]["elevations"]["8.0"]["diagnostics_256x64"]
     spur_sym_diff_db = round(abs(haw8["spur_pos_db"] - haw8["spur_neg_db"]), 2)
     spur_sym_ok = spur_sym_diff_db < 2.0
     # 3. Monostatic blind zone & top/bottom roll-off check (R_start >= 1.50 km, edges attenuated > 12 dB)
-    res_chk = simulate_tower_clutter_cpi("hawthorne_rooftop", el_deg=18.0, cfg=cfg_256, seed=1)
+    res_chk = simulate_tower_clutter_cpi("torrance_rooftop", el_deg=18.0, cfg=cfg_256, seed=1)
     rolloff_ok = (
         float(res_chk.range_axis_m[0]) >= 1500.0
         and float(res_chk.rolloff_envelope_db[0]) <= -12.0
         and float(res_chk.rolloff_envelope_db[-1]) <= -12.0
         and abs(float(res_chk.rolloff_envelope_db[128])) < 0.05
     )
-    # 4. Pre-FFT 3-Pulse MTI + STC recovery check on Hawthorne 8 deg (0% clip, >25 dB cancel, 0-LSB parity, >=80% custody)
-    haw_mti = phases24_metrics["hawthorne_rooftop"]["modes"]["full_stc_mti"]
+    # 4. Pre-FFT 3-Pulse MTI + STC recovery check on Torrance 8 deg (0% clip, >25 dB cancel, 0-LSB parity, >=80% custody)
+    haw_mti = phases24_metrics["torrance_rooftop"]["modes"]["full_stc_mti"]
     mti_recovery_ok = (
         haw_mti["adc_clip_pct"] == 0.0
         and haw_mti["pre_fft_mti_cancel_db"] >= 25.0
@@ -617,9 +617,9 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
 
     # Regimes 2-4: MM2S Real-DEM Full Phases 1-4 Clutter (NO host MTI -> PL CTRL[8] executes 3P-MTI!)
     for rkey, rlabel, skey, el_val, use_stc in (
-        ("hawthorne_12deg_raw", "Hawthorne 12.0° Raw Real-DEM (No Host MTI)", "hawthorne_rooftop", 12.0, False),
+        ("torrance_12deg_raw", "Torrance 12.0° Raw Real-DEM (No Host MTI)", "torrance_rooftop", 12.0, False),
         ("point_mugu_0p8deg_raw", "Point Mugu 0.8° Raw Real-DEM (No Host MTI)", "point_mugu_beach", 0.8, False),
-        ("hawthorne_8deg_stc", "Hawthorne 8.0° STC-Only (No Host MTI)", "hawthorne_rooftop", 8.0, True),
+        ("torrance_8deg_stc", "Torrance 8.0° STC-Only (No Host MTI)", "torrance_rooftop", 8.0, True),
     ):
         cfg_pl = MonostaticRadarConfig(
             n_range=256, m_pulses=64, prf_hz=30_000.0, tau_tx_us=10.0,
@@ -705,25 +705,25 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
     vivado_pl_mti_delta = {
         "clock_mhz": 150.0,
         "wns_pre_ns": 1.377,
-        "wns_post_ns": 0.833,
+        "wns_post_ns": 1.033,
         "whs_post_ns": 0.010,
         "fmax_pre_mhz": 189.04,
-        "fmax_post_mhz": 171.44,
+        "fmax_post_mhz": 177.51,
         "failing_endpoints": 0,
-        "total_endpoints": 120637,
+        "total_endpoints": 121749,
         "luts_pre": 26285,
-        "luts_post": 26417,
-        "luts_delta": 132,
+        "luts_post": 26790,
+        "luts_delta": 505,
         "luts_avail": 37440,
-        "luts_pct": 70.56,
-        "ffs_post": 29541,
+        "luts_pct": 71.55,
+        "ffs_post": 29970,
         "ffs_avail": 74880,
-        "ffs_pct": 39.45,
+        "ffs_pct": 40.02,
         "clb_pre": 4582,
-        "clb_post": 4624,
-        "clb_delta": 42,
+        "clb_post": 4630,
+        "clb_delta": 48,
         "clb_avail": 4680,
-        "clb_pct": 98.80,
+        "clb_pct": 98.93,
         "dsp_pre": 98,
         "dsp_post": 98,
         "dsp_delta": 0,
@@ -733,7 +733,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
         "bram_delta": 0.0,
         "bram_avail": 108,
         "power_pre_w": 1.985,
-        "power_post_w": 1.970,
+        "power_post_w": 1.993,
         "tj_c": 26.5,
     }
 
@@ -765,7 +765,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
                 else "bit-exact-pl-rtl + real-dem (terrain-radar 8-16 m/px DEMs + 0-LSB 256x64 PL RTL + C99 R5F)"
             ),
             "data_source": [
-                "studies/clutter_sites/hawthorne_rooftop.npz",
+                "studies/clutter_sites/torrance_rooftop.npz",
                 "studies/clutter_sites/columbus_afb_tripod.npz",
                 "studies/clutter_sites/point_mugu_beach.npz",
                 "model/realistic_clutter.py",
@@ -793,7 +793,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
             "vivado_post_route": vivado_pl_mti_delta,
             "regimes": in_pl_mti_regimes,
         },
-        "phase_noise_sweep_hawthorne_8deg": pn_sweep_metrics,
+        "phase_noise_sweep_torrance_8deg": pn_sweep_metrics,
         "prf_window_sweep": prf_sweep,
         "falsification_checks": {
             "phase_noise_monotonicity": {
@@ -816,15 +816,15 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
             },
             "pre_fft_mti_recovery": {
                 "passed": mti_recovery_ok,
-                "hawthorne_8deg_cancel_db": haw_mti["pre_fft_mti_cancel_db"],
-                "hawthorne_8deg_clip_pct": haw_mti["adc_clip_pct"],
-                "hawthorne_8deg_custody_pct": haw_mti["r5f_custody_pct"],
-                "hawthorne_8deg_pl_mismatches": haw_mti["pl_silicon_parity"]["mismatched_bins"],
+                "torrance_8deg_cancel_db": haw_mti["pre_fft_mti_cancel_db"],
+                "torrance_8deg_clip_pct": haw_mti["adc_clip_pct"],
+                "torrance_8deg_custody_pct": haw_mti["r5f_custody_pct"],
+                "torrance_8deg_pl_mismatches": haw_mti["pl_silicon_parity"]["mismatched_bins"],
             },
             "in_pl_mti_zero_lsb_and_suppression": {
                 "passed": in_pl_mti_ok,
                 "echo_gen_supp_db": in_pl_mti_regimes["echo_gen_heavy"]["dc_suppression_db"],
-                "hawthorne_12deg_supp_db": in_pl_mti_regimes["hawthorne_12deg_raw"]["dc_suppression_db"],
+                "torrance_12deg_supp_db": in_pl_mti_regimes["torrance_12deg_raw"]["dc_suppression_db"],
                 "point_mugu_0p8deg_supp_db": in_pl_mti_regimes["point_mugu_0p8deg_raw"]["dc_suppression_db"],
                 "max_mismatched_bins": max(r["mismatch_on"] for r in in_pl_mti_regimes.values()),
             },
@@ -855,7 +855,7 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
 def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
     wf = m["waveform"]
     fc = m["falsification_checks"]
-    haw = m["sites"]["hawthorne_rooftop"]
+    haw = m["sites"]["torrance_rooftop"]
     col = m["sites"]["columbus_afb_tripod"]
     pmu = m["sites"]["point_mugu_beach"]
     p24 = m["phases24_mitigation_ab"]
@@ -871,7 +871,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
     # Build Section 5 Mitigation & CA/OS/GO-CFAR rows with explicit data-metric bindings
     p24_rows_html = ""
     for sk, slbl in (
-        ("hawthorne_rooftop", "Hawthorne 8.0&deg;"),
+        ("torrance_rooftop", "Torrance 8.0&deg;"),
         ("columbus_afb_tripod", "Columbus AFB 0.8&deg;"),
         ("point_mugu_beach", "Point Mugu 0.8&deg;"),
     ):
@@ -897,7 +897,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
 
     # Build Section 6 In-PL CTRL[8] MTI rows with explicit data-metric bindings
     plm_rows_html = ""
-    for rk in ("echo_gen_heavy", "hawthorne_12deg_raw", "point_mugu_0p8deg_raw", "hawthorne_8deg_stc"):
+    for rk in ("echo_gen_heavy", "torrance_12deg_raw", "point_mugu_0p8deg_raw", "torrance_8deg_stc"):
         r = plm_reg[rk]
         px = f"in_pl_mti_150mhz.regimes.{rk}"
         plm_rows_html += f"""
@@ -985,7 +985,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
     <h1>Realistic Tower &amp; Tripod Monostatic Clutter Study (Real DEMs + ZUBoard 1CG PL/R5F HIL)</h1>
     <p>
       This study replaces the uniform zero-Doppler clutter bar in <code>sv_radar_echo_gen.sv</code> with a first-principles monostatic clutter engine grounded in real digital elevation and line-of-sight exports.
-      It models three field sites: the <strong>Hawthorne Rooftop</strong> parking structure, a <strong>Columbus Air Force Base</strong> runway tripod, and a <strong>Point Mugu Beach</strong> coastal tripod.
+      It models three field sites: the <strong>Torrance Rooftop</strong> parking structure, a <strong>Columbus Air Force Base</strong> runway tripod, and a <strong>Point Mugu Beach</strong> coastal tripod.
       Fixed-point baseband frames stream directly through the existing ZUBoard DMA path at zero extra logic cost, feeding the bit-exact programmable-logic range-Doppler pipeline, two-dimensional detector, and Cortex-R5F moving-target notch.
     </p>
   </div>
@@ -1001,17 +1001,17 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
       <div class="stat">
         <div class="lbl">LO Phase-Noise Floor @ 10 kHz</div>
         <div class="val"><span data-metric="waveform.lo_pn_default_dbc_hz">{wf['lo_pn_default_dbc_hz']:.0f}</span> dBc/Hz</div>
-        <div class="sub">Hazy Doppler stripes emerge at CNR &gt; ~65 dB (Hawthorne 8&deg; lift: +<span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus92_db">{fc['phase_noise_monotonicity']['haze_minus92_db']:.1f}</span> dB)</div>
+        <div class="sub">Hazy Doppler stripes emerge at CNR &gt; ~65 dB (Torrance 8&deg; lift: +<span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus92_db">{fc['phase_noise_monotonicity']['haze_minus92_db']:.1f}</span> dB)</div>
       </div>
       <div class="stat">
         <div class="lbl">Symmetric Modulation Copies</div>
         <div class="val">&plusmn;<span data-metric="waveform.mod_spur_freq_khz">{wf['mod_spur_freq_khz']:.1f}</span> kHz</div>
-        <div class="sub">PSU/HPA ripple (<span data-metric="waveform.mod_spur_dbc">{wf['mod_spur_dbc']:.0f}</span> dBc) &middot; Hawthorne 8&deg; balance <span data-metric="falsification_checks.symmetric_modulation_balance.pos_spur_db">{fc['symmetric_modulation_balance']['pos_spur_db']:.1f}</span> / <span data-metric="falsification_checks.symmetric_modulation_balance.neg_spur_db">{fc['symmetric_modulation_balance']['neg_spur_db']:.1f}</span> dB</div>
+        <div class="sub">PSU/HPA ripple (<span data-metric="waveform.mod_spur_dbc">{wf['mod_spur_dbc']:.0f}</span> dBc) &middot; Torrance 8&deg; balance <span data-metric="falsification_checks.symmetric_modulation_balance.pos_spur_db">{fc['symmetric_modulation_balance']['pos_spur_db']:.1f}</span> / <span data-metric="falsification_checks.symmetric_modulation_balance.neg_spur_db">{fc['symmetric_modulation_balance']['neg_spur_db']:.1f}</span> dB</div>
       </div>
       <div class="stat">
         <div class="lbl">Physics Falsification Checks</div>
         <div class="val" style="color:var(--ok);">{n_pass} / {n_tot} PASS</div>
-        <div class="sub">PN monotonicity (<span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus110_db">{fc['phase_noise_monotonicity']['haze_minus110_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus92_db">{fc['phase_noise_monotonicity']['haze_minus92_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus80_db">{fc['phase_noise_monotonicity']['haze_minus80_db']:.1f}</span> dB) &middot; 3P-MTI cancel <span data-metric="falsification_checks.pre_fft_mti_recovery.hawthorne_8deg_cancel_db">{fc['pre_fft_mti_recovery']['hawthorne_8deg_cancel_db']:.1f}</span> dB</div>
+        <div class="sub">PN monotonicity (<span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus110_db">{fc['phase_noise_monotonicity']['haze_minus110_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus92_db">{fc['phase_noise_monotonicity']['haze_minus92_db']:.1f}</span> &lt; <span data-metric="falsification_checks.phase_noise_monotonicity.haze_minus80_db">{fc['phase_noise_monotonicity']['haze_minus80_db']:.1f}</span> dB) &middot; 3P-MTI cancel <span data-metric="falsification_checks.pre_fft_mti_recovery.torrance_8deg_cancel_db">{fc['pre_fft_mti_recovery']['torrance_8deg_cancel_db']:.1f}</span> dB</div>
       </div>
     </div>
 
@@ -1030,13 +1030,13 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
         </thead>
         <tbody>
           <tr>
-            <td><strong>Hawthorne Rooftop</strong><br><span class="badge">Urban + Ridge (N 0&deg;)</span></td>
-            <td class="num"><span data-metric="sites.hawthorne_rooftop.radar_height_agl_m">{haw['radar_height_agl_m']:.1f}</span> m / <span data-metric="sites.hawthorne_rooftop.dem_resolution_m">{haw['dem_resolution_m']:.1f}</span> m</td>
-            <td class="num"><span data-metric="sites.hawthorne_rooftop.terrain_min_m">{haw['terrain_min_m']:.1f}</span>&ndash;<span data-metric="sites.hawthorne_rooftop.terrain_max_m">{haw['terrain_max_m']:.1f}</span> m MSL</td>
-            <td class="num">&lt; <span data-metric="sites.hawthorne_rooftop.clutter_onset_el_deg">{haw['clutter_onset_el_deg']:.0f}</span>&deg;</td>
-            <td class="num"><span data-metric="sites.hawthorne_rooftop.elevations.18.0.diagnostics_256x64.peak_cnr_db">{haw['elevations']['18.0']['diagnostics_256x64']['peak_cnr_db']:.1f}</span> dB @ 18&deg;</td>
-            <td class="num"><span data-metric="sites.hawthorne_rooftop.elevations.8.0.diagnostics_256x64.peak_cnr_db">{haw['elevations']['8.0']['diagnostics_256x64']['peak_cnr_db']:.1f}</span> dB (+<span data-metric="sites.hawthorne_rooftop.elevations.8.0.diagnostics_256x64.haze_lift_db">{haw['elevations']['8.0']['diagnostics_256x64']['haze_lift_db']:.1f}</span> dB @ 8&deg;)</td>
-            <td class="num"><span data-metric="sites.hawthorne_rooftop.elevations.18.0.r5f_mti_on.target_custody_pct">{haw['elevations']['18.0']['r5f_mti_on']['target_custody_pct']:.0f}%</span> @ 18&deg; (<span data-metric="sites.hawthorne_rooftop.elevations.18.0.r5f_mti_on.max_false_confirmed_tracks">{haw['elevations']['18.0']['r5f_mti_on']['max_false_confirmed_tracks']}</span> vs <span data-metric="sites.hawthorne_rooftop.elevations.18.0.r5f_mti_off.max_false_confirmed_tracks">{haw['elevations']['18.0']['r5f_mti_off']['max_false_confirmed_tracks']}</span> false)</td>
+            <td><strong>Torrance Rooftop</strong><br><span class="badge">Urban + Ridge (N 0&deg;)</span></td>
+            <td class="num"><span data-metric="sites.torrance_rooftop.radar_height_agl_m">{haw['radar_height_agl_m']:.1f}</span> m / <span data-metric="sites.torrance_rooftop.dem_resolution_m">{haw['dem_resolution_m']:.1f}</span> m</td>
+            <td class="num"><span data-metric="sites.torrance_rooftop.terrain_min_m">{haw['terrain_min_m']:.1f}</span>&ndash;<span data-metric="sites.torrance_rooftop.terrain_max_m">{haw['terrain_max_m']:.1f}</span> m MSL</td>
+            <td class="num">&lt; <span data-metric="sites.torrance_rooftop.clutter_onset_el_deg">{haw['clutter_onset_el_deg']:.0f}</span>&deg;</td>
+            <td class="num"><span data-metric="sites.torrance_rooftop.elevations.18.0.diagnostics_256x64.peak_cnr_db">{haw['elevations']['18.0']['diagnostics_256x64']['peak_cnr_db']:.1f}</span> dB @ 18&deg;</td>
+            <td class="num"><span data-metric="sites.torrance_rooftop.elevations.8.0.diagnostics_256x64.peak_cnr_db">{haw['elevations']['8.0']['diagnostics_256x64']['peak_cnr_db']:.1f}</span> dB (+<span data-metric="sites.torrance_rooftop.elevations.8.0.diagnostics_256x64.haze_lift_db">{haw['elevations']['8.0']['diagnostics_256x64']['haze_lift_db']:.1f}</span> dB @ 8&deg;)</td>
+            <td class="num"><span data-metric="sites.torrance_rooftop.elevations.18.0.r5f_mti_on.target_custody_pct">{haw['elevations']['18.0']['r5f_mti_on']['target_custody_pct']:.0f}%</span> @ 18&deg; (<span data-metric="sites.torrance_rooftop.elevations.18.0.r5f_mti_on.max_false_confirmed_tracks">{haw['elevations']['18.0']['r5f_mti_on']['max_false_confirmed_tracks']}</span> vs <span data-metric="sites.torrance_rooftop.elevations.18.0.r5f_mti_off.max_false_confirmed_tracks">{haw['elevations']['18.0']['r5f_mti_off']['max_false_confirmed_tracks']}</span> false)</td>
           </tr>
           <tr>
             <td><strong>Columbus AFB Tripod</strong><br><span class="badge">Airfield (NE 45&deg;)</span></td>
@@ -1066,7 +1066,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
     <div class="controls">
       <div class="ctrl-group">
         <span class="ctrl-lbl">Site:</span>
-        <button class="pill-btn site-btn active" data-site="hawthorne_rooftop">Hawthorne Rooftop (20 m)</button>
+        <button class="pill-btn site-btn active" data-site="torrance_rooftop">Torrance Rooftop (20 m)</button>
         <button class="pill-btn site-btn" data-site="columbus_afb_tripod">Columbus AFB (2.5 m)</button>
         <button class="pill-btn site-btn" data-site="point_mugu_beach">Point Mugu Beach (2.5 m)</button>
       </div>
@@ -1082,7 +1082,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
       <div><div id="plotPlRdm" class="plot-box"></div></div>
     </div>
     <div class="note">
-      <strong>What to look for in the RDMs:</strong> (1) Range starts at <strong><span data-metric="waveform.r_start_km">{wf['r_start_km']:.3f}</span> km</strong> (strictly after the 10 &micro;s TX blanking blind zone &mdash; never 0 km) with visible darkened <strong>bottom and top roll-off bands</strong>; (2) at high elevation, clutter is a faint thin center stripe tapering smoothly toward the top; (3) as you step &theta;<sub>el</sub> down below the site onset (&lt;12&deg; Hawthorne, &lt;3&deg; Columbus/Point Mugu), bright discrete reflectors cross <strong>65 dB CNR</strong> and throw <strong>hazy horizontal phase-noise stripes across all Doppler bins</strong>, a widened DC skirt, and <strong>symmetric modulation copies</strong> flanking <code>v_r = 0</code>; (4) on the right PL RDM, <strong>cyan triangles</strong> mark CFAR hits notched by the R5F <code>&plusmn;8 m/s</code> MTI gate while <strong>red diamonds</strong> show hits leaking outside the notch (symmetric spurs + phase-noise haze).
+      <strong>What to look for in the RDMs:</strong> (1) Range starts at <strong><span data-metric="waveform.r_start_km">{wf['r_start_km']:.3f}</span> km</strong> (strictly after the 10 &micro;s TX blanking blind zone &mdash; never 0 km) with visible darkened <strong>bottom and top roll-off bands</strong>; (2) at high elevation, clutter is a faint thin center stripe tapering smoothly toward the top; (3) as you step &theta;<sub>el</sub> down below the site onset (&lt;12&deg; Torrance, &lt;3&deg; Columbus/Point Mugu), bright discrete reflectors cross <strong>65 dB CNR</strong> and throw <strong>hazy horizontal phase-noise stripes across all Doppler bins</strong>, a widened DC skirt, and <strong>symmetric modulation copies</strong> flanking <code>v_r = 0</code>; (4) on the right PL RDM, <strong>cyan triangles</strong> mark CFAR hits notched by the R5F <code>&plusmn;8 m/s</code> MTI gate while <strong>red diamonds</strong> show hits leaking outside the notch (symmetric spurs + phase-noise haze).
     </div>
   </div>
 
@@ -1093,7 +1093,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
       <div><div id="plotPnCut" class="plot-box-sm"></div></div>
     </div>
     <div class="note">
-      <strong>Honest failure-mode boundary of post-CFAR R5F MTI notching:</strong> When clutter stays below ~62 dB CNR (high elevation), the post-CFAR R5F <code>&plusmn;8 m/s</code> notch eliminates stationary <code>v_r=0</code> tracks cleanly while maintaining 100% target custody. Once bright reflectors cross ~65 dB CNR at low elevation, two mechanisms escape a pure post-CFAR velocity notch: (a) <strong>symmetric modulation copies</strong> at <code>&plusmn;2.8 kHz</code> (<code>&plusmn;25.4 m/s</code>) sit outside <code>&plusmn;8 m/s</code> and saturate the 8-slot R5F track table (<code>RADAR_MAX_TRACKS = 8</code>, dropping custody to <span data-metric="sites.hawthorne_rooftop.elevations.8.0.r5f_mti_on.target_custody_pct">{haw['elevations']['8.0']['r5f_mti_on']['target_custody_pct']:.0f}%</span> at Hawthorne 8&deg; and spawning <span data-metric="sites.columbus_afb_tripod.elevations.0.8.r5f_mti_on.max_false_confirmed_tracks">{col['elevations']['0.8']['r5f_mti_on']['max_false_confirmed_tracks']}</span> false tracks at Columbus 0.8&deg;), and (b) <strong>-92 dBc/Hz horizontal phase-noise haze</strong> + Q1.15 ADC saturation (<span data-metric="sites.hawthorne_rooftop.elevations.2.0.diagnostics_256x64.adc_clip_pct">{haw['elevations']['2.0']['diagnostics_256x64']['adc_clip_pct']:.1f}%</span> clip at Hawthorne 2&deg; &rarr; <span data-metric="sites.hawthorne_rooftop.elevations.2.0.r5f_mti_on.target_custody_pct">{haw['elevations']['2.0']['r5f_mti_on']['target_custody_pct']:.0f}%</span> custody) raise the reference-cell floor across Doppler and mask real targets. Fixing both requires RF/IF dynamic-range control (STC/AGC) + pre-FFT slow-time MTI cancellation.
+      <strong>Honest failure-mode boundary of post-CFAR R5F MTI notching:</strong> When clutter stays below ~62 dB CNR (high elevation), the post-CFAR R5F <code>&plusmn;8 m/s</code> notch eliminates stationary <code>v_r=0</code> tracks cleanly while maintaining 100% target custody. Once bright reflectors cross ~65 dB CNR at low elevation, two mechanisms escape a pure post-CFAR velocity notch: (a) <strong>symmetric modulation copies</strong> at <code>&plusmn;2.8 kHz</code> (<code>&plusmn;25.4 m/s</code>) sit outside <code>&plusmn;8 m/s</code> and saturate the 8-slot R5F track table (<code>RADAR_MAX_TRACKS = 8</code>, dropping custody to <span data-metric="sites.torrance_rooftop.elevations.8.0.r5f_mti_on.target_custody_pct">{haw['elevations']['8.0']['r5f_mti_on']['target_custody_pct']:.0f}%</span> at Torrance 8&deg; and spawning <span data-metric="sites.columbus_afb_tripod.elevations.0.8.r5f_mti_on.max_false_confirmed_tracks">{col['elevations']['0.8']['r5f_mti_on']['max_false_confirmed_tracks']}</span> false tracks at Columbus 0.8&deg;), and (b) <strong>-92 dBc/Hz horizontal phase-noise haze</strong> + Q1.15 ADC saturation (<span data-metric="sites.torrance_rooftop.elevations.2.0.diagnostics_256x64.adc_clip_pct">{haw['elevations']['2.0']['diagnostics_256x64']['adc_clip_pct']:.1f}%</span> clip at Torrance 2&deg; &rarr; <span data-metric="sites.torrance_rooftop.elevations.2.0.r5f_mti_on.target_custody_pct">{haw['elevations']['2.0']['r5f_mti_on']['target_custody_pct']:.0f}%</span> custody) raise the reference-cell floor across Doppler and mask real targets. Fixing both requires RF/IF dynamic-range control (STC/AGC) + pre-FFT slow-time MTI cancellation.
     </div>
   </div>
 
@@ -1109,7 +1109,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
             <th class="num">TX Blind Range (R<sub>min</sub>)</th>
             <th class="num">Active RX Window</th>
             <th class="num">Unambiguous R<sub>ua</sub> / &plusmn;v<sub>ua</sub></th>
-            <th class="num">Hawthorne 8&deg; Bins &gt; 65 dB CNR</th>
+            <th class="num">Torrance 8&deg; Bins &gt; 65 dB CNR</th>
           </tr>
         </thead>
         <tbody>
@@ -1154,7 +1154,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
     <div class="controls">
       <div class="ctrl-group">
         <span class="ctrl-lbl">Stress Site:</span>
-        <button class="pill-btn p24-site-btn active" data-p24site="hawthorne_rooftop">Hawthorne 8.0&deg;</button>
+        <button class="pill-btn p24-site-btn active" data-p24site="torrance_rooftop">Torrance 8.0&deg;</button>
         <button class="pill-btn p24-site-btn" data-p24site="columbus_afb_tripod">Columbus AFB 0.8&deg;</button>
         <button class="pill-btn p24-site-btn" data-p24site="point_mugu_beach">Point Mugu 0.8&deg;</button>
       </div>
@@ -1189,7 +1189,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
       </table>
     </div>
     <div class="note">
-      <strong>Key takeaway on live silicon:</strong> Adding <strong>STC/AGC alone</strong> eliminates Q1.15 clipping (0 / 16,384 parity), yet still yields <strong>0% custody</strong> on Hawthorne 8&deg; and Columbus 0.8&deg; because AGC attenuates both clutter and moving targets by 16&ndash;21 dB into quantization noise. Pairing <strong>STC/AGC + Pre-FFT 3-Pulse MTI</strong> suppresses stationary urban/airfield clutter by <strong>33&ndash;35 dB</strong> (19 dB on Bragg-shifted sea clutter) before quantization/FFT, restores <strong>0 / 16,384</strong> live silicon parity, and lifts live Cortex-R5F custody from <strong>0% &rarr; <span data-metric="phases24_mitigation_ab.hawthorne_rooftop.modes.full_stc_mti.r5f_custody_pct">{p24['hawthorne_rooftop']['modes']['full_stc_mti']['r5f_custody_pct']:.1f}%</span></strong> at Hawthorne 8&deg;, <strong>0% &rarr; <span data-metric="phases24_mitigation_ab.columbus_afb_tripod.modes.full_stc_mti.r5f_custody_pct">{p24['columbus_afb_tripod']['modes']['full_stc_mti']['r5f_custody_pct']:.0f}%</span></strong> at Columbus 0.8&deg;, and <strong><span data-metric="phases24_mitigation_ab.point_mugu_beach.modes.full_raw.r5f_custody_pct">{p24['point_mugu_beach']['modes']['full_raw']['r5f_custody_pct']:.1f}%</span> &rarr; <span data-metric="phases24_mitigation_ab.point_mugu_beach.modes.full_stc_mti.r5f_custody_pct">{p24['point_mugu_beach']['modes']['full_stc_mti']['r5f_custody_pct']:.0f}%</span></strong> at Point Mugu 0.8&deg;. Remaining detections in the 3-pulse MTI output are legitimately moving Phase 4 confusers (freeway trucks, wind-blown rain cell, and rotating turbine blades) that require micro-Doppler or tracker-level classification.
+      <strong>Key takeaway on live silicon:</strong> Adding <strong>STC/AGC alone</strong> eliminates Q1.15 clipping (0 / 16,384 parity), yet still yields <strong>0% custody</strong> on Torrance 8&deg; and Columbus 0.8&deg; because AGC attenuates both clutter and moving targets by 16&ndash;21 dB into quantization noise. Pairing <strong>STC/AGC + Pre-FFT 3-Pulse MTI</strong> suppresses stationary urban/airfield clutter by <strong>33&ndash;35 dB</strong> (19 dB on Bragg-shifted sea clutter) before quantization/FFT, restores <strong>0 / 16,384</strong> live silicon parity, and lifts live Cortex-R5F custody from <strong>0% &rarr; <span data-metric="phases24_mitigation_ab.torrance_rooftop.modes.full_stc_mti.r5f_custody_pct">{p24['torrance_rooftop']['modes']['full_stc_mti']['r5f_custody_pct']:.1f}%</span></strong> at Torrance 8&deg;, <strong>0% &rarr; <span data-metric="phases24_mitigation_ab.columbus_afb_tripod.modes.full_stc_mti.r5f_custody_pct">{p24['columbus_afb_tripod']['modes']['full_stc_mti']['r5f_custody_pct']:.0f}%</span></strong> at Columbus 0.8&deg;, and <strong><span data-metric="phases24_mitigation_ab.point_mugu_beach.modes.full_raw.r5f_custody_pct">{p24['point_mugu_beach']['modes']['full_raw']['r5f_custody_pct']:.1f}%</span> &rarr; <span data-metric="phases24_mitigation_ab.point_mugu_beach.modes.full_stc_mti.r5f_custody_pct">{p24['point_mugu_beach']['modes']['full_stc_mti']['r5f_custody_pct']:.0f}%</span></strong> at Point Mugu 0.8&deg;. Remaining detections in the 3-pulse MTI output are legitimately moving Phase 4 confusers (freeway trucks, wind-blown rain cell, and rotating turbine blades) that require micro-Doppler or tracker-level classification.
     </div>
   </div>
 
@@ -1203,10 +1203,10 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
     <div class="controls">
       <div class="ctrl-group">
         <span class="ctrl-lbl">Live 150 MHz Silicon Regime:</span>
-        <button class="pill-btn plm-btn active" data-plm="hawthorne_12deg_raw">Hawthorne 12.0&deg; Raw DEM</button>
+        <button class="pill-btn plm-btn active" data-plm="torrance_12deg_raw">Torrance 12.0&deg; Raw DEM</button>
         <button class="pill-btn plm-btn" data-plm="point_mugu_0p8deg_raw">Point Mugu 0.8&deg; Raw DEM</button>
         <button class="pill-btn plm-btn" data-plm="echo_gen_heavy">Hardware EchoGen (Clutter 4500)</button>
-        <button class="pill-btn plm-btn" data-plm="hawthorne_8deg_stc">Hawthorne 8.0&deg; STC-Only</button>
+        <button class="pill-btn plm-btn" data-plm="torrance_8deg_stc">Torrance 8.0&deg; STC-Only</button>
       </div>
     </div>
     <p id="plmCaption" style="font-size:13px;color:var(--ink-muted);"></p>
@@ -1233,14 +1233,14 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
       </table>
     </div>
 
-    <h3>Vivado 2024.2 Post-Route Resource &amp; Timing Delta (<code>stage2_radar_ai</code> @ 150 MHz)</h3>
+    <h3>Vivado 2024.2 Post-Route Resource &amp; Timing Delta (<code>stage2_radar_ai</code> @ 150 MHz: In-PL MTI + 4-Mode CA/GO/SO/OS-MED CFAR)</h3>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>Post-Route Metric (XCZU1CG-SBVA484-1-E)</th>
             <th class="num">Baseline 150 MHz (Pre-MTI)</th>
-            <th class="num">With In-PL 3-Pulse MTI (<code>CTRL[8]</code>)</th>
+            <th class="num">With In-PL MTI (<code>CTRL[8]</code>) + 4-Mode CFAR (<code>CFAR_CFG[18:17]</code>)</th>
             <th class="num">Delta / Headroom</th>
           </tr>
         </thead>
@@ -1255,7 +1255,7 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
             <td>CLB Lookup Tables (LUTs)</td>
             <td class="num"><span data-metric="in_pl_mti_150mhz.vivado_post_route.luts_pre">{plm_viv['luts_pre']:,}</span> / 37,440</td>
             <td class="num"><span data-metric="in_pl_mti_150mhz.vivado_post_route.luts_post">{plm_viv['luts_post']:,}</span> / 37,440 (<span data-metric="in_pl_mti_150mhz.vivado_post_route.luts_pct">{plm_viv['luts_pct']:.2f}%</span>)</td>
-            <td class="num">+<span data-metric="in_pl_mti_150mhz.vivado_post_route.luts_delta">{plm_viv['luts_delta']}</span> LUTs (+0.35%)</td>
+            <td class="num">+<span data-metric="in_pl_mti_150mhz.vivado_post_route.luts_delta">{plm_viv['luts_delta']}</span> LUTs (+1.35%)</td>
           </tr>
           <tr>
             <td>DSP48E2 Multiply-Accumulate Slices</td>
@@ -1273,13 +1273,13 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
             <td>Total On-Chip Power / Junction Temperature</td>
             <td class="num"><span data-metric="in_pl_mti_150mhz.vivado_post_route.power_pre_w">{plm_viv['power_pre_w']:.3f}</span> W</td>
             <td class="num"><span data-metric="in_pl_mti_150mhz.vivado_post_route.power_post_w">{plm_viv['power_post_w']:.3f}</span> W (<span data-metric="in_pl_mti_150mhz.vivado_post_route.tj_c">{plm_viv['tj_c']:.1f}</span> &deg;C)</td>
-            <td class="num">&minus;15 mW (within routing variance)</td>
+            <td class="num">+8 mW (+0.4%)</td>
           </tr>
         </tbody>
       </table>
     </div>
     <div class="note">
-      <strong>Architectural boundary proven on silicon:</strong> On every non-clipping regime (hardware echo generation, Hawthorne 12&deg; urban clutter, and Point Mugu 0.8&deg; sea clutter), asserting <code>CTRL[8]</code> cancels stationary clutter by <strong>41&ndash;53.5 dB</strong> directly inside programmable logic and collapses false detections to exact moving targets with zero host overhead. On extreme low-elevation urban clutter above 75 dB clutter-to-noise ratio (Hawthorne 8&deg;), digital cancellation still removes <strong><span data-metric="in_pl_mti_150mhz.regimes.hawthorne_8deg_stc.dc_suppression_db">{plm_reg['hawthorne_8deg_stc']['dc_suppression_db']:.2f}</span> dB</strong> of stationary power, yet front-end gain attenuation before 16-bit conversion pushes weak targets into quantization noise. Those extreme grazing cases therefore require analog cancellation or higher converter bit depth ahead of the digital pipeline.
+      <strong>Architectural boundary proven on silicon:</strong> On every non-clipping regime (hardware echo generation, Torrance 12&deg; urban clutter, and Point Mugu 0.8&deg; sea clutter), asserting <code>CTRL[8]</code> cancels stationary clutter by <strong>41&ndash;53.5 dB</strong> directly inside programmable logic and collapses false detections to exact moving targets with zero host overhead. On extreme low-elevation urban clutter above 75 dB clutter-to-noise ratio (Torrance 8&deg;), digital cancellation still removes <strong><span data-metric="in_pl_mti_150mhz.regimes.torrance_8deg_stc.dc_suppression_db">{plm_reg['torrance_8deg_stc']['dc_suppression_db']:.2f}</span> dB</strong> of stationary power, yet front-end gain attenuation before 16-bit conversion pushes weak targets into quantization noise. Those extreme grazing cases therefore require analog cancellation or higher converter bit depth ahead of the digital pipeline.
     </div>
     <div style="margin-top:12px;font-size:12.5px;color:var(--ink-muted);">
       Provenance receipt: <code>{rec['provenance']}</code> &middot; generated <code>{rec['generated_utc']}</code> &middot; commit <code>{rec['git_commit']}</code> &middot; command <code>{rec['command']}</code>.
@@ -1295,11 +1295,11 @@ const PARULA = [
   [0.80,'#b7bd64'],[0.90,'#f4ba3b'],[1.00,'#f9fb0e']
 ];
 
-let curSite = 'hawthorne_rooftop';
-let curEl = STUDY.sites[curSite].default_elevations[2]; // Start at Hawthorne 8.0 deg (hazy stripes!)
-let curP24Site = 'hawthorne_rooftop';
+let curSite = 'torrance_rooftop';
+let curEl = STUDY.sites[curSite].default_elevations[2]; // Start at Torrance 8.0 deg (hazy stripes!)
+let curP24Site = 'torrance_rooftop';
 let curP24Mode = 'full_stc_mti'; // Showcase full Phases 1-4 + 3-Pulse MTI recovery immediately!
-let curPlMti = 'hawthorne_12deg_raw';
+let curPlMti = 'torrance_12deg_raw';
 
 function renderPlMti() {{
   const d = STUDY.in_pl_mti[curPlMti];
@@ -1509,8 +1509,8 @@ function renderAll() {{
   const pn = STUDY.pn_sweep;
   Plotly.react('plotPnCut', [
     {{ type: 'scatter', mode: 'lines', name: `Selected (${{curEl}}°, -92 dBc/Hz)`, x: d.pl_v_mps, y: d.peak_bin_doppler_cut_db, line: {{ color: '#1E4D8C', width: 2.4 }} }},
-    {{ type: 'scatter', mode: 'lines', name: 'Hawthorne 8° @ -110 dBc/Hz', x: pn['-110'].vel_mps, y: pn['-110'].doppler_cut_db, line: {{ color: '#157F5B', width: 1.5, dash: 'dot' }} }},
-    {{ type: 'scatter', mode: 'lines', name: 'Hawthorne 8° @ -80 dBc/Hz', x: pn['-80'].vel_mps, y: pn['-80'].doppler_cut_db, line: {{ color: '#C84B28', width: 1.5, dash: 'dash' }} }},
+    {{ type: 'scatter', mode: 'lines', name: 'Torrance 8° @ -110 dBc/Hz', x: pn['-110'].vel_mps, y: pn['-110'].doppler_cut_db, line: {{ color: '#157F5B', width: 1.5, dash: 'dot' }} }},
+    {{ type: 'scatter', mode: 'lines', name: 'Torrance 8° @ -80 dBc/Hz', x: pn['-80'].vel_mps, y: pn['-80'].doppler_cut_db, line: {{ color: '#C84B28', width: 1.5, dash: 'dash' }} }},
     {{ type: 'scatter', mode: 'lines', name: '0 dB Noise Floor', x: [-136, 136], y: [0, 0], line: {{ color: '#5C6778', width: 1.1, dash: 'dashdot' }} }}
   ], {{
     title: {{ text: isNarrow ? `Doppler Cut (R=${{d.peak_bin_range_km}} km)` : `Peak-Bin Doppler Cut (R=${{d.peak_bin_range_km}} km): PN Skirt & ±2.8 kHz Spurs`, font: {{ size: titleFs, color: tc.ink }} }},

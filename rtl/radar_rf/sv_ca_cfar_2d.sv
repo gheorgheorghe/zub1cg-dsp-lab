@@ -33,6 +33,7 @@ module sv_ca_cfar_2d #(
     // Configuration
     input  logic [15:0]                 alpha_q8,       // Unsigned Q8.8 CFAR multiplier
     input  logic                        nms_en,         // 1 = 3x3 local maximum peak filter
+    input  logic [1:0]                  cfar_mode,      // 0=CA, 1=GO (max3), 2=SO (min3), 3=OS-MED (med3)
 
     // Streaming column-major RDM power input: (range r, doppler d = 0..M_PULSES-1)
     input  logic                        in_valid,
@@ -106,9 +107,12 @@ module sv_ca_cfar_2d #(
     logic [R_W-1:0]       cut_r;
     logic [D_W-1:0]       scan_d;
     logic [PRIME_W-1:0]   prime_k;
-    logic [1:0]           drain_cnt;
+    logic [2:0]           drain_cnt;
     logic [ACC_W-1:0]     outer_acc;
     logic [ACC_W-1:0]     guard_acc;
+    // Sliding Doppler-window shift register of row_outer[d-H_D .. d+H_D] for
+    // O(1) zero-BRAM/zero-DSP 3-sector GO / SO / OS-MED CFAR modes.
+    logic [ROW_SUM_W-1:0] ro_win [0:WIN_D-1];
 
     // ------------------------------------------------------------------------
     // Ingest 1-Cycle Read-Modify-Write Pipeline Registers
@@ -277,12 +281,22 @@ module sv_ca_cfar_2d #(
         (win_c[1] >= win_r[2]);
 
     // ------------------------------------------------------------------------
-    // 3-Stage Pipelined DSP48E2 CFAR Threshold & Noise Estimator (>280 MHz)
-    //   E0 -> register sum_train, cut_pow, NMS flag
-    //   E1 -> DSP48E2 MREG products (sum_train * alpha_q8, sum_train * INV_N_REF)
-    //   E2 -> DSP48E2 PREG products + noise_est extraction
-    //   E3 -> compare & emit det_valid / frame_done
+    // 4-Stage Pipelined DSP48E2 CFAR Threshold & Noise Estimator (>200 MHz)
+    //   E0a -> register 3 sector sums (s_ca, s_neg, s_mid, s_pos) [1 carry lvl]
+    //   E0b -> 3 parallel comparators (max/min/med) + *3 -> e0_sum_train
+    //   E1  -> DSP48E2 MREG products (sum_train * alpha_q8, sum_train * INV_N_REF)
+    //   E2  -> DSP48E2 PREG products + noise_est extraction
+    //   E3  -> compare & emit det_valid / frame_done
     // ------------------------------------------------------------------------
+    logic                 e0a_vld, e0a_last, e0a_is_max;
+    logic [R_W-1:0]       e0a_r;
+    logic [D_W-1:0]       e0a_d;
+    logic [POW_W-1:0]     e0a_cut_pow;
+    logic [ACC_W-1:0]     e0a_s_ca;
+    logic [ACC_W-1:0]     e0a_s_neg;
+    logic [ACC_W-1:0]     e0a_s_pos;
+    logic [ACC_W-1:0]     e0a_s_mid;
+
     logic                 e0_vld, e0_last, e0_is_max;
     logic [R_W-1:0]       e0_r;
     logic [D_W-1:0]       e0_d;
@@ -308,6 +322,57 @@ module sv_ca_cfar_2d #(
     logic [ACC_W+16-1:0]  e1_noise_rnd;
     assign e1_noise_rnd = e1_noise_prod + (ACC_W+16)'(32768);
 
+    // Stage E0a combinational sector sums (parallel, 1-2 carry levels)
+    logic [ACC_W-1:0] s_neg_e0a, s_pos_e0a, s_mid_raw_e0a;
+    always_comb begin
+        s_neg_e0a     = '0;
+        s_pos_e0a     = '0;
+        s_mid_raw_e0a = '0;
+        for (int k = 0; k < T_D; k++) begin
+            s_neg_e0a = s_neg_e0a + {{(ACC_W - ROW_SUM_W){1'b0}}, ro_win[k]};
+            s_pos_e0a = s_pos_e0a + {{(ACC_W - ROW_SUM_W){1'b0}}, ro_win[WIN_D - T_D + k]};
+        end
+        for (int k = T_D; k < (WIN_D - T_D); k++) begin
+            s_mid_raw_e0a = s_mid_raw_e0a + {{(ACC_W - ROW_SUM_W){1'b0}}, ro_win[k]};
+        end
+    end
+
+    // Stage E0b combinational 3-comparator parallel selector (0 chained compares!)
+    logic             cmp_nm, cmp_np, cmp_mp;
+    logic [ACC_W-1:0] sel_sector;
+    logic [ACC_W-1:0] sum_train_eff_comb;
+
+    always_comb begin
+        cmp_nm = (e0a_s_neg >= e0a_s_mid);
+        cmp_np = (e0a_s_neg >= e0a_s_pos);
+        cmp_mp = (e0a_s_mid >= e0a_s_pos);
+
+        unique case (cfar_mode)
+            2'd1: begin // GO-CFAR (max3)
+                if (cmp_nm && cmp_np)       sel_sector = e0a_s_neg;
+                else if (cmp_mp)            sel_sector = e0a_s_mid;
+                else                        sel_sector = e0a_s_pos;
+            end
+            2'd2: begin // SO-CFAR (min3)
+                if (!cmp_nm && !cmp_np)     sel_sector = e0a_s_neg;
+                else if (!cmp_mp)           sel_sector = e0a_s_mid;
+                else                        sel_sector = e0a_s_pos;
+            end
+            2'd3: begin // OS-MED-CFAR (med3)
+                if (cmp_nm != cmp_np)       sel_sector = e0a_s_neg;
+                else if (cmp_nm == cmp_mp)  sel_sector = e0a_s_mid;
+                else                        sel_sector = e0a_s_pos;
+            end
+            default:                        sel_sector = '0;
+        endcase
+
+        if (cfar_mode == 2'd0) begin
+            sum_train_eff_comb = e0a_s_ca;
+        end else begin
+            sum_train_eff_comb = sel_sector + (sel_sector << 1); // exact 3 * sector
+        end
+    end
+
     // ------------------------------------------------------------------------
     // Main FSM & Pipeline
     // ------------------------------------------------------------------------
@@ -324,9 +389,12 @@ module sv_ca_cfar_2d #(
             cut_r           <= '0;
             scan_d          <= '0;
             prime_k         <= '0;
-            drain_cnt       <= 2'd0;
+            drain_cnt       <= 3'd0;
             outer_acc       <= '0;
             guard_acc       <= '0;
+            for (int k = 0; k < WIN_D; k++) begin
+                ro_win[k] <= '0;
+            end
             ing_vld_r       <= 1'b0;
             ing_d_r         <= '0;
             ing_r_r         <= '0;
@@ -336,6 +404,16 @@ module sv_ca_cfar_2d #(
                 win_c[k] <= '0;
                 win_r[k] <= '0;
             end
+            e0a_vld         <= 1'b0;
+            e0a_last        <= 1'b0;
+            e0a_is_max      <= 1'b0;
+            e0a_r           <= '0;
+            e0a_d           <= '0;
+            e0a_cut_pow     <= '0;
+            e0a_s_ca        <= '0;
+            e0a_s_neg       <= '0;
+            e0a_s_pos       <= '0;
+            e0a_s_mid       <= '0;
             e0_vld          <= 1'b0;
             e0_last         <= 1'b0;
             e0_is_max       <= 1'b0;
@@ -376,14 +454,25 @@ module sv_ca_cfar_2d #(
                 ing_pow_r <= in_power;
             end
 
-            // Eval DSP pipeline E0 -> E1 -> E2 -> E3 (runs continuously)
-            e0_vld       <= (state == ST_EVAL);
-            e0_last      <= (state == ST_EVAL) && (cur_col_r == R_W'(N_RANGE - 1)) && (scan_d == D_W'(M_PULSES - 1));
-            e0_is_max    <= is_local_max_comb;
-            e0_r         <= cut_r;
-            e0_d         <= scan_d;
-            e0_cut_pow   <= win_c[1];
-            e0_sum_train <= outer_acc - guard_acc;
+            // Eval DSP pipeline E0a -> E0b -> E1 -> E2 -> E3 (runs continuously)
+            e0a_vld      <= (state == ST_EVAL);
+            e0a_last     <= (state == ST_EVAL) && (cur_col_r == R_W'(N_RANGE - 1)) && (scan_d == D_W'(M_PULSES - 1));
+            e0a_is_max   <= is_local_max_comb;
+            e0a_r        <= cut_r;
+            e0a_d        <= scan_d;
+            e0a_cut_pow  <= win_c[1];
+            e0a_s_ca     <= outer_acc - guard_acc;
+            e0a_s_neg    <= s_neg_e0a;
+            e0a_s_pos    <= s_pos_e0a;
+            e0a_s_mid    <= s_mid_raw_e0a - guard_acc;
+
+            e0_vld       <= e0a_vld;
+            e0_last      <= e0a_last;
+            e0_is_max    <= e0a_is_max;
+            e0_r         <= e0a_r;
+            e0_d         <= e0a_d;
+            e0_cut_pow   <= e0a_cut_pow;
+            e0_sum_train <= sum_train_eff_comb;
 
             e1_vld        <= e0_vld;
             e1_last       <= e0_last;
@@ -442,6 +531,10 @@ module sv_ca_cfar_2d #(
                     // Accumulate registered row_outer / row_guard reads (1-cycle latency)
                     if (prime_k >= PRIME_W'(1)) begin
                         outer_acc <= outer_acc + {{(ACC_W - ROW_SUM_W){1'b0}}, ro_rd_a_r};
+                        for (int k = 0; k < WIN_D - 1; k++) begin
+                            ro_win[k] <= ro_win[k + 1];
+                        end
+                        ro_win[WIN_D - 1] <= ro_rd_a_r;
                         if ((int'(prime_k) - 1 >= T_D) && (int'(prime_k) - 1 <= (T_D + 2 * G_D))) begin
                             guard_acc <= guard_acc + {{(ACC_W - ROW_SUM_W){1'b0}}, rg_rd_a_r};
                         end
@@ -474,7 +567,7 @@ module sv_ca_cfar_2d #(
                     if (scan_d == D_W'(M_PULSES - 1)) begin
                         scan_d <= '0;
                         if (cur_col_r == R_W'(N_RANGE - 1)) begin
-                            drain_cnt <= 2'd3;
+                            drain_cnt <= 3'd4;
                             state     <= ST_EVAL_DRAIN;
                         end else begin
                             wr_slot     <= inc_slot(wr_slot);
@@ -491,6 +584,10 @@ module sv_ca_cfar_2d #(
                         outer_acc <= outer_acc
                                      + {{(ACC_W - ROW_SUM_W){1'b0}}, ro_rd_a_r}
                                      - {{(ACC_W - ROW_SUM_W){1'b0}}, ro_rd_b_r};
+                        for (int k = 0; k < WIN_D - 1; k++) begin
+                            ro_win[k] <= ro_win[k + 1];
+                        end
+                        ro_win[WIN_D - 1] <= ro_rd_a_r;
                         guard_acc <= guard_acc
                                      + {{(ACC_W - ROW_SUM_W){1'b0}}, rg_rd_a_r}
                                      - {{(ACC_W - ROW_SUM_W){1'b0}}, rg_rd_b_r};
@@ -508,7 +605,7 @@ module sv_ca_cfar_2d #(
                 end
 
                 ST_EVAL_DRAIN: begin
-                    if (drain_cnt == 2'd0) begin
+                    if (drain_cnt == 3'd0) begin
                         wr_slot      <= '0;
                         center_slot  <= CENTER_INIT;
                         left_slot    <= LEFT_INIT;
@@ -517,7 +614,7 @@ module sv_ca_cfar_2d #(
                         grd_sub_slot <= GRD_SUB_INIT;
                         state        <= ST_INGEST;
                     end else begin
-                        drain_cnt <= drain_cnt - 2'd1;
+                        drain_cnt <= drain_cnt - 3'd1;
                     end
                 end
 
@@ -528,7 +625,7 @@ module sv_ca_cfar_2d #(
         end
     end
 
-    assign busy = (state != ST_INGEST) || (wr_slot != '0) || ing_vld_r || e0_vld || e1_vld || e2_vld;
+    assign busy = (state != ST_INGEST) || (wr_slot != '0) || ing_vld_r || e0a_vld || e0_vld || e1_vld || e2_vld;
 
     logic unused_ok;
     assign unused_ok = &{1'b0, e1_noise_rnd[ACC_W+15:16+POW_W], e1_noise_rnd[15:0]};

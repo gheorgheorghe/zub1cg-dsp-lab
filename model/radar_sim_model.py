@@ -596,6 +596,7 @@ def ca_cfar_2d_int(
     t_r: int = 3,
     t_d: int = 2,
     nms_en: bool = True,
+    cfar_mode: int = 0,
 ) -> list[dict[str, int]]:
     """Bit-exact integer 2D CA-CFAR + 3x3 NMS matching ``rtl/radar_rf/sv_ca_cfar_2d.sv``.
 
@@ -633,7 +634,32 @@ def ca_cfar_2d_int(
 
     outer_sum = box_sum(h_r, h_d)
     guard_sum = box_sum(g_r, g_d)
-    sum_train = outer_sum - guard_sum
+    s_ca = outer_sum - guard_sum
+
+    if int(cfar_mode) == 0:
+        sum_train = s_ca
+    else:
+        # Exact 3-sector split matching sv_ca_cfar_2d.sv (0 BRAM, 0 DSP):
+        #   s_neg: d in [d-h_d .. d-g_d-1], all WIN_R range bins (18 cells)
+        #   s_pos: d in [d+g_d+1 .. d+h_d], all WIN_R range bins (18 cells)
+        #   s_mid: s_ca - s_neg - s_pos (same-Doppler range wings, 18 cells)
+        r0 = r_idx[:, None] - h_r
+        r1 = r_idx[:, None] + h_r + 1
+        d_neg0 = d_idx[None, :] - h_d
+        d_neg1 = d_idx[None, :] - g_d
+        d_pos0 = d_idx[None, :] + g_d + 1
+        d_pos1 = d_idx[None, :] + h_d + 1
+        s_neg = cs[r1, d_neg1] - cs[r0, d_neg1] - cs[r1, d_neg0] + cs[r0, d_neg0]
+        s_pos = cs[r1, d_pos1] - cs[r0, d_pos1] - cs[r1, d_pos0] + cs[r0, d_pos0]
+        s_mid = s_ca - s_neg - s_pos
+        s_max = np.maximum(np.maximum(s_neg, s_mid), s_pos)
+        s_min = np.minimum(np.minimum(s_neg, s_mid), s_pos)
+        if int(cfar_mode) == 1:
+            sum_train = 3 * s_max  # GO-CFAR
+        elif int(cfar_mode) == 2:
+            sum_train = 3 * s_min  # SO-CFAR
+        else:
+            sum_train = 3 * (s_ca - s_max - s_min)  # OS-MED-CFAR (3-sector median)
 
     cut = pow_arr[h_r : n_range - h_r, :]
     cfar_hit = ((cut * n_ref) << 8) > (sum_train * int(alpha_q8))
@@ -724,6 +750,7 @@ def run_rdm_pipeline_fixed(
     nms_en: bool = True,
     guard_w: int = 2,
     mti_en: bool = False,
+    cfar_mode: int = 0,
 ) -> RDMPipelineResult:
     """Execute full Stage 2 fixed-point pipeline matching ``sv_radar_rdm_cfar_top.sv``.
 
@@ -756,6 +783,7 @@ def run_rdm_pipeline_fixed(
         t_r=t_r,
         t_d=t_d,
         nms_en=nms_en,
+        cfar_mode=cfar_mode,
     )
     return RDMPipelineResult(rdm_i=dfft_i, rdm_q=dfft_q, rdm_power=rdm_power, detections=dets)
 
