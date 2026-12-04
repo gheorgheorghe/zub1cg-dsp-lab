@@ -56,6 +56,7 @@
 #define CMD_DMA_STREAM      0x05U
 #define CMD_TRACK_READ      0x06U
 #define CMD_DMA_RESEND      0x07U
+#define CMD_IMM_READ        0x08U
 
 static XAxiDma axi_dma;
 static struct netif server_netif;
@@ -261,6 +262,30 @@ static void handle_track_read(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t 
     send_udp_words(pcb, addr, port, pkt, 2U + (mb_bytes / (uint32_t)sizeof(uint32_t)));
 }
 
+static void handle_imm_read(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port) {
+    radar_imm_mailbox_t snap;
+    const uint32_t imm_bytes = (uint32_t)sizeof(radar_imm_mailbox_t);
+
+    /* Tear-free seqlock read from shared DDR4 @ 0x3FE0_0280 with cache invalidation */
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        Xil_DCacheInvalidateRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, imm_bytes);
+        __asm__ __volatile__("dsb sy" ::: "memory");
+        memcpy(&snap, (const void *)(UINTPTR)RADAR_IMM_MAILBOX_ADDR, imm_bytes);
+        if (snap.magic != RADAR_IMM_MAILBOX_MAGIC) {
+            break;
+        }
+        if ((snap.seq_begin == snap.seq_end) && ((snap.seq_begin & 1U) == 0U)) {
+            break;
+        }
+    }
+
+    uint32_t pkt[2U + (sizeof(radar_imm_mailbox_t) / sizeof(uint32_t))];
+    pkt[0] = 0x88U;
+    pkt[1] = imm_bytes;
+    memcpy(&pkt[2], &snap, imm_bytes);
+    send_udp_words(pcb, addr, port, pkt, 2U + (imm_bytes / (uint32_t)sizeof(uint32_t)));
+}
+
 static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                         const ip_addr_t *addr, u16_t port) {
     (void)arg;
@@ -324,6 +349,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
 
     } else if (cmd == CMD_TRACK_READ) {
         handle_track_read(pcb, addr, port);
+
+    } else if (cmd == CMD_IMM_READ) {
+        handle_imm_read(pcb, addr, port);
 
     } else if (cmd == CMD_DMA_RESEND && copy_len >= 16) {
         /* Re-stream chunks [first_seq, first_seq+n_seq) of the LAST captured frame from

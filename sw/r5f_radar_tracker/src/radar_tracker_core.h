@@ -263,6 +263,13 @@ void radar_tracker_export_mailbox(
     radar_track_mailbox_t *mb
 );
 
+/* Pack live bare-metal R5F 2-model IMM-CV/CA state into the 192-byte extension mailbox. */
+void radar_tracker_export_imm_mailbox(
+    const radar_tracker_ctx_t *ctx,
+    uint32_t seq_even,
+    radar_imm_mailbox_t *imm_mb
+);
+
 /* Count active and confirmed(+coasting) tracks. */
 uint32_t radar_tracker_count_active(const radar_tracker_ctx_t *ctx);
 uint32_t radar_tracker_count_confirmed(const radar_tracker_ctx_t *ctx);

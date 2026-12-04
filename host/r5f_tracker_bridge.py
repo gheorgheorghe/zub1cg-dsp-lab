@@ -17,9 +17,12 @@ import tempfile
 from typing import Sequence
 
 from host.zuboard_client import (
+    RADAR_IMM_MAILBOX_BYTES,
     RADAR_STATUS_DET_EMPTY,
     RADAR_TRACK_MAILBOX_BYTES,
+    RadarImmMailbox,
     RadarTrackMailbox,
+    parse_imm_mailbox,
     parse_track_mailbox,
 )
 
@@ -161,6 +164,12 @@ uint32_t host_r5f_fuse_tbd_and_export(
     memcpy(mb_out_640, &mb, sizeof(mb));
     return act;
 }
+
+void host_r5f_export_imm(const void *ctx_buf, uint32_t seq_even, uint8_t *imm_out_192) {
+    radar_imm_mailbox_t imm_mb;
+    radar_tracker_export_imm_mailbox((const radar_tracker_ctx_t *)ctx_buf, seq_even & ~1U, &imm_mb);
+    memcpy(imm_out_192, &imm_mb, sizeof(imm_mb));
+}
 """
 
 _CACHED_LIB: ctypes.CDLL | None = None
@@ -278,6 +287,11 @@ def load_r5f_tracker_lib() -> ctypes.CDLL:
         ctypes.c_void_p,
     ]
     lib.host_r5f_fuse_tbd_and_export.restype = ctypes.c_uint32
+    lib.host_r5f_export_imm.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
     _CACHED_LIB = lib
     _CACHED_SO_PATH = so_path
     return lib
@@ -479,3 +493,10 @@ class HostR5FRadarTracker:
         )
         raw = bytes(mb_buf.raw)
         return actions, parse_track_mailbox(raw, strict=True), raw
+
+    def export_imm_mailbox(self) -> tuple[RadarImmMailbox, bytes]:
+        """Export exact 192-byte bare-metal C99 IMM-CV/CA mailbox extension."""
+        imm_buf = ctypes.create_string_buffer(RADAR_IMM_MAILBOX_BYTES)
+        self._lib.host_r5f_export_imm(self._ctx, int(self._seq), imm_buf)
+        raw = bytes(imm_buf.raw)
+        return parse_imm_mailbox(raw, strict=True), raw

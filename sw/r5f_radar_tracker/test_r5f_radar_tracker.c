@@ -666,6 +666,18 @@ static int run_test5_imm_cv_ca(void) {
         fprintf(stderr, "FAIL: Test 5 C99 IMM-CV/CA accuracy or mode adaptation failed!\n");
         return 1;
     }
+    /* Also verify 192-byte radar_imm_mailbox_t ABI & export */
+    if (sizeof(radar_imm_slot_t) != 20U || sizeof(radar_imm_mailbox_t) != 192U) {
+        fprintf(stderr, "FAIL: radar_imm_mailbox_t ABI mismatch (%zu / %zu)\n",
+                sizeof(radar_imm_slot_t), sizeof(radar_imm_mailbox_t));
+        return 1;
+    }
+    radar_imm_mailbox_t imm_mb;
+    radar_tracker_export_imm_mailbox(&g_tracker, 42U, &imm_mb);
+    if (imm_mb.magic != RADAR_IMM_MAILBOX_MAGIC || imm_mb.seq_begin != 42U || imm_mb.seq_end != 42U) {
+        fprintf(stderr, "FAIL: radar_tracker_export_imm_mailbox header/seqlock check failed\n");
+        return 1;
+    }
     return 0;
 }
 

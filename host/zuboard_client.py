@@ -84,6 +84,7 @@ CMD_DMA_TX_LOAD = 0x04
 CMD_DMA_STREAM  = 0x05
 CMD_TRACK_READ  = 0x06
 CMD_DMA_RESEND  = 0x07  # re-stream lost chunks of last DMA frame (no new CPI)
+CMD_IMM_READ    = 0x08  # read 192-byte bare-metal R5F IMM-CV/CA mailbox extension
 
 RSP_REG_READ    = 0x81
 RSP_REG_WRITE   = 0x82
@@ -91,6 +92,7 @@ RSP_DMA_CAP     = 0x83
 RSP_DMA_TX_LOAD = 0x84
 RSP_DMA_STREAM  = 0x85
 RSP_TRACK_READ  = 0x86
+RSP_IMM_READ    = 0x88
 
 # Stage 2 Shared DDR4 Track Telemetry Mailbox ABI (sw/common/radar_track_mailbox.h)
 RADAR_TRACK_MAILBOX_ADDR    = 0x3FE00000
@@ -99,6 +101,11 @@ RADAR_TRACK_MAILBOX_VERSION = 0x00020001
 RADAR_MAX_TRACKS            = 8
 RADAR_TRACK_SLOT_BYTES      = 64
 RADAR_TRACK_MAILBOX_BYTES   = 640
+
+RADAR_IMM_MAILBOX_ADDR      = 0x3FE00280
+RADAR_IMM_MAILBOX_MAGIC     = 0x494D4D32  # 'IMM2'
+RADAR_IMM_SLOT_BYTES        = 20
+RADAR_IMM_MAILBOX_BYTES     = 192
 
 RADAR_TRK_FREE      = 0
 RADAR_TRK_TENTATIVE = 1
@@ -115,10 +122,14 @@ RADAR_TRK_STATUS_NAMES = {
 _MB_HDR_FMT   = "<16I"             # 64 bytes (0x000..0x03F)
 _MB_SLOT_FMT  = "<IBBBB10fHHhhii"  # 64 bytes (0x00..0x3F per track)
 _MB_TAIL_FMT  = "<16I"             # 64 bytes (0x240..0x27F)
+_IMM_HDR_FMT  = "<4I"              # 16 bytes (0x00..0x0F)
+_IMM_SLOT_FMT = "<I4f"             # 20 bytes (per track)
+_IMM_TAIL_FMT = "<4I"              # 16 bytes (0xB0..0xBF)
 
 assert struct.calcsize(_MB_HDR_FMT) == 64
 assert struct.calcsize(_MB_SLOT_FMT) == RADAR_TRACK_SLOT_BYTES
 assert struct.calcsize(_MB_TAIL_FMT) == 64
+assert struct.calcsize(_IMM_HDR_FMT) + RADAR_MAX_TRACKS * struct.calcsize(_IMM_SLOT_FMT) + struct.calcsize(_IMM_TAIL_FMT) == RADAR_IMM_MAILBOX_BYTES
 
 
 @dataclass
@@ -289,6 +300,68 @@ class RadarTrackMailbox:
     @property
     def imm_calls(self) -> int:
         return int(self.reserved_tail[11]) if len(self.reserved_tail) > 11 else 0
+
+
+@dataclass
+class RadarImmSlot:
+    """Single 20-byte bare-metal R5F IMM-CV/CA telemetry slot matching `radar_imm_slot_t`."""
+
+    track_id: int = 0
+    imm_range_m: float = 0.0
+    imm_vel_mps: float = 0.0
+    imm_accel_mps2: float = 0.0
+    imm_p_ca: float = 0.5
+
+
+@dataclass
+class RadarImmMailbox:
+    """192-byte shared DDR4 IMM-CV/CA telemetry extension matching `radar_imm_mailbox_t`."""
+
+    magic: int = RADAR_IMM_MAILBOX_MAGIC
+    seq_begin: int = 0
+    cpi_count: int = 0
+    num_active: int = 0
+    slots: list[RadarImmSlot] = field(
+        default_factory=lambda: [RadarImmSlot() for _ in range(RADAR_MAX_TRACKS)]
+    )
+    seq_end: int = 0
+    imm_ticks: int = 0
+    imm_calls: int = 0
+    reserved: int = 0
+
+    @property
+    def by_track_id(self) -> dict[int, RadarImmSlot]:
+        return {s.track_id: s for s in self.slots if s.track_id != 0}
+
+
+def parse_imm_mailbox(payload: bytes, strict: bool = True) -> RadarImmMailbox:
+    """Unpack and validate a 192-byte `radar_imm_mailbox_t` binary payload."""
+    if len(payload) < RADAR_IMM_MAILBOX_BYTES:
+        raise ValueError(
+            f"IMM mailbox payload too short: got {len(payload)} bytes, expected {RADAR_IMM_MAILBOX_BYTES}"
+        )
+    magic, seq_begin, cpi_count, num_active = struct.unpack_from(_IMM_HDR_FMT, payload, 0)
+    slots: list[RadarImmSlot] = []
+    for idx in range(RADAR_MAX_TRACKS):
+        off = 16 + idx * RADAR_IMM_SLOT_BYTES
+        slots.append(RadarImmSlot(*struct.unpack_from(_IMM_SLOT_FMT, payload, off)))
+    seq_end, imm_ticks, imm_calls, reserved = struct.unpack_from(_IMM_TAIL_FMT, payload, 16 + RADAR_MAX_TRACKS * RADAR_IMM_SLOT_BYTES)
+    if strict:
+        if magic != RADAR_IMM_MAILBOX_MAGIC:
+            raise ValueError(f"Invalid IMM mailbox magic: 0x{magic:08X} (expected 0x{RADAR_IMM_MAILBOX_MAGIC:08X})")
+        if seq_begin != seq_end or (seq_begin & 1) != 0:
+            raise ValueError(f"Torn IMM mailbox seqlock: seq_begin={seq_begin}, seq_end={seq_end}")
+    return RadarImmMailbox(
+        magic=magic,
+        seq_begin=seq_begin,
+        cpi_count=cpi_count,
+        num_active=num_active,
+        slots=slots,
+        seq_end=seq_end,
+        imm_ticks=imm_ticks,
+        imm_calls=imm_calls,
+        reserved=reserved,
+    )
 
 
 def parse_track_mailbox(payload: bytes, strict: bool = True) -> RadarTrackMailbox:
@@ -791,6 +864,40 @@ class ZUBoardClient:
                     raise
         raise ValueError(
             f"Failed to obtain coherent Stage 2 track mailbox after {retries} attempts: {last_err}"
+        )
+
+    def set_mock_imm_mailbox(self, raw_payload: bytes) -> None:
+        """Inject a 192-byte `radar_imm_mailbox_t` payload for offline `--mock` reads."""
+        if len(raw_payload) != RADAR_IMM_MAILBOX_BYTES:
+            raise ValueError(f"Expected {RADAR_IMM_MAILBOX_BYTES} bytes, got {len(raw_payload)}")
+        self._mock_stage2_imm_mailbox = bytes(raw_payload)
+
+    def read_radar_imm(self, retries: int = 3, strict: bool = True) -> RadarImmMailbox:
+        """Read & parse 192-byte bare-metal R5F IMM-CV/CA extension via UDP `CMD_IMM_READ (0x08)`."""
+        if self.mock:
+            raw = getattr(self, "_mock_stage2_imm_mailbox", None)
+            if raw is None:
+                return RadarImmMailbox(seq_begin=2, seq_end=2)
+            return parse_imm_mailbox(raw, strict=strict)
+
+        assert self.sock is not None
+        last_err: Exception | None = None
+        for _ in range(max(1, retries)):
+            self.sock.sendto(struct.pack("<II", CMD_IMM_READ, 0), (self.host, self.port))
+            data = self._recv_expected(RSP_IMM_READ, bufsize=2048)
+            if len(data) < 8 + RADAR_IMM_MAILBOX_BYTES:
+                last_err = ValueError(f"Short CMD_IMM_READ packet: {len(data)} bytes")
+                continue
+            rsp, payload_len = struct.unpack("<II", data[:8])
+            if rsp != RSP_IMM_READ or payload_len != RADAR_IMM_MAILBOX_BYTES:
+                last_err = ValueError(f"Unexpected IMM_READ header: rsp=0x{rsp:02x}, len={payload_len}")
+                continue
+            try:
+                return parse_imm_mailbox(data[8 : 8 + RADAR_IMM_MAILBOX_BYTES], strict=strict)
+            except ValueError as exc:
+                last_err = exc
+        raise ValueError(
+            f"Failed to obtain coherent Stage 2 IMM mailbox after {retries} attempts: {last_err}"
         )
 
     def read_stage2_tracks(self, retries: int = 3) -> dict[str, Any]:

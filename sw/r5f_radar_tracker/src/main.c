@@ -58,7 +58,8 @@ static inline void data_sync_barrier(void) {
 /* Static contexts in R5F private DDR4 .bss (zero heap allocation) */
 static radar_tracker_ctx_t   g_tracker;
 static radar_raw_det_t       g_raw_dets[RADAR_MAX_RAW_DETS];
-static radar_track_mailbox_t g_mb_stage __attribute__((aligned(64)));
+static radar_track_mailbox_t g_mb_stage  __attribute__((aligned(64)));
+static radar_imm_mailbox_t   g_imm_stage __attribute__((aligned(64)));
 #ifdef STAGE2_RADAR_AI
 static tbd_2p1d_hw_t         g_tbd_hw;
 /* Static 64B-aligned DDR4 buffers in R5F private 254 MB region (0x3000_0000+, zero heap) */
@@ -201,6 +202,23 @@ static void publish_mailbox(uint32_t pl_status, uint32_t *seq_counter) {
     shared_mb->seq_begin = seq_even;
     data_sync_barrier();
     Xil_DCacheFlushRange((INTPTR)RADAR_TRACK_MAILBOX_ADDR, 64U);
+
+    /* 4. Publish 192-byte IMM-CV/CA telemetry extension @ 0x3FE0_0280 with matching seqlock */
+    volatile radar_imm_mailbox_t *shared_imm =
+        (volatile radar_imm_mailbox_t *)(UINTPTR)RADAR_IMM_MAILBOX_ADDR;
+    shared_imm->seq_begin = seq_odd;
+    data_sync_barrier();
+    Xil_DCacheFlushRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, 64U);
+
+    radar_tracker_export_imm_mailbox(&g_tracker, seq_even, &g_imm_stage);
+    g_imm_stage.seq_begin = seq_odd;
+    memcpy((void *)(UINTPTR)RADAR_IMM_MAILBOX_ADDR, &g_imm_stage, sizeof(radar_imm_mailbox_t));
+    data_sync_barrier();
+    Xil_DCacheFlushRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, sizeof(radar_imm_mailbox_t));
+
+    shared_imm->seq_begin = seq_even;
+    data_sync_barrier();
+    Xil_DCacheFlushRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, 64U);
 }
 
 #ifdef STAGE2_RADAR_AI

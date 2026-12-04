@@ -144,9 +144,39 @@ typedef struct {
 #define RADAR_TBD_FLAG_BOOT_OK        (1U << 2)
 
 /*
+ * Direct Cortex-R5F 2-Model IMM-CV/CA Telemetry Mailbox Extension (192 bytes, 3 cache lines)
+ * Placed immediately after `radar_track_mailbox_t` at 0x3FE0_0280 so the legacy 640-byte
+ * `CMD_TRACK_READ` (0x06) ABI remains 100% unchanged while `CMD_IMM_READ` (0x08) streams
+ * exact live on-R5F IMM-CV/CA state (r, v, a, P(CA)) with matching seqlock coherence.
+ */
+#define RADAR_IMM_MAILBOX_ADDR        0x3FE00280U
+#define RADAR_IMM_MAILBOX_MAGIC       0x494D4D32U /* 'IMM2' */
+
+typedef struct {
+    uint32_t track_id;         /* 0x00: Matches radar_track_slot_t.track_id (0 = empty) */
+    float    imm_range_m;      /* 0x04: Bare-metal R5F IMM-CV/CA range (m) */
+    float    imm_vel_mps;      /* 0x08: Bare-metal R5F IMM-CV/CA radial velocity (m/s) */
+    float    imm_accel_mps2;   /* 0x0C: Bare-metal R5F IMM-CV/CA radial acceleration (m/s^2) */
+    float    imm_p_ca;         /* 0x10: Bare-metal R5F IMM CA mode posterior P(CA) in [0, 1] */
+} radar_imm_slot_t;            /* 20 bytes */
+
+typedef struct {
+    uint32_t         magic;      /* 0x00: RADAR_IMM_MAILBOX_MAGIC (0x494D4D32) */
+    uint32_t         seq_begin;  /* 0x04: Even seqlock matching radar_track_mailbox_t */
+    uint32_t         cpi_count;  /* 0x08: PL CPI_COUNT matching radar_track_mailbox_t */
+    uint32_t         num_active; /* 0x0C: Active track count */
+    radar_imm_slot_t slots[RADAR_MAX_TRACKS]; /* 0x10..0xAF: 8 x 20 B = 160 B */
+    uint32_t         seq_end;    /* 0xB0: Matching even seqlock */
+    uint32_t         imm_ticks;  /* 0xB4: Last IMM step TTC ticks (100 MHz, 10 ns/tick) */
+    uint32_t         imm_calls;  /* 0xB8: Cumulative IMM step calls on R5F */
+    uint32_t         reserved;   /* 0xBC: Padding to 192 bytes (3 x 64 B cache lines) */
+} radar_imm_mailbox_t;
+
+/*
  * Shared A53 -> R5F 8-CPI 64x64 Q6.10 RDM Ring Buffer in unused portion of the
  * 1 MB Shared IPC LPDDR4 window (0x3FE0_0000..0x3FEF_FFFF):
  *   - 0x3FE0_0000 .. 0x3FE0_027F (  640 B): radar_track_mailbox_t (R5F -> A53)
+ *   - 0x3FE0_0280 .. 0x3FE0_033F (  192 B): radar_imm_mailbox_t   (R5F -> A53)
  *   - 0x3FE1_0000 .. 0x3FE2_003F (65,600 B): radar_tbd_ring_t      (A53 -> R5F)
  */
 #define RADAR_TBD_RING_ADDR           0x3FE10000U

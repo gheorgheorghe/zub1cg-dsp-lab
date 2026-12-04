@@ -1478,3 +1478,37 @@ void radar_tracker_export_mailbox(
     mb->reserved_tail[RADAR_MB_TAIL_CV_TICKS]  = ctx->last_cv_ticks;
     mb->reserved_tail[RADAR_MB_TAIL_IMM_CALLS] = ctx->imm_calls;
 }
+
+void radar_tracker_export_imm_mailbox(
+    const radar_tracker_ctx_t *ctx,
+    uint32_t seq_even,
+    radar_imm_mailbox_t *imm_mb
+) {
+    if (!ctx || !imm_mb) return;
+    memset(imm_mb, 0, sizeof(*imm_mb));
+
+    imm_mb->magic      = RADAR_IMM_MAILBOX_MAGIC;
+    imm_mb->seq_begin  = seq_even;
+    imm_mb->cpi_count  = ctx->last_cpi_count;
+    imm_mb->num_active = radar_tracker_count_active(ctx);
+
+    for (uint32_t s = 0U; s < RADAR_MAX_TRACKS; ++s) {
+        const radar_track_internal_t *src = &ctx->tracks[s];
+        radar_imm_slot_t *dst = &imm_mb->slots[s];
+        if (src->status == RADAR_TRK_FREE) {
+            continue;
+        }
+        float mu_cv = src->imm.mu[0];
+        float mu_ca = src->imm.mu[1];
+        dst->track_id       = src->track_id;
+        dst->imm_range_m    = src->imm.r_comb;
+        dst->imm_vel_mps    = src->imm.v_comb;
+        dst->imm_accel_mps2 = mu_cv * src->imm.x[0][2] + mu_ca * src->imm.x[1][2];
+        dst->imm_p_ca       = mu_ca;
+    }
+
+    imm_mb->seq_end   = seq_even;
+    imm_mb->imm_ticks = ctx->last_imm_ticks;
+    imm_mb->imm_calls = ctx->imm_calls;
+    imm_mb->reserved  = 0U;
+}

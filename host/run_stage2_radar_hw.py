@@ -292,8 +292,9 @@ def build_scenarios() -> list[ScenarioDef]:
 
 
 # =============================================================================
-# Classical Adaptive Baselines (3-State CA-KF & 2-Model IMM-CV/CA)
-# Run on identical hardware/mock CFAR measurements & track IDs as R5F filters.
+# Classical 3-State CA-KF Host Shadow Baseline
+# (Split-KalmanNet, 2-State CV-KF, and 2-Model IMM-CV/CA all run natively in
+#  bare-metal ISO C99 on the Cortex-R5F and stream via CMD_TRACK_READ / CMD_IMM_READ.)
 # =============================================================================
 class _ShadowCAKF:
     """Classical 3-state Constant-Acceleration Kalman Filter [r, v, a] (sigma_j=35 m/s^3)."""
@@ -319,69 +320,6 @@ class _ShadowCAKF:
             I3 = np.eye(3)
             self.P = (I3 - K @ self.H) @ self.P @ (I3 - K @ self.H).T + K @ self.R @ K.T
         return float(self.x[0]), float(self.x[1])
-
-
-class _ShadowIMM_CV_CA:
-    """Strongest classical adaptive baseline: 2-model IMM (CV sigma_a=4 + CA sigma_j=150)."""
-
-    def __init__(self, r0: float, v0: float, sigma_r: float, sigma_v: float, sigma_j: float = 150.0) -> None:
-        self.mu = np.array([0.5, 0.5], dtype=np.float64)
-        self.PI = np.array([[0.90, 0.10], [0.12, 0.88]], dtype=np.float64)
-        self.x = [np.array([r0, v0, 0.0], dtype=np.float64), np.array([r0, v0, 0.0], dtype=np.float64)]
-        self.P = [
-            np.diag([2.0 * sigma_r**2, 2.0 * sigma_v**2, 1.0]),
-            np.diag([2.0 * sigma_r**2, 2.0 * sigma_v**2, 900.0]),
-        ]
-        self.R = np.diag([sigma_r**2, sigma_v**2])
-        self.H = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float64)
-        self.sigma_j2 = float(sigma_j) ** 2
-
-    def step(self, dt: float, z_rv: np.ndarray | None) -> tuple[float, float, float]:
-        c_bar = np.maximum(self.PI.T @ self.mu, 1e-12)
-        mu_ij = (self.PI * self.mu[:, None]) / c_bar[None, :]
-        x0, P0 = [], []
-        for j in range(2):
-            xj = mu_ij[0, j] * self.x[0] + mu_ij[1, j] * self.x[1]
-            Pj = np.zeros((3, 3), dtype=np.float64)
-            for i in range(2):
-                d = (self.x[i] - xj)[:, None]
-                Pj += mu_ij[i, j] * (self.P[i] + d @ d.T)
-            x0.append(xj)
-            P0.append(Pj)
-
-        F_cv = np.array([[1.0, dt, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.1]], dtype=np.float64)
-        sa2 = 4.0**2
-        Q_cv = np.array(
-            [[0.25 * dt**4 * sa2, 0.5 * dt**3 * sa2, 0.0], [0.5 * dt**3 * sa2, dt**2 * sa2, 0.0], [0.0, 0.0, 1.0]],
-            dtype=np.float64,
-        )
-        F_ca = np.array([[1.0, dt, 0.5 * dt * dt], [0.0, 1.0, dt], [0.0, 0.0, 1.0]], dtype=np.float64)
-        G_ca = np.array([[dt**3 / 6.0], [dt**2 / 2.0], [dt]], dtype=np.float64)
-        Q_ca = self.sigma_j2 * (G_ca @ G_ca.T) + np.diag([1e-3, 1e-3, 2.0])
-
-        liks = np.ones(2, dtype=np.float64)
-        I3 = np.eye(3)
-        for j, (F, Q) in enumerate(((F_cv, Q_cv), (F_ca, Q_ca))):
-            xp = F @ x0[j]
-            Pp = F @ P0[j] @ F.T + Q
-            if z_rv is not None:
-                y = z_rv - self.H @ xp
-                S = self.H @ Pp @ self.H.T + self.R
-                Sinv = np.linalg.inv(S)
-                K = Pp @ self.H.T @ Sinv
-                self.x[j] = xp + K @ y
-                self.P[j] = (I3 - K @ self.H) @ Pp @ (I3 - K @ self.H).T + K @ self.R @ K.T
-                det_s = max(float(np.linalg.det(S)), 1e-12)
-                d2 = float(y.T @ Sinv @ y)
-                liks[j] = max(math.exp(-0.5 * min(d2, 50.0)) / (2.0 * math.pi * math.sqrt(det_s)), 1e-30)
-            else:
-                self.x[j] = xp
-                self.P[j] = Pp
-
-        self.mu = c_bar * liks
-        self.mu /= max(float(np.sum(self.mu)), 1e-30)
-        x_comb = self.mu[0] * self.x[0] + self.mu[1] * self.x[1]
-        return float(x_comb[0]), float(x_comb[1]), float(self.mu[1])
 
 
 # =============================================================================
@@ -528,9 +466,7 @@ def run_scenario(
     sigma_r_meas = max((physics.r_unamb_m / float(n_range)) * 0.5, 4.0)
     sigma_v_meas = max(((2.0 * physics.v_max_mps) / float(m_pulses)) * 0.5, 1.0)
     shadow_ca: dict[int, _ShadowCAKF] = {}
-    shadow_imm: dict[int, _ShadowIMM_CV_CA] = {}
     shadow_ca_state: dict[int, tuple[float, float]] = {}
-    shadow_imm_state: dict[int, tuple[float, float, float]] = {}
     tbd_fused_max = 0
     is_sub_cfar_scen = scen.key == "sub_cfar_tbd_fusion"
     cfar_only_tracker = (
@@ -627,10 +563,13 @@ def run_scenario(
                         y_q10, logit_thresh_q10=2048, dt_s=scen.dt_s, latency_s=0.0
                     )
                     mock_tbd_actions += act
+            _, raw_imm = tracker.export_imm_mailbox()
             mock_client.set_mock_radar_frame(res_fix.rdm_power, dets)
             mock_client.set_mock_track_mailbox(raw_mb)
+            mock_client.set_mock_imm_mailbox(raw_imm)
             rdm_power = mock_client.capture_radar_rdm(n_range, m_pulses)
             mb = mock_client.read_radar_tracks(strict=True)
+            imm_mb = mock_client.read_radar_imm(strict=True)
             cfar_dets_eval = dets
         else:
             live_client.configure_radar_targets(
@@ -662,6 +601,7 @@ def run_scenario(
                 if mb.cpi_count >= cpi or (time.monotonic() - t_wait0) >= 0.04:
                     break
                 time.sleep(0.001)
+            imm_mb = live_client.read_radar_imm(strict=True)
             dets = [
                 d
                 for d in ca_cfar_2d_int(rdm_power, alpha_q8=alpha_q8, nms_en=True)
@@ -757,18 +697,16 @@ def run_scenario(
                 raw_cfar_3d_pts["z_km"].append(pz)
                 raw_cfar_3d_pts["cpi"].append(cpi)
 
-        # Step shadow Classical 3-State CA-KF and 2-Model IMM-CV/CA on exact same live/mock measurements
+        # Step host shadow Classical 3-State CA-KF; 2-Model IMM-CV/CA comes directly off R5F CMD_IMM_READ
+        imm_by_id = imm_mb.by_track_id
         for trk in mb.active_tracks:
             tid = trk.track_id
             if tid not in shadow_ca:
                 shadow_ca[tid] = _ShadowCAKF(trk.meas_range_m, trk.meas_vel_mps, sigma_r_meas, sigma_v_meas)
-                shadow_imm[tid] = _ShadowIMM_CV_CA(trk.meas_range_m, trk.meas_vel_mps, sigma_r_meas, sigma_v_meas)
                 shadow_ca_state[tid] = (trk.meas_range_m, trk.meas_vel_mps)
-                shadow_imm_state[tid] = (trk.meas_range_m, trk.meas_vel_mps, 0.5)
             else:
                 z_rv = np.array([trk.meas_range_m, trk.meas_vel_mps], dtype=np.float64) if trk.misses == 0 else None
                 shadow_ca_state[tid] = shadow_ca[tid].step(scen.dt_s, z_rv)
-                shadow_imm_state[tid] = shadow_imm[tid].step(scen.dt_s, z_rv)
 
         # Match confirmed/coasting tracks to truth targets for custody & error metrics
         conf_trks = mb.confirmed_tracks
@@ -831,9 +769,11 @@ def run_scenario(
                     er_c = best_trk.ref_range_m - tf["range_m"]
                     ev_c = best_trk.ref_vel_mps - tf["vel_mps"]
                     ca_r, ca_v = shadow_ca_state.get(best_trk.track_id, (best_trk.ref_range_m, best_trk.ref_vel_mps))
-                    im_r, im_v, im_pca = shadow_imm_state.get(
-                        best_trk.track_id, (best_trk.ref_range_m, best_trk.ref_vel_mps, 0.5)
-                    )
+                    imm_sl = imm_by_id.get(best_trk.track_id)
+                    if imm_sl is not None:
+                        im_r, im_v, im_pca = imm_sl.imm_range_m, imm_sl.imm_vel_mps, imm_sl.imm_p_ca
+                    else:
+                        im_r, im_v, im_pca = best_trk.ref_range_m, best_trk.ref_vel_mps, 0.5
                     er_ca = ca_r - tf["range_m"]
                     ev_ca = ca_v - tf["vel_mps"]
                     er_im = im_r - tf["range_m"]
@@ -1329,11 +1269,22 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     tbd_live_ms_str = (
         f'<span data-metric="tbd_2p1d_live.r5f_ttc_mean_ms">{tbd_live["r5f_ttc_mean_ms"]:.2f}</span> ms'
         if tbd_live and tbd_live.get("r5f_ttc_mean_ms") is not None
-        else "~669 ms"
+        else "~479 ms"
+    )
+    tbd_ratio_str = (
+        f"{tbd_live['r5f_ttc_mean_ms'] / tbd_hls_ms:.2f}&times;"
+        if tbd_live and tbd_live.get("r5f_ttc_mean_ms") is not None and tbd_hls_ms > 0
+        else "~1.09&times;"
+    )
+    tbd_speedup_str = (
+        f"{670.17 / tbd_live['r5f_ttc_mean_ms']:.2f}&times;"
+        if tbd_live and tbd_live.get("r5f_ttc_mean_ms") is not None and tbd_live["r5f_ttc_mean_ms"] > 0
+        else "1.40&times;"
     )
     ratio_clause = f" ({knet_vs_imm_ratio:.1f}&times; faster than INT8 Split-KalmanNet)" if knet_vs_imm_ratio >= 2.0 else ""
+    cpi_pct_80ms = (s_nom["host_c99_mean_cpi_us"] / 80000.0) * 100.0
     latency_failure_note = (
-        f'(4) <em>On-silicon Cortex-R5F scaling, 4-tracker Pareto trade-off &amp; Neural Track-Before-Detect latency:</em> On the live 500 MHz Cortex-R5F (100 MHz TTC, 10 ns/tick), each zero-float INT8 Split-KalmanNet step measures <strong><span data-metric="scenarios.nominal_4target.r5f_mean_knet_active_us">{knet_act_us:.1f}</span> &micro;s</strong> on active tracking CPIs (<strong><span data-metric="scenarios.nominal_4target.host_c99_mean_cpi_us">{s_nom["host_c99_mean_cpi_us"]:.1f}</span> &micro;s</strong> mean full CPI for 4 targets, ~6.3% of an 80 ms CPI, and up to <strong><span data-metric="scenarios.low_snr_clutter_mti_off.host_c99_max_cpi_us">{s_low_off["host_c99_max_cpi_us"]:,}</span> &micro;s</strong> when all 8 track slots are active in Scenario 3A). In Scenario 4 (6&ndash;9 G weaves), INT8 Split-KalmanNet adapts its Doppler gain (<code>K<sub>v</sub></code> rises from <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_cv">{s_man["knet_mean_kv_cv"]:.3f}</span></strong> on the CV anchor to <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_maneuver">{s_man["knet_mean_kv_maneuver"]:.3f}</span></strong> on 6&ndash;9 G weaves), cutting velocity RMSE <strong>3.8&times; vs. CV-KF</strong> (<span data-metric="scenarios.high_g_maneuver.knet_vel_rmse_mps">{s_man["knet_vel_rmse_mps"]:.2f}</span> vs. <span data-metric="scenarios.high_g_maneuver.cv_vel_rmse_mps">{s_man["cv_vel_rmse_mps"]:.2f}</span> m/s) and <strong>2.7&times; vs. CA-KF</strong> (<span data-metric="scenarios.high_g_maneuver.ca_vel_rmse_mps">{s_man["ca_vel_rmse_mps"]:.2f}</span> m/s); however, the bare-metal ISO C99 2-model <strong>IMM-CV/CA</strong> (88 B/track, zero <code>libm</code>) achieves <strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man["imm_range_rmse_m"]:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man["imm_vel_rmse_mps"]:.2f}</span> m/s</strong> in just <strong><span data-metric="scenarios.nominal_4target.r5f_mean_imm_active_us">{imm_act_us:.2f}</span> &micro;s/track</strong> on the exact same 500 MHz R5F TTC{ratio_clause}, vs. <strong><span data-metric="scenarios.nominal_4target.r5f_mean_cv_active_us">{cv_act_us:.2f}</span> &micro;s/track</strong> for CV-KF, making bare-metal C99 IMM-CV/CA the compute-efficiency Pareto winner on 1D range/Doppler kinematics. On <code>stage2_radar_ai</code> (100 MHz), the co-hosted <code>tbd_2p1d_0</code> HLS core (<code>U=16</code>) matches golden outputs bit-exact on silicon (<code>0/4,096</code> mismatches per stack, <code>0/12,288</code> total), measures <strong>{tbd_live_ms_str}</strong> on the R5F 100 MHz TTC timer versus <strong>{tbd_hls_ms:.2f} ms</strong> Vivado HLS C-sim (~1.52&times; real LPDDR4 HP1 stall overhead) and 65.95 ms MAC-only, and in Scenario 5 lifts <code>SubCFAR-Weak</code> confirmed custody (CPI <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.eval_window_start_cpi">{sub_abl.get("eval_window_start_cpi", 24)}</span>&ndash;{s_sub["n_cpis"]} window) from <strong><span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_custody_pct">{sub_abl.get("weak_cfar_only_custody_pct", 0.0):.1f}%</span></strong> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_confirmed_cpis">{sub_abl.get("weak_cfar_only_confirmed_cpis", 0)}</span>/<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.eval_window_cpis">{sub_abl.get("eval_window_cpis", 25)}</span> CPIs, single-CPI CA-CFAR alone, <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_raw_cfar_hits">{sub_abl.get("weak_raw_cfar_hits", 0)}</span>/{s_sub["n_cpis"]} raw hits) to <strong><span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_custody_pct">{sub_abl.get("weak_tracker_custody_pct", 0.0):.1f}%</span></strong> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_confirmed_cpis">{sub_abl.get("weak_tracker_confirmed_cpis", 0)}</span>/{sub_abl.get("eval_window_cpis", 25)} CPIs) with zero false tracks.'
+        f'(4) <em>On-silicon Cortex-R5F scaling, 4-tracker Pareto trade-off &amp; 64-bit AXI-HP1 Neural Track-Before-Detect latency:</em> On the live 500 MHz Cortex-R5F (100 MHz TTC, 10 ns/tick), each zero-float INT8 Split-KalmanNet step measures <strong><span data-metric="scenarios.nominal_4target.r5f_mean_knet_active_us">{knet_act_us:.1f}</span> &micro;s</strong> on active tracking CPIs (<strong><span data-metric="scenarios.nominal_4target.host_c99_mean_cpi_us">{s_nom["host_c99_mean_cpi_us"]:.1f}</span> &micro;s</strong> mean full CPI for 4 targets, ~{cpi_pct_80ms:.1f}% of an 80 ms CPI, and up to <strong><span data-metric="scenarios.low_snr_clutter_mti_off.host_c99_max_cpi_us">{s_low_off["host_c99_max_cpi_us"]:,}</span> &micro;s</strong> when all 8 track slots are active in Scenario 3A). In Scenario 4 (6&ndash;9 G weaves), INT8 Split-KalmanNet adapts its Doppler gain (<code>K<sub>v</sub></code> rises from <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_cv">{s_man["knet_mean_kv_cv"]:.3f}</span></strong> on the CV anchor to <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_maneuver">{s_man["knet_mean_kv_maneuver"]:.3f}</span></strong> on 6&ndash;9 G weaves), cutting velocity RMSE <strong>3.8&times; vs. CV-KF</strong> (<span data-metric="scenarios.high_g_maneuver.knet_vel_rmse_mps">{s_man["knet_vel_rmse_mps"]:.2f}</span> vs. <span data-metric="scenarios.high_g_maneuver.cv_vel_rmse_mps">{s_man["cv_vel_rmse_mps"]:.2f}</span> m/s) and <strong>2.7&times; vs. CA-KF</strong> (<span data-metric="scenarios.high_g_maneuver.ca_vel_rmse_mps">{s_man["ca_vel_rmse_mps"]:.2f}</span> m/s); however, the bare-metal ISO C99 2-model <strong>IMM-CV/CA</strong> (88 B/track, zero <code>libm</code>, streamed directly off the R5F via <code>CMD_IMM_READ = 0x08</code> with zero host shadow) achieves <strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man["imm_range_rmse_m"]:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man["imm_vel_rmse_mps"]:.2f}</span> m/s</strong> in just <strong><span data-metric="scenarios.nominal_4target.r5f_mean_imm_active_us">{imm_act_us:.2f}</span> &micro;s/track</strong> on the exact same 500 MHz R5F TTC{ratio_clause}, vs. <strong><span data-metric="scenarios.nominal_4target.r5f_mean_cv_active_us">{cv_act_us:.2f}</span> &micro;s/track</strong> for CV-KF, making bare-metal C99 IMM-CV/CA the compute-efficiency Pareto winner on 1D range/Doppler kinematics. On <code>stage2_radar_ai</code> (100 MHz), widening <code>tbd_2p1d_0</code> (<code>U=16</code>) from 16-bit HLS / 32-bit HP1 (32 B bursts, <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.axi_hp1_upgrade.baseline_16b_hls_32b_hp1_silicon_ms">670.17</span> ms silicon) to native packed 64-bit <code>uint64_t</code> <code>m_axi</code> / 64-bit <code>S_AXI_HP1_FPD</code> (128 B bursts) cut live R5F 100 MHz TTC latency to <strong>{tbd_live_ms_str}</strong> (<strong>{tbd_speedup_str} faster</strong> on silicon, within {tbd_ratio_str} of the {tbd_hls_ms:.2f} ms 16-bit HLS C-sim estimate; 0/12,288 golden JTAG LSB errors), lifted post-route Fmax from <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.axi_hp1_upgrade.fmax_before_mhz">116.72</span> MHz to <span data-metric="coexistence_ai.clock.effective_fmax_mhz">{coex["clock"]["effective_fmax_mhz"]:.2f}</span> MHz, reduced PL DSP slices from <span data-metric="coexistence_ai.cohosted_pl_cores.neural_tbd.model_metrics.axi_hp1_upgrade.dsp_before">113</span> to <span data-metric="coexistence_ai.utilization_total.dsp48e2.used">{coex["utilization_total"]["dsp48e2"]["used"]}</span>, and in Scenario 5 lifts <code>SubCFAR-Weak</code> confirmed custody (CPI <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.eval_window_start_cpi">{sub_abl.get("eval_window_start_cpi", 24)}</span>&ndash;{s_sub["n_cpis"]} window) from <strong><span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_custody_pct">{sub_abl.get("weak_cfar_only_custody_pct", 0.0):.1f}%</span></strong> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_confirmed_cpis">{sub_abl.get("weak_cfar_only_confirmed_cpis", 0)}</span>/<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.eval_window_cpis">{sub_abl.get("eval_window_cpis", 25)}</span> CPIs, single-CPI CA-CFAR alone, <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_raw_cfar_hits">{sub_abl.get("weak_raw_cfar_hits", 0)}</span>/{s_sub["n_cpis"]} raw hits) to <strong><span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_custody_pct">{sub_abl.get("weak_tracker_custody_pct", 0.0):.1f}%</span></strong> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_confirmed_cpis">{sub_abl.get("weak_tracker_confirmed_cpis", 0)}</span>/{sub_abl.get("eval_window_cpis", 25)} CPIs) with zero false tracks.'
         if is_live
         else '(4) <em>Host vs. R5F latency:</em> Host C99 step microseconds are x86-64 GCC timings (100 MHz clock_gettime); on-silicon Cortex-R5F 500 MHz Triple Timer Counter (TTC) measurements require plugging in the ZUBoard 1CG and re-running with <code>--live</code>.'
     )
@@ -1362,7 +1313,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
       <div class="stat">
         <div class="lbl">R5F 100 MHz TTC Core Latency</div>
         <div class="val" style="color:var(--accent);"><span data-metric="tbd_2p1d_live.r5f_ttc_mean_ms">{tbd_live['r5f_ttc_mean_ms']:.2f}</span> ms</div>
-        <div class="sub">Min <span data-metric="tbd_2p1d_live.r5f_ttc_min_us">{tbd_live['r5f_ttc_min_us']:,}</span> &micro;s &middot; Max <span data-metric="tbd_2p1d_live.r5f_ttc_max_us">{tbd_live['r5f_ttc_max_us']:,}</span> &micro;s (<span data-metric="tbd_2p1d_live.r5f_ttc_samples_count">{tbd_live['r5f_ttc_samples_count']}</span> unique runs sampled, <span data-metric="tbd_2p1d_live.runs_cumulative">{tbd_live['runs_cumulative']}</span> cum.; vs. {tbd_hls_ms:.2f} ms HLS sim / 65.95 ms MAC-only)</div>
+        <div class="sub">Min <span data-metric="tbd_2p1d_live.r5f_ttc_min_us">{tbd_live['r5f_ttc_min_us']:,}</span> &micro;s &middot; Max <span data-metric="tbd_2p1d_live.r5f_ttc_max_us">{tbd_live['r5f_ttc_max_us']:,}</span> &micro;s (<span data-metric="tbd_2p1d_live.r5f_ttc_samples_count">{tbd_live['r5f_ttc_samples_count']}</span> unique runs, <span data-metric="tbd_2p1d_live.runs_cumulative">{tbd_live['runs_cumulative']}</span> cum.; 64-bit HP1 {tbd_speedup_str} faster vs. 670.2 ms 16-bit/32-bit baseline)</div>
       </div>
       <div class="stat">
         <div class="lbl">Concurrent AI+Radar &amp; Peak Fusion</div>
@@ -1628,6 +1579,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     border-radius: 12px; padding: 10px; margin: 8px 0;
     min-width: 0; overflow: hidden;
   }}
+  .gl-container {{ background: transparent !important; }}
   .control-bar {{
     display: flex; justify-content: space-between; align-items: center;
     gap: 12px; flex-wrap: wrap; padding: 12px 14px;
@@ -1972,13 +1924,13 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td>Tracks constant acceleration; lags rapid sinusoidal G-reversals when jerk is under-tuned</td>
         </tr>
         <tr>
-          <td><strong>Classical 2-Model IMM-CV/CA (C99 R5F)</strong></td>
-          <td>ISO C99 float32, zero <code>libm</code> (<code>radar_fast_expf</code>, <code>&sigma;<sub>j</sub>=150</code>)</td>
+          <td><strong>Classical 2-Model IMM-CV/CA (C99 R5F, Direct Mailbox)</strong></td>
+          <td>ISO C99 float32, zero <code>libm</code> (<code>radar_fast_expf</code>, <code>&sigma;<sub>j</sub>=150</code>, <code>CMD_IMM_READ 0x08</code>)</td>
           <td class="num">0 learned weights</td>
           <td class="num">88 B (<code>radar_imm_state_t</code>)</td>
           <td class="num">{step_imm_cell}</td>
           <td class="num"><strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man['imm_vel_rmse_mps']:.2f}</span> m/s</strong></td>
-          <td>Strongest classical adaptive baseline (P<sub>CA</sub>: {s_man['imm_mean_p_ca_cv']:.2f} CV &rarr; {s_man['imm_mean_p_ca_maneuver']:.2f} High-G); best Pareto accuracy/&micro;s on 1D [R, v<sub>r</sub>]</td>
+          <td>Strongest classical adaptive baseline (P<sub>CA</sub>: {s_man['imm_mean_p_ca_cv']:.2f} CV &rarr; {s_man['imm_mean_p_ca_maneuver']:.2f} High-G, zero host shadow); best Pareto accuracy/&micro;s on 1D [R, v<sub>r</sub>]</td>
         </tr>
       </tbody>
     </table>
@@ -2251,7 +2203,7 @@ function renderScenario(key) {{
     );
     cutLayout.xaxis2 = {{
       title: {{ text: 'Radial Velocity v_r (m/s) [dotted orange]', standoff: 6, font: {{ size: 11 }} }},
-      overlaying: 'x', side: 'top', showgrid: false,
+      overlaying: 'x', side: 'top', showgrid: false, zeroline: false,
       color: SERIES[1], tickfont: {{ size: 10 }}
     }};
     cutLayout.legend = {{
@@ -2338,7 +2290,29 @@ function renderScenario(key) {{
     }},
     legend: {{ orientation: 'h', y: 0.0, font: {{ size: narrow ? 9.5 : 11 }} }}
   }};
-  Plotly.react('plot3d', traces3d, layout3d, cfg);
+  const webglOk = (() => {{
+    try {{
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+      return !!gl;
+    }} catch (e) {{
+      return false;
+    }}
+  }})();
+  if (webglOk) {{
+    Plotly.purge('plot3d');
+    Plotly.newPlot('plot3d', traces3d, layout3d, cfg);
+  }} else {{
+    // Graceful 2D XY SVG fallback when WebGL context is unavailable
+    const traces2d = t3d.truth.map((tr, i) => ({{
+      type: 'scatter', mode: 'lines', name: 'Truth: ' + tr.name,
+      x: tr.x_km, y: tr.y_km, line: {{ color: SERIES[i % SERIES.length], width: 2.5, dash: 'dash' }}
+    }})).concat(t3d.tracks.map((trk, i) => ({{
+      type: 'scatter', mode: 'lines+markers', name: `C99 Split-KNet T${{trk.track_id}}`,
+      x: trk.x_km, y: trk.y_km, line: {{ color: SERIES[i % SERIES.length], width: 2.5 }}, marker: {{ size: 4 }}
+    }})));
+    Plotly.react('plot3d', traces2d, baseLayout(`${{sc.title}} — Bird's-Eye XY Corridor (2D Fallback)`, 'Downrange X (km)', 'Crossrange Y (km)', {{ legendTop: true }}), cfg);
+  }}
 
   // 4. Range & Velocity Estimation Error vs CPI
   const ts = sc.timeseries;
@@ -2495,7 +2469,7 @@ function renderSiliconDashboard() {{
   const h = STUDY.vivado.utilization_hierarchy;
 
   const utilLayout = baseLayout(
-    narrow ? 'XCZU1CG PL Utilization (%)' : 'XCZU1CG Post-Route PL Resource Utilization (% of Device)',
+    narrow ? 'stage2_radar (200 MHz) PL Util (%)' : 'XCZU1CG Post-Route PL Utilization — stage2_radar (200 MHz Radar-Only)',
     'Resource',
     'Utilization (%)',
     {{ legendTop: false }}
@@ -2527,7 +2501,7 @@ function renderSiliconDashboard() {{
     ['smc_dma', 'SmartConn']
   ];
   const hierLayout = baseLayout(
-    narrow ? 'Hierarchy Resources (log; 0 omitted)' : 'Post-Route Hierarchy Breakdown (log scale; 0 omitted)',
+    narrow ? 'stage2_radar Hierarchy (log; 0 omitted)' : 'Post-Route Hierarchy — stage2_radar (200 MHz, log; 0 omitted)',
     'RTL Module',
     'Count (log, 0 omitted)',
     {{ legendTop: true }}

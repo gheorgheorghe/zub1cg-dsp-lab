@@ -152,10 +152,10 @@ set_property -dict [list \
 ] [get_bd_cells zynq_ps]
 
 if {$enable_tbd_ai} {
-    # Enable dedicated S_AXI_HP1_FPD (32-bit matched to HLS m_axi_GMEM_IO/WS) for Neural TBD IP
+    # Enable dedicated S_AXI_HP1_FPD (64-bit matched to native 64-bit HLS m_axi_GMEM_IO/WS) for Neural TBD IP
     set_property -dict [list \
         CONFIG.PSU__USE__S_AXI_GP3 {1} \
-        CONFIG.PSU__SAXIGP3__DATA_WIDTH {32} \
+        CONFIG.PSU__SAXIGP3__DATA_WIDTH {64} \
     ] [get_bd_cells zynq_ps]
 }
 

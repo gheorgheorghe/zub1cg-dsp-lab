@@ -359,12 +359,14 @@ def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:
         assert sc["fifo_overflows"] == 0
         assert sc["mean_rdm_complex_sqnr_db"] >= 34.0
 
-    # Scenario 4 High-G Maneuver: Split-KalmanNet adapts K_v and beats CV-KF & CA-KF on Vel RMSE
+    # Scenario 4 High-G Maneuver: Split-KalmanNet adapts K_v and beats CV-KF & CA-KF on Vel RMSE;
+    # Bare-metal C99 IMM-CV/CA comes directly off the 192-byte IMM mailbox (zero host shadow)
     s4 = loaded["scenarios"]["high_g_maneuver"]
     assert s4["knet_vel_rmse_mps"] < 0.5 * s4["cv_vel_rmse_mps"]
     assert s4["knet_vel_rmse_mps"] < s4["ca_vel_rmse_mps"]
     assert s4["imm_vel_rmse_mps"] < 0.5 * s4["cv_vel_rmse_mps"]
     assert s4["knet_mean_kv_maneuver"] > 2.0 * s4["knet_mean_kv_cv"]
+    assert s4["imm_mean_p_ca_maneuver"] > 0.65 and s4["imm_mean_p_ca_cv"] < 0.35
 
     # Bare-metal C99 R5F TTC latency instrumentation (100 MHz ticks) for all 3 on-R5F filters
     s1 = loaded["scenarios"]["nominal_4target"]

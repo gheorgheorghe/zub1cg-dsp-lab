@@ -18,19 +18,28 @@
     "neural_tbd": {
       "instance": "tbd_2p1d_0",
       "vlnv": "zub1cg_lab:radar_tbd:tbd_2p1d_infer_q10_hls:1.0",
-      "hls_config": "U=16 (sol_xczu1cg_u16)",
-      "hls_ip_repo": "/gemini/gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d/prj_zu1cg_tbd_2p1d_u16/sol_xczu1cg_u16/impl/ip",
+      "hls_config": "U=16 native 64-bit packed m_axi (sol_hls64_u16)",
+      "hls_ip_repo": "hw/build/hls_ip_tbd_2p1d",
       "model_metrics": {
         "roc_auc": 0.99971,
         "pd_at_1e4_pct": 98.94,
         "c99_parity_lsb_error": 0,
         "cycles_per_inference": 43972800,
         "latency_ms_at_100mhz": 439.73,
-        "latency_ms_at_fmax": 376.74
+        "latency_ms_at_fmax": 279.80,
+        "axi_hp1_upgrade": {
+          "baseline_16b_hls_32b_hp1_silicon_ms": 670.17,
+          "native_64b_hls_64b_hp1_silicon_ms": 478.97,
+          "silicon_speedup_x": 1.4,
+          "fmax_before_mhz": 116.72,
+          "fmax_after_mhz": 157.16,
+          "dsp_before": 113,
+          "dsp_after": 98
+        }
       }
     },
     "ps_partition": {
-      "cortex_r5f": "Zero-float INT8 3D Split-KalmanNet tracker (0 PL DSP)",
+      "cortex_r5f": "Zero-float INT8 3D Split-KalmanNet + bare-metal C99 2-model IMM-CV/CA (CMD_IMM_READ 0x08, 0 PL DSP)",
       "cortex_a53": "lwIP GbE bridge & telemetry host"
     }
   },
@@ -38,32 +47,32 @@
     "target_pl_clk_mhz": 100.0,
     "clock_name": "clk_pl_0",
     "period_ns": 10.0,
-    "wns_ns": 1.433,
-    "wns_exact_ns": 1.432834,
+    "wns_ns": 3.637,
+    "wns_exact_ns": 3.63679,
     "tns_ns": 0.0,
     "setup_failing_endpoints": 0,
-    "setup_total_endpoints": 108935,
-    "whs_ns": 0.010,
-    "whs_exact_ns": 0.009587,
+    "setup_total_endpoints": 120271,
+    "whs_ns": 0.01,
+    "whs_exact_ns": 0.00957,
     "ths_ns": 0.0,
     "hold_failing_endpoints": 0,
-    "hold_total_endpoints": 108935,
-    "wpws_ns": 3.500,
+    "hold_total_endpoints": 120271,
+    "wpws_ns": 3.5,
     "tpws_ns": 0.0,
     "pw_failing_endpoints": 0,
-    "pw_total_endpoints": 32363,
-    "achieved_critical_path_ns": 8.567166,
-    "effective_fmax_mhz": 116.72,
-    "fmax_125mhz_achievable_without_hls_repipe": false,
+    "pw_total_endpoints": 35601,
+    "achieved_critical_path_ns": 6.363,
+    "effective_fmax_mhz": 157.16,
+    "fmax_125mhz_achievable_without_hls_repipe": true,
     "radar_cpi_streaming_latency_us": 163.84,
     "radar_cpi_rate_hz": 6103.52,
     "critical_path": {
-      "source": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_spatial_hls_1_fu_382/grp_dw_spatial_hls_1_Pipeline_VITIS_LOOP_211_8_fu_463/mul_64ns_66ns_129_1_1_U52/tmp_product__4/DSP_A_B_DATA_INST/CLK",
-      "destination": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_spatial_hls_1_fu_382/row2_2_U/ram_reg_bram_0/ADDRARDADDR[4]",
-      "data_path_delay_ns": 7.909,
-      "logic_delay_ns": 5.215,
-      "route_delay_ns": 2.694,
-      "logic_levels": 18
+      "source": "zub1cg_bd_i/tbd_2p1d_0/inst/ap_CS_fsm_reg[49]/C",
+      "destination": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_temporal_hls_1_fu_650/add_ln367_2_reg_1644_reg/DSP_A_B_DATA_INST/A[27]",
+      "data_path_delay_ns": 5.741,
+      "logic_delay_ns": 3.089,
+      "route_delay_ns": 2.652,
+      "logic_levels": 14
     }
   },
   "bd_interfaces": {
@@ -76,7 +85,7 @@
     "tbd_2p1d_args_axil_offset": "0x80030000",
     "tbd_2p1d_args_axil_range": "64K",
     "radar_dma_ddr_port": "S_AXI_HP0_FPD (via smc_dma, 0x00000000 [2G])",
-    "tbd_2p1d_ddr_port": "S_AXI_HP1_FPD (32-bit via smc_tbd, m_axi_GMEM_IO + m_axi_GMEM_WS -> 0x00000000 [2G])",
+    "tbd_2p1d_ddr_port": "S_AXI_HP1_FPD (64-bit via smc_tbd, native 64-bit m_axi_GMEM_IO + m_axi_GMEM_WS -> 0x00000000 [2G])",
     "ps_irq0_map": {
       "In0": "axi_dma_0/mm2s_introut",
       "In1": "axi_dma_0/s2mm_introut",
@@ -85,49 +94,49 @@
   },
   "utilization_total": {
     "clb_luts": {
-      "used": 25433,
+      "used": 26251,
       "available": 37440,
-      "pct": 67.93,
-      "headroom": 12007,
-      "headroom_pct": 32.07,
-      "lut_as_logic": 22578,
-      "lut_as_memory": 2855,
-      "lut_as_dist_ram": 2250,
-      "lut_as_srl": 605
+      "pct": 70.11,
+      "headroom": 11189,
+      "headroom_pct": 29.89,
+      "lut_as_logic": 22747,
+      "lut_as_memory": 3504,
+      "lut_as_dist_ram": 2694,
+      "lut_as_srl": 810
     },
     "clb_registers_ffs": {
-      "used": 27386,
+      "used": 29402,
       "available": 74880,
-      "pct": 36.57,
-      "headroom": 47494,
-      "headroom_pct": 63.43,
+      "pct": 39.27,
+      "headroom": 45478,
+      "headroom_pct": 60.73,
       "latches": 0
     },
     "clb": {
-      "used": 4548,
+      "used": 4593,
       "available": 4680,
-      "pct": 97.18
+      "pct": 98.14
     },
     "carry8": {
-      "used": 1169,
+      "used": 1121,
       "available": 4680,
-      "pct": 24.98
+      "pct": 23.95
     },
     "dsp48e2": {
-      "used": 113,
+      "used": 98,
       "available": 216,
-      "pct": 52.31,
-      "headroom": 103,
-      "headroom_pct": 47.69
+      "pct": 45.37,
+      "headroom": 118,
+      "headroom_pct": 54.63
     },
     "bram36k_tiles": {
-      "used": 75.5,
+      "used": 84.5,
       "available": 108.0,
-      "pct": 69.91,
-      "headroom": 32.5,
-      "headroom_pct": 30.09,
-      "ramb36e2": 51,
-      "ramb18e2": 49
+      "pct": 78.24,
+      "headroom": 23.5,
+      "headroom_pct": 21.76,
+      "ramb36e2": 75,
+      "ramb18e2": 19
     },
     "mmcm": {
       "used": 0,
@@ -204,20 +213,20 @@
       }
     },
     "tbd_2p1d_0": {
-      "luts": 7994,
-      "ffs": 9518,
-      "ramb36": 18,
-      "ramb18": 30,
-      "bram_tiles": 33.0,
-      "dsp48e2": 71,
+      "luts": 8500,
+      "ffs": 10793,
+      "ramb36": 42,
+      "ramb18": 0,
+      "bram_tiles": 42.0,
+      "dsp48e2": 56,
       "submodules": {
         "grp_dw_spatial_hls_1": {
-          "luts": 1744,
-          "ffs": 1360,
+          "luts": 1800,
+          "ffs": 2168,
           "ramb36": 8,
-          "ramb18": 9,
-          "bram_tiles": 12.5,
-          "dsp48e2": 29
+          "ramb18": 0,
+          "bram_tiles": 8.0,
+          "dsp48e2": 15
         },
         "grp_pw_conv_hls_1": {
           "luts": 1656,
@@ -228,8 +237,8 @@
           "dsp48e2": 22
         },
         "grp_dw_temporal_hls_1": {
-          "luts": 1144,
-          "ffs": 1039,
+          "luts": 1609,
+          "ffs": 1546,
           "ramb36": 8,
           "ramb18": 0,
           "bram_tiles": 8.0,
@@ -334,6 +343,14 @@
           "dsp48e2": 0
         }
       }
+    },
+    "smc_tbd": {
+      "luts": 3311,
+      "ffs": 5394,
+      "ramb36": 0,
+      "ramb18": 0,
+      "bram_tiles": 0.0,
+      "dsp48e2": 0
     }
   },
   "power_routed": {

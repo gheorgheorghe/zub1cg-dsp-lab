@@ -1,11 +1,11 @@
 {
   "project": "zub1cg_stage2_radar_soc",
   "receipt": {
-    "timestamp": "2026-12-04T00:57:15Z",
-    "generated_utc": "2026-12-04T00:57:15Z",
+    "timestamp": "2026-12-04T01:33:39Z",
+    "generated_utc": "2026-12-04T01:33:39Z",
     "mode": "live",
     "command": "python host/run_stage2_radar_hw.py --live",
-    "git_commit": "9d292fa",
+    "git_commit": "a5a3a69",
     "python_version": "3.12.3",
     "gcc_version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
     "host_platform": "Linux x86_64",
@@ -290,19 +290,19 @@
   "vitis_elfs": {
     "r5f_realtime": {
       "path": "sw/build/ws_stage2_radar/r5f_realtime/build/r5f_realtime.elf",
-      "file_bytes": 415224,
-      "text_bytes": 99027,
+      "file_bytes": 417624,
+      "text_bytes": 99403,
       "data_bytes": 608,
-      "bss_bytes": 28256,
-      "total_image_bytes": 127891
+      "bss_bytes": 28464,
+      "total_image_bytes": 128475
     },
     "a53_net_bridge": {
       "path": "sw/build/ws_stage2_radar/a53_net_bridge/build/a53_net_bridge.elf",
-      "file_bytes": 930688,
-      "text_bytes": 121384,
+      "file_bytes": 932456,
+      "text_bytes": 121832,
       "data_bytes": 9376,
       "bss_bytes": 6312848,
-      "total_image_bytes": 6443608
+      "total_image_bytes": 6444056
     },
     "fsbl": {
       "path": "sw/build/ws_stage2_radar/zub1cg_stage2_radar_plat/zynqmp_fsbl/build/fsbl.elf",
@@ -316,19 +316,19 @@
   "vitis_elfs_ai": {
     "r5f_realtime": {
       "path": "sw/build/ws_stage2_radar_ai/r5f_realtime/build/r5f_realtime.elf",
-      "file_bytes": 453176,
-      "text_bytes": 103157,
+      "file_bytes": 455520,
+      "text_bytes": 103525,
       "data_bytes": 612,
-      "bss_bytes": 5803696,
-      "total_image_bytes": 5907465
+      "bss_bytes": 5803888,
+      "total_image_bytes": 5908025
     },
     "a53_net_bridge": {
       "path": "sw/build/ws_stage2_radar_ai/a53_net_bridge/build/a53_net_bridge.elf",
-      "file_bytes": 932016,
-      "text_bytes": 121384,
+      "file_bytes": 933784,
+      "text_bytes": 121832,
       "data_bytes": 9376,
       "bss_bytes": 6312848,
-      "total_image_bytes": 6443608
+      "total_image_bytes": 6444056
     },
     "fsbl": {
       "path": "sw/build/ws_stage2_radar_ai/zub1cg_stage2_radar_ai_plat/zynqmp_fsbl/build/fsbl.elf",
@@ -420,12 +420,12 @@
       "imm_mean_p_ca_cv": 0.253,
       "mean_rdm_complex_sqnr_db": 0.0,
       "min_rdm_complex_sqnr_db": 0.0,
-      "host_c99_mean_knet_us": 1215.25,
-      "host_c99_mean_cpi_us": 4967.67,
-      "host_c99_max_cpi_us": 5178,
-      "r5f_mean_knet_active_us": 1250.41,
-      "r5f_mean_imm_active_us": 4.67,
-      "r5f_mean_cv_active_us": 1.27,
+      "host_c99_mean_knet_us": 1213.17,
+      "host_c99_mean_cpi_us": 4965.56,
+      "host_c99_max_cpi_us": 5165,
+      "r5f_mean_knet_active_us": 1248.34,
+      "r5f_mean_imm_active_us": 4.53,
+      "r5f_mean_cv_active_us": 1.25,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 0,
@@ -439,19 +439,19 @@
         "present": true,
         "boot_selftest_ok": true,
         "runs_completed_in_scenario": 0,
-        "runs_cumulative": 2,
-        "r5f_ttc_mean_us": 669744.0,
-        "r5f_ttc_min_us": 669744,
-        "r5f_ttc_max_us": 669744,
-        "r5f_ttc_last_ticks": 66974498,
+        "runs_cumulative": 16,
+        "r5f_ttc_mean_us": 478705.0,
+        "r5f_ttc_min_us": 478705,
+        "r5f_ttc_max_us": 481999,
+        "r5f_ttc_last_ticks": 47870572,
         "peak_logit": 9.567,
         "det_cells_gt0": 6,
         "peak_r64": 38,
         "peak_d64": 42,
         "last_cpi": 48,
-        "tbd_fused_count": 2,
+        "tbd_fused_count": 0,
         "run_samples_us": {
-          "2": 669744
+          "16": 478705
         }
       }
     },
@@ -474,12 +474,12 @@
       "imm_mean_p_ca_cv": 0.104,
       "mean_rdm_complex_sqnr_db": 0.0,
       "min_rdm_complex_sqnr_db": 0.0,
-      "host_c99_mean_knet_us": 1217.2,
-      "host_c99_mean_cpi_us": 4410.15,
-      "host_c99_max_cpi_us": 5135,
-      "r5f_mean_knet_active_us": 1248.85,
+      "host_c99_mean_knet_us": 1218.12,
+      "host_c99_mean_cpi_us": 4417.93,
+      "host_c99_max_cpi_us": 5217,
+      "r5f_mean_knet_active_us": 1249.89,
       "r5f_mean_imm_active_us": 4.65,
-      "r5f_mean_cv_active_us": 1.3,
+      "r5f_mean_cv_active_us": 1.31,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 0,
@@ -493,20 +493,20 @@
         "present": true,
         "boot_selftest_ok": true,
         "runs_completed_in_scenario": 1,
-        "runs_cumulative": 3,
-        "r5f_ttc_mean_us": 672143.0,
-        "r5f_ttc_min_us": 669744,
-        "r5f_ttc_max_us": 674542,
-        "r5f_ttc_last_ticks": 67454247,
+        "runs_cumulative": 17,
+        "r5f_ttc_mean_us": 479159.5,
+        "r5f_ttc_min_us": 478705,
+        "r5f_ttc_max_us": 481999,
+        "r5f_ttc_last_ticks": 47961409,
         "peak_logit": 11.116,
         "det_cells_gt0": 7,
         "peak_r64": 41,
         "peak_d64": 44,
         "last_cpi": 8,
-        "tbd_fused_count": 0,
+        "tbd_fused_count": 1,
         "run_samples_us": {
-          "2": 669744,
-          "3": 674542
+          "16": 478705,
+          "17": 479614
         }
       }
     },
@@ -529,12 +529,12 @@
       "imm_mean_p_ca_cv": 0.238,
       "mean_rdm_complex_sqnr_db": 0.0,
       "min_rdm_complex_sqnr_db": 0.0,
-      "host_c99_mean_knet_us": 1216.31,
-      "host_c99_mean_cpi_us": 3323.69,
-      "host_c99_max_cpi_us": 5135,
-      "r5f_mean_knet_active_us": 1251.53,
-      "r5f_mean_imm_active_us": 4.69,
-      "r5f_mean_cv_active_us": 1.2,
+      "host_c99_mean_knet_us": 1217.42,
+      "host_c99_mean_cpi_us": 3329.69,
+      "host_c99_max_cpi_us": 5110,
+      "r5f_mean_knet_active_us": 1252.71,
+      "r5f_mean_imm_active_us": 4.67,
+      "r5f_mean_cv_active_us": 1.25,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 1,
@@ -547,20 +547,21 @@
       "tbd_2p1d": {
         "present": true,
         "boot_selftest_ok": true,
-        "runs_completed_in_scenario": 0,
-        "runs_cumulative": 3,
-        "r5f_ttc_mean_us": 674542.0,
-        "r5f_ttc_min_us": 674542,
-        "r5f_ttc_max_us": 674542,
-        "r5f_ttc_last_ticks": 67454247,
-        "peak_logit": 11.116,
-        "det_cells_gt0": 7,
-        "peak_r64": 41,
-        "peak_d64": 44,
-        "last_cpi": 8,
-        "tbd_fused_count": 0,
+        "runs_completed_in_scenario": 1,
+        "runs_cumulative": 18,
+        "r5f_ttc_mean_us": 479634.5,
+        "r5f_ttc_min_us": 479614,
+        "r5f_ttc_max_us": 481999,
+        "r5f_ttc_last_ticks": 47965547,
+        "peak_logit": 4.138,
+        "det_cells_gt0": 4,
+        "peak_r64": 13,
+        "peak_d64": 39,
+        "last_cpi": 18,
+        "tbd_fused_count": 1,
         "run_samples_us": {
-          "3": 674542
+          "17": 479614,
+          "18": 479655
         }
       }
     },
@@ -583,12 +584,12 @@
       "imm_mean_p_ca_cv": 0.238,
       "mean_rdm_complex_sqnr_db": 0.0,
       "min_rdm_complex_sqnr_db": 0.0,
-      "host_c99_mean_knet_us": 1213.25,
-      "host_c99_mean_cpi_us": 4791.47,
-      "host_c99_max_cpi_us": 7666,
-      "r5f_mean_knet_active_us": 1248.41,
-      "r5f_mean_imm_active_us": 4.22,
-      "r5f_mean_cv_active_us": 1.3,
+      "host_c99_mean_knet_us": 1213.81,
+      "host_c99_mean_cpi_us": 4794.83,
+      "host_c99_max_cpi_us": 7697,
+      "r5f_mean_knet_active_us": 1248.96,
+      "r5f_mean_imm_active_us": 4.32,
+      "r5f_mean_cv_active_us": 1.31,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 5,
@@ -601,21 +602,20 @@
       "tbd_2p1d": {
         "present": true,
         "boot_selftest_ok": true,
-        "runs_completed_in_scenario": 1,
-        "runs_cumulative": 4,
-        "r5f_ttc_mean_us": 672671.0,
-        "r5f_ttc_min_us": 670800,
-        "r5f_ttc_max_us": 674542,
-        "r5f_ttc_last_ticks": 67080010,
-        "peak_logit": 3.941,
-        "det_cells_gt0": 5,
-        "peak_r64": 34,
-        "peak_d64": 18,
-        "last_cpi": 38,
+        "runs_completed_in_scenario": 0,
+        "runs_cumulative": 18,
+        "r5f_ttc_mean_us": 479655.0,
+        "r5f_ttc_min_us": 479655,
+        "r5f_ttc_max_us": 481999,
+        "r5f_ttc_last_ticks": 47965547,
+        "peak_logit": 4.138,
+        "det_cells_gt0": 4,
+        "peak_r64": 13,
+        "peak_d64": 39,
+        "last_cpi": 18,
         "tbd_fused_count": 0,
         "run_samples_us": {
-          "3": 674542,
-          "4": 670800
+          "18": 479655
         }
       }
     },
@@ -638,12 +638,12 @@
       "imm_mean_p_ca_cv": 0.18,
       "mean_rdm_complex_sqnr_db": 0.0,
       "min_rdm_complex_sqnr_db": 0.0,
-      "host_c99_mean_knet_us": 1219.95,
-      "host_c99_mean_cpi_us": 4986.8,
-      "host_c99_max_cpi_us": 5171,
-      "r5f_mean_knet_active_us": 1251.68,
-      "r5f_mean_imm_active_us": 4.47,
-      "r5f_mean_cv_active_us": 1.26,
+      "host_c99_mean_knet_us": 1220.38,
+      "host_c99_mean_cpi_us": 4995.57,
+      "host_c99_max_cpi_us": 5191,
+      "r5f_mean_knet_active_us": 1252.21,
+      "r5f_mean_imm_active_us": 4.55,
+      "r5f_mean_cv_active_us": 1.27,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 0,
@@ -656,49 +656,49 @@
       "tbd_2p1d": {
         "present": true,
         "boot_selftest_ok": true,
-        "runs_completed_in_scenario": 2,
-        "runs_cumulative": 6,
-        "r5f_ttc_mean_us": 670203.0,
-        "r5f_ttc_min_us": 669606,
-        "r5f_ttc_max_us": 674542,
-        "r5f_ttc_last_ticks": 66960606,
-        "peak_logit": 3.728,
-        "det_cells_gt0": 4,
-        "peak_r64": 6,
-        "peak_d64": 32,
-        "last_cpi": 34,
+        "runs_completed_in_scenario": 1,
+        "runs_cumulative": 19,
+        "r5f_ttc_mean_us": 480988.5,
+        "r5f_ttc_min_us": 479655,
+        "r5f_ttc_max_us": 482322,
+        "r5f_ttc_last_ticks": 48232210,
+        "peak_logit": 7.622,
+        "det_cells_gt0": 6,
+        "peak_r64": 33,
+        "peak_d64": 42,
+        "last_cpi": 32,
         "tbd_fused_count": 2,
         "run_samples_us": {
-          "4": 670800,
-          "6": 669606
+          "18": 479655,
+          "19": 482322
         }
       }
     },
     "sub_cfar_tbd_fusion": {
       "n_cpis": 48,
       "dt_s": 0.08,
-      "custody_ratio": 0.8111,
+      "custody_ratio": 0.8333,
       "id_swaps": 0,
-      "knet_range_rmse_m": 19.14,
-      "knet_vel_rmse_mps": 1.44,
-      "cv_range_rmse_m": 19.13,
-      "cv_vel_rmse_mps": 1.56,
-      "ca_range_rmse_m": 4.3,
-      "ca_vel_rmse_mps": 1.61,
-      "imm_range_rmse_m": 4.31,
-      "imm_vel_rmse_mps": 1.57,
+      "knet_range_rmse_m": 22.06,
+      "knet_vel_rmse_mps": 1.41,
+      "cv_range_rmse_m": 22.05,
+      "cv_vel_rmse_mps": 1.54,
+      "ca_range_rmse_m": 7.8,
+      "ca_vel_rmse_mps": 1.57,
+      "imm_range_rmse_m": 4.64,
+      "imm_vel_rmse_mps": 1.53,
       "knet_mean_kv_maneuver": null,
-      "knet_mean_kv_cv": 0.449,
+      "knet_mean_kv_cv": 0.461,
       "imm_mean_p_ca_maneuver": null,
-      "imm_mean_p_ca_cv": 0.301,
+      "imm_mean_p_ca_cv": 0.305,
       "mean_rdm_complex_sqnr_db": 0.0,
       "min_rdm_complex_sqnr_db": 0.0,
-      "host_c99_mean_knet_us": 1250.77,
-      "host_c99_mean_cpi_us": 1304.08,
-      "host_c99_max_cpi_us": 2550,
-      "r5f_mean_knet_active_us": 1277.92,
-      "r5f_mean_imm_active_us": 4.17,
-      "r5f_mean_cv_active_us": 0.56,
+      "host_c99_mean_knet_us": 1249.88,
+      "host_c99_mean_cpi_us": 1329.19,
+      "host_c99_max_cpi_us": 2583,
+      "r5f_mean_knet_active_us": 1276.92,
+      "r5f_mean_imm_active_us": 4.09,
+      "r5f_mean_cv_active_us": 0.58,
       "seqlock_all_coherent": true,
       "fifo_overflows": 0,
       "max_false_confirmed_tracks": 0,
@@ -719,32 +719,32 @@
         "weak_tracker_confirmed_cpis": 25,
         "weak_cfar_only_custody_pct": 12.0,
         "weak_tracker_custody_pct": 100.0,
-        "tbd_fusion_actions": 8
+        "tbd_fusion_actions": 5
       },
       "tbd_2p1d": {
         "present": true,
         "boot_selftest_ok": true,
-        "runs_completed_in_scenario": 8,
-        "runs_cumulative": 15,
-        "r5f_ttc_mean_us": 669666.6,
-        "r5f_ttc_min_us": 669607,
-        "r5f_ttc_max_us": 674542,
-        "r5f_ttc_last_ticks": 66970105,
-        "peak_logit": 9.739,
+        "runs_completed_in_scenario": 7,
+        "runs_cumulative": 28,
+        "r5f_ttc_mean_us": 478755.6,
+        "r5f_ttc_min_us": 478694,
+        "r5f_ttc_max_us": 482322,
+        "r5f_ttc_last_ticks": 47879236,
+        "peak_logit": 5.506,
         "det_cells_gt0": 4,
         "peak_r64": 39,
         "peak_d64": 42,
-        "last_cpi": 40,
-        "tbd_fused_count": 8,
+        "last_cpi": 38,
+        "tbd_fused_count": 5,
         "run_samples_us": {
-          "7": 669701,
-          "8": 669650,
-          "9": 669662,
-          "10": 669672,
-          "11": 669672,
-          "12": 669668,
-          "14": 669607,
-          "15": 669701
+          "21": 478694,
+          "22": 478792,
+          "23": 478733,
+          "24": 478780,
+          "25": 478728,
+          "26": 478789,
+          "27": 478737,
+          "28": 478792
         }
       }
     }
@@ -770,19 +770,28 @@
       "neural_tbd": {
         "instance": "tbd_2p1d_0",
         "vlnv": "zub1cg_lab:radar_tbd:tbd_2p1d_infer_q10_hls:1.0",
-        "hls_config": "U=16 (sol_xczu1cg_u16)",
-        "hls_ip_repo": "/gemini/gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d/prj_zu1cg_tbd_2p1d_u16/sol_xczu1cg_u16/impl/ip",
+        "hls_config": "U=16 native 64-bit packed m_axi (sol_hls64_u16)",
+        "hls_ip_repo": "hw/build/hls_ip_tbd_2p1d",
         "model_metrics": {
           "roc_auc": 0.99971,
           "pd_at_1e4_pct": 98.94,
           "c99_parity_lsb_error": 0,
           "cycles_per_inference": 43972800,
           "latency_ms_at_100mhz": 439.73,
-          "latency_ms_at_fmax": 376.74
+          "latency_ms_at_fmax": 279.8,
+          "axi_hp1_upgrade": {
+            "baseline_16b_hls_32b_hp1_silicon_ms": 670.17,
+            "native_64b_hls_64b_hp1_silicon_ms": 478.97,
+            "silicon_speedup_x": 1.4,
+            "fmax_before_mhz": 116.72,
+            "fmax_after_mhz": 157.16,
+            "dsp_before": 113,
+            "dsp_after": 98
+          }
         }
       },
       "ps_partition": {
-        "cortex_r5f": "Zero-float INT8 3D Split-KalmanNet tracker (0 PL DSP)",
+        "cortex_r5f": "Zero-float INT8 3D Split-KalmanNet + bare-metal C99 2-model IMM-CV/CA (CMD_IMM_READ 0x08, 0 PL DSP)",
         "cortex_a53": "lwIP GbE bridge & telemetry host"
       }
     },
@@ -790,32 +799,32 @@
       "target_pl_clk_mhz": 100.0,
       "clock_name": "clk_pl_0",
       "period_ns": 10.0,
-      "wns_ns": 1.433,
-      "wns_exact_ns": 1.432834,
+      "wns_ns": 3.637,
+      "wns_exact_ns": 3.63679,
       "tns_ns": 0.0,
       "setup_failing_endpoints": 0,
-      "setup_total_endpoints": 108935,
+      "setup_total_endpoints": 120271,
       "whs_ns": 0.01,
-      "whs_exact_ns": 0.009587,
+      "whs_exact_ns": 0.00957,
       "ths_ns": 0.0,
       "hold_failing_endpoints": 0,
-      "hold_total_endpoints": 108935,
+      "hold_total_endpoints": 120271,
       "wpws_ns": 3.5,
       "tpws_ns": 0.0,
       "pw_failing_endpoints": 0,
-      "pw_total_endpoints": 32363,
-      "achieved_critical_path_ns": 8.567166,
-      "effective_fmax_mhz": 116.72,
-      "fmax_125mhz_achievable_without_hls_repipe": false,
+      "pw_total_endpoints": 35601,
+      "achieved_critical_path_ns": 6.363,
+      "effective_fmax_mhz": 157.16,
+      "fmax_125mhz_achievable_without_hls_repipe": true,
       "radar_cpi_streaming_latency_us": 163.84,
       "radar_cpi_rate_hz": 6103.52,
       "critical_path": {
-        "source": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_spatial_hls_1_fu_382/grp_dw_spatial_hls_1_Pipeline_VITIS_LOOP_211_8_fu_463/mul_64ns_66ns_129_1_1_U52/tmp_product__4/DSP_A_B_DATA_INST/CLK",
-        "destination": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_spatial_hls_1_fu_382/row2_2_U/ram_reg_bram_0/ADDRARDADDR[4]",
-        "data_path_delay_ns": 7.909,
-        "logic_delay_ns": 5.215,
-        "route_delay_ns": 2.694,
-        "logic_levels": 18
+        "source": "zub1cg_bd_i/tbd_2p1d_0/inst/ap_CS_fsm_reg[49]/C",
+        "destination": "zub1cg_bd_i/tbd_2p1d_0/inst/grp_dw_temporal_hls_1_fu_650/add_ln367_2_reg_1644_reg/DSP_A_B_DATA_INST/A[27]",
+        "data_path_delay_ns": 5.741,
+        "logic_delay_ns": 3.089,
+        "route_delay_ns": 2.652,
+        "logic_levels": 14
       }
     },
     "bd_interfaces": {
@@ -828,7 +837,7 @@
       "tbd_2p1d_args_axil_offset": "0x80030000",
       "tbd_2p1d_args_axil_range": "64K",
       "radar_dma_ddr_port": "S_AXI_HP0_FPD (via smc_dma, 0x00000000 [2G])",
-      "tbd_2p1d_ddr_port": "S_AXI_HP1_FPD (32-bit via smc_tbd, m_axi_GMEM_IO + m_axi_GMEM_WS -> 0x00000000 [2G])",
+      "tbd_2p1d_ddr_port": "S_AXI_HP1_FPD (64-bit via smc_tbd, native 64-bit m_axi_GMEM_IO + m_axi_GMEM_WS -> 0x00000000 [2G])",
       "ps_irq0_map": {
         "In0": "axi_dma_0/mm2s_introut",
         "In1": "axi_dma_0/s2mm_introut",
@@ -837,49 +846,49 @@
     },
     "utilization_total": {
       "clb_luts": {
-        "used": 25433,
+        "used": 26251,
         "available": 37440,
-        "pct": 67.93,
-        "headroom": 12007,
-        "headroom_pct": 32.07,
-        "lut_as_logic": 22578,
-        "lut_as_memory": 2855,
-        "lut_as_dist_ram": 2250,
-        "lut_as_srl": 605
+        "pct": 70.11,
+        "headroom": 11189,
+        "headroom_pct": 29.89,
+        "lut_as_logic": 22747,
+        "lut_as_memory": 3504,
+        "lut_as_dist_ram": 2694,
+        "lut_as_srl": 810
       },
       "clb_registers_ffs": {
-        "used": 27386,
+        "used": 29402,
         "available": 74880,
-        "pct": 36.57,
-        "headroom": 47494,
-        "headroom_pct": 63.43,
+        "pct": 39.27,
+        "headroom": 45478,
+        "headroom_pct": 60.73,
         "latches": 0
       },
       "clb": {
-        "used": 4548,
+        "used": 4593,
         "available": 4680,
-        "pct": 97.18
+        "pct": 98.14
       },
       "carry8": {
-        "used": 1169,
+        "used": 1121,
         "available": 4680,
-        "pct": 24.98
+        "pct": 23.95
       },
       "dsp48e2": {
-        "used": 113,
+        "used": 98,
         "available": 216,
-        "pct": 52.31,
-        "headroom": 103,
-        "headroom_pct": 47.69
+        "pct": 45.37,
+        "headroom": 118,
+        "headroom_pct": 54.63
       },
       "bram36k_tiles": {
-        "used": 75.5,
+        "used": 84.5,
         "available": 108.0,
-        "pct": 69.91,
-        "headroom": 32.5,
-        "headroom_pct": 30.09,
-        "ramb36e2": 51,
-        "ramb18e2": 49
+        "pct": 78.24,
+        "headroom": 23.5,
+        "headroom_pct": 21.76,
+        "ramb36e2": 75,
+        "ramb18e2": 19
       },
       "mmcm": {
         "used": 0,
@@ -956,20 +965,20 @@
         }
       },
       "tbd_2p1d_0": {
-        "luts": 7994,
-        "ffs": 9518,
-        "ramb36": 18,
-        "ramb18": 30,
-        "bram_tiles": 33.0,
-        "dsp48e2": 71,
+        "luts": 8500,
+        "ffs": 10793,
+        "ramb36": 42,
+        "ramb18": 0,
+        "bram_tiles": 42.0,
+        "dsp48e2": 56,
         "submodules": {
           "grp_dw_spatial_hls_1": {
-            "luts": 1744,
-            "ffs": 1360,
+            "luts": 1800,
+            "ffs": 2168,
             "ramb36": 8,
-            "ramb18": 9,
-            "bram_tiles": 12.5,
-            "dsp48e2": 29
+            "ramb18": 0,
+            "bram_tiles": 8.0,
+            "dsp48e2": 15
           },
           "grp_pw_conv_hls_1": {
             "luts": 1656,
@@ -980,8 +989,8 @@
             "dsp48e2": 22
           },
           "grp_dw_temporal_hls_1": {
-            "luts": 1144,
-            "ffs": 1039,
+            "luts": 1609,
+            "ffs": 1546,
             "ramb36": 8,
             "ramb18": 0,
             "bram_tiles": 8.0,
@@ -1086,6 +1095,14 @@
             "dsp48e2": 0
           }
         }
+      },
+      "smc_tbd": {
+        "luts": 3311,
+        "ffs": 5394,
+        "ramb36": 0,
+        "ramb18": 0,
+        "bram_tiles": 0.0,
+        "dsp48e2": 0
       }
     },
     "power_routed": {
@@ -1120,7 +1137,7 @@
   },
   "tbd_2p1d_silicon_check": {
     "provenance": "live-silicon (ZUBoard 1CG, PROJECT=stage2_radar_ai @100 MHz, XSDB/JTAG)",
-    "core": "tbd_2p1d_0 (INT8 (2+1)D Neural TBD, U=16) CTRL=0x80020000 ARGS=0x80030000",
+    "core": "tbd_2p1d_0 (INT8 (2+1)D Neural TBD, U=16, native 64-bit packed m_axi -> 64-bit S_AXI_HP1_FPD) CTRL=0x80020000 ARGS=0x80030000",
     "method": "sw/tbd_silicon_test.tcl: golden X stacks (gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d/test_vectors.h) -> DDR 0x2C000000, ws 0x2C200000, ap_start, poll ap_done, read Y 0x2C100000",
     "stacks": [
       {
@@ -1145,37 +1162,37 @@
         "ap_ctrl_final": "0x0000000e"
       }
     ],
-    "latency_note": "Separate on-chip Cortex-R5F 100 MHz TTC live benchmark measured ~669 ms (668.5-670.6 ms, ~66.9M ticks @100 MHz) across live 8-CPI RDM stacks on stage2_radar_ai (1.52x slower than the 439.73 ms Vivado HLS C-sim estimate and 10.1x slower than the 65.95 ms MAC-only lower bound, due to 32-bit S_AXI_HP1_FPD LPDDR4 5.44 MB workspace bandwidth).",
+    "latency_note": "Widening m_axi_GMEM_IO/WS from 16-bit (32 B/burst) to native packed 64-bit uint64_t (128 B/burst) into 64-bit S_AXI_HP1_FPD cut live R5F 100 MHz TTC hardware latency from 670.17 ms down to ~479 ms (1.40x faster on real LPDDR4 silicon), boosted post-route Fmax from 116.72 MHz to 157.15 MHz (+40.4 MHz), and cut DSP48E2 from 113 to 98 (-15 DSPs), while preserving 0/12,288 golden LSB parity.",
     "firmware_integration": "Integrated non-blockingly in sw/r5f_radar_tracker/src/main.c (#ifdef STAGE2_RADAR_AI) fed by A53 shared 8x64x64 Q6.10 RDM ring buffer (0x3FE10000); telemetry exported via radar_track_mailbox_t.reserved_tail[0..7]."
   },
   "tbd_2p1d_live": {
     "provenance": "live-silicon (R5F 100 MHz TTC hardware timer on ZUBoard 1CG stage2_radar_ai)",
     "boot_selftest_ok": true,
-    "runs_cumulative": 15,
+    "runs_cumulative": 28,
     "r5f_ttc_samples_count": 12,
-    "r5f_ttc_mean_us": 670168.8,
-    "r5f_ttc_median_us": 669672.0,
-    "r5f_ttc_min_us": 669606,
-    "r5f_ttc_max_us": 674542,
-    "r5f_ttc_boot_peak_us": 674542,
-    "r5f_ttc_mean_ms": 670.169,
-    "r5f_ttc_max_ms": 674.542,
-    "r5f_ttc_last_ticks": 66970105,
-    "tbd_fused_count": 8,
-    "rdm_capture_retries": 2,
+    "r5f_ttc_mean_us": 479195.1,
+    "r5f_ttc_median_us": 478784.5,
+    "r5f_ttc_min_us": 478694,
+    "r5f_ttc_max_us": 482322,
+    "r5f_ttc_boot_peak_us": 482322,
+    "r5f_ttc_mean_ms": 479.195,
+    "r5f_ttc_max_ms": 482.322,
+    "r5f_ttc_last_ticks": 47879236,
+    "tbd_fused_count": 5,
+    "rdm_capture_retries": 0,
     "unique_run_samples_us": {
-      "2": 669744,
-      "3": 674542,
-      "4": 670800,
-      "6": 669606,
-      "7": 669701,
-      "8": 669650,
-      "9": 669662,
-      "10": 669672,
-      "11": 669672,
-      "12": 669668,
-      "14": 669607,
-      "15": 669701
+      "16": 478705,
+      "17": 479614,
+      "18": 479655,
+      "19": 482322,
+      "21": 478694,
+      "22": 478792,
+      "23": 478733,
+      "24": 478780,
+      "25": 478728,
+      "26": 478789,
+      "27": 478737,
+      "28": 478792
     }
   }
 }
