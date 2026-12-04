@@ -217,10 +217,19 @@ class LiveRadarSession:
             init_map = "open-street-map"
         elif init_map == "grid":
             init_map = "none"
+        init_zoner_w = float(getattr(args, "zoner_width_mps", 16.0))
+        init_zoner_mode = str(getattr(args, "zoner_mode", "gate"))
+        init_r5f_notch = (0.5 * init_zoner_w) if init_zoner_mode != "off" else float(getattr(args, "mti_notch_mps", 0.0))
         self.cfg_state: dict[str, Any] = {
             "site": init_site,
             "el_deg": float(getattr(args, "el", 12.0)),
             "prf_khz": float(getattr(args, "prf_khz", 30.0)),
+            "tau_tx_us": float(getattr(args, "tau_tx_us", 10.0)),
+            "lfm_bw_mhz": float(getattr(args, "lfm_bw_mhz", 10.0)),
+            "fs_mhz": float(getattr(args, "fs_mhz", 67.5)),
+            "guard_us": float(getattr(args, "guard_us", 0.5)),
+            "doppler_win": str(getattr(args, "doppler_win", "hann")),
+            "fc_ghz": float(getattr(args, "fc_ghz", 16.5)),
             "m_pulses": int(getattr(args, "m_pulses", 1024)),
             "pl_mti": bool(init_mti),
             "cfar_mode": int(init_cfar),
@@ -228,7 +237,9 @@ class LiveRadarSession:
             "scenario": str(getattr(args, "scenario", "nominal")),
             "map_style": init_map,
             "stc_agc": bool(getattr(args, "stc", False)),
-            "r5f_notch_mps": float(getattr(args, "mti_notch_mps", 0.0)),
+            "zoner_mode": init_zoner_mode,
+            "zoner_width_mps": init_zoner_w,
+            "r5f_notch_mps": init_r5f_notch,
             "paused": False,
         }
         self._hw_dirty = True
@@ -289,8 +300,10 @@ class LiveRadarSession:
         with self.lock:
             changed_hw = False
             for k in (
-                "site", "el_deg", "prf_khz", "m_pulses", "pl_mti", "cfar_mode",
-                "overlay", "scenario", "map_style", "stc_agc", "r5f_notch_mps", "paused",
+                "site", "el_deg", "prf_khz", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
+                "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
+                "overlay", "scenario", "map_style", "stc_agc", "zoner_mode",
+                "zoner_width_mps", "r5f_notch_mps", "paused",
             ):
                 if k not in updates:
                     continue
@@ -303,6 +316,20 @@ class LiveRadarSession:
                     val = float(val)
                     if val < 15.0 or val > 45.0:
                         val = 30.0
+                elif k == "tau_tx_us":
+                    val = max(1.0, min(25.0, float(val)))
+                elif k == "lfm_bw_mhz":
+                    val = max(1.0, min(60.0, float(val)))
+                elif k == "fs_mhz":
+                    val = max(10.0, min(200.0, float(val)))
+                elif k == "guard_us":
+                    val = max(0.1, min(5.0, float(val)))
+                elif k == "doppler_win":
+                    val = str(val)
+                    if val not in ("hann", "hamming", "blackman", "rect"):
+                        val = "hann"
+                elif k == "fc_ghz":
+                    val = max(3.0, min(35.0, float(val)))
                 elif k == "m_pulses":
                     val = int(val)
                     if val not in (64, 512, 1024):
@@ -327,6 +354,12 @@ class LiveRadarSession:
                         val = "none"
                     if val not in ("satellite", "open-street-map", "carto-positron", "none"):
                         val = "satellite"
+                elif k == "zoner_mode":
+                    val = str(val)
+                    if val not in ("off", "gate", "blank"):
+                        val = "gate"
+                elif k == "zoner_width_mps":
+                    val = max(2.0, min(120.0, float(val)))
                 elif k in ("pl_mti", "stc_agc", "paused"):
                     val = bool(val)
                 elif k == "r5f_notch_mps":
@@ -335,11 +368,21 @@ class LiveRadarSession:
                     self.cfg_state[k] = val
                     if k in ("site", "pl_mti", "cfar_mode", "r5f_notch_mps"):
                         changed_hw = True
-                    if k in ("site", "el_deg", "prf_khz", "pl_mti", "stc_agc", "scenario"):
+                    if k in (
+                        "site", "el_deg", "prf_khz", "tau_tx_us", "lfm_bw_mhz",
+                        "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_agc",
+                        "scenario", "zoner_mode", "zoner_width_mps",
+                    ):
                         self._reset_aux_req = True
                     if k == "scenario":
                         self.planned_paths = compute_planned_paths(val)
                         self._reset_req = True
+            # Keep R5F zero-Doppler gate synced to DC-centered zoner half-width
+            if "zoner_mode" in updates or "zoner_width_mps" in updates:
+                new_notch = (0.5 * float(self.cfg_state["zoner_width_mps"])) if self.cfg_state["zoner_mode"] != "off" else 0.0
+                if abs(float(self.cfg_state.get("r5f_notch_mps", 0.0)) - new_notch) > 1e-6:
+                    self.cfg_state["r5f_notch_mps"] = new_notch
+                    changed_hw = True
             if updates.get("step_once"):
                 self._step_once_req = True
             if updates.get("reset"):
@@ -415,6 +458,29 @@ class LiveRadarSession:
         use_clutter_map_cfar = st["cfar_mode"] == 4
         acs = eval_simulated_aircraft(t_cur, st.get("scenario", "nominal"))
 
+        prf_khz_disp = float(st.get("prf_khz", 30.0))
+        tau_tx_us = float(st.get("tau_tx_us", 10.0))
+        lfm_bw_hz = float(st.get("lfm_bw_mhz", 10.0)) * 1e6
+        fs_hz = float(st.get("fs_mhz", 67.5)) * 1e6
+        guard_us = float(st.get("guard_us", 0.5))
+        fc_hz = float(st.get("fc_ghz", 16.5)) * 1e9
+        doppler_win = str(st.get("doppler_win", "hann"))
+        zoner_mode = str(st.get("zoner_mode", "gate"))
+        zoner_half_mps = (0.5 * float(st.get("zoner_width_mps", 16.0))) if zoner_mode != "off" else 0.0
+        zoner_suppressed = 0
+        mod_alias_khz_disp = 2.8
+        dwell_cfg_ref = MonostaticRadarConfig(
+            fc_hz=fc_hz,
+            prf_hz=prf_khz_disp * 1000.0,
+            tau_tx_us=tau_tx_us,
+            lfm_bw_hz=lfm_bw_hz,
+            fs_hz=fs_hz,
+            tau_guard_rx_us=guard_us,
+            tau_pre_tx_us=guard_us,
+            n_range=256,
+            m_pulses=m_hi,
+        )
+
         if is_echo:
             # Hardware-native 256x64 PL echo_gen path
             if self.mock:
@@ -488,10 +554,15 @@ class LiveRadarSession:
                 for a in acs
             ]
             cfg_hi = MonostaticRadarConfig(
+                fc_hz=fc_hz,
                 n_range=256,
                 m_pulses=m_hi,
                 prf_hz=prf_hz,
-                tau_tx_us=10.0,
+                tau_tx_us=tau_tx_us,
+                lfm_bw_hz=lfm_bw_hz,
+                fs_hz=fs_hz,
+                tau_guard_rx_us=guard_us,
+                tau_pre_tx_us=guard_us,
                 enable_icm_sway=True,
                 enable_k_dist=True,
                 enable_confusers=True,
@@ -500,12 +571,14 @@ class LiveRadarSession:
                 enable_stc_agc=bool(st["stc_agc"]),
                 static_texture_seed=7777,
             )
+            dwell_cfg_ref = cfg_hi
             sim_hi = simulate_tower_clutter_cpi(
                 st["site"],
                 el_deg=st["el_deg"],
                 cfg=cfg_hi,
                 targets=moving_tgts,
                 seed=20261203 + self.cpi_seq * 17,
+                doppler_window=doppler_win,
             )
             mod_alias_khz_disp = float(sim_hi.diagnostics.get("mod_alias_khz", 2.8))
 
@@ -514,10 +587,15 @@ class LiveRadarSession:
                 sim_pl = sim_hi
             else:
                 cfg_pl = MonostaticRadarConfig(
+                    fc_hz=fc_hz,
                     n_range=256,
                     m_pulses=64,
                     prf_hz=prf_hz,
-                    tau_tx_us=10.0,
+                    tau_tx_us=tau_tx_us,
+                    lfm_bw_hz=lfm_bw_hz,
+                    fs_hz=fs_hz,
+                    tau_guard_rx_us=guard_us,
+                    tau_pre_tx_us=guard_us,
                     enable_icm_sway=True,
                     enable_k_dist=True,
                     enable_confusers=True,
@@ -532,6 +610,7 @@ class LiveRadarSession:
                     cfg=cfg_pl,
                     targets=moving_tgts,
                     seed=20261203 + self.cpi_seq * 17,
+                    doppler_window=doppler_win,
                 )
 
             if self.mock:
@@ -570,6 +649,19 @@ class LiveRadarSession:
             cm_score, cm_dets, _ = self.clutter_map.step(rdm_pl, threshold=9.5, min_power=28.0, nms_en=True)
             if use_clutter_map_cfar:
                 pl_dets = cm_dets
+
+            # Apply DC-Centered Zoner gating (suppresses hits inside |v_r| <= zoner_half_mps)
+            v_ua_disp = float(cfg_hi.v_ua_mps)
+            if zoner_half_mps > 0.0:
+                kept_dets = []
+                for d in pl_dets:
+                    vd = -(d["doppler_bin"] if d["doppler_bin"] < 32 else d["doppler_bin"] - 64) * (2.0 * v_ua_disp / 64.0)
+                    if abs(vd) <= zoner_half_mps:
+                        zoner_suppressed += 1
+                    else:
+                        kept_dets.append(d)
+                pl_dets = kept_dets
+
             if self.mock:
                 _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
                 _, raw_imm = self.mock_tracker.export_imm_mailbox()
@@ -580,7 +672,6 @@ class LiveRadarSession:
 
             r_axis_km = sim_hi.range_axis_m / 1000.0
             r_start_km, r_end_km = float(r_axis_km[0]), float(r_axis_km[-1])
-            v_ua_disp = float(cfg_hi.v_ua_mps)
             v_pl_axis_mps = sim_pl.vel_axis_mps
 
             if m_hi == 64:
@@ -589,20 +680,30 @@ class LiveRadarSession:
                 p_pos = p_ord[p_ord > 0.0]
                 noise_lin = float(np.median(p_pos)) if p_pos.size > 0 else 1.0
                 rdm_db = 10.0 * np.log10(np.maximum(p_ord, noise_lin * 1e-4) / max(noise_lin, 1.0))
-                pos_db = rdm_db[p_ord > 0.0]
-                zmin_db = round(float(np.percentile(pos_db, 10)) - 3.0, 1) if pos_db.size > 0 else -4.0
-                zmax_db = round(max(float(np.percentile(pos_db, 99.9)), 20.0), 1) if pos_db.size > 0 else 50.0
                 v_axis_mps = sim_pl.vel_axis_mps
                 disp_m = 64
             else:
                 # Display full high-resolution 256 x M (512 or 1024 slow-time!) RDM
-                rdm_db = sim_hi.rdm_power_db_rel_noise
-                zmin_db = round(float(np.percentile(rdm_db, 10)) - 3.0, 1)
-                zmax_db = round(max(float(np.percentile(rdm_db, 99.9)), 22.0), 1)
+                rdm_db = sim_hi.rdm_power_db_rel_noise.copy()
                 v_axis_mps = sim_hi.vel_axis_mps
                 disp_m = m_hi
 
             dv_mps = 2.0 * v_ua_disp / float(disp_m)
+            # Optional DC-Centered Zoner Blank mode: smooth -45 dB notch across |v_r| <= zoner_half_mps
+            if zoner_mode == "blank" and zoner_half_mps > 0.0:
+                abs_v = np.abs(v_axis_mps)
+                edge_w = max(1.5 * dv_mps, 0.5)
+                # 0 inside DC zone -> smooth cosine taper -> 1 outside
+                taper = np.clip((abs_v - zoner_half_mps) / edge_w, 0.0, 1.0)
+                taper = 0.5 * (1.0 - np.cos(np.pi * taper))
+                rdm_db = rdm_db - 45.0 * (1.0 - taper)[None, :]
+
+            # Compute noise-floor-anchored dynamic range from exoclutter cells so DC blanking keeps crisp floor
+            exo_mask = (np.abs(v_axis_mps) > zoner_half_mps) if zoner_mode == "blank" else np.ones_like(v_axis_mps, dtype=bool)
+            ref_cells = rdm_db[:, exo_mask] if np.any(exo_mask) else rdm_db
+            zmin_db = round(float(np.percentile(ref_cells, 10)) - 3.0, 1)
+            zmax_db = round(max(float(np.percentile(ref_cells, 99.9)), 22.0), 1)
+
             det_v = [
                 -(d["doppler_bin"] if d["doppler_bin"] < 32 else d["doppler_bin"] - 64) * (2.0 * v_ua_disp / 64.0)
                 for d in pl_dets
@@ -792,6 +893,44 @@ class LiveRadarSession:
             else None
         )
 
+        # DwellConfig timing, waveform & DC-centered zoner callout telemetry
+        dwell_warnings: list[str] = []
+        if dwell_cfg_ref.duty_cycle_pct > 50.0:
+            dwell_warnings.append(f"High duty cycle ({dwell_cfg_ref.duty_cycle_pct:.1f}% > 50%)")
+        if dwell_cfg_ref.rx_window_us < 4.0:
+            dwell_warnings.append(f"Short RX window ({dwell_cfg_ref.rx_window_us:.1f} us)")
+        if dwell_cfg_ref.fs_hz < dwell_cfg_ref.lfm_bw_hz:
+            dwell_warnings.append(f"Undersampled LFM (fs {dwell_cfg_ref.fs_hz/1e6:.1f} < BW {dwell_cfg_ref.lfm_bw_hz/1e6:.1f} MHz)")
+        dwell_info = {
+            "prf_khz": round(prf_khz_disp, 2),
+            "pri_us": round(dwell_cfg_ref.pri_us, 2),
+            "tau_tx_us": round(dwell_cfg_ref.tx_window_us, 2),
+            "rx_window_us": round(dwell_cfg_ref.rx_window_us, 2),
+            "guard_us": round(guard_us, 2),
+            "duty_cycle_pct": round(dwell_cfg_ref.duty_cycle_pct, 1),
+            "lfm_bw_mhz": round(dwell_cfg_ref.lfm_bw_hz / 1e6, 2),
+            "fs_mhz": round(dwell_cfg_ref.fs_hz / 1e6, 2),
+            "fc_ghz": round(dwell_cfg_ref.fc_hz / 1e9, 2),
+            "doppler_win": doppler_win,
+            "range_res_m": round(dwell_cfg_ref.range_res_m, 2),
+            "sample_spacing_m": round(dwell_cfg_ref.sample_spacing_m, 2),
+            "tbp": round(dwell_cfg_ref.tbp, 1),
+            "pc_gain_db": round(10.0 * math.log10(max(dwell_cfg_ref.tbp, 1.0)), 1),
+            "rx_samples": int(dwell_cfg_ref.fast_time_samples_rx),
+            "oversample_ratio": round(dwell_cfg_ref.fs_hz / max(dwell_cfg_ref.lfm_bw_hz, 1.0), 2),
+            "cpi_dwell_ms": round(dwell_cfg_ref.cpi_dwell_ms, 2),
+            "r_blind_km": round(dwell_cfg_ref.r_blind_m / 1e3, 3),
+            "r_ua_km": round(dwell_cfg_ref.r_ua_m / 1e3, 2),
+            "v_ua_mps": round(dwell_cfg_ref.v_ua_mps, 1),
+            "zoner_mode": zoner_mode,
+            "zoner_full_mps": round(2.0 * zoner_half_mps, 1),
+            "zoner_half_mps": round(zoner_half_mps, 1),
+            "zoner_half_hz": round(2.0 * zoner_half_mps / dwell_cfg_ref.wavelength_m, 0),
+            "zoner_half_bins": int(round(zoner_half_mps / max(dv_mps, 1e-6))),
+            "zoner_suppressed": int(zoner_suppressed),
+            "warnings": dwell_warnings,
+        }
+
         return {
             "seq": self.cpi_seq,
             "t_s": round(t_cur, 2),
@@ -802,6 +941,7 @@ class LiveRadarSession:
             "cfar_name": CFAR_ALL_NAMES.get(st["cfar_mode"], "CA"),
             "site_label": SITES_INFO.get(st["site"], st["site"]),
             "site_geo": site_geo,
+            "dwell": dwell_info,
             "rdm": {
                 "n_range": 256,
                 "m_pulses": disp_m,
@@ -1000,6 +1140,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .btn { background: var(--surface); }
   .btn.primary { background: var(--blue); color: #FFFFFF; border-color: var(--blue); }
   .btn:hover { filter: brightness(0.96); }
+  .ctrl-section { width: 100%; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--blue); border-top: 1px solid var(--border); padding-top: 8px; margin-top: 2px; }
+  .dwell-strip {
+    display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+    background: #F4F7FC; border: 1px solid #D3DFEE; border-radius: 9px;
+    padding: 8px 13px; margin-bottom: 10px; font-size: 12.5px; font-variant-numeric: tabular-nums;
+  }
+  .dwell-chip { display: inline-flex; align-items: baseline; gap: 5px; }
+  .dwell-chip .dk { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+  .dwell-chip .dv { font-weight: 800; color: var(--ink); }
+  .dwell-warn { background: #FEF2F2; color: #991B1B; border: 1px solid #FCA5A5; border-radius: 6px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; display: none; }
+  .dwell-warn.show { display: inline-block; }
   .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
   .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px; }
   .kpi .k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
@@ -1063,24 +1214,6 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <option value="slow_hover">Slow Hovering Drone (+5.5 m/s · Clutter-Map Test)</option>
       </select>
     </div>
-    <div class="ctrl" title="Pulse Repetition Frequency sets unambiguous range (R_ua = c / 2·PRF) and unambiguous speed.">
-      <label for="selPrf">Pulse Rate (PRF / Max Range)</label>
-      <select id="selPrf">
-        <option value="20.0">20 kHz (Max Range 7.5 km)</option>
-        <option value="25.0">25 kHz (Max Range 6.0 km)</option>
-        <option value="30.0">30 kHz (Max Range 5.0 km)</option>
-        <option value="35.0">35 kHz (Max Range 4.3 km)</option>
-        <option value="40.0">40 kHz (Max Range 3.7 km)</option>
-      </select>
-    </div>
-    <div class="ctrl" title="Number of slow-time pulses integrated per frame: more pulses sharpen velocity resolution.">
-      <label for="selM">Doppler Integration (Pulses)</label>
-      <select id="selM">
-        <option value="1024">1024 Pulses (Fine 0.27 m/s Res)</option>
-        <option value="512">512 Pulses (Medium 0.53 m/s Res)</option>
-        <option value="64">64 Pulses (Raw FPGA Single-CPI)</option>
-      </select>
-    </div>
     <div class="ctrl" title="Real digital elevation model (DEM) clutter environment or the FPGA built-in synthetic echo generator.">
       <label for="selSite">Radar Site / Environment</label>
       <select id="selSite">
@@ -1109,13 +1242,6 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <option value="true">ON — Auto-Attenuate Clutter (Prevent Clip)</option>
       </select>
     </div>
-    <div class="ctrl" title="Post-CFAR velocity gate on the Cortex-R5F tracker that ignores detections near 0 m/s.">
-      <label for="selNotch">Tracker Zero-Speed Gate (R5F)</label>
-      <select id="selNotch">
-        <option value="0.0">OFF — Track All Speeds (0 m/s)</option>
-        <option value="8.0">&plusmn;8 m/s — Drop Near-Stationary Hits</option>
-      </select>
-    </div>
     <div class="ctrl" title="Choose the geographic map layer shown beneath the 2D aircraft trajectory and radar sector.">
       <label for="selMap">2D Trajectory Basemap</label>
       <select id="selMap">
@@ -1130,6 +1256,115 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <button id="btnStep" class="btn">Step 1 CPI</button>
       <button id="btnReset" class="btn">Reset Flight</button>
     </div>
+
+    <div class="ctrl-section">DwellConfig Waveform &amp; DC-Centered Zoner</div>
+    <div class="ctrl" title="Transmit pulse duration (τ_tx): sets blind range (c·τ_tx/2), duty cycle (τ_tx·PRF), and pulse-compression gain.">
+      <label for="selTauTx">Pulse Duration (&tau;_tx)</label>
+      <select id="selTauTx">
+        <option value="2.0">2 &mu;s (0.30 km blind)</option>
+        <option value="5.0">5 &mu;s (0.75 km blind)</option>
+        <option value="8.0">8 &mu;s (1.20 km blind)</option>
+        <option value="10.0" selected>10 &mu;s (1.50 km blind)</option>
+        <option value="12.0">12 &mu;s (1.80 km blind)</option>
+        <option value="15.0">15 &mu;s (2.25 km blind)</option>
+        <option value="20.0">20 &mu;s (3.00 km blind)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Linear FM chirp sweep bandwidth (B): sets range resolution ΔR = c / (2·B) and time-bandwidth product B·τ_tx.">
+      <label for="selBw">LFM Bandwidth (B)</label>
+      <select id="selBw">
+        <option value="2.5">2.5 MHz (&Delta;R 60 m)</option>
+        <option value="5.0">5.0 MHz (&Delta;R 30 m)</option>
+        <option value="10.0" selected>10.0 MHz (&Delta;R 15 m)</option>
+        <option value="15.0">15.0 MHz (&Delta;R 10 m)</option>
+        <option value="20.0">20.0 MHz (&Delta;R 7.5 m)</option>
+        <option value="30.0">30.0 MHz (&Delta;R 5.0 m)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Fast-time ADC sampling rate (f_s): sets raw range sample spacing c/(2·f_s), RX window sample count, and oversampling ratio f_s/B.">
+      <label for="selFs">Fast-Time Sample Rate (f_s)</label>
+      <select id="selFs">
+        <option value="20.0">20.0 MHz (7.50 m/samp)</option>
+        <option value="30.0">30.0 MHz (5.00 m/samp)</option>
+        <option value="45.0">45.0 MHz (3.33 m/samp)</option>
+        <option value="67.5" selected>67.5 MHz (2.22 m/samp)</option>
+        <option value="100.0">100.0 MHz (1.50 m/samp)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Pulse Repetition Frequency sets PRI (1/PRF), unambiguous range (c / 2·PRF), duty cycle, and unambiguous speed.">
+      <label for="selPrf">Pulse Rate (PRF)</label>
+      <select id="selPrf">
+        <option value="20.0">20 kHz (PRI 50.0 &mu;s · 7.5 km)</option>
+        <option value="25.0">25 kHz (PRI 40.0 &mu;s · 6.0 km)</option>
+        <option value="30.0" selected>30 kHz (PRI 33.3 &mu;s · 5.0 km)</option>
+        <option value="35.0">35 kHz (PRI 28.6 &mu;s · 4.3 km)</option>
+        <option value="40.0">40 kHz (PRI 25.0 &mu;s · 3.7 km)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="T/R switch recovery guard after TX end plus pre-TX blanking margin before next pulse.">
+      <label for="selGuard">T/R Guard Margin</label>
+      <select id="selGuard">
+        <option value="0.25">0.25 &mu;s each side</option>
+        <option value="0.5" selected>0.50 &mu;s each side</option>
+        <option value="1.0">1.00 &mu;s each side</option>
+        <option value="2.0">2.00 &mu;s each side</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Number of slow-time pulses integrated per CPI dwell: more pulses sharpen Doppler velocity resolution.">
+      <label for="selM">Slow-Time Pulses (M)</label>
+      <select id="selM">
+        <option value="1024">1024 Pulses (Fine Res)</option>
+        <option value="512">512 Pulses (Medium Res)</option>
+        <option value="64">64 Pulses (Raw FPGA CPI)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Slow-time Doppler FFT taper controlling clutter sidelobe leakage vs. mainlobe width.">
+      <label for="selWin">Doppler Window</label>
+      <select id="selWin">
+        <option value="hann" selected>Hann (-31 dB SL)</option>
+        <option value="hamming">Hamming (-43 dB SL)</option>
+        <option value="blackman">Blackman (-58 dB SL)</option>
+        <option value="rect">Rectangular (-13 dB SL)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="RF carrier frequency: sets wavelength λ = c/f_c and unambiguous radial velocity v_ua = ±λ·PRF/4.">
+      <label for="selFc">Carrier Band (f_c)</label>
+      <select id="selFc">
+        <option value="10.0">10.0 GHz (X-Band)</option>
+        <option value="16.5" selected>16.5 GHz (Ku-Band)</option>
+        <option value="24.0">24.0 GHz (K-Band)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="DC-Centered Zoner centered at 0 m/s: gates zero-Doppler clutter hits (or also blanks the DC clutter band on the RDM) and syncs the R5F tracker gate.">
+      <label for="selZonerMode">DC-Centered Zoner</label>
+      <select id="selZonerMode">
+        <option value="gate" selected>ON — Gate DC Clutter Hits</option>
+        <option value="blank">ON — Blank RDM + Gate DC</option>
+        <option value="off">OFF — Unzoned Full Doppler</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Total Doppler span centered symmetrically around 0 m/s (DC) covered by the DC-centered zoner.">
+      <label for="selZonerWidth">DC Zoner Width (Centered at DC)</label>
+      <select id="selZonerWidth">
+        <option value="4.0">&plusmn;2 m/s (4 m/s full)</option>
+        <option value="8.0">&plusmn;4 m/s (8 m/s full)</option>
+        <option value="12.0">&plusmn;6 m/s (12 m/s full)</option>
+        <option value="16.0" selected>&plusmn;8 m/s (16 m/s full)</option>
+        <option value="24.0">&plusmn;12 m/s (24 m/s full)</option>
+        <option value="40.0">&plusmn;20 m/s (40 m/s full)</option>
+        <option value="60.0">&plusmn;30 m/s (60 m/s full)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="dwell-strip" id="dwellStrip">
+    <span class="dwell-chip"><span class="dk">Duty Cycle</span><span id="dwDuty" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">TX Window</span><span id="dwTx" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">RX Window</span><span id="dwRx" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">PRI / CPI Dwell</span><span id="dwPri" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">Range Res / TBP</span><span id="dwRes" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">DC Zoner</span><span id="dwZoner" class="dv">--</span></span>
+    <span id="dwWarn" class="dwell-warn"></span>
   </div>
 
   <div class="kpi-strip">
@@ -1235,27 +1470,41 @@ function syncDropdowns(cfg) {
   document.getElementById('selOverlay').value = String(cfg.overlay || 'none');
   document.getElementById('selScenario').value = String(cfg.scenario || 'nominal');
   document.getElementById('selPrf').value = Number(cfg.prf_khz || 30.0).toFixed(1);
+  document.getElementById('selTauTx').value = Number(cfg.tau_tx_us || 10.0).toFixed(1);
+  document.getElementById('selBw').value = Number(cfg.lfm_bw_mhz || 10.0).toFixed(1);
+  document.getElementById('selFs').value = Number(cfg.fs_mhz || 67.5).toFixed(1);
+  document.getElementById('selGuard').value = String(cfg.guard_us != null ? cfg.guard_us : 0.5);
+  document.getElementById('selWin').value = String(cfg.doppler_win || 'hann');
+  document.getElementById('selFc').value = Number(cfg.fc_ghz || 16.5).toFixed(1);
   document.getElementById('selM').value = String(cfg.m_pulses);
   document.getElementById('selSite').value = String(cfg.site);
   document.getElementById('selEl').value = Number(cfg.el_deg).toFixed(1);
   document.getElementById('selStc').value = String(cfg.stc_agc);
-  document.getElementById('selNotch').value = Number(cfg.r5f_notch_mps).toFixed(1);
+  document.getElementById('selZonerMode').value = String(cfg.zoner_mode || 'gate');
+  document.getElementById('selZonerWidth').value = Number(cfg.zoner_width_mps || 16.0).toFixed(1);
   if (cfg.map_style) document.getElementById('selMap').value = String(cfg.map_style);
   isPaused = Boolean(cfg.paused);
   document.getElementById('btnPause').textContent = isPaused ? 'Resume' : 'Pause';
 }
 
-document.getElementById('selMti').onchange      = e => postConfig({ pl_mti: e.target.value === 'true' });
-document.getElementById('selCfar').onchange     = e => postConfig({ cfar_mode: Number(e.target.value) });
-document.getElementById('selOverlay').onchange  = e => postConfig({ overlay: e.target.value });
-document.getElementById('selScenario').onchange = e => postConfig({ scenario: e.target.value });
-document.getElementById('selPrf').onchange      = e => postConfig({ prf_khz: Number(e.target.value) });
-document.getElementById('selM').onchange        = e => postConfig({ m_pulses: Number(e.target.value) });
-document.getElementById('selSite').onchange     = e => postConfig({ site: e.target.value, reset: true });
-document.getElementById('selEl').onchange       = e => postConfig({ el_deg: Number(e.target.value) });
-document.getElementById('selStc').onchange      = e => postConfig({ stc_agc: e.target.value === 'true' });
-document.getElementById('selNotch').onchange    = e => postConfig({ r5f_notch_mps: Number(e.target.value) });
-document.getElementById('selMap').onchange      = e => {
+document.getElementById('selMti').onchange        = e => postConfig({ pl_mti: e.target.value === 'true' });
+document.getElementById('selCfar').onchange       = e => postConfig({ cfar_mode: Number(e.target.value) });
+document.getElementById('selOverlay').onchange    = e => postConfig({ overlay: e.target.value });
+document.getElementById('selScenario').onchange   = e => postConfig({ scenario: e.target.value });
+document.getElementById('selPrf').onchange        = e => postConfig({ prf_khz: Number(e.target.value) });
+document.getElementById('selTauTx').onchange      = e => postConfig({ tau_tx_us: Number(e.target.value) });
+document.getElementById('selBw').onchange         = e => postConfig({ lfm_bw_mhz: Number(e.target.value) });
+document.getElementById('selFs').onchange         = e => postConfig({ fs_mhz: Number(e.target.value) });
+document.getElementById('selGuard').onchange      = e => postConfig({ guard_us: Number(e.target.value) });
+document.getElementById('selWin').onchange        = e => postConfig({ doppler_win: e.target.value });
+document.getElementById('selFc').onchange         = e => postConfig({ fc_ghz: Number(e.target.value) });
+document.getElementById('selM').onchange          = e => postConfig({ m_pulses: Number(e.target.value) });
+document.getElementById('selSite').onchange       = e => postConfig({ site: e.target.value, reset: true });
+document.getElementById('selEl').onchange         = e => postConfig({ el_deg: Number(e.target.value) });
+document.getElementById('selStc').onchange        = e => postConfig({ stc_agc: e.target.value === 'true' });
+document.getElementById('selZonerMode').onchange  = e => postConfig({ zoner_mode: e.target.value });
+document.getElementById('selZonerWidth').onchange = e => postConfig({ zoner_width_mps: Number(e.target.value) });
+document.getElementById('selMap').onchange        = e => {
   const ms = e.target.value;
   postConfig({ map_style: ms });
   if (lastFrameData) {
@@ -1312,6 +1561,27 @@ function renderFrame(d) {
   }
   document.getElementById('kFps').textContent  = `${d.telemetry.cpi_exec_us} µs / ${d.frame_ms.toFixed(0)} ms`;
 
+  // Live DwellConfig timing & DC-centered zoner callout strip
+  const dw = d.dwell || {};
+  if (dw.pri_us != null) {
+    document.getElementById('dwDuty').textContent = `${dw.duty_cycle_pct.toFixed(1)}%`;
+    document.getElementById('dwTx').textContent   = `${dw.tau_tx_us.toFixed(1)} µs (blind 0–${dw.r_blind_km.toFixed(2)} km)`;
+    document.getElementById('dwRx').textContent   = `${dw.rx_window_us.toFixed(2)} µs (${dw.rx_samples.toLocaleString()} samp @ ${dw.fs_mhz} MHz)`;
+    document.getElementById('dwPri').textContent  = `${dw.pri_us.toFixed(2)} µs PRI · ${dw.cpi_dwell_ms.toFixed(1)} ms CPI`;
+    document.getElementById('dwRes').textContent  = `ΔR ${dw.range_res_m.toFixed(1)} m · TBP ${dw.tbp.toFixed(0)} (+${dw.pc_gain_db.toFixed(1)} dB)`;
+    document.getElementById('dwZoner').textContent = dw.zoner_mode === 'off'
+      ? 'OFF (full Doppler)'
+      : `${dw.zoner_mode.toUpperCase()} ±${dw.zoner_half_mps.toFixed(1)} m/s (${dw.zoner_full_mps.toFixed(0)} m/s · ±${Math.round(dw.zoner_half_hz)} Hz · ${dw.zoner_suppressed} gated)`;
+    const wEl = document.getElementById('dwWarn');
+    if (dw.warnings && dw.warnings.length) {
+      wEl.textContent = '⚠ ' + dw.warnings.join(' · ');
+      wEl.classList.add('show');
+    } else {
+      wEl.textContent = '';
+      wEl.classList.remove('show');
+    }
+  }
+
   // 1. Top-Left Range-Doppler Map (256 x 512/1024/64)
   const zRows = decodeRdmI16(d.rdm.z_i16_b64, d.rdm.n_range, d.rdm.m_pulses, 0.1);
   const trkMatched = d.tracks.filter(t => t.matched !== 'Clutter/Confuser');
@@ -1355,14 +1625,35 @@ function renderFrame(d) {
       marker: { symbol: 'star', size: 13, color: '#F6C437', line: { width: 1.2, color: '#161B22' } }
     });
   }
+  const zonerActive = dw.zoner_mode && dw.zoner_mode !== 'off' && dw.zoner_half_mps > 0;
+  const rdmShapes = zonerActive ? [
+    {
+      type: 'rect', xref: 'x', yref: 'paper',
+      x0: -dw.zoner_half_mps, x1: dw.zoner_half_mps, y0: 0, y1: 1,
+      fillcolor: dw.zoner_mode === 'blank' ? 'rgba(22,27,34,0.22)' : 'rgba(200,75,40,0.14)',
+      line: { color: '#F97316', width: 1.5, dash: 'dash' }
+    }
+  ] : [];
+  const rdmAnnots = zonerActive ? [
+    {
+      x: 0, y: 0.98, xref: 'x', yref: 'paper', yanchor: 'top',
+      text: `DC Zoner (±${dw.zoner_half_mps.toFixed(0)} m/s)`,
+      showarrow: false,
+      font: { size: 10.5, color: '#FFFFFF' },
+      bgcolor: 'rgba(200,75,40,0.82)', borderpad: 3
+    }
+  ] : [];
+
   Plotly.react('plotRdm', rdmTraces, {
     title: {
-      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM | ${prfStr} | CTRL[8] MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}`,
-      font: { size: 13, color: '#161B22' }
+      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM | ${prfStr} · τ=${(dw.tau_tx_us||10).toFixed(0)}µs · B=${(dw.lfm_bw_mhz||10).toFixed(0)}MHz | MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}`,
+      font: { size: 12.5, color: '#161B22' }
     },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]', gridcolor: '#E8E5DD' },
     yaxis: { title: `Range (km) [${d.rdm.r_start_km}–${d.rdm.r_end_km} km]`, gridcolor: '#E8E5DD' },
+    shapes: rdmShapes,
+    annotations: rdmAnnots,
     margin: { l: 60, r: 16, t: 40, b: 48 },
     legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 10.5 } }
   }, PLOT_CFG);
@@ -1427,10 +1718,11 @@ function renderFrame(d) {
   }
 
   // 2. Lower-Left: 2D Ground-Plane Aircraft Trajectory + Projected Track Estimate Overlay (Map or Cartesian)
+  const rBlindKm = Number((dw && dw.r_blind_km) || 1.50);
   const rEndKm = Number(d.rdm.r_end_km || 4.92);
   const arcAng = [];
   for (let a = -30; a <= 30; a += 2) arcAng.push(a * Math.PI / 180);
-  const blindX = arcAng.map(a => 1.50 * Math.sin(a)), blindY = arcAng.map(a => 1.50 * Math.cos(a));
+  const blindX = arcAng.map(a => rBlindKm * Math.sin(a)), blindY = arcAng.map(a => rBlindKm * Math.cos(a));
   const maxX   = arcAng.map(a => rEndKm * Math.sin(a)), maxY   = arcAng.map(a => rEndKm * Math.cos(a));
 
   const trkHistM_x = [], trkHistM_y = [], trkHistC_x = [], trkHistC_y = [];
@@ -1482,7 +1774,7 @@ function renderFrame(d) {
         hoverinfo: 'skip'
       },
       {
-        type: 'scattermap', mode: 'lines', name: '1.50 km TX Blind Arc',
+        type: 'scattermap', mode: 'lines', name: `${rBlindKm.toFixed(2)} km TX Blind Arc`,
         lat: blindLL.lat, lon: blindLL.lon,
         line: { color: colArc, width: 1.8 }, hoverinfo: 'skip'
       },
@@ -1581,7 +1873,7 @@ function renderFrame(d) {
     }, PLOT_CFG);
   } else {
     const traj2dTraces = [
-      { type: 'scatter', mode: 'lines', name: '1.50 km TX Blind Arc', x: blindX, y: blindY, line: { color: '#94A3B8', width: 1.4, dash: 'dot' } },
+      { type: 'scatter', mode: 'lines', name: `${rBlindKm.toFixed(2)} km TX Blind Arc`, x: blindX, y: blindY, line: { color: '#94A3B8', width: 1.4, dash: 'dot' } },
       { type: 'scatter', mode: 'lines', name: `${rEndKm.toFixed(2)} km RX Edge`, x: maxX, y: maxY, line: { color: '#CBD5E1', width: 1.2, dash: 'dot' } },
       { type: 'scatter', mode: 'lines', name: 'AC1 Planned Path', x: d.planned_paths[0].x_km, y: d.planned_paths[0].y_km, line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
       { type: 'scatter', mode: 'lines', name: 'AC2 Planned Path', x: d.planned_paths[1].x_km, y: d.planned_paths[1].y_km, line: { color: '#7A4B94', width: 1.5, dash: 'dash' } },
@@ -1795,6 +2087,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--site", choices=("torrance_rooftop", "columbus_afb_tripod", "rural", "point_mugu_beach"), default="torrance_rooftop")
     ap.add_argument("--el", type=float, default=12.0, help="Initial antenna elevation (deg)")
     ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (20-40 kHz, default 30.0)")
+    ap.add_argument("--tau-tx-us", type=float, default=10.0, help="Transmit pulse duration in us (default 10.0)")
+    ap.add_argument("--lfm-bw-mhz", type=float, default=10.0, help="LFM chirp bandwidth in MHz (default 10.0)")
+    ap.add_argument("--fs-mhz", type=float, default=67.5, help="Fast-time ADC sample rate in MHz (default 67.5)")
+    ap.add_argument("--guard-us", type=float, default=0.5, help="T/R guard margin per side in us (default 0.5)")
+    ap.add_argument("--doppler-win", choices=("hann", "hamming", "blackman", "rect"), default="hann")
+    ap.add_argument("--fc-ghz", type=float, default=16.5, help="Carrier frequency in GHz (default 16.5)")
+    ap.add_argument("--zoner-mode", choices=("off", "gate", "blank"), default="gate", help="DC-centered zoner mode")
+    ap.add_argument("--zoner-width-mps", type=float, default=16.0, help="DC-centered zoner full width in m/s (default 16.0 = +/-8 m/s)")
     ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M (default 1024)")
     ap.add_argument("--pl-mti", choices=("auto", "on", "off"), default="off")
     ap.add_argument("--cfar-mode", choices=("auto", "ca", "go", "so", "os-med", "clutter-map"), default="ca")

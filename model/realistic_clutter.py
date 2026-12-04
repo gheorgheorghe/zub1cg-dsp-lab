@@ -36,6 +36,7 @@ Composable Physics Phases:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any, Sequence
 
 import numpy as np
@@ -52,6 +53,8 @@ class MonostaticRadarConfig:
     fc_hz: float = 16.5e9
     prf_hz: float = 30_000.0  # 20-40 kHz supported (30 kHz -> R_ua = 5.0 km)
     tau_tx_us: float = 10.0  # Transmit pulse width -> 1.50 km blind range
+    lfm_bw_hz: float = 10_000_000.0  # LFM chirp bandwidth (10 MHz -> 15.0 m range resolution)
+    fs_hz: float = 67_500_000.0  # Fast-time ADC sample rate (67.5 MHz -> 2.22 m sample spacing)
     tau_guard_rx_us: float = 0.5  # T/R recovery guard after TX end
     tau_pre_tx_us: float = 0.5  # Pre-TX blanking margin before next pulse
     n_range: int = 256  # 256 for ZUBoard PL MM2S, 1536/2048 for high-res offline sim
@@ -63,9 +66,11 @@ class MonostaticRadarConfig:
     lo_pn_10khz_dbc_hz: float = -92.0  # -92 dBc/Hz @ 10 kHz -> hazy stripe at CNR > ~65 dB
     lo_pn_corner_hz: float = 1_500.0  # 1/f^3 -> 1/f^2 corner frequency (close-in DC skirt)
     lo_pn_white_floor_offset_db: float = -3.0  # Broadband phase-noise floor relative to 10 kHz
-    # Symmetric center-stripe modulation (T/R PSU / HPA switching ripple)
+    # Symmetric center-stripe modulation (T/R PSU / HPA switching ripple, PRF-aliased)
+    # Fixed 62.8 kHz switching ripple aliases to +/- 2.8 kHz (~ +/- 25.4 m/s) at PRF=30 kHz,
+    # and shifts naturally as PRF varies across 20-40 kHz.
     mod_spur_enable: bool = True
-    mod_freq_hz: float = 2_800.0  # Symmetric copies at +/- 2.8 kHz (~ +/- 25.4 m/s)
+    mod_freq_hz: float = 62_800.0
     mod_spur_dbc: float = -44.0  # Relative to clutter carrier (appears when CNR > ~48 dB)
     mod_2nd_harmonic_dbc: float = -55.0  # Weak 2nd harmonic symmetric pair
     # Bottom & top monostatic roll-off zone parameters
@@ -113,6 +118,42 @@ class MonostaticRadarConfig:
         return self.wavelength_m * self.prf_hz / 4.0
 
     @property
+    def pri_us(self) -> float:
+        return self.pri_s * 1e6
+
+    @property
+    def tx_window_us(self) -> float:
+        return float(self.tau_tx_us)
+
+    @property
+    def rx_window_us(self) -> float:
+        return max(0.5, self.pri_us - self.tau_tx_us - self.tau_guard_rx_us - self.tau_pre_tx_us)
+
+    @property
+    def duty_cycle_pct(self) -> float:
+        return 100.0 * (self.tau_tx_us * 1e-6) * self.prf_hz
+
+    @property
+    def range_res_m(self) -> float:
+        return C_MPS / (2.0 * max(self.lfm_bw_hz, 1.0))
+
+    @property
+    def sample_spacing_m(self) -> float:
+        return C_MPS / (2.0 * max(self.fs_hz, 1.0))
+
+    @property
+    def tbp(self) -> float:
+        return self.lfm_bw_hz * (self.tau_tx_us * 1e-6)
+
+    @property
+    def fast_time_samples_rx(self) -> int:
+        return max(1, int(round(self.rx_window_us * 1e-6 * self.fs_hz)))
+
+    @property
+    def cpi_dwell_ms(self) -> float:
+        return 1e3 * self.m_pulses / max(self.prf_hz, 1.0)
+
+    @property
     def r_blind_m(self) -> float:
         return C_MPS * (self.tau_tx_us * 1e-6) / 2.0
 
@@ -122,7 +163,8 @@ class MonostaticRadarConfig:
 
     @property
     def r_end_m(self) -> float:
-        return C_MPS * (self.pri_s - self.tau_pre_tx_us * 1e-6) / 2.0
+        raw_end = C_MPS * (self.pri_s - self.tau_pre_tx_us * 1e-6) / 2.0
+        return max(self.r_start_m + 150.0, raw_end)
 
     @property
     def range_axis_m(self) -> np.ndarray:
@@ -252,8 +294,13 @@ def _site_area_cnr_at_ranges(
     cnr_lin = 10.0 ** (area_cnr_db / 10.0)
     clut_vel_mps = np.zeros(ranges_m.size, dtype=np.float64)
     if spec.surface_type == "ocean":
-        # Ku-band wind-driven Bragg / surf drift (-1.6 m/s with ICM on, -0.7 m/s MVP 1)
-        clut_vel_mps[:] = -1.6 if cfg.enable_icm_sway else -0.7
+        # Point Mugu coastal ocean clutter: faint spotty vertical DC line with random glints
+        # sprinkled along range and tiny Doppler jitter tightly around 0 Hz (< 10 Hz sigma).
+        spot_mask = rng.random(ranges_m.size) < 0.24
+        spot_boost_db = np.where(spot_mask, rng.uniform(8.0, 20.0, size=ranges_m.size), -6.0)
+        cnr_lin = cnr_lin * (10.0 ** (spot_boost_db / 10.0))
+        fd_jitter_hz = rng.normal(0.0, 5.5, size=ranges_m.size)
+        clut_vel_mps = -fd_jitter_hz * (cfg.wavelength_m / 2.0)
     return cnr_lin, clut_vel_mps
 
 
@@ -388,17 +435,18 @@ def _apply_phase2_icm_and_sway(
     # Site-dependent coherent-to-diffuse ratio r and Doppler spectral shape
     wind = max(0.5, cfg.wind_mps)
     if surface_type == "ocean":
-        # Spiky sea waves: largely diffuse Gaussian wave spread (sigma_v ~ 0.22 * wind)
-        r_dc = 0.25
-        sigma_v = max(0.6, 0.24 * wind)
-        psd = np.exp(-0.5 * (v_bins / sigma_v) ** 2)
+        # Point Mugu faint spotty sea glints: narrow Doppler spread tightly around 0 Hz (<10 Hz sigma)
+        r_dc = 2.0
+        sigma_f_hz = min(8.5, 4.5 + 0.35 * wind)  # ~6.8 Hz sigma at 6.5 m/s wind (< 10 Hz)
+        sigma_v = sigma_f_hz * (cfg.wavelength_m / 2.0)
+        psd = np.exp(-0.5 * (v_bins / max(sigma_v, 1e-4)) ** 2)
     elif surface_type == "urban":
         # Rigid buildings (high DC r=10) + wind-blown trees/shrubs (Billingsley exp tails)
         r_dc = 10.0
         beta = max(0.35, 3.8 / (1.0 + 0.14 * wind))  # 1/beta ~ 0.5 m/s -> tails to +/-5 m/s
         psd = np.exp(-beta * v_bins)
     else:
-        # Airfield grass + perimeter treeline (moderate DC r=4.5 + Billingsley exp tails)
+        # Rural grass + perimeter treeline (moderate DC r=4.5 + Billingsley exp tails)
         r_dc = 4.5
         beta = max(0.30, 3.2 / (1.0 + 0.16 * wind))
         psd = np.exp(-beta * v_bins)
@@ -415,9 +463,12 @@ def _apply_phase2_icm_and_sway(
     w_ac = np.sqrt(1.0 / (r_dc + 1.0))
     icm_factor = w_dc + w_ac * ac_mod
 
-    # Coherent tripod/mast wind sway: slow-time phase modulation across all range bins
+    # Coherent tripod/mast wind sway: slow-time phase modulation across all range bins.
+    # Omit high-frequency 180 Hz buzz on ocean site so Mugu clutter stays tightly <10 Hz around DC.
+    if surface_type == "ocean":
+        return clut_rc * icm_factor
     t_m = np.arange(m, dtype=np.float64) * cfg.pri_s
-    # Effective instantaneous sway velocity during CPI (quasi-static + 150 Hz mechanical buzz)
+    # Effective instantaneous sway velocity during CPI (quasi-static + 180 Hz mechanical buzz)
     v_sway = cfg.mast_sway_mps * np.cos(2.0 * np.pi * 180.0 * t_m + float(rng.uniform(0, 2 * np.pi)))
     fd_sway = -2.0 * v_sway / cfg.wavelength_m
     phi_sway = 2.0 * np.pi * np.cumsum(fd_sway) * cfg.pri_s
@@ -476,8 +527,8 @@ def _synthesize_phase4_confusers(
                 out[r_idx, :] += a_v * np.exp(1j * (2.0 * np.pi * fd_v * t_m + float(rng.uniform(0, 2 * np.pi))))
                 meta["active_confusers"].append(f"{v_lbl} ({v_r/1e3:.2f} km, {v_vel:+.1f} m/s)")
 
-    # 4C. Range-Extended Diffuse Rain / Weather Cell (shifted by -15 m/s radial wind, sigma_v = 3.8 m/s)
-    if cfg.enable_weather_cell:
+    # 4C. Range-Extended Diffuse Rain / Weather Cell (land sites only; shifted by -15 m/s radial wind)
+    if cfg.enable_weather_cell and spec.surface_type != "ocean":
         w_center_m = 3650.0
         w_half_m = 380.0
         w_mask = np.abs(ranges_m - w_center_m) <= w_half_m
@@ -505,8 +556,8 @@ def _synthesize_phase4_confusers(
             meta["weather_cell"] = {"range_km": [round((w_center_m - w_half_m) / 1e3, 2), round((w_center_m + w_half_m) / 1e3, 2)], "mean_vel_mps": v_w, "sigma_v_mps": sigma_vw}
             meta["active_confusers"].append(f"Rain cell (3.27-4.03 km, {v_w:.1f} m/s)")
 
-    # 4D. Wind-Turbine / Rotating Blade Flash (land sites only; single range gate wide-Doppler flash)
-    if cfg.enable_wind_turbine and spec.surface_type != "ocean":
+    # 4D. Wind-Turbine / Rotating Blade Flash (Rural open-terrain site only; absent in Hawthorne/Torrance urban RDMs)
+    if cfg.enable_wind_turbine and spec.surface_type == "airfield":
         turb_r = 4180.0
         if cfg.r_start_m <= turb_r <= cfg.r_end_m:
             r_idx = int(np.argmin(np.abs(ranges_m - turb_r)))
@@ -778,11 +829,16 @@ def simulate_tower_clutter_cpi(
         win_d = np.hanning(m)
     elif doppler_window == "hamming":
         win_d = np.hamming(m)
+    elif doppler_window == "blackman":
+        win_d = np.blackman(m)
     else:
         win_d = np.ones(m, dtype=np.float64)
     g_coh_d = (np.sum(win_d) ** 2) / np.sum(win_d ** 2)
 
-    cnr_lin = 10.0 ** (cnr_db / 10.0)
+    # DwellConfig energy & resolution scaling (exact 0.0 dB at default 10 us / 10 MHz!)
+    tau_gain_db = 10.0 * np.log10(max(cfg.tau_tx_us, 0.5) / 10.0)
+    bw_clutter_db = 10.0 * np.log10(10_000_000.0 / max(cfg.lfm_bw_hz, 1e5))
+    cnr_lin = 10.0 ** ((cnr_db + tau_gain_db + bw_clutter_db) / 10.0)
     clut_amp = np.sqrt(cnr_lin / g_coh_d)
     clut_phase0 = rng.uniform(0.0, 2.0 * np.pi, size=n_r)
     clut_c0 = clut_amp * np.exp(1j * clut_phase0)
@@ -817,21 +873,31 @@ def simulate_tower_clutter_cpi(
     # Phase 4: 2nd-trip folded DEM clutter, road vehicles, weather cell, wind turbine
     conf_rc, conf_meta = _synthesize_phase4_confusers(prof, el_deg, cfg, env_lin, g_coh_d, rng)
 
-    # Inject moving targets (physical Doppler fd = -2 * v_r / lambda)
+    # Inject moving targets (physical Doppler fd = -2 * v_r / lambda, LFM range PSF width = c/(2*B))
     tgt_rc = np.zeros((n_r, m), dtype=np.complex128)
+    psf_bins = cfg.range_res_m / max(cfg.range_bin_m, 1e-3)
     for tgt in targets:
         if tgt.range_m < cfg.r_start_m or tgt.range_m > cfg.r_end_m:
             continue
         r_f = (tgt.range_m - cfg.r_start_m) / cfg.range_bin_m
         r0 = int(np.floor(r_f))
         frac = r_f - r0
-        a_tgt = np.sqrt((10.0 ** (tgt.snr_db / 10.0)) / g_coh_d)
+        a_tgt = np.sqrt((10.0 ** ((tgt.snr_db + tau_gain_db) / 10.0)) / g_coh_d)
         fd_tgt = -2.0 * tgt.vel_mps / cfg.wavelength_m
         ph0 = float(rng.uniform(0.0, 2.0 * np.pi))
         tone = a_tgt * np.exp(1j * (2.0 * np.pi * fd_tgt * t_m + ph0))
-        for idx, w in ((r0, 1.0 - frac), (r0 + 1, frac)):
-            if 0 <= idx < n_r and w > 0.0:
-                tgt_rc[idx, :] += w * env_lin[idx] * tone
+        if psf_bins <= 1.25:
+            for idx, w in ((r0, 1.0 - frac), (r0 + 1, frac)):
+                if 0 <= idx < n_r and w > 0.0:
+                    tgt_rc[idx, :] += w * env_lin[idx] * tone
+        else:
+            # Physical LFM range mainlobe spread when bandwidth B produces ΔR > ΔR_bin
+            half_span = min(16, int(math.ceil(1.6 * psf_bins)))
+            idxs = np.arange(max(0, r0 - half_span), min(n_r, r0 + half_span + 1))
+            sigma_b = max(0.45 * psf_bins, 0.5)
+            w_psf = np.exp(-0.5 * ((idxs - r_f) / sigma_b) ** 2)
+            w_psf /= max(float(np.linalg.norm(w_psf)), 1e-9)
+            tgt_rc[idxs, :] += (w_psf * env_lin[idxs])[:, None] * tone[None, :]
 
     # Complex thermal AWGN (attenuated by bottom/top DDC roll-off)
     noise_rc = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
@@ -895,8 +961,9 @@ def simulate_tower_clutter_cpi(
     clean_bins = np.where(mid_mask & (cnr_db < 45.0))[0]
     clean_floor_db = float(np.median(rdm_db[clean_bins][:, far_dop_mask])) if clean_bins.size > 0 else 0.0
     bins_gt_65db = int(np.sum(cnr_db >= 65.0))
-    pos_spur_idx = int(np.argmin(np.abs(dop_axis - cfg.mod_freq_hz)))
-    neg_spur_idx = int(np.argmin(np.abs(dop_axis + cfg.mod_freq_hz)))
+    mod_alias_hz = abs(((cfg.mod_freq_hz + 0.5 * cfg.prf_hz) % cfg.prf_hz) - 0.5 * cfg.prf_hz)
+    pos_spur_idx = int(np.argmin(np.abs(dop_axis - mod_alias_hz)))
+    neg_spur_idx = int(np.argmin(np.abs(dop_axis + mod_alias_hz)))
     spur_pos_db = float(rdm_db[peak_clut_bin, pos_spur_idx])
     spur_neg_db = float(rdm_db[peak_clut_bin, neg_spur_idx])
 
@@ -904,6 +971,7 @@ def simulate_tower_clutter_cpi(
         "site_key": site_key,
         "el_deg": round(el_deg, 2),
         "prf_khz": round(cfg.prf_hz / 1e3, 2),
+        "mod_alias_khz": round(mod_alias_hz / 1e3, 3),
         "tau_tx_us": cfg.tau_tx_us,
         "r_blind_km": round(cfg.r_blind_m / 1e3, 3),
         "r_start_km": round(cfg.r_start_m / 1e3, 3),
