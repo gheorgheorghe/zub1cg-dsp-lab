@@ -1030,99 +1030,99 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <div id="hwBanner" class="hw-banner"></div>
 
   <div class="controls">
-    <div class="ctrl">
-      <label for="selMti">In-PL 3P-MTI (CTRL[8])</label>
+    <div class="ctrl" title="3-pulse binomial Moving Target Indicator inside the FPGA: cancels stationary buildings and terrain at 0 m/s before the Doppler FFT.">
+      <label for="selMti">Stationary Clutter Filter (FPGA MTI)</label>
       <select id="selMti">
-        <option value="false">OFF (Bypass)</option>
-        <option value="true">ON (3-Pulse Binomial)</option>
+        <option value="false">OFF — Keep All Clutter</option>
+        <option value="true">ON — Cancel Stationary Clutter (3-Pulse MTI)</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selCfar">2D CFAR Detector</label>
+    <div class="ctrl" title="Constant False-Alarm Rate detector: CA averages neighbors, GO rejects clutter edges, SO separates close targets, OS uses median, Clutter-Map learns fixed scatterers over time.">
+      <label for="selCfar">Target Detector (CFAR)</label>
       <select id="selCfar">
-        <option value="0">CA (PL Hardware)</option>
-        <option value="1">GO (PL Hardware)</option>
-        <option value="2">SO (PL Hardware)</option>
-        <option value="3">OS-MED (PL Hardware)</option>
-        <option value="4">Adaptive Clutter-Map (EMA)</option>
+        <option value="0">Cell-Averaging (CA-CFAR · FPGA)</option>
+        <option value="1">Greatest-Of Edge-Safe (GO-CFAR · FPGA)</option>
+        <option value="2">Smallest-Of Close-Target (SO-CFAR · FPGA)</option>
+        <option value="3">Order-Statistic Median (OS-CFAR · FPGA)</option>
+        <option value="4">Adaptive Clutter-Map (Learns Fixed Clutter)</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selOverlay">Sub-CFAR / Aux Heatmap</label>
+    <div class="ctrl" title="Show a second live detector map beside the Range-Doppler Map to compare single-frame CFAR against 8-frame neural TBD or the adaptive clutter-map.">
+      <label for="selOverlay">Side-by-Side Detector View</label>
       <select id="selOverlay">
-        <option value="none">Standard RDM Only</option>
-        <option value="tbd_2p1d">tbd_2p1d_0 Live Sub-CFAR Heatmap</option>
-        <option value="clutter_map">Adaptive Clutter-Map Ratio P/M</option>
+        <option value="none">Off (Single Range-Doppler Map)</option>
+        <option value="tbd_2p1d">8-Frame Neural TBD Heatmap (Dim Targets)</option>
+        <option value="clutter_map">Clutter-Map Ratio Heatmap (Slow Targets)</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selScenario">Target Scenario</label>
+    <div class="ctrl" title="Choose target strength and flight profile injected into the real-terrain clutter.">
+      <label for="selScenario">Simulated Aircraft</label>
       <select id="selScenario">
-        <option value="nominal">Nominal (26–28 dB)</option>
-        <option value="dim_subcfar">Dim Sub-CFAR (13.5–14.5 dB)</option>
-        <option value="slow_hover">Slow Hover (+5.5 m/s UAS)</option>
+        <option value="nominal">Strong Aircraft (26–28 dB SNR)</option>
+        <option value="dim_subcfar">Dim Drones (13–14 dB · Neural TBD Test)</option>
+        <option value="slow_hover">Slow Hovering Drone (+5.5 m/s · Clutter-Map Test)</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selPrf">PRF (kHz)</label>
+    <div class="ctrl" title="Pulse Repetition Frequency sets unambiguous range (R_ua = c / 2·PRF) and unambiguous speed.">
+      <label for="selPrf">Pulse Rate (PRF / Max Range)</label>
       <select id="selPrf">
-        <option value="20.0">20.0 kHz (R_ua 7.5 km)</option>
-        <option value="25.0">25.0 kHz (R_ua 6.0 km)</option>
-        <option value="30.0">30.0 kHz (R_ua 5.0 km)</option>
-        <option value="35.0">35.0 kHz (R_ua 4.3 km)</option>
-        <option value="40.0">40.0 kHz (R_ua 3.7 km)</option>
+        <option value="20.0">20 kHz (Max Range 7.5 km)</option>
+        <option value="25.0">25 kHz (Max Range 6.0 km)</option>
+        <option value="30.0">30 kHz (Max Range 5.0 km)</option>
+        <option value="35.0">35 kHz (Max Range 4.3 km)</option>
+        <option value="40.0">40 kHz (Max Range 3.7 km)</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selM">Slow-Time Pulses (M)</label>
+    <div class="ctrl" title="Number of slow-time pulses integrated per frame: more pulses sharpen velocity resolution.">
+      <label for="selM">Doppler Integration (Pulses)</label>
       <select id="selM">
-        <option value="1024">1024 (0.27 m/s res)</option>
-        <option value="512">512 (0.53 m/s res)</option>
-        <option value="64">64 (Raw PL Single-CPI)</option>
+        <option value="1024">1024 Pulses (Fine 0.27 m/s Res)</option>
+        <option value="512">512 Pulses (Medium 0.53 m/s Res)</option>
+        <option value="64">64 Pulses (Raw FPGA Single-CPI)</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selSite">Clutter Site / Source</label>
+    <div class="ctrl" title="Real digital elevation model (DEM) clutter environment or the FPGA built-in synthetic echo generator.">
+      <label for="selSite">Radar Site / Environment</label>
       <select id="selSite">
-        <option value="torrance_rooftop">Torrance Rooftop (South Bay LA)</option>
-        <option value="columbus_afb_tripod">Rural (2.5 m AGL)</option>
-        <option value="point_mugu_beach">Point Mugu Beach Tripod</option>
-        <option value="echo_gen">PL EchoGen (src_sel=0)</option>
+        <option value="torrance_rooftop">Torrance Rooftop — Urban South Bay LA (20 m)</option>
+        <option value="columbus_afb_tripod">Flat Rural Field — Open Terrain Tripod (2.5 m)</option>
+        <option value="point_mugu_beach">Point Mugu Beach — Pacific Ocean Clutter (2.5 m)</option>
+        <option value="echo_gen">FPGA Built-In Synthetic Echo Generator</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selEl">Elevation</label>
+    <div class="ctrl" title="Antenna tilt angle above the horizon: lower angles bring more buildings, hills, or ocean waves into the beam.">
+      <label for="selEl">Antenna Tilt (Elevation)</label>
       <select id="selEl">
-        <option value="18.0">18.0&deg; (Clean)</option>
-        <option value="12.0">12.0&deg; (Urban Onset)</option>
-        <option value="8.0">8.0&deg; (Heavy Ridge)</option>
-        <option value="4.0">4.0&deg;</option>
-        <option value="2.5">2.5&deg;</option>
-        <option value="2.0">2.0&deg;</option>
-        <option value="0.8">0.8&deg; (Grazing)</option>
+        <option value="18.0">18.0&deg; — High Sky (Clean)</option>
+        <option value="12.0">12.0&deg; — Rooftop Horizon (Urban Onset)</option>
+        <option value="8.0">8.0&deg; — Low Urban Ridge (Heavy Clutter)</option>
+        <option value="4.0">4.0&deg; — Low Grazing</option>
+        <option value="2.5">2.5&deg; — Near-Horizon Clutter</option>
+        <option value="2.0">2.0&deg; — Severe Rooftop Saturation</option>
+        <option value="0.8">0.8&deg; — Extreme Sea/Ground Grazing</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selStc">Front-End STC/AGC</label>
+    <div class="ctrl" title="Sensitivity Time Control / Auto Gain Control: attenuates intense near-range clutter before the ADC to prevent clipping.">
+      <label for="selStc">Receiver Gain Control (STC/AGC)</label>
       <select id="selStc">
-        <option value="false">OFF (Raw ADC)</option>
-        <option value="true">ON (42% FS AGC)</option>
+        <option value="false">OFF — Fixed High Gain (May Clip)</option>
+        <option value="true">ON — Auto-Attenuate Clutter (Prevent Clip)</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selNotch">R5F SW Notch</label>
+    <div class="ctrl" title="Post-CFAR velocity gate on the Cortex-R5F tracker that ignores detections near 0 m/s.">
+      <label for="selNotch">Tracker Zero-Speed Gate (R5F)</label>
       <select id="selNotch">
-        <option value="0.0">0 m/s (OFF — Pure PL)</option>
-        <option value="8.0">&plusmn;8.0 m/s (Post-CFAR)</option>
+        <option value="0.0">OFF — Track All Speeds (0 m/s)</option>
+        <option value="8.0">&plusmn;8 m/s — Drop Near-Stationary Hits</option>
       </select>
     </div>
-    <div class="ctrl">
-      <label for="selMap">2D Map Overlay</label>
+    <div class="ctrl" title="Choose the geographic map layer shown beneath the 2D aircraft trajectory and radar sector.">
+      <label for="selMap">2D Trajectory Basemap</label>
       <select id="selMap">
-        <option value="satellite" selected>Satellite (ESRI Imagery)</option>
-        <option value="open-street-map">Street (OpenStreetMap)</option>
-        <option value="carto-positron">Street Light (Carto)</option>
-        <option value="none">Cartesian Grid (No Map)</option>
+        <option value="satellite" selected>Satellite Imagery (ESRI)</option>
+        <option value="open-street-map">Street Map (OpenStreetMap)</option>
+        <option value="carto-positron">Light Street Map (Carto)</option>
+        <option value="none">Plain XY Grid (No Map)</option>
       </select>
     </div>
     <div class="ctrl" style="flex-direction:row; gap:6px; align-items:center;">
