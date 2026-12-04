@@ -238,7 +238,7 @@ class LiveRadarSession:
         self.hw_error: str | None = None
         self._consec_errors = 0
 
-        self.client = ZUBoardClient(host=self.host, port=self.port, timeout=3.5, mock=self.mock)
+        self.client = ZUBoardClient(host=self.host, port=self.port, timeout=1.8, mock=self.mock)
         self.hw_version = STAGE2_VERSION
         self.hw_grid = (256, 64)
         if not self.mock:
@@ -333,7 +333,7 @@ class LiveRadarSession:
                     val = float(val)
                 if self.cfg_state.get(k) != val:
                     self.cfg_state[k] = val
-                    if k not in ("paused", "overlay", "map_style"):
+                    if k in ("site", "pl_mti", "cfar_mode", "r5f_notch_mps"):
                         changed_hw = True
                     if k in ("site", "el_deg", "prf_khz", "pl_mti", "stc_agc", "scenario"):
                         self._reset_aux_req = True

@@ -628,6 +628,7 @@ class ZUBoardClient:
     def __init__(self, host: str = "192.168.1.10", port: int = 5000, timeout: float = 2.0, mock: bool = False):
         self.host = host
         self.port = port
+        self.timeout = float(timeout)
         self.mock = mock
         self.rdm_capture_retries = 0
         self._mock_regs = {
@@ -785,7 +786,7 @@ class ZUBoardClient:
                         self.sock.recvfrom(2048)
                 except socket.timeout:
                     pass
-                self.sock.settimeout(15.0)
+                self.sock.settimeout(self.timeout)
         raise RuntimeError("unreachable")
 
     # -------------------------------------------------------------------------
