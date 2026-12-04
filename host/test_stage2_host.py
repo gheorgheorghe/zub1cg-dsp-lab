@@ -366,6 +366,23 @@ def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:
     assert s4["imm_vel_rmse_mps"] < 0.5 * s4["cv_vel_rmse_mps"]
     assert s4["knet_mean_kv_maneuver"] > 2.0 * s4["knet_mean_kv_cv"]
 
+    # Bare-metal C99 R5F TTC latency instrumentation (100 MHz ticks) for all 3 on-R5F filters
+    s1 = loaded["scenarios"]["nominal_4target"]
+    assert s1["r5f_mean_knet_active_us"] > 0.0
+    assert s1["r5f_mean_imm_active_us"] > 0.0
+    assert s1["r5f_mean_cv_active_us"] > 0.0
+
+    # Scenario 5 Sub-CFAR Neural Fusion Ablation (CFAR-only 0% vs. 8-CPI tbd_2p1d_0 neural fusion)
+    s5 = loaded["scenarios"]["sub_cfar_tbd_fusion"]
+    assert s5["id_swaps"] == 0
+    assert s5["max_false_confirmed_tracks"] == 0
+    assert s5["seqlock_all_coherent"] is True
+    assert s5["fifo_overflows"] == 0
+    s5_abl = s5["sub_cfar_ablation"]
+    assert s5_abl["weak_cfar_only_custody_pct"] == 0.0
+    assert s5_abl["weak_tracker_custody_pct"] >= 80.0
+    assert s5_abl["tbd_fusion_actions"] >= 2
+
     # Scenario 3 MTI ablation: MTI OFF confirms 5 clutter tracks vs. MTI ON (8.0 m/s) -> 0 clutter tracks
     s3_off = loaded["scenarios"]["low_snr_clutter_mti_off"]
     s3_on = loaded["scenarios"]["low_snr_clutter"]

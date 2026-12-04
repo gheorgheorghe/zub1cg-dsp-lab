@@ -139,12 +139,43 @@ void host_r5f_step_and_export(
     radar_tracker_step_cpi(ctx, pl_cpi_count, pl_status, raw, n_raw, dt_s);
     radar_track_mailbox_t mb;
     radar_tracker_export_mailbox(ctx, pl_status, seq_even & ~1U, &mb);
+    mb.reserved_tail[RADAR_MB_TAIL_TBD_FUSED] = ctx->tbd_fused_inits + ctx->tbd_fused_reinforces;
     memcpy(mb_out_640, &mb, sizeof(mb));
+}
+
+uint32_t host_r5f_fuse_tbd_and_export(
+    void *ctx_buf,
+    const int16_t *y_logits_4096,
+    int16_t logit_thresh_q10,
+    float dt_s,
+    float latency_s,
+    uint32_t pl_status,
+    uint32_t seq_even,
+    uint8_t *mb_out_640
+) {
+    radar_tracker_ctx_t *ctx = (radar_tracker_ctx_t *)ctx_buf;
+    uint32_t act = radar_tracker_fuse_tbd_logits(ctx, y_logits_4096, logit_thresh_q10, dt_s, latency_s);
+    radar_track_mailbox_t mb;
+    radar_tracker_export_mailbox(ctx, pl_status, seq_even & ~1U, &mb);
+    mb.reserved_tail[RADAR_MB_TAIL_TBD_FUSED] = ctx->tbd_fused_inits + ctx->tbd_fused_reinforces;
+    memcpy(mb_out_640, &mb, sizeof(mb));
+    return act;
 }
 """
 
 _CACHED_LIB: ctypes.CDLL | None = None
 _CACHED_SO_PATH: Path | None = None
+_CACHED_TBD_LIB: ctypes.CDLL | None = None
+_TBD_C_DIR = Path("/gemini/gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d")
+
+_TBD_SHIM_SRC = r"""
+#include <stdint.h>
+#include "zu1cg_tbd_2p1d.h"
+static tbd_2p1d_workspace_t g_host_tbd_ws;
+void host_tbd_2p1d_infer(const int16_t *x_in_32768, int16_t *y_out_4096) {
+    tbd_2p1d_infer_q10(x_in_32768, y_out_4096, &g_host_tbd_ws);
+}
+"""
 
 
 def _source_fingerprint() -> str:
@@ -236,9 +267,61 @@ def load_r5f_tracker_lib() -> ctypes.CDLL:
         ctypes.c_uint32,
         ctypes.c_void_p,
     ]
+    lib.host_r5f_fuse_tbd_and_export.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_int16),
+        ctypes.c_int16,
+        ctypes.c_float,
+        ctypes.c_float,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
+    lib.host_r5f_fuse_tbd_and_export.restype = ctypes.c_uint32
     _CACHED_LIB = lib
     _CACHED_SO_PATH = so_path
     return lib
+
+
+def run_c99_tbd_2p1d_infer(x_stack_q10: "np.ndarray") -> "np.ndarray":
+    """Run exact bit-exact C99 INT8 (2+1)D Track-Before-Detect on an (8, 64, 64) int16 Q6.10 stack."""
+    import numpy as np
+
+    global _CACHED_TBD_LIB
+    if _CACHED_TBD_LIB is None:
+        if not (_TBD_C_DIR / "zu1cg_tbd_2p1d.c").is_file():
+            raise FileNotFoundError(f"Missing C99 tbd_2p1d reference in {_TBD_C_DIR}")
+        cache_dir = Path(__file__).resolve().parent / "__pycache__"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        so_path = cache_dir / "lib_zu1cg_tbd_2p1d_host.so"
+        if not so_path.exists():
+            with tempfile.TemporaryDirectory() as td:
+                shim_c = Path(td) / "host_tbd_shim.c"
+                shim_c.write_text(_TBD_SHIM_SRC, encoding="utf-8")
+                tmp_so = cache_dir / f".tmp_tbd_{Path(td).name}.so"
+                cmd = [
+                    "gcc", "-std=c99", "-O2", "-shared", "-fPIC",
+                    f"-I{_TBD_C_DIR}",
+                    str(shim_c),
+                    str(_TBD_C_DIR / "zu1cg_tbd_2p1d.c"),
+                    "-o", str(tmp_so),
+                ]
+                res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                if res.returncode != 0:
+                    raise RuntimeError(f"Failed to compile C99 tbd_2p1d:\n{res.stderr}")
+                tmp_so.replace(so_path)
+        lib = ctypes.CDLL(str(so_path))
+        lib.host_tbd_2p1d_infer.argtypes = [ctypes.POINTER(ctypes.c_int16), ctypes.POINTER(ctypes.c_int16)]
+        _CACHED_TBD_LIB = lib
+
+    x_arr = np.ascontiguousarray(x_stack_q10.reshape(-1), dtype=np.int16)
+    assert x_arr.size == 8 * 64 * 64
+    y_arr = np.empty(64 * 64, dtype=np.int16)
+    _CACHED_TBD_LIB.host_tbd_2p1d_infer(
+        x_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)),
+        y_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)),
+    )
+    return y_arr.reshape(64, 64)
 
 
 def query_c_abi_offsets() -> dict[str, int]:
@@ -365,3 +448,34 @@ class HostR5FRadarTracker:
         """Run one CPI, returning `(parsed RadarTrackMailbox, raw 640B payload)`."""
         raw = self.step_raw_bytes(cpi_count, detections, dt_s, pl_status=pl_status)
         return parse_track_mailbox(raw, strict=True), raw
+
+    def fuse_tbd_logits(
+        self,
+        y_logits_q10: "np.ndarray",
+        *,
+        logit_thresh_q10: int = 2048,
+        dt_s: float = 0.08,
+        latency_s: float = 0.0,
+        pl_status: int = 0,
+    ) -> tuple[int, RadarTrackMailbox, bytes]:
+        """Fuse 64x64 Q6.10 neural logit map into C99 tracker's TENTATIVE initiator."""
+        import numpy as np
+
+        y_arr = np.ascontiguousarray(y_logits_q10.reshape(-1), dtype=np.int16)
+        assert y_arr.size == 4096
+        self._seq += 2
+        mb_buf = ctypes.create_string_buffer(RADAR_TRACK_MAILBOX_BYTES)
+        actions = int(
+            self._lib.host_r5f_fuse_tbd_and_export(
+                self._ctx,
+                y_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)),
+                ctypes.c_int16(int(logit_thresh_q10)),
+                float(dt_s),
+                float(latency_s),
+                int(pl_status),
+                int(self._seq),
+                mb_buf,
+            )
+        )
+        raw = bytes(mb_buf.raw)
+        return actions, parse_track_mailbox(raw, strict=True), raw

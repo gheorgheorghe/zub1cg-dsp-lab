@@ -270,6 +270,26 @@ class RadarTrackMailbox:
     def tbd_fused_count(self) -> int:
         return int(self.reserved_tail[8]) if len(self.reserved_tail) > 8 else 0
 
+    @property
+    def imm_step_ticks(self) -> int:
+        return int(self.reserved_tail[9]) if len(self.reserved_tail) > 9 else 0
+
+    @property
+    def imm_step_us(self) -> float:
+        return self.imm_step_ticks / 100.0  # 100 MHz TTC -> 10 ns/tick
+
+    @property
+    def cv_step_ticks(self) -> int:
+        return int(self.reserved_tail[10]) if len(self.reserved_tail) > 10 else 0
+
+    @property
+    def cv_step_us(self) -> float:
+        return self.cv_step_ticks / 100.0  # 100 MHz TTC -> 10 ns/tick
+
+    @property
+    def imm_calls(self) -> int:
+        return int(self.reserved_tail[11]) if len(self.reserved_tail) > 11 else 0
+
 
 def parse_track_mailbox(payload: bytes, strict: bool = True) -> RadarTrackMailbox:
     """Unpack and validate a 640-byte `radar_track_mailbox_t` binary payload."""

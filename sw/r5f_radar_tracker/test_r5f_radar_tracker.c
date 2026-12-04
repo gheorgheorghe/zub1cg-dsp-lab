@@ -600,6 +600,75 @@ static int run_test4_tbd_peak_fusion(void) {
     return 0;
 }
 
+static int run_test5_imm_cv_ca(void) {
+    /* Verify zero-libm radar_fast_expf sanity */
+    float e0 = radar_fast_expf(0.0f);
+    float em1 = radar_fast_expf(-1.0f);
+    float em5 = radar_fast_expf(-5.0f);
+    if (e0 < 0.999f || e0 > 1.001f || em1 < 0.367f || em1 > 0.369f || em5 < 0.0067f || em5 > 0.0068f) {
+        fprintf(stderr, "FAIL: Test 5 radar_fast_expf out of tolerance (e0=%f em1=%f em5=%f)\n", e0, em1, em5);
+        return 1;
+    }
+
+    /* 7.3 G sinusoidal weave (dv=36 m/s, omega=2.0 rad/s, dt=0.12s, 40 steps) */
+    const float dt = 0.12f;
+    const float r_var = 9.76f * 9.76f;
+    const float v_var = 2.58f * 2.58f;
+    radar_imm_state_t imm_man, imm_cv;
+    radar_imm_init(&imm_man, 1550.0f, 65.0f, r_var, v_var);
+    radar_imm_init(&imm_cv,  4080.0f, 45.0f, r_var, v_var);
+
+    double r_sq = 0.0, v_sq = 0.0;
+    double pca_man_sum = 0.0, pca_cv_sum = 0.0;
+    int eval_n = 0;
+
+    /* Simple deterministic sin/cos via recurrence for 0-libm test (omega*dt = 0.24 rad) */
+    float s = 0.0f, c = 1.0f;
+    const float ds = 0.23770263f; /* sin(0.24) */
+    const float dc = 0.97133797f; /* cos(0.24) */
+
+    for (int k = 1; k < 40; ++k) {
+        float ns = s * dc + c * ds;
+        float nc = c * dc - s * ds;
+        s = ns; c = nc;
+        float t = (float)k * dt;
+        float v_true = 65.0f + 36.0f * s;
+        float r_true = 1550.0f + 65.0f * t - 18.0f * (c - 1.0f);
+        float r_cv   = 4080.0f + 45.0f * t;
+
+        /* Quantized-like deterministic measurement perturbation */
+        float nr = ((k & 1) ? 3.5f : -3.5f);
+        float nv = ((k & 2) ? 1.1f : -1.1f);
+        radar_imm_step(&imm_man, dt, true, r_true + nr, v_true + nv, r_var, v_var, 4996.54f, 165.33f);
+        radar_imm_step(&imm_cv,  dt, true, r_cv   + nr, 45.0f  + nv, r_var, v_var, 4996.54f, 165.33f);
+
+        if (k >= 4) {
+            double er = (double)imm_man.r_comb - (double)r_true;
+            double ev = (double)imm_man.v_comb - (double)v_true;
+            r_sq += er * er;
+            v_sq += ev * ev;
+            pca_man_sum += (double)imm_man.mu[1];
+            pca_cv_sum  += (double)imm_cv.mu[1];
+            eval_n++;
+        }
+    }
+
+    float r_rmse = radar_fast_sqrtf((float)(r_sq / (double)eval_n));
+    float v_rmse = radar_fast_sqrtf((float)(v_sq / (double)eval_n));
+    float pca_man = (float)(pca_man_sum / (double)eval_n);
+    float pca_cv  = (float)(pca_cv_sum  / (double)eval_n);
+
+    printf("[TEST 5] Bare-Metal C99 2-Model IMM-CV/CA (7.3 G Weave vs. CV Anchor, zero libm):\n");
+    printf("         sizeof(radar_imm_state_t)=%zu B | High-G RMSE: R=%.2f m, V=%.2f m/s | P(CA): man=%.3f vs cv=%.3f\n",
+           sizeof(radar_imm_state_t), r_rmse, v_rmse, pca_man, pca_cv);
+
+    if (r_rmse > 5.0f || v_rmse > 2.2f || pca_man < 0.65f || pca_cv > 0.35f) {
+        fprintf(stderr, "FAIL: Test 5 C99 IMM-CV/CA accuracy or mode adaptation failed!\n");
+        return 1;
+    }
+    return 0;
+}
+
 int main(void) {
     printf("=== ZUBoard 1CG Stage 2 Cortex-R5F Radar Tracker Host C99 Suite ===\n");
     printf("ABI Check: sizeof(split_knet_state_t)=%zu, sizeof(radar_track_slot_t)=%zu, sizeof(radar_track_mailbox_t)=%zu\n",
@@ -609,7 +678,8 @@ int main(void) {
     if (run_test2_multitarget_tracker() != 0) return 1;
     if (run_test3_mti_clutter_ablation() != 0) return 1;
     if (run_test4_tbd_peak_fusion() != 0) return 1;
+    if (run_test5_imm_cv_ca() != 0) return 1;
 
-    printf("ALL HOST C99 TESTS PASSED (4/4)!\n");
+    printf("ALL HOST C99 TESTS PASSED (5/5)!\n");
     return 0;
 }

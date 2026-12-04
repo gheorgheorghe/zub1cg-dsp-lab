@@ -107,6 +107,15 @@ typedef struct {
 /* Optional hardware cycle/tick counter callback for profiling Split-KalmanNet */
 typedef uint32_t (*radar_tick_fn_t)(void);
 
+/* Bare-metal zero-heap 2-model Interacting Multiple Model (IMM-CV/CA) state (88 B) */
+typedef struct {
+    float mu[2];     /* Mode probabilities: [0]=CV (sigma_a=4), [1]=CA (sigma_j=150) */
+    float x[2][3];   /* Per-mode 3-state vector [range_m, vel_mps, accel_mps2] */
+    float P[2][6];   /* Symmetric 3x3 cov [p00, p01, p02, p11, p12, p22] per mode */
+    float r_comb;    /* Combined IMM range estimate (m) */
+    float v_comb;    /* Combined IMM radial velocity estimate (m/s) */
+} radar_imm_state_t;
+
 /* Internal per-track state (zero heap) */
 typedef struct {
     uint32_t track_id;
@@ -123,6 +132,9 @@ typedef struct {
     float    p00;
     float    p01;
     float    p11;
+
+    /* Classical 2-model IMM-CV/CA adaptive reference (bare-metal C99, 88 B) */
+    radar_imm_state_t imm;
 
     /* INT8 3D Split-KalmanNet adaptive gain track state (256 B GRU state) */
     split_knet_state_t knet;
@@ -164,6 +176,9 @@ typedef struct {
     uint32_t               last_knet_us;
     uint32_t               last_cpi_us;
     uint32_t               max_cpi_us;
+    uint32_t               last_imm_ticks;
+    uint32_t               last_cv_ticks;
+    uint32_t               imm_calls;
     uint32_t               tbd_fused_inits;
     uint32_t               tbd_fused_reinforces;
     uint32_t               ticks_per_sec;
@@ -257,6 +272,21 @@ float radar_fast_sqrtf(float x);
 float radar_fast_logf(float x);
 float radar_fast_log1pf(float x);
 float radar_fast_asinhf(float x);
+float radar_fast_expf(float x);
+
+/* Bare-metal zero-heap 2-model IMM-CV/CA step (also directly unit-testable). */
+void radar_imm_init(radar_imm_state_t *imm, float r0, float v0, float r_var, float v_var);
+void radar_imm_step(
+    radar_imm_state_t *imm,
+    float dt_s,
+    bool has_meas,
+    float meas_r,
+    float meas_v,
+    float r_var,
+    float v_var,
+    float r_unamb,
+    float v_max
+);
 
 #ifdef __cplusplus
 }

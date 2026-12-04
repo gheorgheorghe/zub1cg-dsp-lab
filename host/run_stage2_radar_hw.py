@@ -35,7 +35,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from host.r5f_tracker_bridge import HostR5FRadarTracker, query_c_abi_offsets
+from host.r5f_tracker_bridge import HostR5FRadarTracker, query_c_abi_offsets, run_c99_tbd_2p1d_infer
 from host.zuboard_client import (
     RADAR_TRK_COASTING,
     RADAR_TRK_CONFIRMED,
@@ -51,6 +51,7 @@ from model.radar_sim_model import (
     RadarPhysics,
     SILICON_GRID,
     TargetSpec,
+    ca_cfar_2d_int,
     compute_sqnr_db,
     generate_echo_cpi_int16,
     init_echo_state,
@@ -125,6 +126,8 @@ class ScenarioDef:
     targets: list[TargetTrajectoryDef]
     events: list[dict[str, Any]]
     mti_notch_mps: float = 8.0
+    live_pace_s: float = 0.0
+    enable_mock_tbd: bool = False
 
 
 def build_scenarios() -> list[ScenarioDef]:
@@ -261,7 +264,31 @@ def build_scenarios() -> list[ScenarioDef]:
         ],
         mti_notch_mps=8.0,
     )
-    return [s1, s2, s3_on, s3_off, s4]
+    # 5) Sub-CFAR Weak-Target Neural Track-Before-Detect Fusion Ablation
+    s5 = ScenarioDef(
+        key="sub_cfar_tbd_fusion",
+        title="Sub-CFAR Weak-Target Neural Fusion",
+        subtitle="Strong CFAR anchor + weak sub-CFAR target (alpha_CFAR=20.0): measures single-CPI 2D CA-CFAR vs. 8-CPI tbd_2p1d_0 neural peak fusion",
+        n_cpis=48,
+        dt_s=0.08,
+        snapshot_cpi=38,
+        sigma_norm=0.140,
+        clutter_amp=600,
+        alpha_cfar=20.0,
+        seed=0x20265555,
+        targets=[
+            TargetTrajectoryDef("Strong-CFAR (+60 m/s)", 1500.0, +60.0, 0.24, az_deg=-18.0, el_deg=10.0),
+            TargetTrajectoryDef("SubCFAR-Weak (-52 m/s)", 3200.0, -52.0, 0.0056, az_deg=+16.0, el_deg=13.0),
+        ],
+        events=[
+            {"cpi": 8, "label": "8-CPI Stack Ready", "range_m": 3170.0, "type": "tbd"},
+            {"cpi": 24, "label": "Neural Custody Window", "range_m": 3104.0, "type": "tbd"},
+        ],
+        mti_notch_mps=8.0,
+        live_pace_s=0.085,
+        enable_mock_tbd=True,
+    )
+    return [s1, s2, s3_on, s3_off, s4, s5]
 
 
 # =============================================================================
@@ -397,6 +424,18 @@ def _project_3d(range_m: float, az_deg: float, el_deg: float) -> tuple[float, fl
     )
 
 
+def _rdm_to_q10_64x64(rdm_u32: np.ndarray) -> np.ndarray:
+    """Bit-exact match to A53 `publish_tbd_rdm_slice()`: 4x1 range max-pool + Doppler fftshift + Q6.10 norm."""
+    p64 = np.asarray(rdm_u32, dtype=np.uint32).reshape(64, 4, 64).max(axis=1)
+    p64 = np.roll(p64, 32, axis=1).astype(np.float64)
+    mean_all = float(p64.mean())
+    thresh = max(2.0 * mean_all, 4.0)
+    bg = p64[p64 <= thresh]
+    nf = max(float(bg.mean()) if bg.size > 0 else mean_all, 1.0)
+    x = (np.log1p(p64 / nf) - 0.85) / 1.2
+    return np.clip(np.round(x * 1024.0), -32768, 32767).astype(np.int16)
+
+
 def run_scenario(
     scen: ScenarioDef,
     *,
@@ -448,6 +487,9 @@ def run_scenario(
     sqnr_complex_cpi: list[float] = []
     knet_us_cpi: list[int] = []
     cpi_us_cpi: list[int] = []
+    knet_us_active: list[float] = []
+    imm_us_active: list[float] = []
+    cv_us_active: list[float] = []
     det_raw_cpi: list[int] = []
     det_clust_cpi: list[int] = []
     clutter_notched_cpi: list[int] = []
@@ -490,6 +532,31 @@ def run_scenario(
     shadow_ca_state: dict[int, tuple[float, float]] = {}
     shadow_imm_state: dict[int, tuple[float, float, float]] = {}
     tbd_fused_max = 0
+    is_sub_cfar_scen = scen.key == "sub_cfar_tbd_fusion"
+    cfar_only_tracker = (
+        HostR5FRadarTracker(
+            n_range=n_range,
+            m_pulses=m_pulses,
+            m_confirm=2,
+            n_confirm=3,
+            max_coast=5,
+            gate_chi2=25.0,
+            sigma_a_mps2=12.0,
+            cluster_radius=1,
+            mti_notch_mps=scen.mti_notch_mps,
+        )
+        if is_sub_cfar_scen
+        else None
+    )
+    mock_tbd_ring: list[np.ndarray] = []
+    mock_tbd_actions = 0
+    sub_cfar_raw_hits = 0
+    sub_cfar_only_conf = 0
+    sub_cfar_active_conf = 0
+    sub_cfar_eval_start = 24
+    if live_client is not None and scen.live_pace_s > 0.0:
+        # Drain any in-flight ~670 ms tbd_2p1d_0 pass from the previous scenario before soft_reset.
+        time.sleep(0.75)
     raw_cfar_3d_pts: dict[str, list[float]] = {"x_km": [], "y_km": [], "z_km": [], "cpi": []}
     tracks_3d: dict[int, dict[str, Any]] = {}
 
@@ -552,10 +619,19 @@ def run_scenario(
             dets = [d for d in res_fix.detections if d["cut_power"] >= 256]
 
             _, raw_mb = tracker.step(cpi, dets, scen.dt_s)
+            if scen.enable_mock_tbd:
+                mock_tbd_ring.append(_rdm_to_q10_64x64(res_fix.rdm_power))
+                if len(mock_tbd_ring) >= 8 and (cpi % 8 == 0):
+                    y_q10 = run_c99_tbd_2p1d_infer(np.stack(mock_tbd_ring[-8:], axis=0))
+                    act, _, raw_mb = tracker.fuse_tbd_logits(
+                        y_q10, logit_thresh_q10=2048, dt_s=scen.dt_s, latency_s=0.0
+                    )
+                    mock_tbd_actions += act
             mock_client.set_mock_radar_frame(res_fix.rdm_power, dets)
             mock_client.set_mock_track_mailbox(raw_mb)
             rdm_power = mock_client.capture_radar_rdm(n_range, m_pulses)
             mb = mock_client.read_radar_tracks(strict=True)
+            cfar_dets_eval = dets
         else:
             live_client.configure_radar_targets(
                 specs,
@@ -577,6 +653,8 @@ def run_scenario(
             # 80 ms truth step), producing a v_r-proportional range lag (~25-30 m RMSE).
             live_client.set_r5f_scenario_override(dt_s=scen.dt_s, mti_notch_mps=scen.mti_notch_mps)
             rdm_power = live_client.capture_radar_rdm(n_range, m_pulses)
+            if scen.live_pace_s > 0.0:
+                time.sleep(scen.live_pace_s)
             # Poll until R5F finishes processing this exact CPI (~1.2 ms/trk, up to ~5.2 ms for 4 tgts)
             t_wait0 = time.monotonic()
             while True:
@@ -585,20 +663,45 @@ def run_scenario(
                     break
                 time.sleep(0.001)
             dets = [
-                {
-                    "range_bin": t.last_range_bin,
-                    "doppler_bin": t.last_doppler_bin,
-                    "cut_power": 1,
-                    "noise_est": 1,
-                }
-                for t in mb.active_tracks
+                d
+                for d in ca_cfar_2d_int(rdm_power, alpha_q8=alpha_q8, nms_en=True)
+                if d["cut_power"] >= 256
             ]
+            cfar_dets_eval = dets
             sqnr_db = float("nan")
             rdm_flt_p = None
 
         if mb.seq_begin != mb.seq_end or (mb.seq_begin & 1) != 0:
             seqlock_ok_all = False
         total_fifo_overflows = max(total_fifo_overflows, mb.fifo_overflows)
+
+        if mb.knet_step_ticks > 0:
+            knet_us_active.append(mb.knet_step_ticks / 100.0)
+        if mb.imm_step_ticks > 0:
+            imm_us_active.append(mb.imm_step_us)
+        if mb.cv_step_ticks > 0:
+            cv_us_active.append(mb.cv_step_us)
+
+        if is_sub_cfar_scen and cfar_only_tracker is not None:
+            weak_tf = truth_frame[1]
+            for d in cfar_dets_eval:
+                r_d = physics.bin_to_range_m(d["range_bin"], n_range)
+                v_d = physics.doppler_bin_to_vel_mps(d["doppler_bin"], m_pulses)
+                if abs(r_d - weak_tf["range_m"]) < 140.0 and abs(v_d - weak_tf["vel_mps"]) < 18.0:
+                    sub_cfar_raw_hits += 1
+                    break
+            mb_cfar_only, _ = cfar_only_tracker.step(cpi, cfar_dets_eval, scen.dt_s)
+            if cpi >= sub_cfar_eval_start:
+                if any(
+                    abs(t.range_m - weak_tf["range_m"]) <= 160.0 and abs(t.vel_mps - weak_tf["vel_mps"]) <= 24.0
+                    for t in mb_cfar_only.confirmed_tracks
+                ):
+                    sub_cfar_only_conf += 1
+                if any(
+                    abs(t.range_m - weak_tf["range_m"]) <= 160.0 and abs(t.vel_mps - weak_tf["vel_mps"]) <= 24.0
+                    for t in mb.confirmed_tracks
+                ):
+                    sub_cfar_active_conf += 1
 
         if mb.tbd_present:
             tbd_present = True
@@ -904,6 +1007,9 @@ def run_scenario(
         "host_c99_mean_knet_us": round(float(np.mean(knet_us_cpi)), 2),
         "host_c99_mean_cpi_us": round(float(np.mean(cpi_us_cpi)), 2),
         "host_c99_max_cpi_us": int(max(cpi_us_cpi)) if cpi_us_cpi else 0,
+        "r5f_mean_knet_active_us": round(float(np.mean(knet_us_active)), 2) if knet_us_active else 0.0,
+        "r5f_mean_imm_active_us": round(float(np.mean(imm_us_active)), 2) if imm_us_active else 0.0,
+        "r5f_mean_cv_active_us": round(float(np.mean(cv_us_active)), 2) if cv_us_active else 0.0,
         "seqlock_all_coherent": bool(seqlock_ok_all),
         "fifo_overflows": int(total_fifo_overflows),
         "max_false_confirmed_tracks": int(max_unmatched_confirmed),
@@ -914,6 +1020,21 @@ def run_scenario(
         "vanish_coast_cpis": int(vanish_coast_cpis),
         "vanish_dropped_cpi": vanish_dropped_cpi,
     }
+    if is_sub_cfar_scen:
+        eval_w = max(scen.n_cpis - sub_cfar_eval_start + 1, 1)
+        summary_metrics["sub_cfar_ablation"] = {
+            "weak_target_name": scen.targets[1].name,
+            "alpha_cfar": round(float(scen.alpha_cfar), 1),
+            "weak_amp_norm": round(float(scen.targets[1].amp_norm), 4),
+            "eval_window_start_cpi": int(sub_cfar_eval_start),
+            "eval_window_cpis": int(eval_w),
+            "weak_raw_cfar_hits": int(sub_cfar_raw_hits),
+            "weak_cfar_only_confirmed_cpis": int(sub_cfar_only_conf),
+            "weak_tracker_confirmed_cpis": int(sub_cfar_active_conf),
+            "weak_cfar_only_custody_pct": round(100.0 * sub_cfar_only_conf / float(eval_w), 1),
+            "weak_tracker_custody_pct": round(100.0 * sub_cfar_active_conf / float(eval_w), 1),
+            "tbd_fusion_actions": int(tbd_fused_max if live_client is not None else mock_tbd_actions),
+        }
     if tbd_present:
         us_vals = [tbd_run_samples[k] for k in sorted(tbd_run_samples)]
         tick_vals = [tbd_run_ticks[k] for k in sorted(tbd_run_ticks)]
@@ -1108,6 +1229,8 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     s_low = metrics_doc["scenarios"]["low_snr_clutter"]
     s_low_off = metrics_doc["scenarios"]["low_snr_clutter_mti_off"]
     s_man = metrics_doc["scenarios"]["high_g_maneuver"]
+    s_sub = metrics_doc["scenarios"]["sub_cfar_tbd_fusion"]
+    sub_abl = s_sub.get("sub_cfar_ablation", {})
     null_chk = metrics_doc["falsification_checks"]["null_noise_control"]
     abi_chk = metrics_doc["falsification_checks"]["c99_mailbox_abi"]
 
@@ -1167,6 +1290,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
     sqnr_cell_low_off = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.low_snr_clutter_mti_off.mean_rdm_complex_sqnr_db">{s_low_off["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
     sqnr_cell_low = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.low_snr_clutter.mean_rdm_complex_sqnr_db">{s_low["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
     sqnr_cell_man = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.high_g_maneuver.mean_rdm_complex_sqnr_db">{s_man["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
+    sqnr_cell_sub = "N/A (live HW)" if is_live else f'<span data-metric="scenarios.sub_cfar_tbd_fusion.mean_rdm_complex_sqnr_db">{s_sub["mean_rdm_complex_sqnr_db"]:.2f}</span> dB'
     mti_on_clutter_detail = (
         f'R5F MTI gate; <span data-metric="scenarios.low_snr_clutter.max_awgn_false_tracks">{s_low["max_awgn_false_tracks"]}</span> AWGN'
         if is_live
@@ -1178,12 +1302,25 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
         else f'suppresses <strong><span data-metric="scenarios.low_snr_clutter.clutter_notched_total">{s_low["clutter_notched_total"]}</span> stationary clutter hits</strong>'
     )
     step_col_hdr = "Live R5F Step (500 MHz)" if is_live else "Host C99 Step"
+    knet_act_us = s_nom.get("r5f_mean_knet_active_us") or s_nom["host_c99_mean_knet_us"]
+    cv_act_us = s_nom.get("r5f_mean_cv_active_us") or 0.0
+    imm_act_us = s_nom.get("r5f_mean_imm_active_us") or 0.0
+    knet_vs_imm_ratio = (knet_act_us / imm_act_us) if imm_act_us > 0.05 else 0.0
     step_knet_cell = (
-        f'~<span data-metric="scenarios.nominal_4target.host_c99_mean_knet_us">{s_nom["host_c99_mean_knet_us"]:.1f}</span> &micro;s (R5F TTC)'
+        f'<span data-metric="scenarios.nominal_4target.r5f_mean_knet_active_us">{knet_act_us:.1f}</span> &micro;s (R5F TTC)'
         if is_live
-        else f'~<span data-metric="scenarios.nominal_4target.host_c99_mean_knet_us">{s_nom["host_c99_mean_knet_us"]:.2f}</span> &micro;s (x86)'
+        else f'<span data-metric="scenarios.nominal_4target.r5f_mean_knet_active_us">{knet_act_us:.2f}</span> &micro;s (x86 C99)'
     )
-    step_cv_cell = "&lt;15 &micro;s (R5F)" if is_live else "&lt;1 &micro;s"
+    step_cv_cell = (
+        f'<span data-metric="scenarios.nominal_4target.r5f_mean_cv_active_us">{cv_act_us:.2f}</span> &micro;s (R5F TTC)'
+        if is_live
+        else f'<span data-metric="scenarios.nominal_4target.r5f_mean_cv_active_us">{cv_act_us:.2f}</span> &micro;s (x86 C99)'
+    )
+    step_imm_cell = (
+        f'<span data-metric="scenarios.nominal_4target.r5f_mean_imm_active_us">{imm_act_us:.2f}</span> &micro;s (R5F TTC)'
+        if is_live
+        else f'<span data-metric="scenarios.nominal_4target.r5f_mean_imm_active_us">{imm_act_us:.2f}</span> &micro;s (x86 C99)'
+    )
     tbd_hls_ms = (
         coex["cohosted_pl_cores"]["neural_tbd"]["model_metrics"]["latency_ms_at_100mhz"]
         if coex and "cohosted_pl_cores" in coex
@@ -1194,10 +1331,11 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
         if tbd_live and tbd_live.get("r5f_ttc_mean_ms") is not None
         else "~669 ms"
     )
+    ratio_clause = f" ({knet_vs_imm_ratio:.1f}&times; faster than INT8 Split-KalmanNet)" if knet_vs_imm_ratio >= 2.0 else ""
     latency_failure_note = (
-        f'(4) <em>On-silicon Cortex-R5F scaling, 4-tracker Pareto trade-off &amp; Neural Track-Before-Detect latency:</em> On the live 500 MHz Cortex-R5F, each zero-float INT8 Split-KalmanNet step averages <strong><span data-metric="scenarios.nominal_4target.host_c99_mean_knet_us">{s_nom["host_c99_mean_knet_us"]:.1f}</span> &micro;s</strong> across all CPIs (incl. CPI-1 warmup; ~1,244 &micro;s on active tracking CPIs), giving <strong><span data-metric="scenarios.nominal_4target.host_c99_mean_cpi_us">{s_nom["host_c99_mean_cpi_us"]:.1f}</span> &micro;s</strong> mean for 4 targets (~6.2% of an 80 ms CPI) and up to <strong><span data-metric="scenarios.low_snr_clutter_mti_off.host_c99_max_cpi_us">{s_low_off["host_c99_max_cpi_us"]:,}</span> &micro;s</strong> when all 8 track slots are active (Scenario 3A). At ~1.24 ms/track, R5F saturates 100% of an 80 ms CPI at ~64 tracks. In Scenario 4 (6&ndash;9 G weaves), INT8 Split-KalmanNet genuinely adapts its Doppler gain (<code>K<sub>v</sub></code> rises from <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_cv">{s_man["knet_mean_kv_cv"]:.3f}</span></strong> on the CV anchor to <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_maneuver">{s_man["knet_mean_kv_maneuver"]:.3f}</span></strong> on 6&ndash;9 G weaves), cutting velocity RMSE <strong>3.8&times; vs. CV-KF</strong> (<span data-metric="scenarios.high_g_maneuver.knet_vel_rmse_mps">{s_man["knet_vel_rmse_mps"]:.2f}</span> vs. <span data-metric="scenarios.high_g_maneuver.cv_vel_rmse_mps">{s_man["cv_vel_rmse_mps"]:.2f}</span> m/s) and <strong>2.7&times; vs. CA-KF</strong> (<span data-metric="scenarios.high_g_maneuver.ca_vel_rmse_mps">{s_man["ca_vel_rmse_mps"]:.2f}</span> m/s) without hand-tuned jerk variance; however, a well-tuned classical 2-model <strong>IMM-CV/CA</strong> (<code>&sigma;<sub>j</sub>=150 m/s<sup>3</sup></code>) achieves <strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man["imm_range_rmse_m"]:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man["imm_vel_rmse_mps"]:.2f}</span> m/s</strong> at ~20&times; lower R5F compute (~60 &micro;s), remaining the compute-efficiency Pareto winner on 1D range/Doppler kinematics. On <code>stage2_radar_ai</code> (100 MHz), the co-hosted <code>tbd_2p1d_0</code> HLS core (<code>U=16</code>) matches golden outputs bit-exact on silicon (<code>0/4,096</code> mismatches per stack, <code>0/12,288</code> total), feeds high-confidence sub-CFAR peaks into the R5F tentative-track initiator (<code>radar_tracker_fuse_tbd_logits</code>, with 3&times;3 NMS, MTI notch, CFAR deduplication, and async lag projection), and measures <strong>{tbd_live_ms_str}</strong> on the R5F 100 MHz TTC timer versus the Vivado HLS C-sim estimate of <strong>{tbd_hls_ms:.2f} ms</strong> (~1.52&times; real LPDDR4 HP1 memory-stall overhead) and the 65.95 ms MAC-only lower bound.'
+        f'(4) <em>On-silicon Cortex-R5F scaling, 4-tracker Pareto trade-off &amp; Neural Track-Before-Detect latency:</em> On the live 500 MHz Cortex-R5F (100 MHz TTC, 10 ns/tick), each zero-float INT8 Split-KalmanNet step measures <strong><span data-metric="scenarios.nominal_4target.r5f_mean_knet_active_us">{knet_act_us:.1f}</span> &micro;s</strong> on active tracking CPIs (<strong><span data-metric="scenarios.nominal_4target.host_c99_mean_cpi_us">{s_nom["host_c99_mean_cpi_us"]:.1f}</span> &micro;s</strong> mean full CPI for 4 targets, ~6.3% of an 80 ms CPI, and up to <strong><span data-metric="scenarios.low_snr_clutter_mti_off.host_c99_max_cpi_us">{s_low_off["host_c99_max_cpi_us"]:,}</span> &micro;s</strong> when all 8 track slots are active in Scenario 3A). In Scenario 4 (6&ndash;9 G weaves), INT8 Split-KalmanNet adapts its Doppler gain (<code>K<sub>v</sub></code> rises from <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_cv">{s_man["knet_mean_kv_cv"]:.3f}</span></strong> on the CV anchor to <strong><span data-metric="scenarios.high_g_maneuver.knet_mean_kv_maneuver">{s_man["knet_mean_kv_maneuver"]:.3f}</span></strong> on 6&ndash;9 G weaves), cutting velocity RMSE <strong>3.8&times; vs. CV-KF</strong> (<span data-metric="scenarios.high_g_maneuver.knet_vel_rmse_mps">{s_man["knet_vel_rmse_mps"]:.2f}</span> vs. <span data-metric="scenarios.high_g_maneuver.cv_vel_rmse_mps">{s_man["cv_vel_rmse_mps"]:.2f}</span> m/s) and <strong>2.7&times; vs. CA-KF</strong> (<span data-metric="scenarios.high_g_maneuver.ca_vel_rmse_mps">{s_man["ca_vel_rmse_mps"]:.2f}</span> m/s); however, the bare-metal ISO C99 2-model <strong>IMM-CV/CA</strong> (88 B/track, zero <code>libm</code>) achieves <strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man["imm_range_rmse_m"]:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man["imm_vel_rmse_mps"]:.2f}</span> m/s</strong> in just <strong><span data-metric="scenarios.nominal_4target.r5f_mean_imm_active_us">{imm_act_us:.2f}</span> &micro;s/track</strong> on the exact same 500 MHz R5F TTC{ratio_clause}, vs. <strong><span data-metric="scenarios.nominal_4target.r5f_mean_cv_active_us">{cv_act_us:.2f}</span> &micro;s/track</strong> for CV-KF, making bare-metal C99 IMM-CV/CA the compute-efficiency Pareto winner on 1D range/Doppler kinematics. On <code>stage2_radar_ai</code> (100 MHz), the co-hosted <code>tbd_2p1d_0</code> HLS core (<code>U=16</code>) matches golden outputs bit-exact on silicon (<code>0/4,096</code> mismatches per stack, <code>0/12,288</code> total), measures <strong>{tbd_live_ms_str}</strong> on the R5F 100 MHz TTC timer versus <strong>{tbd_hls_ms:.2f} ms</strong> Vivado HLS C-sim (~1.52&times; real LPDDR4 HP1 stall overhead) and 65.95 ms MAC-only, and in Scenario 5 lifts <code>SubCFAR-Weak</code> confirmed custody (CPI <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.eval_window_start_cpi">{sub_abl.get("eval_window_start_cpi", 24)}</span>&ndash;{s_sub["n_cpis"]} window) from <strong><span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_custody_pct">{sub_abl.get("weak_cfar_only_custody_pct", 0.0):.1f}%</span></strong> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_confirmed_cpis">{sub_abl.get("weak_cfar_only_confirmed_cpis", 0)}</span>/<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.eval_window_cpis">{sub_abl.get("eval_window_cpis", 25)}</span> CPIs, single-CPI CA-CFAR alone, <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_raw_cfar_hits">{sub_abl.get("weak_raw_cfar_hits", 0)}</span>/{s_sub["n_cpis"]} raw hits) to <strong><span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_custody_pct">{sub_abl.get("weak_tracker_custody_pct", 0.0):.1f}%</span></strong> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_confirmed_cpis">{sub_abl.get("weak_tracker_confirmed_cpis", 0)}</span>/{sub_abl.get("eval_window_cpis", 25)} CPIs) with zero false tracks.'
         if is_live
-        else '(4) <em>Host vs. R5F latency:</em> Host C99 step microseconds are x86-64 GCC timings; on-silicon Cortex-R5F 500 MHz Triple Timer Counter (TTC) measurements require plugging in the ZUBoard 1CG and re-running with <code>--live</code>.'
+        else '(4) <em>Host vs. R5F latency:</em> Host C99 step microseconds are x86-64 GCC timings (100 MHz clock_gettime); on-silicon Cortex-R5F 500 MHz Triple Timer Counter (TTC) measurements require plugging in the ZUBoard 1CG and re-running with <code>--live</code>.'
     )
 
     r5f_elf = elfs.get("r5f_realtime", {})
@@ -1661,13 +1799,25 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td class="num">{sqnr_cell_man}</td>
           <td class="num">OK / <span data-metric="scenarios.high_g_maneuver.fifo_overflows">{s_man['fifo_overflows']}</span></td>
         </tr>
+        <tr>
+          <td><strong>5. Sub-CFAR Neural Fusion</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">Weak target (CPI <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.eval_window_start_cpi">{sub_abl.get('eval_window_start_cpi', 24)}</span>&ndash;{s_sub['n_cpis']}): <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_custody_pct">{sub_abl.get('weak_cfar_only_custody_pct', 0.0):.1f}%</span> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_cfar_only_confirmed_cpis">{sub_abl.get('weak_cfar_only_confirmed_cpis', 0)}</span>/{sub_abl.get('eval_window_cpis', 25)}) CFAR-only &rarr; <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_custody_pct">{sub_abl.get('weak_tracker_custody_pct', 0.0):.1f}%</span> (<span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_tracker_confirmed_cpis">{sub_abl.get('weak_tracker_confirmed_cpis', 0)}</span>/{sub_abl.get('eval_window_cpis', 25)}) neural; <span data-metric="scenarios.sub_cfar_tbd_fusion.sub_cfar_ablation.weak_raw_cfar_hits">{sub_abl.get('weak_raw_cfar_hits', 0)}</span>/{s_sub['n_cpis']} raw hits</span></td>
+          <td>{scen_prov_badge}</td>
+          <td class="num"><span data-metric="scenarios.sub_cfar_tbd_fusion.custody_ratio">{s_sub['custody_ratio']*100:.1f}%</span></td>
+          <td class="num"><span data-metric="scenarios.sub_cfar_tbd_fusion.id_swaps">{s_sub['id_swaps']}</span></td>
+          <td class="num"><span data-metric="scenarios.sub_cfar_tbd_fusion.max_false_confirmed_tracks">{s_sub['max_false_confirmed_tracks']}</span></td>
+          <td class="num"><span data-metric="scenarios.sub_cfar_tbd_fusion.knet_range_rmse_m">{s_sub['knet_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.sub_cfar_tbd_fusion.knet_vel_rmse_mps">{s_sub['knet_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.sub_cfar_tbd_fusion.cv_range_rmse_m">{s_sub['cv_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.sub_cfar_tbd_fusion.cv_vel_rmse_mps">{s_sub['cv_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num"><span data-metric="scenarios.sub_cfar_tbd_fusion.imm_range_rmse_m">{s_sub['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.sub_cfar_tbd_fusion.imm_vel_rmse_mps">{s_sub['imm_vel_rmse_mps']:.2f}</span> m/s</td>
+          <td class="num">{sqnr_cell_sub}</td>
+          <td class="num">OK / <span data-metric="scenarios.sub_cfar_tbd_fusion.fifo_overflows">{s_sub['fifo_overflows']}</span></td>
+        </tr>
       </tbody>
     </table>
     </div>
   </section>
 
   <section>
-    <h2>2. Interactive Spot-Check Explorer (5 Scenarios: 1, 2, 3A MTI-OFF, 3B MTI-ON, 4 High-G)
+    <h2>2. Interactive Spot-Check Explorer (6 Scenarios: 1, 2, 3A MTI-OFF, 3B MTI-ON, 4 High-G, 5 Sub-CFAR Fusion)
       {scen_prov_badge}
       <span class="badge purple">rtl-cocotb-0lsb</span>
     </h2>
@@ -1678,6 +1828,7 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
         <button class="pill-btn" data-scen="low_snr_clutter_mti_off" type="button">3A. Low-SNR + Clutter (MTI OFF Baseline)</button>
         <button class="pill-btn" data-scen="low_snr_clutter" type="button">3B. Low-SNR + Clutter (MTI ON &plusmn;8 m/s)</button>
         <button class="pill-btn" data-scen="high_g_maneuver" type="button">4. High-G Maneuver (6&ndash;9 G Weave)</button>
+        <button class="pill-btn" data-scen="sub_cfar_tbd_fusion" type="button">5. Sub-CFAR Neural Fusion</button>
       </div>
       <div id="scenarioSubtitle" style="font-size:13px;color:var(--ink-muted);"></div>
     </div>
@@ -1812,20 +1963,20 @@ def build_html_report(metrics_doc: dict[str, Any], study_payload: dict[str, Any]
           <td>Fastest linear-Gaussian baseline on CV segments; severe velocity lag under 6&ndash;9 G acceleration</td>
         </tr>
         <tr>
-          <td><strong>Classical 3-State CA Kalman Filter</strong></td>
-          <td>IEEE-754 float64/32 (<code>&sigma;<sub>j</sub>=35 m/s<sup>3</sup></code>)</td>
+          <td><strong>Classical 3-State CA Kalman Filter (Host Shadow)</strong></td>
+          <td>IEEE-754 float64 (<code>&sigma;<sub>j</sub>=35 m/s<sup>3</sup></code>)</td>
           <td class="num">0 learned weights</td>
           <td class="num">36 B (3 state + 6 cov)</td>
-          <td class="num">~25 &micro;s (est. R5F)</td>
+          <td class="num">~2.5 &micro;s (est. R5F)</td>
           <td class="num"><span data-metric="scenarios.high_g_maneuver.ca_range_rmse_m">{s_man['ca_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.ca_vel_rmse_mps">{s_man['ca_vel_rmse_mps']:.2f}</span> m/s</td>
           <td>Tracks constant acceleration; lags rapid sinusoidal G-reversals when jerk is under-tuned</td>
         </tr>
         <tr>
-          <td><strong>Classical 2-Model IMM-CV/CA</strong></td>
-          <td>IEEE-754 float64/32 (CV + CA <code>&sigma;<sub>j</sub>=150</code>)</td>
+          <td><strong>Classical 2-Model IMM-CV/CA (C99 R5F)</strong></td>
+          <td>ISO C99 float32, zero <code>libm</code> (<code>radar_fast_expf</code>, <code>&sigma;<sub>j</sub>=150</code>)</td>
           <td class="num">0 learned weights</td>
-          <td class="num">80 B (2&times;3 state + &mu;)</td>
-          <td class="num">~60 &micro;s (est. R5F)</td>
+          <td class="num">88 B (<code>radar_imm_state_t</code>)</td>
+          <td class="num">{step_imm_cell}</td>
           <td class="num"><strong><span data-metric="scenarios.high_g_maneuver.imm_range_rmse_m">{s_man['imm_range_rmse_m']:.2f}</span> m / <span data-metric="scenarios.high_g_maneuver.imm_vel_rmse_mps">{s_man['imm_vel_rmse_mps']:.2f}</span> m/s</strong></td>
           <td>Strongest classical adaptive baseline (P<sub>CA</sub>: {s_man['imm_mean_p_ca_cv']:.2f} CV &rarr; {s_man['imm_mean_p_ca_maneuver']:.2f} High-G); best Pareto accuracy/&micro;s on 1D [R, v<sub>r</sub>]</td>
         </tr>
@@ -2025,11 +2176,15 @@ function renderScenario(key) {{
     rdmTitle,
     narrow ? 'Radial Velocity v_r (m/s)' : 'Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]',
     'Range (km)',
-    {{ legendTop: true }}
+    {{ legendTop: !narrow }}
   );
   rdmLayout.yaxis.autorange = true;
   rdmLayout.margin.r = narrow ? 58 : 76;
-  rdmLayout.margin.t = narrow ? 88 : 70;
+  rdmLayout.margin.t = narrow ? 68 : 70;
+  if (narrow) {{
+    rdmLayout.margin.b = 94;
+    rdmLayout.legend = {{ orientation: 'h', x: 0.5, xanchor: 'center', y: -0.22, yanchor: 'top', bgcolor: 'rgba(0,0,0,0)', font: {{ size: 10 }} }};
+  }}
   Plotly.react('plotRdm', rdmTraces, rdmLayout, cfg);
 
   // 2. Fixed-Point R2SDF vs Float64 Quantization Residual Heatmap
@@ -2173,11 +2328,13 @@ function renderScenario(key) {{
     margin: {{ l: 8, r: 8, t: narrow ? 54 : 44, b: 10 }},
     scene: {{
       bgcolor: tc.plot,
-      xaxis: {{ title: 'Downrange X (km)', gridcolor: tc.grid, color: tc.muted }},
-      yaxis: {{ title: 'Crossrange Y (km)', gridcolor: tc.grid, color: tc.muted }},
-      zaxis: {{ title: 'Altitude Z (km)', gridcolor: tc.grid, color: tc.muted }},
+      xaxis: {{ title: narrow ? 'X (km)' : 'Downrange X (km)', gridcolor: tc.grid, color: tc.muted }},
+      yaxis: {{ title: narrow ? 'Y (km)' : 'Crossrange Y (km)', gridcolor: tc.grid, color: tc.muted }},
+      zaxis: {{ title: narrow ? 'Z (km)' : 'Altitude Z (km)', gridcolor: tc.grid, color: tc.muted }},
       aspectmode: 'data',
-      camera: cameraPreset(currentCam)
+      camera: narrow && currentCam === 'iso'
+        ? {{ eye: {{ x: 1.95, y: -1.95, z: 1.4 }}, up: {{ x: 0, y: 0, z: 1 }} }}
+        : cameraPreset(currentCam)
     }},
     legend: {{ orientation: 'h', y: 0.0, font: {{ size: narrow ? 9.5 : 11 }} }}
   }};
@@ -2194,18 +2351,20 @@ function renderScenario(key) {{
     if (e.type === 'crossing') return `Cross @${{e.cpi}}`;
     if (e.type === 'coast_start') return `Coast @${{e.cpi}}`;
     if (e.type === 'drop') return `Drop @${{e.cpi}}`;
+    if (e.type === 'tbd') return e.cpi <= 10 ? `8-CPI @${{e.cpi}}` : `Neural @${{e.cpi}}`;
     return e.label;
   }};
+  const cpiMax = ts.cpi.length > 0 ? ts.cpi[ts.cpi.length - 1] : 40;
   const annEv = evList.map((e, idx) => ({{
     x: e.cpi,
-    y: 0.98 - (idx % 2) * 0.12,
+    y: 0.98 - (idx % 2) * 0.13,
     yref: 'paper',
     text: shortEvLabel(e),
     showarrow: false,
     bgcolor: tc.paper,
     borderpad: 2,
-    font: {{ size: 10, color: '#C84B28' }},
-    xanchor: idx === 0 ? 'right' : (idx === evList.length - 1 ? 'left' : 'center')
+    font: {{ size: narrow ? 9.5 : 10, color: '#C84B28' }},
+    xanchor: e.cpi <= Math.round(cpiMax * 0.25) ? 'left' : (e.cpi >= Math.round(cpiMax * 0.7) ? 'right' : 'center')
   }}));
 
   const rVals = ts.knet_r_err_m.concat(ts.cv_r_err_m, ts.ca_r_err_m || [], ts.imm_r_err_m || []).filter(v => v !== null);
@@ -2218,6 +2377,7 @@ function renderScenario(key) {{
   );
   rErrLayout.shapes = shapesEv;
   rErrLayout.annotations = annEv;
+  rErrLayout.xaxis.range = [0, cpiMax + 1];
   rErrLayout.yaxis.range = [0, evList.length > 0 ? rMax * 1.28 : rMax * 1.12];
   const rTraces = [
     {{ type: 'scatter', mode: 'lines+markers', name: 'INT8 Split-KNet', x: ts.cpi, y: ts.knet_r_err_m, line: {{ color: SERIES[0], width: 2.3 }}, marker: {{ size: 4 }} }},
@@ -2238,6 +2398,7 @@ function renderScenario(key) {{
     {{ legendTop: true }}
   );
   vErrLayout.shapes = shapesEv;
+  vErrLayout.xaxis.range = [0, cpiMax + 1];
   const vTraces = [
     {{ type: 'scatter', mode: 'lines+markers', name: 'INT8 Split-KNet', x: ts.cpi, y: ts.knet_v_err_mps, line: {{ color: SERIES[0], width: 2.3 }}, marker: {{ size: 4 }} }},
     {{ type: 'scatter', mode: 'lines', name: 'CV-KF', x: ts.cpi, y: ts.cv_v_err_mps, line: {{ color: SERIES[1], width: 1.8, dash: 'dash' }} }},

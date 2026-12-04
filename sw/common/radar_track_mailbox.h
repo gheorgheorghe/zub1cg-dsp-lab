@@ -122,6 +122,9 @@ typedef struct {
  *   [6] peak_rc_cells : (det_cells[15:0] << 16) | (peak_r64[7:0] << 8) | peak_d64[7:0]
  *   [7] last_cpi  : PL CPI_COUNT of latest completed live 8-CPI RDM stack (0 = boot test)
  *   [8] tbd_fused : cumulative sub-CFAR tracks initiated/reinforced by tbd_2p1d_0 peaks
+ *   [9] imm_ticks : last bare-metal C99 2-model IMM-CV/CA step TTC ticks (100 MHz, 10 ns/tick)
+ *  [10] cv_ticks  : last bare-metal C99 2-state CV-KF step TTC ticks (100 MHz, 10 ns/tick)
+ *  [11] imm_calls : cumulative bare-metal C99 IMM-CV/CA step calls on R5F
  */
 #define RADAR_MB_TAIL_TBD_FLAGS       0U
 #define RADAR_MB_TAIL_TBD_RUNS        1U
@@ -132,6 +135,9 @@ typedef struct {
 #define RADAR_MB_TAIL_TBD_PEAK_CELLS  6U
 #define RADAR_MB_TAIL_TBD_LAST_CPI    7U
 #define RADAR_MB_TAIL_TBD_FUSED       8U
+#define RADAR_MB_TAIL_IMM_TICKS       9U
+#define RADAR_MB_TAIL_CV_TICKS       10U
+#define RADAR_MB_TAIL_IMM_CALLS      11U
 
 #define RADAR_TBD_FLAG_PRESENT        (1U << 0)
 #define RADAR_TBD_FLAG_BUSY           (1U << 1)
