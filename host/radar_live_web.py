@@ -1,0 +1,1178 @@
+#!/usr/bin/env python3
+"""ZUBoard 1CG Stage 2 Live Radar Interactive Web GUI (Zero-Freeze Plotly.js).
+
+Replaces blocking Matplotlib WebAgg PNG re-encoding with a threaded background
+radar acquisition loop + lightweight HTTP/JSON + binary Int16 RDM streaming API
+and an Observatory Light Plotly.js dashboard featuring:
+  - Native HTML <select> dropdowns for CTRL[8] In-PL 3P-MTI, CFAR_CFG[18:17]
+    2D CFAR mode (CA / GO / SO / OS-MED), Slow-Time Pulses M (512 / 1024 / 64),
+    Real-DEM deployment site (Torrance / Columbus AFB / Point Mugu / EchoGen),
+    Antenna Elevation, Front-End STC/AGC, and R5F software MTI notch.
+  - Full 256 x M (512 or 1024 slow-time pulses, 0.53 / 0.27 m/s Doppler bins)
+    Parula Range-Doppler Map with noise-floor-anchored dynamic range.
+  - Live 150 MHz ZUBoard 1CG AXI-DMA MM2S hardware execution (256x64 coherent
+    sub-aperture through PL CTRL[8] MTI + CFAR_CFG[18:17] + 500 MHz Cortex-R5F
+    Split-KalmanNet & IMM-CV/CA tracker), or bit-exact --mock offline mode.
+  - Dedicated 2-panel Simulated Aircraft Trajectory + Track Estimate Overlay
+    directly below the RDM:
+      1) 2D Ground-Plane Trajectory (Crossrange vs. Downrange with TX blind-zone
+         arc, planned paths, current aircraft markers, and projected R5F tracks).
+      2) Range vs. Time Trajectory (ground-truth curves overlaid with live R5F
+         Split-KalmanNet estimates, IMM-CV/CA estimates, and raw CFAR hits).
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import math
+from pathlib import Path
+import sys
+import threading
+import time
+from typing import Any
+import webbrowser
+
+import numpy as np
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from host.r5f_tracker_bridge import HostR5FRadarTracker
+from host.zuboard_client import (
+    RADAR_CFAR_MODE_NAMES,
+    RADAR_CTRL_DET_FIFO_CLR,
+    RADAR_CTRL_MTI_EN,
+    RADAR_CTRL_SOFT_RESET,
+    RADAR_CTRL_SRC_SEL,
+    RADAR_CTRL_WIN_DOPPLER,
+    RADAR_CTRL_WIN_RANGE,
+    REG_RADAR_CFAR_CFG,
+    REG_RADAR_CFAR_MIN_POW,
+    REG_RADAR_CTRL,
+    REG_RADAR_VERSION,
+    STAGE2_VERSION,
+    ZUBoardClient,
+)
+from model.radar_sim_model import (
+    RadarEchoConfig,
+    RadarPhysics,
+    TargetSpec,
+    ca_cfar_2d_int,
+    generate_echo_cpi_int16,
+    run_rdm_pipeline_fixed,
+)
+from model.realistic_clutter import (
+    MonostaticRadarConfig,
+    MovingTarget,
+    simulate_tower_clutter_cpi,
+)
+
+CFAR_NAME_TO_ID = {"ca": 0, "go": 1, "so": 2, "os-med": 3}
+SITES_INFO = {
+    "torrance_rooftop": "Torrance Rooftop (South Bay LA, 20 m AGL)",
+    "columbus_afb_tripod": "Columbus AFB Tripod (2.5 m AGL)",
+    "point_mugu_beach": "Point Mugu Beach Tripod (2.5 m AGL)",
+    "echo_gen": "Hardware PL EchoGen (src_sel=0)",
+}
+
+
+def eval_simulated_aircraft(t_s: float) -> list[dict[str, float]]:
+    """Evaluate 2 smooth 2D simulated aircraft trajectories inside the 1.57-4.92 km RX window.
+
+    Loop period is 36 s so both aircraft traverse the active receive window smoothly
+    with gentle lateral & longitudinal maneuvers that exercise Split-KalmanNet + IMM P(CA).
+    """
+    period = 36.0
+    u = (t_s % period) / period  # 0..1 along flight leg
+    dt_fd = 0.02
+
+    def _pos_ac1(tau: float) -> tuple[float, float]:
+        # Aircraft 1 (Inbound UAS): flies inbound 4.48 km -> 1.92 km with mild S-weave
+        uu = (tau % period) / period
+        y = 4480.0 - 2560.0 * uu + 95.0 * math.sin(2.0 * math.pi * uu)
+        x = -460.0 + 780.0 * uu + 180.0 * math.sin(4.0 * math.pi * uu)
+        return x, y
+
+    def _pos_ac2(tau: float) -> tuple[float, float]:
+        # Aircraft 2 (Outbound Jet): climbs outbound 1.92 km -> 4.58 km with gentle right arc
+        uu = (tau % period) / period
+        y = 1920.0 + 2660.0 * uu - 60.0 * math.sin(2.0 * math.pi * uu)
+        x = 380.0 - 640.0 * uu + 210.0 * math.sin(math.pi * uu)
+        return x, y
+
+    out: list[dict[str, float]] = []
+    for idx, (name, snr_db, fn) in enumerate((
+        ("AC1 Inbound-UAS", 26.0, _pos_ac1),
+        ("AC2 Outbound-Jet", 28.0, _pos_ac2),
+    )):
+        x, y = fn(t_s)
+        # Central finite difference (guard wrap boundary)
+        t_p = min(period - 1e-3, (t_s % period) + dt_fd)
+        t_m = max(1e-3, (t_s % period) - dt_fd)
+        xp, yp = fn(t_p)
+        xm, ym = fn(t_m)
+        vx = (xp - xm) / max(t_p - t_m, 1e-4)
+        vy = (yp - ym) / max(t_p - t_m, 1e-4)
+        rng = math.hypot(x, y)
+        vr = (x * vx + y * vy) / max(rng, 1.0)
+        az_rad = math.atan2(x, y)
+        out.append({
+            "idx": idx,
+            "name": name,
+            "x_m": x,
+            "y_m": y,
+            "range_m": rng,
+            "vel_mps": vr,
+            "az_rad": az_rad,
+            "snr_db": snr_db,
+        })
+    return out
+
+
+def compute_planned_paths() -> list[dict[str, Any]]:
+    """Precompute dense planned 2D trajectory curves for background plot guides."""
+    ts = np.linspace(0.0, 35.8, 120)
+    paths = [
+        {"name": "AC1 Inbound-UAS", "x_km": [], "y_km": [], "r_km": [], "t_s": []},
+        {"name": "AC2 Outbound-Jet", "x_km": [], "y_km": [], "r_km": [], "t_s": []},
+    ]
+    for tv in ts:
+        acs = eval_simulated_aircraft(float(tv))
+        for i in range(2):
+            paths[i]["x_km"].append(round(acs[i]["x_m"] / 1000.0, 3))
+            paths[i]["y_km"].append(round(acs[i]["y_m"] / 1000.0, 3))
+            paths[i]["r_km"].append(round(acs[i]["range_m"] / 1000.0, 3))
+            paths[i]["t_s"].append(round(float(tv), 2))
+    return paths
+
+
+class LiveRadarSession:
+    """Thread-safe background radar engine driving live ZUBoard 1CG or --mock mode."""
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args = args
+        self.mock = bool(args.mock)
+        self.host = str(args.host)
+        self.port = int(args.port)
+        self.dt_s = float(args.dt_s)
+        self.interval_s = max(0.08, float(args.interval_ms) / 1000.0)
+        self.physics = RadarPhysics()
+
+        self.lock = threading.Lock()
+        self.wake_evt = threading.Event()
+        self.stop_evt = threading.Event()
+
+        init_site = "echo_gen" if getattr(args, "source", "real-dem") == "echo-gen" else getattr(args, "site", "torrance_rooftop")
+        init_cfar = CFAR_NAME_TO_ID.get(getattr(args, "cfar_mode", "ca"), 0)
+        init_mti = getattr(args, "pl_mti", "off") == "on"
+
+        self.cfg_state: dict[str, Any] = {
+            "site": init_site,
+            "el_deg": float(getattr(args, "el", 12.0)),
+            "m_pulses": int(getattr(args, "m_pulses", 1024)),
+            "pl_mti": bool(init_mti),
+            "cfar_mode": int(init_cfar),
+            "stc_agc": bool(getattr(args, "stc", False)),
+            "r5f_notch_mps": float(getattr(args, "mti_notch_mps", 0.0)),
+            "paused": False,
+        }
+        self._hw_dirty = True
+        self._step_once_req = False
+        self._reset_req = False
+
+        self.client = ZUBoardClient(host=self.host, port=self.port, timeout=3.5, mock=self.mock)
+        self.hw_version = STAGE2_VERSION
+        self.hw_grid = (256, 64)
+        if not self.mock:
+            self.hw_version = self.client.reg_read(REG_RADAR_VERSION)
+            self.hw_grid = self.client.read_stage2_grid_info()
+            print(
+                f"[WEB-GUI] Connected to live ZUBoard 1CG ({self.host}:{self.port}): "
+                f"VERSION=0x{self.hw_version:08X} PL_GRID={self.hw_grid[0]}x{self.hw_grid[1]}"
+            )
+        else:
+            print("[WEB-GUI] Running in --mock mode (bit-exact PL model + host C99 R5F tracker)")
+
+        self.mock_tracker = HostR5FRadarTracker(
+            n_range=256, m_pulses=64,
+            m_confirm=2, n_confirm=3, max_coast=5,
+            gate_chi2=25.0, sigma_a_mps2=12.0, cluster_radius=1,
+        )
+        self.sim_time_s = 0.0
+        self.cpi_seq = 0
+        self.planned_paths = compute_planned_paths()
+
+        # Rolling trajectory & track histories for lower-panel overlays
+        self.hist_max = 90
+        self.hist_truth: list[deque] = [deque(maxlen=self.hist_max), deque(maxlen=self.hist_max)]
+        self.hist_tracks: deque = deque(maxlen=self.hist_max)
+        self.hist_cfar_r: deque = deque(maxlen=self.hist_max)
+        self.latest_payload: dict[str, Any] | None = None
+
+        self.worker = threading.Thread(target=self._run_loop, daemon=True)
+        self.worker.start()
+
+    def update_config(self, updates: dict[str, Any]) -> dict[str, Any]:
+        with self.lock:
+            changed_hw = False
+            for k in ("site", "el_deg", "m_pulses", "pl_mti", "cfar_mode", "stc_agc", "r5f_notch_mps", "paused"):
+                if k not in updates:
+                    continue
+                val = updates[k]
+                if k == "el_deg":
+                    val = float(val)
+                elif k == "m_pulses":
+                    val = int(val)
+                    if val not in (64, 512, 1024):
+                        val = 1024
+                elif k == "cfar_mode":
+                    val = int(val) & 0x3
+                elif k in ("pl_mti", "stc_agc", "paused"):
+                    val = bool(val)
+                elif k == "r5f_notch_mps":
+                    val = float(val)
+                if self.cfg_state.get(k) != val:
+                    self.cfg_state[k] = val
+                    if k != "paused":
+                        changed_hw = True
+            if updates.get("step_once"):
+                self._step_once_req = True
+            if updates.get("reset"):
+                self._reset_req = True
+                changed_hw = True
+            if changed_hw:
+                self._hw_dirty = True
+            snap = dict(self.cfg_state)
+        self.wake_evt.set()
+        return snap
+
+    def _apply_hw_config(self, st: dict[str, Any], flush_tracks: bool = False) -> None:
+        alpha_q8 = int(round(12.5 * 256))
+        min_pow = 32
+        is_echo = st["site"] == "echo_gen"
+        if self.mock:
+            self.mock_tracker.set_mti_notch(st["r5f_notch_mps"])
+            if flush_tracks:
+                self.mock_tracker = HostR5FRadarTracker(
+                    n_range=256, m_pulses=64,
+                    m_confirm=2, n_confirm=3, max_coast=5,
+                    gate_chi2=25.0, sigma_a_mps2=12.0, cluster_radius=1,
+                )
+                self.mock_tracker.set_mti_notch(st["r5f_notch_mps"])
+            return
+
+        if is_echo:
+            tgts = [
+                TargetSpec.from_physical(1550.0, -58.0, 0.095, 256, 64, self.physics, name="T0"),
+                TargetSpec.from_physical(2850.0, +82.0, 0.085, 256, 64, self.physics, name="T1"),
+                TargetSpec.from_physical(3920.0, -96.0, 0.080, 256, 64, self.physics, name="T2"),
+            ]
+            self.client.configure_radar_targets(
+                tgts, n_range=256, m_pulses=64,
+                cfar_alpha_q8=alpha_q8, cfar_nms_en=True, cfar_mode=st["cfar_mode"],
+                cfar_min_pow=min_pow, noise_amp=350, noise_shift=0, clutter_amp=4500,
+                prng_seed=0xACE1BEEF, win_range_en=True, win_doppler_en=True,
+                mti_en=st["pl_mti"], continuous=False, dma_sparse=False, src_sel=0,
+                soft_reset=True,
+            )
+            self.client.set_r5f_scenario_override(dt_s=0.0, mti_notch_mps=st["r5f_notch_mps"])
+        else:
+            ctrl = (
+                RADAR_CTRL_SRC_SEL
+                | RADAR_CTRL_WIN_DOPPLER
+                | (RADAR_CTRL_MTI_EN if st["pl_mti"] else 0)
+            )
+            self.client.reg_write(REG_RADAR_CTRL, ctrl | RADAR_CTRL_SOFT_RESET | RADAR_CTRL_DET_FIFO_CLR)
+            time.sleep(0.008)
+            self.client.reg_write(REG_RADAR_CTRL, ctrl)
+            self.client.reg_write(REG_RADAR_CFAR_CFG, (alpha_q8 & 0xFFFF) | ((st["cfar_mode"] & 0x3) << 17))
+            self.client.reg_write(REG_RADAR_CFAR_MIN_POW, min_pow)
+            self.client.set_r5f_scenario_override(dt_s=self.dt_s, mti_notch_mps=st["r5f_notch_mps"])
+            if flush_tracks:
+                quiet = np.zeros(256 * 64, dtype=np.uint32)
+                for _ in range(7):
+                    _ = self.client.dma_stream(quiet, 256 * 64)
+                    time.sleep(0.008)
+
+    def _step_cpi(self, st: dict[str, Any]) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        self.cpi_seq += 1
+        t_cur = self.sim_time_s
+        self.sim_time_s += self.dt_s
+
+        alpha_q8 = int(round(12.5 * 256))
+        min_pow = 32
+        m_hi = int(st["m_pulses"])
+        is_echo = st["site"] == "echo_gen"
+        acs = eval_simulated_aircraft(t_cur)
+
+        if is_echo:
+            # Hardware-native 256x64 PL echo_gen path
+            if self.mock:
+                tgts = [
+                    TargetSpec.from_physical(1550.0, -58.0, 0.095, 256, 64, self.physics, name="T0"),
+                    TargetSpec.from_physical(2850.0, +82.0, 0.085, 256, 64, self.physics, name="T1"),
+                    TargetSpec.from_physical(3920.0, -96.0, 0.080, 256, 64, self.physics, name="T2"),
+                ]
+                ecfg = RadarEchoConfig(n_range=256, m_pulses=64, noise_amp=350, noise_shift=0, clutter_amp=4500, prng_seed=0xACE1BEEF + self.cpi_seq)
+                iqi, iqq = generate_echo_cpi_int16(ecfg, tgts)
+                res_pl = run_rdm_pipeline_fixed(
+                    iqi, iqq, win_range_en=True, win_doppler_en=True,
+                    alpha_q8=alpha_q8, nms_en=True, mti_en=st["pl_mti"], cfar_mode=st["cfar_mode"],
+                )
+                rdm_pl = res_pl.rdm_power.astype(np.uint32)
+                pl_dets = [d for d in res_pl.detections if d["cut_power"] >= min_pow]
+                _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
+                _, raw_imm = self.mock_tracker.export_imm_mailbox()
+                self.client.set_mock_track_mailbox(raw_mb)
+                self.client.set_mock_imm_mailbox(raw_imm)
+                mb = self.client.read_radar_tracks(strict=True)
+                imm_mb = self.client.read_radar_imm(strict=True)
+            else:
+                rdm_pl = self.client.capture_radar_rdm(256, 64)
+                mb = self.client.read_radar_tracks(strict=True)
+                try:
+                    imm_mb = self.client.read_radar_imm(strict=True)
+                except Exception:
+                    imm_mb = None
+                pl_dets = [
+                    d for d in ca_cfar_2d_int(rdm_pl, alpha_q8=alpha_q8, nms_en=True, cfar_mode=st["cfar_mode"])
+                    if d["cut_power"] >= min_pow
+                ]
+
+            r_axis_km = np.arange(256, dtype=np.float64) * (self.physics.range_bin_m(256) / 1000.0)
+            v_raw = np.array([self.physics.doppler_bin_to_vel_mps(d, 64) for d in range(64)], dtype=np.float64)
+            col_ord = np.argsort(v_raw)
+            v_axis_mps = v_raw[col_ord]
+            p_ord = rdm_pl[:, col_ord].astype(np.float64)
+            p_pos = p_ord[p_ord > 0.0]
+            noise_lin = float(np.median(p_pos)) if p_pos.size > 0 else 1.0
+            rdm_db = 10.0 * np.log10(np.maximum(p_ord, noise_lin * 1e-4) / max(noise_lin, 1.0))
+            pos_db = rdm_db[p_ord > 0.0]
+            zmin_db = round(float(np.percentile(pos_db, 10)) - 3.0, 1) if pos_db.size > 0 else -4.0
+            zmax_db = round(max(float(np.percentile(pos_db, 99.9)), 20.0), 1) if pos_db.size > 0 else 50.0
+
+            det_v = [self.physics.doppler_bin_to_vel_mps(d["doppler_bin"], 64) for d in pl_dets]
+            det_r_km = [self.physics.bin_to_range_m(d["range_bin"], 256) / 1000.0 for d in pl_dets]
+            disp_m = 64
+            v_ua_disp = float(abs(self.physics.doppler_bin_to_vel_mps(32, 64)))
+            r_start_km, r_end_km = float(r_axis_km[0]), float(r_axis_km[-1])
+            dv_mps = 2.0 * v_ua_disp / 64.0
+            truth_disp = [
+                {"idx": 0, "name": "T0 EchoGen", "x_m": 0.0, "y_m": 1550.0, "range_m": 1550.0, "vel_mps": -58.0, "az_rad": 0.0},
+                {"idx": 1, "name": "T1 EchoGen", "x_m": 0.0, "y_m": 2850.0, "range_m": 2850.0, "vel_mps": +82.0, "az_rad": 0.0},
+            ]
+        else:
+            # Real-DEM monostatic Ku-band clutter at M = 512 / 1024 (or 64) slow-time pulses!
+            moving_tgts = [
+                MovingTarget(name=a["name"], range_m=a["range_m"], vel_mps=a["vel_mps"], snr_db=a["snr_db"])
+                for a in acs
+            ]
+            cfg_hi = MonostaticRadarConfig(
+                n_range=256,
+                m_pulses=m_hi,
+                prf_hz=30_000.0,
+                tau_tx_us=10.0,
+                enable_icm_sway=True,
+                enable_k_dist=True,
+                enable_confusers=True,
+                enable_pre_fft_mti=bool(st["pl_mti"]) if m_hi > 64 else False,
+                enable_stc_agc=bool(st["stc_agc"]),
+            )
+            sim_hi = simulate_tower_clutter_cpi(
+                st["site"],
+                el_deg=st["el_deg"],
+                cfg=cfg_hi,
+                targets=moving_tgts,
+                seed=20261203 + self.cpi_seq * 17,
+            )
+
+            # Build 256x64 coherent sub-aperture for live 150 MHz ZUBoard PL MM2S + 500 MHz R5F tracker
+            if m_hi == 64:
+                sim_pl = sim_hi
+            else:
+                # Synthesize matching 256x64 PL MM2S baseband (without host pre-FFT MTI so PL CTRL[8] executes MTI!)
+                cfg_pl = MonostaticRadarConfig(
+                    n_range=256,
+                    m_pulses=64,
+                    prf_hz=30_000.0,
+                    tau_tx_us=10.0,
+                    enable_icm_sway=True,
+                    enable_k_dist=True,
+                    enable_confusers=True,
+                    enable_pre_fft_mti=False,
+                    enable_stc_agc=bool(st["stc_agc"]),
+                )
+                sim_pl = simulate_tower_clutter_cpi(
+                    st["site"],
+                    el_deg=st["el_deg"],
+                    cfg=cfg_pl,
+                    targets=moving_tgts,
+                    seed=20261203 + self.cpi_seq * 17,
+                )
+
+            if self.mock:
+                res_pl = run_rdm_pipeline_fixed(
+                    sim_pl.iq_i_pulse_major,
+                    sim_pl.iq_q_pulse_major,
+                    win_range_en=False,
+                    win_doppler_en=True,
+                    alpha_q8=alpha_q8,
+                    nms_en=True,
+                    mti_en=st["pl_mti"],
+                    cfar_mode=st["cfar_mode"],
+                )
+                rdm_pl = res_pl.rdm_power.astype(np.uint32)
+                pl_dets = [d for d in res_pl.detections if d["cut_power"] >= min_pow]
+                _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
+                _, raw_imm = self.mock_tracker.export_imm_mailbox()
+                self.client.set_mock_track_mailbox(raw_mb)
+                self.client.set_mock_imm_mailbox(raw_imm)
+                mb = self.client.read_radar_tracks(strict=True)
+                imm_mb = self.client.read_radar_imm(strict=True)
+            else:
+                mb_prev = self.client.read_radar_tracks(strict=True)
+                rx = self.client.dma_stream(sim_pl.iq_packed_u32_pulse_major, 256 * 64)
+                rdm_pl = np.asarray(rx, dtype=np.uint32).reshape((256, 64))
+                mb = mb_prev
+                for _ in range(40):
+                    time.sleep(0.003)
+                    mb = self.client.read_radar_tracks(strict=True)
+                    if mb.cpi_count != mb_prev.cpi_count:
+                        break
+                try:
+                    imm_mb = self.client.read_radar_imm(strict=True)
+                except Exception:
+                    imm_mb = None
+                pl_dets = [
+                    d
+                    for d in ca_cfar_2d_int(rdm_pl, alpha_q8=alpha_q8, nms_en=True, cfar_mode=st["cfar_mode"])
+                    if d["cut_power"] >= min_pow
+                ]
+
+            r_axis_km = sim_hi.range_axis_m / 1000.0
+            r_start_km, r_end_km = float(r_axis_km[0]), float(r_axis_km[-1])
+            v_ua_disp = float(cfg_hi.v_ua_mps)
+
+            if m_hi == 64:
+                # Display exact live 256x64 PL RDM directly
+                p_ord = np.fft.fftshift(rdm_pl.astype(np.float64), axes=1)[:, ::-1]
+                p_pos = p_ord[p_ord > 0.0]
+                noise_lin = float(np.median(p_pos)) if p_pos.size > 0 else 1.0
+                rdm_db = 10.0 * np.log10(np.maximum(p_ord, noise_lin * 1e-4) / max(noise_lin, 1.0))
+                pos_db = rdm_db[p_ord > 0.0]
+                zmin_db = round(float(np.percentile(pos_db, 10)) - 3.0, 1) if pos_db.size > 0 else -4.0
+                zmax_db = round(max(float(np.percentile(pos_db, 99.9)), 20.0), 1) if pos_db.size > 0 else 50.0
+                v_axis_mps = sim_pl.vel_axis_mps
+                disp_m = 64
+            else:
+                # Display full high-resolution 256 x M (512 or 1024 slow-time!) RDM
+                rdm_db = sim_hi.rdm_power_db_rel_noise
+                zmin_db = round(float(np.percentile(rdm_db, 10)) - 3.0, 1)
+                zmax_db = round(max(float(np.percentile(rdm_db, 99.9)), 22.0), 1)
+                v_axis_mps = sim_hi.vel_axis_mps
+                disp_m = m_hi
+
+            dv_mps = 2.0 * v_ua_disp / float(disp_m)
+            det_v = [
+                -(d["doppler_bin"] if d["doppler_bin"] < 32 else d["doppler_bin"] - 64) * (2.0 * v_ua_disp / 64.0)
+                for d in pl_dets
+            ]
+            det_r_km = [float(sim_pl.range_axis_m[d["range_bin"]]) / 1000.0 for d in pl_dets]
+            truth_disp = acs
+
+        # Map live Cortex-R5F tracks onto the displayed monostatic range/velocity frame & match to simulated aircraft
+        imm_map = imm_mb.by_track_id if imm_mb is not None else {}
+        v_ua_r5f = max(abs(self.physics.doppler_bin_to_vel_mps(32, 64)), 1.0)
+        tracks_out: list[dict[str, Any]] = []
+        for trk in mb.active_tracks:
+            isl = imm_map.get(trk.track_id)
+            if is_echo:
+                r_km_est = trk.range_m / 1000.0
+                v_est = trk.vel_mps
+                imm_r_km = (isl.imm_range_m / 1000.0) if isl else None
+                imm_v = isl.imm_vel_mps if isl else None
+            else:
+                frac_r = trk.range_m / max(self.physics.r_unamb_m, 1.0)
+                r_km_est = r_start_km + frac_r * (r_end_km - r_start_km)
+                v_est = trk.vel_mps * (v_ua_disp / v_ua_r5f)
+                if isl is not None:
+                    frac_ir = isl.imm_range_m / max(self.physics.r_unamb_m, 1.0)
+                    imm_r_km = r_start_km + frac_ir * (r_end_km - r_start_km)
+                    imm_v = isl.imm_vel_mps * (v_ua_disp / v_ua_r5f)
+                else:
+                    imm_r_km, imm_v = None, None
+
+            # Associate track to closest simulated aircraft for 2D ground-plane azimuth projection
+            best_ac = None
+            best_cost = 1e9
+            for ac in truth_disp:
+                dr_m = abs(r_km_est * 1000.0 - ac["range_m"])
+                dv_e = abs(v_est - ac["vel_mps"])
+                if dr_m < 140.0 and dv_e < 18.0:
+                    c = (dr_m / 40.0) ** 2 + (dv_e / 6.0) ** 2
+                    if c < best_cost:
+                        best_cost = c
+                        best_ac = ac
+
+            az_proj = best_ac["az_rad"] if best_ac is not None else 0.0
+            x_est_km = r_km_est * math.sin(az_proj)
+            y_est_km = r_km_est * math.cos(az_proj)
+            r_err_m = round(r_km_est * 1000.0 - best_ac["range_m"], 1) if best_ac is not None else None
+            tracks_out.append({
+                "id": int(trk.track_id),
+                "status": trk.status_name,
+                "status_code": int(trk.status),
+                "range_km": round(r_km_est, 3),
+                "vel_mps": round(v_est, 2),
+                "x_km": round(x_est_km, 3),
+                "y_km": round(y_est_km, 3),
+                "imm_range_km": round(imm_r_km, 3) if imm_r_km is not None else None,
+                "imm_vel_mps": round(imm_v, 2) if imm_v is not None else None,
+                "imm_accel": round(isl.imm_accel_mps2, 2) if isl is not None else None,
+                "imm_p_ca": round(isl.imm_p_ca, 3) if isl is not None else None,
+                "kv": round(trk.k_gain_v, 2),
+                "matched": best_ac["name"] if best_ac is not None else "Clutter/Confuser",
+                "r_err_m": r_err_m,
+            })
+
+        # Append rolling histories for trajectory overlays
+        for i in range(min(2, len(truth_disp))):
+            ac = truth_disp[i]
+            self.hist_truth[i].append({
+                "t": round(t_cur, 2),
+                "x_km": round(ac["x_m"] / 1000.0, 3),
+                "y_km": round(ac["y_m"] / 1000.0, 3),
+                "r_km": round(ac["range_m"] / 1000.0, 3),
+                "v_mps": round(ac["vel_mps"], 2),
+            })
+        self.hist_tracks.append({
+            "t": round(t_cur, 2),
+            "tracks": [
+                {
+                    "id": tr["id"],
+                    "status_code": tr["status_code"],
+                    "x_km": tr["x_km"],
+                    "y_km": tr["y_km"],
+                    "r_km": tr["range_km"],
+                    "imm_r_km": tr["imm_range_km"],
+                    "matched": tr["matched"] != "Clutter/Confuser",
+                }
+                for tr in tracks_out
+            ],
+        })
+        self.hist_cfar_r.append({
+            "t": round(t_cur, 2),
+            "r_km": [round(r, 3) for r in det_r_km[:64]],
+        })
+
+        # Pack RDM as compact Int16 (0.1 dB units) base64 for zero-freeze <2ms browser decode
+        rdm_q10 = np.clip(np.round(rdm_db * 10.0), -32000, 32000).astype("<i2")
+        rdm_b64 = base64.b64encode(rdm_q10.tobytes()).decode("ascii")
+
+        frame_ms = (time.perf_counter() - t0) * 1000.0
+        knet_us = (mb.knet_step_ticks / 100.0) if mb.knet_step_ticks > 0 else float(mb.knet_step_us)
+
+        return {
+            "seq": self.cpi_seq,
+            "t_s": round(t_cur, 2),
+            "frame_ms": round(frame_ms, 1),
+            "mode_label": "MOCK (Bit-Exact PL + C99 R5F)" if self.mock else f"LIVE ZUBoard 1CG ({self.host}:{self.port})",
+            "hw_version": f"0x{self.hw_version:08X}",
+            "cfg": dict(st),
+            "cfar_name": RADAR_CFAR_MODE_NAMES.get(st["cfar_mode"], "CA"),
+            "site_label": SITES_INFO.get(st["site"], st["site"]),
+            "rdm": {
+                "n_range": 256,
+                "m_pulses": disp_m,
+                "dv_mps": round(dv_mps, 3),
+                "r_km": np.round(r_axis_km, 3).tolist(),
+                "v_mps": np.round(v_axis_mps, 2).tolist(),
+                "zmin": zmin_db,
+                "zmax": zmax_db,
+                "z_i16_b64": rdm_b64,
+                "r_start_km": round(r_start_km, 3),
+                "r_end_km": round(r_end_km, 3),
+            },
+            "cfar_dets": {
+                "v_mps": [round(v, 2) for v in det_v],
+                "r_km": [round(r, 3) for r in det_r_km],
+                "count": len(pl_dets),
+            },
+            "truth_now": [
+                {
+                    "name": ac["name"],
+                    "x_km": round(ac["x_m"] / 1000.0, 3),
+                    "y_km": round(ac["y_m"] / 1000.0, 3),
+                    "r_km": round(ac["range_m"] / 1000.0, 3),
+                    "v_mps": round(ac["vel_mps"], 2),
+                }
+                for ac in truth_disp
+            ],
+            "tracks": tracks_out,
+            "telemetry": {
+                "cpi_count": int(mb.cpi_count),
+                "det_raw": int(mb.det_raw_count),
+                "det_clust": int(mb.det_clust_count),
+                "num_active": int(mb.num_active),
+                "num_confirmed": int(mb.num_confirmed),
+                "knet_us": round(knet_us, 1),
+                "imm_us": round(float(mb.imm_step_us), 2),
+                "cv_us": round(float(mb.cv_step_us), 2),
+                "cpi_exec_us": int(mb.cpi_exec_us),
+            },
+            "planned_paths": self.planned_paths,
+            "hist_truth": [list(self.hist_truth[0]), list(self.hist_truth[1])],
+            "hist_tracks": list(self.hist_tracks),
+            "hist_cfar_r": list(self.hist_cfar_r),
+        }
+
+    def _run_loop(self) -> None:
+        while not self.stop_evt.is_set():
+            with self.lock:
+                st = dict(self.cfg_state)
+                dirty = self._hw_dirty
+                step_req = self._step_once_req
+                reset_req = self._reset_req
+                self._hw_dirty = False
+                self._step_once_req = False
+                self._reset_req = False
+
+            if reset_req:
+                self.sim_time_s = 0.0
+                self.hist_truth[0].clear()
+                self.hist_truth[1].clear()
+                self.hist_tracks.clear()
+                self.hist_cfar_r.clear()
+
+            if dirty:
+                try:
+                    self._apply_hw_config(st, flush_tracks=reset_req)
+                except Exception as exc:
+                    print(f"[WEB-GUI WARN] HW config update failed: {exc}", file=sys.stderr)
+
+            if st["paused"] and not step_req and not dirty and self.latest_payload is not None:
+                self.wake_evt.wait(timeout=0.15)
+                self.wake_evt.clear()
+                continue
+
+            try:
+                payload = self._step_cpi(st)
+                with self.lock:
+                    self.latest_payload = payload
+            except Exception as exc:
+                print(f"[WEB-GUI WARN] CPI step error: {exc}", file=sys.stderr)
+                time.sleep(0.25)
+
+            self.wake_evt.wait(timeout=self.interval_s)
+            self.wake_evt.clear()
+
+    def get_latest_json(self) -> bytes:
+        with self.lock:
+            if self.latest_payload is None:
+                return b'{"ready":false}'
+            return json.dumps(self.latest_payload, separators=(",", ":")).encode("utf-8")
+
+    def close(self) -> None:
+        self.stop_evt.set()
+        self.wake_evt.set()
+        self.worker.join(timeout=2.0)
+        self.client.close()
+
+
+INDEX_HTML = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ZUBoard 1CG Live Radar RDM &amp; Aircraft Trajectory Tracker</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #FAF9F6; --surface: #FFFFFF; --surface-alt: #F3F1EC;
+    --border: #E2DFD7; --border-strong: #C9C4B8;
+    --ink: #161B22; --ink-sec: #364152; --muted: #5C6778;
+    --blue: #1E4D8C; --orange: #C84B28; --green: #157F5B; --gold: #C48A14; --purple: #7A4B94;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; font-size: 14px; }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 12px 16px 28px; }
+  .hdr { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .hdr h1 { margin: 0; font-size: 19px; font-weight: 800; color: var(--ink); }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: rgba(21,127,91,0.12); color: var(--green); border: 1px solid rgba(21,127,91,0.35); }
+  .badge.blue { background: rgba(30,77,140,0.10); color: var(--blue); border-color: rgba(30,77,140,0.30); }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  }
+  .ctrl { display: flex; flex-direction: column; gap: 3px; }
+  .ctrl label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .ctrl select, .btn {
+    height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border-strong);
+    background: var(--surface-alt); color: var(--ink); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .ctrl select:focus { outline: 2px solid var(--blue); border-color: var(--blue); }
+  .btn { background: var(--surface); }
+  .btn.primary { background: var(--blue); color: #FFFFFF; border-color: var(--blue); }
+  .btn:hover { filter: brightness(0.96); }
+  .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px; }
+  .kpi .k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
+  .kpi .v { font-size: 17px; font-weight: 800; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .rdm-box { width: 100%; height: 460px; }
+  .traj-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; }
+  .traj-box { width: 100%; height: 360px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { font-size: 11px; text-transform: uppercase; color: var(--muted); background: var(--surface-alt); }
+  td.num, th.num { text-align: right; }
+  @media (max-width: 980px) { .traj-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <h1>ZUBoard 1CG Live Pulse-Doppler Radar &amp; Aircraft Trajectory Tracker</h1>
+    <div>
+      <span id="badgeMode" class="badge">Connecting...</span>
+      <span id="badgeGrid" class="badge blue" style="margin-left:6px;">256&times;1024</span>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl">
+      <label for="selMti">In-PL 3P-MTI (CTRL[8])</label>
+      <select id="selMti">
+        <option value="false">OFF (Bypass)</option>
+        <option value="true">ON (3-Pulse Binomial)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selCfar">2D CFAR Mode (CFAR_CFG[18:17])</label>
+      <select id="selCfar">
+        <option value="0">CA (Cell-Averaging)</option>
+        <option value="1">GO (Greatest-Of)</option>
+        <option value="2">SO (Smallest-Of)</option>
+        <option value="3">OS-MED (3-Sector Median)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selM">Slow-Time Pulses (M)</label>
+      <select id="selM">
+        <option value="1024">1024 (0.27 m/s res)</option>
+        <option value="512">512 (0.53 m/s res)</option>
+        <option value="64">64 (Raw PL Single-CPI)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selSite">Clutter Site / Source</label>
+      <select id="selSite">
+        <option value="torrance_rooftop">Torrance Rooftop (South Bay LA)</option>
+        <option value="columbus_afb_tripod">Columbus AFB Tripod</option>
+        <option value="point_mugu_beach">Point Mugu Beach Tripod</option>
+        <option value="echo_gen">PL EchoGen (src_sel=0)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selEl">Elevation</label>
+      <select id="selEl">
+        <option value="18.0">18.0&deg; (Clean)</option>
+        <option value="12.0">12.0&deg; (Urban Onset)</option>
+        <option value="8.0">8.0&deg; (Heavy Ridge)</option>
+        <option value="4.0">4.0&deg;</option>
+        <option value="2.5">2.5&deg;</option>
+        <option value="2.0">2.0&deg;</option>
+        <option value="0.8">0.8&deg; (Grazing)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selStc">Front-End STC/AGC</label>
+      <select id="selStc">
+        <option value="false">OFF (Raw ADC)</option>
+        <option value="true">ON (42% FS AGC)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selNotch">R5F SW Notch</label>
+      <select id="selNotch">
+        <option value="0.0">0 m/s (OFF — Pure PL)</option>
+        <option value="8.0">&plusmn;8.0 m/s (Post-CFAR)</option>
+      </select>
+    </div>
+    <div class="ctrl" style="flex-direction:row; gap:6px; align-items:center;">
+      <button id="btnPause" class="btn primary">Pause</button>
+      <button id="btnStep" class="btn">Step 1 CPI</button>
+      <button id="btnReset" class="btn">Reset Flight</button>
+    </div>
+  </div>
+
+  <div class="kpi-strip">
+    <div class="kpi"><div class="k">Sim Time / CPI</div><div id="kCpi" class="v">--</div></div>
+    <div class="kpi"><div class="k">RDM Doppler Res</div><div id="kDv" class="v">--</div></div>
+    <div class="kpi"><div class="k">PL CFAR (Raw / Clust)</div><div id="kCfar" class="v">--</div></div>
+    <div class="kpi"><div class="k">Confirmed / Active Tracks</div><div id="kTrk" class="v">--</div></div>
+    <div class="kpi"><div class="k">R5F CPI Exec / KNet</div><div id="kLat" class="v">--</div></div>
+    <div class="kpi"><div class="k">Stream Frame Time</div><div id="kFps" class="v">--</div></div>
+  </div>
+
+  <div class="card">
+    <div id="plotRdm" class="rdm-box"></div>
+  </div>
+
+  <div class="traj-grid">
+    <div class="card"><div id="plotTraj2D" class="traj-box"></div></div>
+    <div class="card"><div id="plotTrajRT" class="traj-box"></div></div>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>Track ID</th><th>Status</th><th>Matched Aircraft</th>
+          <th class="num">Est Range (km)</th><th class="num">Est Vel (m/s)</th>
+          <th class="num">IMM Range (km)</th><th class="num">IMM P(CA)</th>
+          <th class="num">Range Err (m)</th>
+        </tr>
+      </thead>
+      <tbody id="trkBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const PARULA = [
+  [0.00,'#352a87'],[0.10,'#1f52d3'],[0.20,'#0268e1'],[0.30,'#1078da'],
+  [0.40,'#0c93d2'],[0.50,'#14a9bd'],[0.60,'#38b99e'],[0.70,'#7cbf7b'],
+  [0.80,'#b7bd64'],[0.90,'#f4ba3b'],[1.00,'#f9fb0e']
+];
+const PLOT_CFG = { responsive: true, displaylogo: false };
+
+let controlsSynced = false;
+let lastSeq = -1;
+let isPaused = false;
+let inFlight = false;
+
+function decodeRdmI16(b64, nR, mD) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const i16 = new Int16Array(bytes.buffer);
+  const rows = new Array(nR);
+  for (let r = 0; r < nR; r++) {
+    const off = r * mD;
+    const row = new Float32Array(mD);
+    for (let d = 0; d < mD; d++) row[d] = i16[off + d] * 0.1;
+    rows[r] = row;
+  }
+  return rows;
+}
+
+async function postConfig(patch) {
+  try {
+    const r = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    });
+    const st = await r.json();
+    syncDropdowns(st);
+  } catch (e) { console.error(e); }
+}
+
+function syncDropdowns(cfg) {
+  document.getElementById('selMti').value = String(cfg.pl_mti);
+  document.getElementById('selCfar').value = String(cfg.cfar_mode);
+  document.getElementById('selM').value = String(cfg.m_pulses);
+  document.getElementById('selSite').value = String(cfg.site);
+  document.getElementById('selEl').value = Number(cfg.el_deg).toFixed(1);
+  document.getElementById('selStc').value = String(cfg.stc_agc);
+  document.getElementById('selNotch').value = Number(cfg.r5f_notch_mps).toFixed(1);
+  isPaused = Boolean(cfg.paused);
+  document.getElementById('btnPause').textContent = isPaused ? 'Resume' : 'Pause';
+}
+
+document.getElementById('selMti').onchange   = e => postConfig({ pl_mti: e.target.value === 'true' });
+document.getElementById('selCfar').onchange  = e => postConfig({ cfar_mode: Number(e.target.value) });
+document.getElementById('selM').onchange     = e => postConfig({ m_pulses: Number(e.target.value) });
+document.getElementById('selSite').onchange  = e => postConfig({ site: e.target.value, reset: true });
+document.getElementById('selEl').onchange    = e => postConfig({ el_deg: Number(e.target.value) });
+document.getElementById('selStc').onchange   = e => postConfig({ stc_agc: e.target.value === 'true' });
+document.getElementById('selNotch').onchange = e => postConfig({ r5f_notch_mps: Number(e.target.value) });
+document.getElementById('btnPause').onclick  = () => postConfig({ paused: !isPaused });
+document.getElementById('btnStep').onclick   = () => postConfig({ paused: true, step_once: true });
+document.getElementById('btnReset').onclick  = () => postConfig({ reset: true });
+
+function renderFrame(d) {
+  if (!controlsSynced) {
+    syncDropdowns(d.cfg);
+    controlsSynced = true;
+  }
+  document.getElementById('badgeMode').textContent = `${d.mode_label} (${d.hw_version})`;
+  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${d.rdm.m_pulses} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}-CFAR`;
+
+  document.getElementById('kCpi').textContent = `${d.t_s.toFixed(1)} s · #${d.telemetry.cpi_count}`;
+  document.getElementById('kDv').textContent  = `${d.rdm.dv_mps.toFixed(2)} m/s (${d.rdm.m_pulses}p)`;
+  document.getElementById('kCfar').textContent = `${d.telemetry.det_raw} / ${d.telemetry.det_clust}`;
+  document.getElementById('kTrk').textContent  = `${d.telemetry.num_confirmed} / ${d.telemetry.num_active}`;
+  document.getElementById('kLat').textContent  = `${d.telemetry.cpi_exec_us} µs / ${d.telemetry.knet_us} µs`;
+  document.getElementById('kFps').textContent  = `${d.frame_ms.toFixed(0)} ms`;
+
+  // 1. Top Range-Doppler Map (256 x 512/1024/64)
+  const zRows = decodeRdmI16(d.rdm.z_i16_b64, d.rdm.n_range, d.rdm.m_pulses);
+  const trkMatched = d.tracks.filter(t => t.matched !== 'Clutter/Confuser');
+  const trkOther   = d.tracks.filter(t => t.matched === 'Clutter/Confuser');
+
+  const rdmTraces = [
+    {
+      type: 'heatmap', z: zRows, x: d.rdm.v_mps, y: d.rdm.r_km,
+      colorscale: PARULA, zmin: d.rdm.zmin, zmax: d.rdm.zmax,
+      colorbar: { title: 'dB rel. floor', thickness: 14 }
+    },
+    {
+      type: 'scatter', mode: 'markers', name: 'Simulated Aircraft (Truth)',
+      x: d.truth_now.map(a => a.v_mps), y: d.truth_now.map(a => a.r_km),
+      text: d.truth_now.map(a => `${a.name}: R=${a.r_km} km, v=${a.v_mps} m/s`),
+      marker: { symbol: 'circle-open', size: 15, color: '#FFFFFF', line: { width: 2.5, color: '#FFFFFF' } }
+    },
+    {
+      type: 'scatter', mode: 'markers', name: `PL 2D ${d.cfar_name}-CFAR (${d.cfar_dets.count})`,
+      x: d.cfar_dets.v_mps, y: d.cfar_dets.r_km,
+      marker: { symbol: 'triangle-up', size: 7, color: '#FFFFFF', line: { width: 1.0, color: '#161B22' } }
+    },
+    {
+      type: 'scatter', mode: 'markers+text', name: 'R5F Track Estimate (Target)',
+      x: trkMatched.map(t => t.vel_mps), y: trkMatched.map(t => t.range_km),
+      text: trkMatched.map(t => `T${t.id}`), textposition: 'top right',
+      textfont: { color: '#FFFFFF', size: 11 },
+      marker: { symbol: 'diamond', size: 10, color: '#157F5B', line: { width: 1.5, color: '#FFFFFF' } }
+    },
+    {
+      type: 'scatter', mode: 'markers', name: 'R5F Track (Clutter / Confuser)',
+      x: trkOther.map(t => t.vel_mps), y: trkOther.map(t => t.range_km),
+      marker: { symbol: 'diamond', size: 8, color: '#C84B28', line: { width: 1.2, color: '#FFFFFF' } }
+    }
+  ];
+  Plotly.react('plotRdm', rdmTraces, {
+    title: {
+      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM (Δv=${d.rdm.dv_mps} m/s) | CTRL[8] MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}-CFAR`,
+      font: { size: 13.5, color: '#161B22' }
+    },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]', gridcolor: '#E8E5DD' },
+    yaxis: { title: `Range (km) [${d.rdm.r_start_km}–${d.rdm.r_end_km} km]`, gridcolor: '#E8E5DD' },
+    margin: { l: 60, r: 16, t: 40, b: 48 },
+    legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 11 } }
+  }, PLOT_CFG);
+
+  // 2. Lower-Left: 2D Ground-Plane Aircraft Trajectory + Projected Track Estimate Overlay
+  const arcAng = [];
+  for (let a = -35; a <= 35; a += 2) arcAng.push(a * Math.PI / 180);
+  const blindX = arcAng.map(a => 1.50 * Math.sin(a)), blindY = arcAng.map(a => 1.50 * Math.cos(a));
+  const maxX   = arcAng.map(a => 4.92 * Math.sin(a)), maxY   = arcAng.map(a => 4.92 * Math.cos(a));
+
+  const trkHistM_x = [], trkHistM_y = [], trkHistC_x = [], trkHistC_y = [];
+  d.hist_tracks.forEach(h => h.tracks.forEach(tr => {
+    if (tr.matched) { trkHistM_x.push(tr.x_km); trkHistM_y.push(tr.y_km); }
+    else { trkHistC_x.push(tr.x_km); trkHistC_y.push(tr.y_km); }
+  }));
+
+  const traj2dTraces = [
+    { type: 'scatter', mode: 'lines', name: '1.50 km TX Blind Arc', x: blindX, y: blindY, line: { color: '#94A3B8', width: 1.4, dash: 'dot' } },
+    { type: 'scatter', mode: 'lines', name: '4.92 km RX Edge', x: maxX, y: maxY, line: { color: '#CBD5E1', width: 1.2, dash: 'dot' } },
+    { type: 'scatter', mode: 'lines', name: 'AC1 Planned Path', x: d.planned_paths[0].x_km, y: d.planned_paths[0].y_km, line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 Planned Path', x: d.planned_paths[1].x_km, y: d.planned_paths[1].y_km, line: { color: '#7A4B94', width: 1.5, dash: 'dash' } },
+    { type: 'scatter', mode: 'lines', name: 'AC1 Recent Truth', x: d.hist_truth[0].map(p => p.x_km), y: d.hist_truth[0].map(p => p.y_km), line: { color: '#1E4D8C', width: 3.0 } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 Recent Truth', x: d.hist_truth[1].map(p => p.x_km), y: d.hist_truth[1].map(p => p.y_km), line: { color: '#7A4B94', width: 3.0 } },
+    { type: 'scatter', mode: 'markers', name: 'R5F Track Trail (Matched)', x: trkHistM_x, y: trkHistM_y, marker: { size: 5, color: 'rgba(21,127,91,0.55)' } },
+    { type: 'scatter', mode: 'markers', name: 'R5F Clutter Tracks', x: trkHistC_x, y: trkHistC_y, marker: { size: 4, color: 'rgba(200,75,40,0.45)', symbol: 'x' } },
+    {
+      type: 'scatter', mode: 'markers+text', name: 'Aircraft Now (Truth)',
+      x: d.truth_now.map(a => a.x_km), y: d.truth_now.map(a => a.y_km),
+      text: d.truth_now.map(a => a.name.split(' ')[0]), textposition: 'top left',
+      marker: { symbol: 'triangle-up', size: 13, color: '#1E4D8C', line: { width: 1.5, color: '#FFFFFF' } }
+    },
+    {
+      type: 'scatter', mode: 'markers', name: 'R5F Track Estimate Now',
+      x: trkMatched.map(t => t.x_km), y: trkMatched.map(t => t.y_km),
+      marker: { symbol: 'diamond', size: 11, color: '#157F5B', line: { width: 1.5, color: '#FFFFFF' } }
+    },
+    {
+      type: 'scatter', mode: 'markers', name: 'Radar Site (0,0)',
+      x: [0], y: [0], marker: { symbol: 'star', size: 12, color: '#C84B28' }
+    }
+  ];
+  Plotly.react('plotTraj2D', traj2dTraces, {
+    title: { text: '2D Simulated Aircraft Trajectory & R5F Track Estimate Overlay', font: { size: 13, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Crossrange (km)', range: [-1.4, 1.4], gridcolor: '#E8E5DD', zerolinecolor: '#CBD5E1' },
+    yaxis: { title: 'Downrange (km)', range: [0, 5.1], gridcolor: '#E8E5DD' },
+    margin: { l: 55, r: 12, t: 38, b: 46 },
+    legend: { font: { size: 10 }, x: 0.01, y: 0.99, bgcolor: 'rgba(255,255,255,0.85)' }
+  }, PLOT_CFG);
+
+  // 3. Lower-Right: Range vs. Time Trajectory & Track Estimate Overlay
+  const cfar_t = [], cfar_r = [];
+  d.hist_cfar_r.forEach(h => h.r_km.forEach(r => { cfar_t.push(h.t); cfar_r.push(r); }));
+  const rtM_t = [], rtM_r = [], rtImm_t = [], rtImm_r = [], rtC_t = [], rtC_r = [];
+  d.hist_tracks.forEach(h => h.tracks.forEach(tr => {
+    if (tr.matched) {
+      rtM_t.push(h.t); rtM_r.push(tr.r_km);
+      if (tr.imm_r_km !== null) { rtImm_t.push(h.t); rtImm_r.push(tr.imm_r_km); }
+    } else {
+      rtC_t.push(h.t); rtC_r.push(tr.r_km);
+    }
+  }));
+
+  const trajRtTraces = [
+    { type: 'scatter', mode: 'markers', name: `PL ${d.cfar_name}-CFAR Hits`, x: cfar_t, y: cfar_r, marker: { size: 4, color: 'rgba(148,163,184,0.55)' } },
+    { type: 'scatter', mode: 'lines', name: 'AC1 Truth Range', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.r_km), line: { color: '#1E4D8C', width: 2.6, dash: 'dash' } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 Truth Range', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.r_km), line: { color: '#7A4B94', width: 2.6, dash: 'dash' } },
+    { type: 'scatter', mode: 'markers', name: 'R5F Split-KNet Estimate', x: rtM_t, y: rtM_r, marker: { symbol: 'diamond', size: 7, color: '#157F5B' } },
+    { type: 'scatter', mode: 'markers', name: 'R5F IMM-CV/CA Estimate', x: rtImm_t, y: rtImm_r, marker: { symbol: 'square-open', size: 9, color: '#C48A14', line: { width: 1.6 } } },
+    { type: 'scatter', mode: 'markers', name: 'Clutter / Confuser Tracks', x: rtC_t, y: rtC_r, marker: { symbol: 'x', size: 6, color: '#C84B28' } }
+  ];
+  Plotly.react('plotTrajRT', trajRtTraces, {
+    title: { text: 'Range vs. Time Trajectory: Simulated Aircraft Truth vs. R5F Track Estimates', font: { size: 13, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Simulation Time (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Range (km)', range: [d.rdm.r_start_km, d.rdm.r_end_km], gridcolor: '#E8E5DD' },
+    margin: { l: 55, r: 14, t: 38, b: 46 },
+    legend: { orientation: 'h', y: -0.24, x: 0, font: { size: 10.5 } }
+  }, PLOT_CFG);
+
+  // 4. Track Table
+  const tb = document.getElementById('trkBody');
+  if (!d.tracks.length) {
+    tb.innerHTML = '<tr><td colspan="8" style="color:#5C6778;text-align:center;">No active tracks yet — awaiting M-of-N initiation</td></tr>';
+  } else {
+    tb.innerHTML = d.tracks.slice(0, 8).map(t => {
+      const ok = t.matched !== 'Clutter/Confuser';
+      const stCol = ok ? '#157F5B' : '#C84B28';
+      return `<tr>
+        <td><strong>T${t.id}</strong></td>
+        <td style="color:${stCol};font-weight:700;">${t.status}</td>
+        <td>${t.matched}</td>
+        <td class="num">${t.range_km.toFixed(3)}</td>
+        <td class="num">${t.vel_mps >= 0 ? '+' : ''}${t.vel_mps.toFixed(1)}</td>
+        <td class="num">${t.imm_range_km !== null ? t.imm_range_km.toFixed(3) : '--'}</td>
+        <td class="num">${t.imm_p_ca !== null ? t.imm_p_ca.toFixed(2) : '--'}</td>
+        <td class="num">${t.r_err_m !== null ? (t.r_err_m >= 0 ? '+' : '') + t.r_err_m.toFixed(1) : '--'}</td>
+      </tr>`;
+    }).join('');
+  }
+}
+
+async function pollLoop() {
+  if (!inFlight) {
+    inFlight = true;
+    try {
+      const r = await fetch('/api/frame');
+      const d = await r.json();
+      if (d && d.seq && d.seq !== lastSeq) {
+        lastSeq = d.seq;
+        renderFrame(d);
+      }
+    } catch (e) { /* transient */ }
+    finally { inFlight = false; }
+  }
+  setTimeout(pollLoop, 140);
+}
+pollLoop();
+</script>
+</body>
+</html>
+"""
+
+
+def serve_live_web_gui(args: argparse.Namespace) -> None:
+    session = LiveRadarSession(args)
+    http_port = int(getattr(args, "web_port", 8765))
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *a: Any) -> None:  # noqa: A002
+            return
+
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path in ("/", "/index.html"):
+                body = INDEX_HTML.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path.startswith("/api/frame"):
+                body = session.get_latest_json()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def do_POST(self) -> None:  # noqa: N802
+            if self.path == "/api/config":
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                updates = json.loads(raw.decode("utf-8"))
+                st = session.update_config(updates)
+                body = json.dumps(st).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", http_port), Handler)
+    url = f"http://127.0.0.1:{http_port}"
+    print(f"[WEB-GUI] Serving live zero-freeze Plotly Radar GUI at {url} (Ctrl+C to stop)")
+    if not getattr(args, "no_browser", False):
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[WEB-GUI] Shutting down cleanly...")
+    finally:
+        server.server_close()
+        session.close()
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description="ZUBoard 1CG Live Zero-Freeze Plotly Radar Web GUI")
+    ap.add_argument("--host", default="192.168.1.10", help="ZUBoard 1CG IPv4 address")
+    ap.add_argument("--port", type=int, default=5000, help="ZUBoard 1CG UDP port")
+    ap.add_argument("--mock", action="store_true", help="Run offline with bit-exact PL model + C99 R5F tracker")
+    ap.add_argument("--source", choices=("real-dem", "echo-gen"), default="real-dem")
+    ap.add_argument("--site", choices=("torrance_rooftop", "columbus_afb_tripod", "point_mugu_beach"), default="torrance_rooftop")
+    ap.add_argument("--el", type=float, default=12.0, help="Initial antenna elevation (deg)")
+    ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M (default 1024)")
+    ap.add_argument("--pl-mti", choices=("auto", "on", "off"), default="off")
+    ap.add_argument("--cfar-mode", choices=("auto", "ca", "go", "so", "os-med"), default="ca")
+    ap.add_argument("--stc", action="store_true")
+    ap.add_argument("--mti-notch-mps", type=float, default=0.0, help="R5F post-CFAR software notch (m/s, 0=off)")
+    ap.add_argument("--dt-s", type=float, default=0.25, help="Simulated aircraft time step per CPI (s)")
+    ap.add_argument("--interval-ms", type=int, default=180, help="Target frame cadence (ms)")
+    ap.add_argument("--web-port", type=int, default=8765, help="Local HTTP port (default 8765)")
+    ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab")
+    return ap
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_arg_parser().parse_args(argv)
+    serve_live_web_gui(args)
+
+
+if __name__ == "__main__":
+    main()

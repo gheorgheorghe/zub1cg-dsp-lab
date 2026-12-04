@@ -721,6 +721,11 @@ def create_gui_figure():
 
 
 def run_gui(args: argparse.Namespace) -> dict[str, Any]:
+    if not args.headless_snapshot and not getattr(args, "matplotlib", False):
+        from host.radar_live_web import serve_live_web_gui
+        serve_live_web_gui(args)
+        return {"mode": "plotly_web"}
+
     import ctypes.util
     import os
     import matplotlib
@@ -1079,7 +1084,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--el", type=float, default=12.0, help="Antenna elevation angle (deg) for --source real-dem")
     ap.add_argument("--stc", action="store_true", help="Enable front-end STC/AGC for extreme grazing --source real-dem")
-    ap.add_argument("--web", action="store_true", help="Force interactive Matplotlib WebAgg browser backend (http://127.0.0.1:8988)")
+    ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M for live Plotly web UI (default 1024)")
+    ap.add_argument("--web-port", type=int, default=8765, help="Local HTTP port for live Plotly web UI (default 8765)")
+    ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab for live Plotly web UI")
+    ap.add_argument("--matplotlib", action="store_true", help="Use legacy Matplotlib interactive backend instead of Plotly web UI")
+    ap.add_argument("--web", action="store_true", help="Force interactive Matplotlib WebAgg browser backend (with --matplotlib)")
     ap.add_argument(
         "--headless-snapshot",
         default="",
