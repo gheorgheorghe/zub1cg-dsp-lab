@@ -84,6 +84,7 @@ class MonostaticRadarConfig:
     # Phase 3: Heavy-tailed K-distribution compound-Gaussian spatial texture
     enable_k_dist: bool = False
     k_dist_shape_nu: float | None = None  # None -> site-calibrated default (0.9 sea, 1.6 urban, 3.2 airfield)
+    static_texture_seed: int | None = None  # If set on land/urban sites, keeps building texture fixed across CPIs
     # Phase 4: Non-stationary & range-folded confusers
     enable_confusers: bool = False
     enable_second_trip: bool = True
@@ -594,6 +595,162 @@ def cfar_2d_variants(
     return out
 
 
+def cfar_2d_score_maps(
+    rdm_pow: np.ndarray,
+    g_r: int = 1,
+    g_d: int = 1,
+    t_r: int = 3,
+    t_d: int = 2,
+    os_quantile: float = 0.75,
+) -> dict[str, np.ndarray]:
+    """Return continuous `(N_r, M)` detection-statistic ratio maps for CA, GO, SO, and OS-CFAR.
+
+    Uses the exact 3-sector split (`s_neg`, `s_mid`, `s_pos`) for GO and SO matching
+    `rtl/radar_rf/sv_ca_cfar_2d.sv`, plus full 75th-percentile rank-order OS-CFAR.
+    """
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    p = np.asarray(rdm_pow, dtype=np.float64)
+    hr = g_r + t_r
+    hd = g_d + t_d
+    p_pad = np.pad(p, ((hr, hr), (0, 0)), mode="edge")
+    p_pad = np.pad(p_pad, ((0, 0), (hd, hd)), mode="wrap")
+
+    win_h = 2 * hr + 1
+    win_w = 2 * hd + 1
+    rr_idx, dd_idx = np.meshgrid(np.arange(win_h) - hr, np.arange(win_w) - hd, indexing="ij")
+    guard_mask = (np.abs(rr_idx) <= g_r) & (np.abs(dd_idx) <= g_d)
+    ref_mask = ~guard_mask
+
+    win = sliding_window_view(p_pad, (win_h, win_w))
+    refs = win[:, :, ref_mask]
+
+    # Exact 3-sector averages matching sv_ca_cfar_2d.sv (each sector = 18 cells for default 9x7)
+    s_neg = np.mean(win[:, :, :, :t_d], axis=(2, 3))
+    s_pos = np.mean(win[:, :, :, win_w - t_d :], axis=(2, 3))
+    mid_cells_mask = ref_mask.copy()
+    mid_cells_mask[:, :t_d] = False
+    mid_cells_mask[:, win_w - t_d :] = False
+    s_mid = np.mean(win[:, :, mid_cells_mask], axis=2)
+
+    est_ca = np.mean(refs, axis=2)
+    est_go = np.maximum(np.maximum(s_neg, s_mid), s_pos)
+    est_so = np.minimum(np.minimum(s_neg, s_mid), s_pos)
+    k_idx = int(round(os_quantile * (refs.shape[2] - 1)))
+    est_os = np.partition(refs, k_idx, axis=2)[:, :, k_idx]
+
+    return {
+        "ca": p / np.maximum(est_ca, 1.0),
+        "go": p / np.maximum(est_go, 1.0),
+        "so": p / np.maximum(est_so, 1.0),
+        "os": p / np.maximum(est_os, 1.0),
+    }
+
+
+def rdm_to_tbd_q10_64x64(rdm_u32: np.ndarray) -> np.ndarray:
+    """Bit-exact match to A53 `publish_tbd_rdm_slice()`: 4x1 range max-pool + fftshift + Q6.10 norm."""
+    arr = np.asarray(rdm_u32, dtype=np.float64)
+    nr, nd = arr.shape
+    if nr != 256 or nd != 64:
+        # Pool gracefully to 64x64 if called on non-256x64 shape
+        r_blk = max(1, nr // 64)
+        d_blk = max(1, nd // 64)
+        p64 = arr[: 64 * r_blk, : 64 * d_blk].reshape(64, r_blk, 64, d_blk).max(axis=(1, 3))
+    else:
+        p64 = arr.reshape(64, 4, 64).max(axis=1)
+    p64 = np.roll(p64, 32, axis=1)
+    mean_all = float(p64.mean())
+    thresh = max(2.0 * mean_all, 4.0)
+    bg = p64[p64 <= thresh]
+    nf = max(float(bg.mean()) if bg.size > 0 else mean_all, 1.0)
+    x = (np.log1p(p64 / nf) - 0.85) / 1.2
+    return np.clip(np.round(x * 1024.0), -32768, 32767).astype(np.int16)
+
+
+class AdaptiveClutterMapCFAR:
+    """Slow-time exponential moving average per-(range, doppler) Clutter-Map CFAR.
+
+    Absorbs stationary discrete reflectors, zero-Doppler walls, and fixed spurs into a
+    causal per-cell background map M_k[r, d] = (1 - beta) * M_{k-1}[r, d] + beta * P_k[r, d]
+    without widening the MTI blind-speed notch around v_r = 0.
+    Uses censored updates (cells exceeding `censor_mult * M_{k-1}` do not pollute the map).
+    """
+
+    def __init__(
+        self,
+        shape: tuple[int, int] = (256, 64),
+        beta: float = 0.125,
+        censor_mult: float = 6.0,
+        min_floor: float = 4.0,
+    ) -> None:
+        self.shape = (int(shape[0]), int(shape[1]))
+        self.beta = float(beta)
+        self.censor_mult = float(censor_mult)
+        self.min_floor = float(min_floor)
+        self.bg_map: np.ndarray | None = None
+        self.updates: int = 0
+
+    def reset(self) -> None:
+        self.bg_map = None
+        self.updates = 0
+
+    def step(
+        self,
+        rdm_pow: np.ndarray,
+        threshold: float = 10.0,
+        min_power: float = 32.0,
+        nms_en: bool = True,
+    ) -> tuple[np.ndarray, list[dict[str, int]], np.ndarray]:
+        """Score `rdm_pow` causally against M_{k-1}, emit detections, and update M_k."""
+        from numpy.lib.stride_tricks import sliding_window_view
+
+        p = np.asarray(rdm_pow, dtype=np.float64)
+        if self.bg_map is None or self.bg_map.shape != p.shape:
+            # Bootstrap background with first frame (median-clamped floor)
+            self.bg_map = np.maximum(p.copy(), self.min_floor)
+            self.updates = 1
+            return np.ones_like(p), [], self.bg_map.copy()
+
+        # Causal ratio score against previous background M_{k-1}
+        bg_prev = np.maximum(self.bg_map, self.min_floor)
+        score = p / bg_prev
+
+        # Detect peaks exceeding threshold and min_power
+        det_mask = (score > float(threshold)) & (p >= float(min_power))
+        if nms_en:
+            p_nms = np.pad(p, ((1, 1), (0, 0)), mode="edge")
+            p_nms = np.pad(p_nms, ((0, 0), (1, 1)), mode="wrap")
+            win3 = sliding_window_view(p_nms, (3, 3))
+            det_mask = det_mask & (p >= np.max(win3, axis=(2, 3)))
+
+        rs, ds = np.where(det_mask)
+        dets = [
+            {
+                "range_bin": int(r),
+                "doppler_bin": int(d),
+                "cut_power": int(p[r, d]),
+                "noise_est": int(max(1.0, bg_prev[r, d])),
+            }
+            for r, d in zip(rs, ds)
+        ]
+
+        # Censored EMA update: only non-target cells update M_k so moving/slow targets
+        # don't self-mask into the learned clutter map.
+        # During the first 4 warmup frames, update uncensored to lock onto clutter fast.
+        if self.updates < 4:
+            upd_mask = np.ones_like(p, dtype=bool)
+        else:
+            upd_mask = score <= self.censor_mult
+        beta_eff = self.beta if self.updates >= 4 else max(self.beta, 0.35)
+        self.bg_map = np.where(
+            upd_mask,
+            (1.0 - beta_eff) * self.bg_map + beta_eff * p,
+            self.bg_map,
+        )
+        self.updates += 1
+        return score, dets, bg_prev.copy()
+
+
 def simulate_tower_clutter_cpi(
     site_key: str,
     el_deg: float,
@@ -635,7 +792,11 @@ def simulate_tower_clutter_cpi(
     if cfg.enable_k_dist and (eff_nu is None or eff_nu <= 0):
         eff_nu = {"ocean": 0.9, "urban": 1.6, "airfield": 3.2}.get(prof.spec.surface_type, 2.0)
     if (cfg.enable_k_dist or cfg.k_dist_shape_nu is not None) and eff_nu is not None and eff_nu > 0:
-        tex_gamma = rng.gamma(shape=eff_nu, scale=1.0 / eff_nu, size=n_r)
+        if cfg.static_texture_seed is not None and prof.spec.surface_type != "ocean":
+            tex_rng = np.random.default_rng(int(cfg.static_texture_seed))
+            tex_gamma = tex_rng.gamma(shape=eff_nu, scale=1.0 / eff_nu, size=n_r)
+        else:
+            tex_gamma = rng.gamma(shape=eff_nu, scale=1.0 / eff_nu, size=n_r)
         clut_c0 *= np.sqrt(tex_gamma)
 
     # Build slow-time clutter matrix (N_r, M) using physical Doppler convention fd = -2 * v_r / lambda

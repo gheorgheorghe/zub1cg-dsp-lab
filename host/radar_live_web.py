@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import base64
 from collections import deque
+import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -42,7 +43,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from host.r5f_tracker_bridge import HostR5FRadarTracker
+from host.r5f_tracker_bridge import HostR5FRadarTracker, run_c99_tbd_2p1d_infer
 from host.zuboard_client import (
     RADAR_CFAR_MODE_NAMES,
     RADAR_CTRL_DET_FIFO_CLR,
@@ -67,12 +68,15 @@ from model.radar_sim_model import (
     run_rdm_pipeline_fixed,
 )
 from model.realistic_clutter import (
+    AdaptiveClutterMapCFAR,
     MonostaticRadarConfig,
     MovingTarget,
+    rdm_to_tbd_q10_64x64,
     simulate_tower_clutter_cpi,
 )
 
-CFAR_NAME_TO_ID = {"ca": 0, "go": 1, "so": 2, "os-med": 3}
+CFAR_NAME_TO_ID = {"ca": 0, "go": 1, "so": 2, "os-med": 3, "clutter-map": 4}
+CFAR_ALL_NAMES = {0: "CA", 1: "GO", 2: "SO", 3: "OS-MED", 4: "CLUTTER-MAP"}
 SITES_INFO = {
     "torrance_rooftop": "Torrance Rooftop (South Bay LA, 20 m AGL)",
     "columbus_afb_tripod": "Columbus AFB Tripod (2.5 m AGL)",
@@ -81,37 +85,57 @@ SITES_INFO = {
 }
 
 
-def eval_simulated_aircraft(t_s: float) -> list[dict[str, float]]:
+def eval_simulated_aircraft(t_s: float, scenario: str = "nominal") -> list[dict[str, float]]:
     """Evaluate 2 smooth 2D simulated aircraft trajectories inside the 1.57-4.92 km RX window.
 
-    Loop period is 36 s so both aircraft traverse the active receive window smoothly
-    with gentle lateral & longitudinal maneuvers that exercise Split-KalmanNet + IMM P(CA).
+    Scenarios:
+      - nominal:     26-28 dB UAS + Jet crossing the active window.
+      - dim_subcfar: 13.5-14.5 dB dim UAS targets where single-CPI CFAR struggles
+                     and 8-CPI tbd_2p1d_0 integration reveals the dim tracks.
+      - slow_hover:  +5.5 m/s slow hovering UAS (inside 3P-MTI blind notch, preserved
+                     by Adaptive Clutter-Map) + fast -68 m/s inbound UAS.
     """
     period = 36.0
-    u = (t_s % period) / period  # 0..1 along flight leg
     dt_fd = 0.02
 
     def _pos_ac1(tau: float) -> tuple[float, float]:
-        # Aircraft 1 (Inbound UAS): flies inbound 4.48 km -> 1.92 km with mild S-weave
         uu = (tau % period) / period
         y = 4480.0 - 2560.0 * uu + 95.0 * math.sin(2.0 * math.pi * uu)
         x = -460.0 + 780.0 * uu + 180.0 * math.sin(4.0 * math.pi * uu)
         return x, y
 
     def _pos_ac2(tau: float) -> tuple[float, float]:
-        # Aircraft 2 (Outbound Jet): climbs outbound 1.92 km -> 4.58 km with gentle right arc
         uu = (tau % period) / period
         y = 1920.0 + 2660.0 * uu - 60.0 * math.sin(2.0 * math.pi * uu)
         x = 380.0 - 640.0 * uu + 210.0 * math.sin(math.pi * uu)
         return x, y
 
+    def _pos_slow_hover(tau: float) -> tuple[float, float]:
+        uu = (tau % period) / period
+        # Creeps gently outbound at ~+5.5 m/s radial velocity near 2.9-3.1 km
+        y = 2880.0 + 198.0 * uu
+        x = -120.0 + 40.0 * math.sin(2.0 * math.pi * uu)
+        return x, y
+
+    if scenario == "dim_subcfar":
+        specs = (
+            ("AC1 Dim-UAS (13.5 dB)", 13.5, _pos_ac1),
+            ("AC2 Dim-UAS (14.5 dB)", 14.5, _pos_ac2),
+        )
+    elif scenario == "slow_hover":
+        specs = (
+            ("AC1 Slow-Hover (+5.5 m/s)", 21.0, _pos_slow_hover),
+            ("AC2 Inbound-UAS", 25.0, _pos_ac1),
+        )
+    else:
+        specs = (
+            ("AC1 Inbound-UAS", 26.0, _pos_ac1),
+            ("AC2 Outbound-Jet", 28.0, _pos_ac2),
+        )
+
     out: list[dict[str, float]] = []
-    for idx, (name, snr_db, fn) in enumerate((
-        ("AC1 Inbound-UAS", 26.0, _pos_ac1),
-        ("AC2 Outbound-Jet", 28.0, _pos_ac2),
-    )):
+    for idx, (name, snr_db, fn) in enumerate(specs):
         x, y = fn(t_s)
-        # Central finite difference (guard wrap boundary)
         t_p = min(period - 1e-3, (t_s % period) + dt_fd)
         t_m = max(1e-3, (t_s % period) - dt_fd)
         xp, yp = fn(t_p)
@@ -134,15 +158,16 @@ def eval_simulated_aircraft(t_s: float) -> list[dict[str, float]]:
     return out
 
 
-def compute_planned_paths() -> list[dict[str, Any]]:
+def compute_planned_paths(scenario: str = "nominal") -> list[dict[str, Any]]:
     """Precompute dense planned 2D trajectory curves for background plot guides."""
     ts = np.linspace(0.0, 35.8, 120)
+    acs0 = eval_simulated_aircraft(0.0, scenario)
     paths = [
-        {"name": "AC1 Inbound-UAS", "x_km": [], "y_km": [], "r_km": [], "t_s": []},
-        {"name": "AC2 Outbound-Jet", "x_km": [], "y_km": [], "r_km": [], "t_s": []},
+        {"name": acs0[0]["name"], "x_km": [], "y_km": [], "r_km": [], "t_s": []},
+        {"name": acs0[1]["name"], "x_km": [], "y_km": [], "r_km": [], "t_s": []},
     ]
     for tv in ts:
-        acs = eval_simulated_aircraft(float(tv))
+        acs = eval_simulated_aircraft(float(tv), scenario)
         for i in range(2):
             paths[i]["x_km"].append(round(acs[i]["x_m"] / 1000.0, 3))
             paths[i]["y_km"].append(round(acs[i]["y_m"] / 1000.0, 3))
@@ -177,6 +202,8 @@ class LiveRadarSession:
             "m_pulses": int(getattr(args, "m_pulses", 1024)),
             "pl_mti": bool(init_mti),
             "cfar_mode": int(init_cfar),
+            "overlay": str(getattr(args, "overlay", "none")),
+            "scenario": str(getattr(args, "scenario", "nominal")),
             "stc_agc": bool(getattr(args, "stc", False)),
             "r5f_notch_mps": float(getattr(args, "mti_notch_mps", 0.0)),
             "paused": False,
@@ -184,6 +211,7 @@ class LiveRadarSession:
         self._hw_dirty = True
         self._step_once_req = False
         self._reset_req = False
+        self._reset_aux_req = False
 
         self.client = ZUBoardClient(host=self.host, port=self.port, timeout=3.5, mock=self.mock)
         self.hw_version = STAGE2_VERSION
@@ -203,15 +231,18 @@ class LiveRadarSession:
             m_confirm=2, n_confirm=3, max_coast=5,
             gate_chi2=25.0, sigma_a_mps2=12.0, cluster_radius=1,
         )
+        self.clutter_map = AdaptiveClutterMapCFAR(shape=(256, 64), beta=0.125, censor_mult=5.0)
+        self.tbd_ring: deque[np.ndarray] = deque(maxlen=8)
         self.sim_time_s = 0.0
         self.cpi_seq = 0
-        self.planned_paths = compute_planned_paths()
+        self.planned_paths = compute_planned_paths(self.cfg_state["scenario"])
 
         # Rolling trajectory & track histories for lower-panel overlays
         self.hist_max = 90
         self.hist_truth: list[deque] = [deque(maxlen=self.hist_max), deque(maxlen=self.hist_max)]
         self.hist_tracks: deque = deque(maxlen=self.hist_max)
         self.hist_cfar_r: deque = deque(maxlen=self.hist_max)
+        self.hist_tbd_r: deque = deque(maxlen=self.hist_max)
         self.latest_payload: dict[str, Any] | None = None
 
         self.worker = threading.Thread(target=self._run_loop, daemon=True)
@@ -220,7 +251,10 @@ class LiveRadarSession:
     def update_config(self, updates: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             changed_hw = False
-            for k in ("site", "el_deg", "m_pulses", "pl_mti", "cfar_mode", "stc_agc", "r5f_notch_mps", "paused"):
+            for k in (
+                "site", "el_deg", "m_pulses", "pl_mti", "cfar_mode",
+                "overlay", "scenario", "stc_agc", "r5f_notch_mps", "paused",
+            ):
                 if k not in updates:
                     continue
                 val = updates[k]
@@ -231,19 +265,35 @@ class LiveRadarSession:
                     if val not in (64, 512, 1024):
                         val = 1024
                 elif k == "cfar_mode":
-                    val = int(val) & 0x3
+                    val = int(val)
+                    if val not in (0, 1, 2, 3, 4):
+                        val = 0
+                elif k == "overlay":
+                    val = str(val)
+                    if val not in ("none", "tbd_2p1d", "clutter_map"):
+                        val = "none"
+                elif k == "scenario":
+                    val = str(val)
+                    if val not in ("nominal", "dim_subcfar", "slow_hover"):
+                        val = "nominal"
                 elif k in ("pl_mti", "stc_agc", "paused"):
                     val = bool(val)
                 elif k == "r5f_notch_mps":
                     val = float(val)
                 if self.cfg_state.get(k) != val:
                     self.cfg_state[k] = val
-                    if k != "paused":
+                    if k not in ("paused", "overlay"):
                         changed_hw = True
+                    if k in ("site", "el_deg", "pl_mti", "stc_agc", "scenario"):
+                        self._reset_aux_req = True
+                    if k == "scenario":
+                        self.planned_paths = compute_planned_paths(val)
+                        self._reset_req = True
             if updates.get("step_once"):
                 self._step_once_req = True
             if updates.get("reset"):
                 self._reset_req = True
+                self._reset_aux_req = True
                 changed_hw = True
             if changed_hw:
                 self._hw_dirty = True
@@ -255,6 +305,7 @@ class LiveRadarSession:
         alpha_q8 = int(round(12.5 * 256))
         min_pow = 32
         is_echo = st["site"] == "echo_gen"
+        hw_cfar_mode = 1 if st["cfar_mode"] == 4 else (st["cfar_mode"] & 0x3)
         if self.mock:
             self.mock_tracker.set_mti_notch(st["r5f_notch_mps"])
             if flush_tracks:
@@ -274,7 +325,7 @@ class LiveRadarSession:
             ]
             self.client.configure_radar_targets(
                 tgts, n_range=256, m_pulses=64,
-                cfar_alpha_q8=alpha_q8, cfar_nms_en=True, cfar_mode=st["cfar_mode"],
+                cfar_alpha_q8=alpha_q8, cfar_nms_en=True, cfar_mode=hw_cfar_mode,
                 cfar_min_pow=min_pow, noise_amp=350, noise_shift=0, clutter_amp=4500,
                 prng_seed=0xACE1BEEF, win_range_en=True, win_doppler_en=True,
                 mti_en=st["pl_mti"], continuous=False, dma_sparse=False, src_sel=0,
@@ -290,7 +341,7 @@ class LiveRadarSession:
             self.client.reg_write(REG_RADAR_CTRL, ctrl | RADAR_CTRL_SOFT_RESET | RADAR_CTRL_DET_FIFO_CLR)
             time.sleep(0.008)
             self.client.reg_write(REG_RADAR_CTRL, ctrl)
-            self.client.reg_write(REG_RADAR_CFAR_CFG, (alpha_q8 & 0xFFFF) | ((st["cfar_mode"] & 0x3) << 17))
+            self.client.reg_write(REG_RADAR_CFAR_CFG, (alpha_q8 & 0xFFFF) | ((hw_cfar_mode & 0x3) << 17))
             self.client.reg_write(REG_RADAR_CFAR_MIN_POW, min_pow)
             self.client.set_r5f_scenario_override(dt_s=self.dt_s, mti_notch_mps=st["r5f_notch_mps"])
             if flush_tracks:
@@ -309,7 +360,9 @@ class LiveRadarSession:
         min_pow = 32
         m_hi = int(st["m_pulses"])
         is_echo = st["site"] == "echo_gen"
-        acs = eval_simulated_aircraft(t_cur)
+        hw_cfar_mode = 1 if st["cfar_mode"] == 4 else (st["cfar_mode"] & 0x3)
+        use_clutter_map_cfar = st["cfar_mode"] == 4
+        acs = eval_simulated_aircraft(t_cur, st.get("scenario", "nominal"))
 
         if is_echo:
             # Hardware-native 256x64 PL echo_gen path
@@ -323,16 +376,10 @@ class LiveRadarSession:
                 iqi, iqq = generate_echo_cpi_int16(ecfg, tgts)
                 res_pl = run_rdm_pipeline_fixed(
                     iqi, iqq, win_range_en=True, win_doppler_en=True,
-                    alpha_q8=alpha_q8, nms_en=True, mti_en=st["pl_mti"], cfar_mode=st["cfar_mode"],
+                    alpha_q8=alpha_q8, nms_en=True, mti_en=st["pl_mti"], cfar_mode=hw_cfar_mode,
                 )
                 rdm_pl = res_pl.rdm_power.astype(np.uint32)
                 pl_dets = [d for d in res_pl.detections if d["cut_power"] >= min_pow]
-                _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
-                _, raw_imm = self.mock_tracker.export_imm_mailbox()
-                self.client.set_mock_track_mailbox(raw_mb)
-                self.client.set_mock_imm_mailbox(raw_imm)
-                mb = self.client.read_radar_tracks(strict=True)
-                imm_mb = self.client.read_radar_imm(strict=True)
             else:
                 rdm_pl = self.client.capture_radar_rdm(256, 64)
                 mb = self.client.read_radar_tracks(strict=True)
@@ -341,14 +388,26 @@ class LiveRadarSession:
                 except Exception:
                     imm_mb = None
                 pl_dets = [
-                    d for d in ca_cfar_2d_int(rdm_pl, alpha_q8=alpha_q8, nms_en=True, cfar_mode=st["cfar_mode"])
+                    d for d in ca_cfar_2d_int(rdm_pl, alpha_q8=alpha_q8, nms_en=True, cfar_mode=hw_cfar_mode)
                     if d["cut_power"] >= min_pow
                 ]
+
+            cm_score, cm_dets, _ = self.clutter_map.step(rdm_pl, threshold=9.5, min_power=28.0, nms_en=True)
+            if use_clutter_map_cfar:
+                pl_dets = cm_dets
+            if self.mock:
+                _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
+                _, raw_imm = self.mock_tracker.export_imm_mailbox()
+                self.client.set_mock_track_mailbox(raw_mb)
+                self.client.set_mock_imm_mailbox(raw_imm)
+                mb = self.client.read_radar_tracks(strict=True)
+                imm_mb = self.client.read_radar_imm(strict=True)
 
             r_axis_km = np.arange(256, dtype=np.float64) * (self.physics.range_bin_m(256) / 1000.0)
             v_raw = np.array([self.physics.doppler_bin_to_vel_mps(d, 64) for d in range(64)], dtype=np.float64)
             col_ord = np.argsort(v_raw)
             v_axis_mps = v_raw[col_ord]
+            v_pl_axis_mps = v_axis_mps
             p_ord = rdm_pl[:, col_ord].astype(np.float64)
             p_pos = p_ord[p_ord > 0.0]
             noise_lin = float(np.median(p_pos)) if p_pos.size > 0 else 1.0
@@ -383,6 +442,7 @@ class LiveRadarSession:
                 enable_confusers=True,
                 enable_pre_fft_mti=bool(st["pl_mti"]) if m_hi > 64 else False,
                 enable_stc_agc=bool(st["stc_agc"]),
+                static_texture_seed=7777,
             )
             sim_hi = simulate_tower_clutter_cpi(
                 st["site"],
@@ -396,7 +456,6 @@ class LiveRadarSession:
             if m_hi == 64:
                 sim_pl = sim_hi
             else:
-                # Synthesize matching 256x64 PL MM2S baseband (without host pre-FFT MTI so PL CTRL[8] executes MTI!)
                 cfg_pl = MonostaticRadarConfig(
                     n_range=256,
                     m_pulses=64,
@@ -407,6 +466,7 @@ class LiveRadarSession:
                     enable_confusers=True,
                     enable_pre_fft_mti=False,
                     enable_stc_agc=bool(st["stc_agc"]),
+                    static_texture_seed=7777,
                 )
                 sim_pl = simulate_tower_clutter_cpi(
                     st["site"],
@@ -425,16 +485,10 @@ class LiveRadarSession:
                     alpha_q8=alpha_q8,
                     nms_en=True,
                     mti_en=st["pl_mti"],
-                    cfar_mode=st["cfar_mode"],
+                    cfar_mode=hw_cfar_mode,
                 )
                 rdm_pl = res_pl.rdm_power.astype(np.uint32)
                 pl_dets = [d for d in res_pl.detections if d["cut_power"] >= min_pow]
-                _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
-                _, raw_imm = self.mock_tracker.export_imm_mailbox()
-                self.client.set_mock_track_mailbox(raw_mb)
-                self.client.set_mock_imm_mailbox(raw_imm)
-                mb = self.client.read_radar_tracks(strict=True)
-                imm_mb = self.client.read_radar_imm(strict=True)
             else:
                 mb_prev = self.client.read_radar_tracks(strict=True)
                 rx = self.client.dma_stream(sim_pl.iq_packed_u32_pulse_major, 256 * 64)
@@ -451,13 +505,25 @@ class LiveRadarSession:
                     imm_mb = None
                 pl_dets = [
                     d
-                    for d in ca_cfar_2d_int(rdm_pl, alpha_q8=alpha_q8, nms_en=True, cfar_mode=st["cfar_mode"])
+                    for d in ca_cfar_2d_int(rdm_pl, alpha_q8=alpha_q8, nms_en=True, cfar_mode=hw_cfar_mode)
                     if d["cut_power"] >= min_pow
                 ]
+
+            cm_score, cm_dets, _ = self.clutter_map.step(rdm_pl, threshold=9.5, min_power=28.0, nms_en=True)
+            if use_clutter_map_cfar:
+                pl_dets = cm_dets
+            if self.mock:
+                _, raw_mb = self.mock_tracker.step(self.cpi_seq, pl_dets, self.dt_s)
+                _, raw_imm = self.mock_tracker.export_imm_mailbox()
+                self.client.set_mock_track_mailbox(raw_mb)
+                self.client.set_mock_imm_mailbox(raw_imm)
+                mb = self.client.read_radar_tracks(strict=True)
+                imm_mb = self.client.read_radar_imm(strict=True)
 
             r_axis_km = sim_hi.range_axis_m / 1000.0
             r_start_km, r_end_km = float(r_axis_km[0]), float(r_axis_km[-1])
             v_ua_disp = float(cfg_hi.v_ua_mps)
+            v_pl_axis_mps = sim_pl.vel_axis_mps
 
             if m_hi == 64:
                 # Display exact live 256x64 PL RDM directly
@@ -485,6 +551,80 @@ class LiveRadarSession:
             ]
             det_r_km = [float(sim_pl.range_axis_m[d["range_bin"]]) / 1000.0 for d in pl_dets]
             truth_disp = acs
+
+        # Always keep 8-CPI rolling ring buffer warm for instant tbd_2p1d_0 overlay switching!
+        self.tbd_ring.append(rdm_to_tbd_q10_64x64(rdm_pl))
+        overlay_mode = st.get("overlay", "none")
+        tbd_payload: dict[str, Any] = {
+            "active": overlay_mode == "tbd_2p1d",
+            "frames_buffered": len(self.tbd_ring),
+            "ready": False,
+            "peaks_v": [],
+            "peaks_r_km": [],
+            "peaks_logit": [],
+            "max_logit": None,
+        }
+        cmap_payload: dict[str, Any] = {
+            "active": overlay_mode == "clutter_map",
+            "updates": self.clutter_map.updates,
+            "ready": False,
+        }
+
+        if overlay_mode == "tbd_2p1d" and len(self.tbd_ring) == 8:
+            from numpy.lib.stride_tricks import sliding_window_view
+
+            y_q10 = run_c99_tbd_2p1d_infer(np.stack(self.tbd_ring, axis=0))
+            y_logit = y_q10.astype(np.float64) / 1024.0
+            # Align Doppler axis to ascending v_r (flip roll-32 axis so inbound < 0 is left, outbound > 0 is right)
+            y_disp = y_logit[:, ::-1]
+            r_tbd_km = r_axis_km.reshape(64, 4).mean(axis=1)
+            if is_echo:
+                v_tbd_mps = v_pl_axis_mps
+            else:
+                v_tbd_mps = (-np.fft.fftshift(np.fft.fftfreq(64, d=1.0 / 30_000.0)) * (3e8 / 15e9 / 2.0))[::-1]
+            # 3x3 NMS peak extraction on logit map (sub-CFAR threshold > 0.5)
+            y_pad = np.pad(y_disp, ((1, 1), (0, 0)), mode="edge")
+            y_pad = np.pad(y_pad, ((0, 0), (1, 1)), mode="wrap")
+            win3 = sliding_window_view(y_pad, (3, 3))
+            pk_mask = (y_disp >= np.max(win3, axis=(2, 3))) & (y_disp > 0.5)
+            prs, pds = np.where(pk_mask)
+            order = np.argsort(y_disp[prs, pds])[::-1][:10]
+            pk_v = [round(float(v_tbd_mps[pds[idx]]), 2) for idx in order]
+            pk_r = [round(float(r_tbd_km[prs[idx]]), 3) for idx in order]
+            pk_l = [round(float(y_disp[prs[idx], pds[idx]]), 2) for idx in order]
+            zmin_t = round(float(np.percentile(y_disp, 15)) - 0.5, 2)
+            zmax_t = round(max(float(np.max(y_disp)), 2.5), 2)
+            tbd_i16 = np.clip(np.round(y_disp * 100.0), -32000, 32000).astype("<i2")
+            tbd_payload.update({
+                "ready": True,
+                "n_range": 64,
+                "m_doppler": 64,
+                "r_km": np.round(r_tbd_km, 3).tolist(),
+                "v_mps": np.round(v_tbd_mps, 2).tolist(),
+                "zmin": zmin_t,
+                "zmax": zmax_t,
+                "z_i16_b64": base64.b64encode(tbd_i16.tobytes()).decode("ascii"),
+                "peaks_v": pk_v,
+                "peaks_r_km": pk_r,
+                "peaks_logit": pk_l,
+                "max_logit": round(float(np.max(y_disp)), 2),
+            })
+
+        if overlay_mode == "clutter_map" and self.clutter_map.updates >= 2:
+            cm_ord = np.fft.fftshift(cm_score, axes=1)[:, ::-1]
+            cm_db = 10.0 * np.log10(np.maximum(cm_ord, 0.1))
+            cm_i16 = np.clip(np.round(cm_db * 10.0), -32000, 32000).astype("<i2")
+            cmap_payload.update({
+                "ready": True,
+                "n_range": 256,
+                "m_doppler": 64,
+                "r_km": np.round(r_axis_km, 3).tolist(),
+                "v_mps": np.round(v_pl_axis_mps, 2).tolist(),
+                "zmin": -3.0,
+                "zmax": round(max(float(np.percentile(cm_db, 99.9)), 14.0), 1),
+                "z_i16_b64": base64.b64encode(cm_i16.tobytes()).decode("ascii"),
+                "det_count": len(cm_dets),
+            })
 
         # Map live Cortex-R5F tracks onto the displayed monostatic range/velocity frame & match to simulated aircraft
         imm_map = imm_mb.by_track_id if imm_mb is not None else {}
@@ -570,6 +710,10 @@ class LiveRadarSession:
             "t": round(t_cur, 2),
             "r_km": [round(r, 3) for r in det_r_km[:64]],
         })
+        self.hist_tbd_r.append({
+            "t": round(t_cur, 2),
+            "r_km": tbd_payload["peaks_r_km"][:10] if tbd_payload["ready"] else [],
+        })
 
         # Pack RDM as compact Int16 (0.1 dB units) base64 for zero-freeze <2ms browser decode
         rdm_q10 = np.clip(np.round(rdm_db * 10.0), -32000, 32000).astype("<i2")
@@ -585,7 +729,7 @@ class LiveRadarSession:
             "mode_label": "MOCK (Bit-Exact PL + C99 R5F)" if self.mock else f"LIVE ZUBoard 1CG ({self.host}:{self.port})",
             "hw_version": f"0x{self.hw_version:08X}",
             "cfg": dict(st),
-            "cfar_name": RADAR_CFAR_MODE_NAMES.get(st["cfar_mode"], "CA"),
+            "cfar_name": CFAR_ALL_NAMES.get(st["cfar_mode"], "CA"),
             "site_label": SITES_INFO.get(st["site"], st["site"]),
             "rdm": {
                 "n_range": 256,
@@ -604,6 +748,8 @@ class LiveRadarSession:
                 "r_km": [round(r, 3) for r in det_r_km],
                 "count": len(pl_dets),
             },
+            "tbd": tbd_payload,
+            "cmap_view": cmap_payload,
             "truth_now": [
                 {
                     "name": ac["name"],
@@ -630,6 +776,7 @@ class LiveRadarSession:
             "hist_truth": [list(self.hist_truth[0]), list(self.hist_truth[1])],
             "hist_tracks": list(self.hist_tracks),
             "hist_cfar_r": list(self.hist_cfar_r),
+            "hist_tbd_r": list(self.hist_tbd_r),
         }
 
     def _run_loop(self) -> None:
@@ -639,9 +786,15 @@ class LiveRadarSession:
                 dirty = self._hw_dirty
                 step_req = self._step_once_req
                 reset_req = self._reset_req
+                reset_aux = self._reset_aux_req
                 self._hw_dirty = False
                 self._step_once_req = False
                 self._reset_req = False
+                self._reset_aux_req = False
+
+            if reset_aux:
+                self.clutter_map.reset()
+                self.tbd_ring.clear()
 
             if reset_req:
                 self.sim_time_s = 0.0
@@ -649,6 +802,7 @@ class LiveRadarSession:
                 self.hist_truth[1].clear()
                 self.hist_tracks.clear()
                 self.hist_cfar_r.clear()
+                self.hist_tbd_r.clear()
 
             if dirty:
                 try:
@@ -726,6 +880,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .kpi .k { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
   .kpi .v { font-size: 17px; font-weight: 800; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .rdm-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
+  .rdm-grid.split { grid-template-columns: 1.25fr 1fr; }
+  .rdm-grid .card { margin-bottom: 0; }
   .rdm-box { width: 100%; height: 460px; }
   .traj-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; }
   .traj-box { width: 100%; height: 360px; }
@@ -733,7 +890,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
   th { font-size: 11px; text-transform: uppercase; color: var(--muted); background: var(--surface-alt); }
   td.num, th.num { text-align: right; }
-  @media (max-width: 980px) { .traj-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1080px) { .rdm-grid.split, .traj-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -755,12 +912,29 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </select>
     </div>
     <div class="ctrl">
-      <label for="selCfar">2D CFAR Mode (CFAR_CFG[18:17])</label>
+      <label for="selCfar">2D CFAR Detector</label>
       <select id="selCfar">
-        <option value="0">CA (Cell-Averaging)</option>
-        <option value="1">GO (Greatest-Of)</option>
-        <option value="2">SO (Smallest-Of)</option>
-        <option value="3">OS-MED (3-Sector Median)</option>
+        <option value="0">CA (PL Hardware)</option>
+        <option value="1">GO (PL Hardware)</option>
+        <option value="2">SO (PL Hardware)</option>
+        <option value="3">OS-MED (PL Hardware)</option>
+        <option value="4">Adaptive Clutter-Map (EMA)</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selOverlay">Sub-CFAR / Aux Heatmap</label>
+      <select id="selOverlay">
+        <option value="none">Standard RDM Only</option>
+        <option value="tbd_2p1d">tbd_2p1d_0 Live Sub-CFAR Heatmap</option>
+        <option value="clutter_map">Adaptive Clutter-Map Ratio P/M</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="selScenario">Target Scenario</label>
+      <select id="selScenario">
+        <option value="nominal">Nominal (26–28 dB)</option>
+        <option value="dim_subcfar">Dim Sub-CFAR (13.5–14.5 dB)</option>
+        <option value="slow_hover">Slow Hover (+5.5 m/s UAS)</option>
       </select>
     </div>
     <div class="ctrl">
@@ -816,14 +990,15 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <div class="kpi-strip">
     <div class="kpi"><div class="k">Sim Time / CPI</div><div id="kCpi" class="v">--</div></div>
     <div class="kpi"><div class="k">RDM Doppler Res</div><div id="kDv" class="v">--</div></div>
-    <div class="kpi"><div class="k">PL CFAR (Raw / Clust)</div><div id="kCfar" class="v">--</div></div>
+    <div class="kpi"><div class="k">CFAR Dets (Disp / PL)</div><div id="kCfar" class="v">--</div></div>
     <div class="kpi"><div class="k">Confirmed / Active Tracks</div><div id="kTrk" class="v">--</div></div>
-    <div class="kpi"><div class="k">R5F CPI Exec / KNet</div><div id="kLat" class="v">--</div></div>
-    <div class="kpi"><div class="k">Stream Frame Time</div><div id="kFps" class="v">--</div></div>
+    <div class="kpi"><div class="k">tbd_2p1d_0 / Clutter-Map</div><div id="kAux" class="v">--</div></div>
+    <div class="kpi"><div class="k">R5F CPI / Stream Frame</div><div id="kFps" class="v">--</div></div>
   </div>
 
-  <div class="card">
-    <div id="plotRdm" class="rdm-box"></div>
+  <div id="rdmGrid" class="rdm-grid">
+    <div class="card"><div id="plotRdm" class="rdm-box"></div></div>
+    <div id="cardAux" class="card" style="display:none;"><div id="plotAux" class="rdm-box"></div></div>
   </div>
 
   <div class="traj-grid">
@@ -859,7 +1034,7 @@ let lastSeq = -1;
 let isPaused = false;
 let inFlight = false;
 
-function decodeRdmI16(b64, nR, mD) {
+function decodeRdmI16(b64, nR, mD, scale = 0.1) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -868,7 +1043,7 @@ function decodeRdmI16(b64, nR, mD) {
   for (let r = 0; r < nR; r++) {
     const off = r * mD;
     const row = new Float32Array(mD);
-    for (let d = 0; d < mD; d++) row[d] = i16[off + d] * 0.1;
+    for (let d = 0; d < mD; d++) row[d] = i16[off + d] * scale;
     rows[r] = row;
   }
   return rows;
@@ -889,6 +1064,8 @@ async function postConfig(patch) {
 function syncDropdowns(cfg) {
   document.getElementById('selMti').value = String(cfg.pl_mti);
   document.getElementById('selCfar').value = String(cfg.cfar_mode);
+  document.getElementById('selOverlay').value = String(cfg.overlay || 'none');
+  document.getElementById('selScenario').value = String(cfg.scenario || 'nominal');
   document.getElementById('selM').value = String(cfg.m_pulses);
   document.getElementById('selSite').value = String(cfg.site);
   document.getElementById('selEl').value = Number(cfg.el_deg).toFixed(1);
@@ -898,34 +1075,53 @@ function syncDropdowns(cfg) {
   document.getElementById('btnPause').textContent = isPaused ? 'Resume' : 'Pause';
 }
 
-document.getElementById('selMti').onchange   = e => postConfig({ pl_mti: e.target.value === 'true' });
-document.getElementById('selCfar').onchange  = e => postConfig({ cfar_mode: Number(e.target.value) });
-document.getElementById('selM').onchange     = e => postConfig({ m_pulses: Number(e.target.value) });
-document.getElementById('selSite').onchange  = e => postConfig({ site: e.target.value, reset: true });
-document.getElementById('selEl').onchange    = e => postConfig({ el_deg: Number(e.target.value) });
-document.getElementById('selStc').onchange   = e => postConfig({ stc_agc: e.target.value === 'true' });
-document.getElementById('selNotch').onchange = e => postConfig({ r5f_notch_mps: Number(e.target.value) });
-document.getElementById('btnPause').onclick  = () => postConfig({ paused: !isPaused });
-document.getElementById('btnStep').onclick   = () => postConfig({ paused: true, step_once: true });
-document.getElementById('btnReset').onclick  = () => postConfig({ reset: true });
+document.getElementById('selMti').onchange      = e => postConfig({ pl_mti: e.target.value === 'true' });
+document.getElementById('selCfar').onchange     = e => postConfig({ cfar_mode: Number(e.target.value) });
+document.getElementById('selOverlay').onchange  = e => postConfig({ overlay: e.target.value });
+document.getElementById('selScenario').onchange = e => postConfig({ scenario: e.target.value });
+document.getElementById('selM').onchange        = e => postConfig({ m_pulses: Number(e.target.value) });
+document.getElementById('selSite').onchange     = e => postConfig({ site: e.target.value, reset: true });
+document.getElementById('selEl').onchange       = e => postConfig({ el_deg: Number(e.target.value) });
+document.getElementById('selStc').onchange      = e => postConfig({ stc_agc: e.target.value === 'true' });
+document.getElementById('selNotch').onchange    = e => postConfig({ r5f_notch_mps: Number(e.target.value) });
+document.getElementById('btnPause').onclick     = () => postConfig({ paused: !isPaused });
+document.getElementById('btnStep').onclick      = () => postConfig({ paused: true, step_once: true });
+document.getElementById('btnReset').onclick     = () => postConfig({ reset: true });
 
 function renderFrame(d) {
   if (!controlsSynced) {
     syncDropdowns(d.cfg);
     controlsSynced = true;
   }
+  const ov = d.cfg.overlay || 'none';
+  const showAux = ov === 'tbd_2p1d' || ov === 'clutter_map';
+  const rdmGrid = document.getElementById('rdmGrid');
+  const cardAux = document.getElementById('cardAux');
+  rdmGrid.classList.toggle('split', showAux);
+  cardAux.style.display = showAux ? '' : 'none';
+
   document.getElementById('badgeMode').textContent = `${d.mode_label} (${d.hw_version})`;
-  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${d.rdm.m_pulses} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}-CFAR`;
+  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${d.rdm.m_pulses} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
 
   document.getElementById('kCpi').textContent = `${d.t_s.toFixed(1)} s · #${d.telemetry.cpi_count}`;
   document.getElementById('kDv').textContent  = `${d.rdm.dv_mps.toFixed(2)} m/s (${d.rdm.m_pulses}p)`;
-  document.getElementById('kCfar').textContent = `${d.telemetry.det_raw} / ${d.telemetry.det_clust}`;
+  document.getElementById('kCfar').textContent = `${d.cfar_dets.count} / ${d.telemetry.det_raw}`;
   document.getElementById('kTrk').textContent  = `${d.telemetry.num_confirmed} / ${d.telemetry.num_active}`;
-  document.getElementById('kLat').textContent  = `${d.telemetry.cpi_exec_us} µs / ${d.telemetry.knet_us} µs`;
-  document.getElementById('kFps').textContent  = `${d.frame_ms.toFixed(0)} ms`;
+  if (ov === 'tbd_2p1d') {
+    document.getElementById('kAux').textContent = d.tbd && d.tbd.ready
+      ? `TBD ${d.tbd.peaks_v.length} pk (max ${d.tbd.max_logit})`
+      : `TBD buf ${d.tbd ? d.tbd.frames_buffered : 0}/8`;
+  } else if (ov === 'clutter_map') {
+    document.getElementById('kAux').textContent = d.cmap_view && d.cmap_view.ready
+      ? `CMAP ${d.cmap_view.det_count} det (${d.cmap_view.updates}f)`
+      : `CMAP warming...`;
+  } else {
+    document.getElementById('kAux').textContent = `TBD buf ${d.tbd ? d.tbd.frames_buffered : 0}/8`;
+  }
+  document.getElementById('kFps').textContent  = `${d.telemetry.cpi_exec_us} µs / ${d.frame_ms.toFixed(0)} ms`;
 
-  // 1. Top Range-Doppler Map (256 x 512/1024/64)
-  const zRows = decodeRdmI16(d.rdm.z_i16_b64, d.rdm.n_range, d.rdm.m_pulses);
+  // 1. Top-Left Range-Doppler Map (256 x 512/1024/64)
+  const zRows = decodeRdmI16(d.rdm.z_i16_b64, d.rdm.n_range, d.rdm.m_pulses, 0.1);
   const trkMatched = d.tracks.filter(t => t.matched !== 'Clutter/Confuser');
   const trkOther   = d.tracks.filter(t => t.matched === 'Clutter/Confuser');
 
@@ -942,7 +1138,7 @@ function renderFrame(d) {
       marker: { symbol: 'circle-open', size: 15, color: '#FFFFFF', line: { width: 2.5, color: '#FFFFFF' } }
     },
     {
-      type: 'scatter', mode: 'markers', name: `PL 2D ${d.cfar_name}-CFAR (${d.cfar_dets.count})`,
+      type: 'scatter', mode: 'markers', name: `2D ${d.cfar_name} (${d.cfar_dets.count})`,
       x: d.cfar_dets.v_mps, y: d.cfar_dets.r_km,
       marker: { symbol: 'triangle-up', size: 7, color: '#FFFFFF', line: { width: 1.0, color: '#161B22' } }
     },
@@ -959,17 +1155,84 @@ function renderFrame(d) {
       marker: { symbol: 'diamond', size: 8, color: '#C84B28', line: { width: 1.2, color: '#FFFFFF' } }
     }
   ];
+  if (ov === 'tbd_2p1d' && d.tbd && d.tbd.ready && d.tbd.peaks_v.length) {
+    rdmTraces.push({
+      type: 'scatter', mode: 'markers', name: `tbd_2p1d_0 Sub-CFAR (${d.tbd.peaks_v.length})`,
+      x: d.tbd.peaks_v, y: d.tbd.peaks_r_km,
+      text: d.tbd.peaks_logit.map(l => `tbd_2p1d_0 logit=${l}`),
+      marker: { symbol: 'star', size: 13, color: '#F6C437', line: { width: 1.2, color: '#161B22' } }
+    });
+  }
   Plotly.react('plotRdm', rdmTraces, {
     title: {
-      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM (Δv=${d.rdm.dv_mps} m/s) | CTRL[8] MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}-CFAR`,
-      font: { size: 13.5, color: '#161B22' }
+      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM | CTRL[8] MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}`,
+      font: { size: 13, color: '#161B22' }
     },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]', gridcolor: '#E8E5DD' },
     yaxis: { title: `Range (km) [${d.rdm.r_start_km}–${d.rdm.r_end_km} km]`, gridcolor: '#E8E5DD' },
     margin: { l: 60, r: 16, t: 40, b: 48 },
-    legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 11 } }
+    legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 10.5 } }
   }, PLOT_CFG);
+
+  // 1B. Optional Side-by-Side Sub-CFAR tbd_2p1d_0 Heatmap or Adaptive Clutter-Map Ratio Heatmap
+  if (ov === 'tbd_2p1d') {
+    if (d.tbd && d.tbd.ready) {
+      const zTbd = decodeRdmI16(d.tbd.z_i16_b64, d.tbd.n_range, d.tbd.m_doppler, 0.01);
+      Plotly.react('plotAux', [
+        {
+          type: 'heatmap', z: zTbd, x: d.tbd.v_mps, y: d.tbd.r_km,
+          colorscale: PARULA, zmin: d.tbd.zmin, zmax: d.tbd.zmax,
+          colorbar: { title: 'Logit (Q6.10)', thickness: 13 }
+        },
+        {
+          type: 'scatter', mode: 'markers', name: 'Truth',
+          x: d.truth_now.map(a => a.v_mps), y: d.truth_now.map(a => a.r_km),
+          marker: { symbol: 'circle-open', size: 14, color: '#FFFFFF', line: { width: 2.2, color: '#FFFFFF' } }
+        },
+        {
+          type: 'scatter', mode: 'markers', name: `TBD Peaks (${d.tbd.peaks_v.length})`,
+          x: d.tbd.peaks_v, y: d.tbd.peaks_r_km,
+          text: d.tbd.peaks_logit.map(l => `logit=${l}`),
+          marker: { symbol: 'star', size: 11, color: '#F6C437', line: { width: 1.0, color: '#161B22' } }
+        }
+      ], {
+        title: { text: `tbd_2p1d_0 Live 8-CPI Sub-CFAR Logit Heatmap (64×64 · max=${d.tbd.max_logit})`, font: { size: 13, color: '#161B22' } },
+        paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+        xaxis: { title: 'Radial Velocity v_r (m/s)', gridcolor: '#E8E5DD' },
+        yaxis: { title: 'Range (km)', gridcolor: '#E8E5DD' },
+        margin: { l: 55, r: 14, t: 40, b: 48 },
+        legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 10.5 } }
+      }, PLOT_CFG);
+    } else {
+      Plotly.react('plotAux', [], {
+        title: { text: `tbd_2p1d_0 Buffering 8-CPI Window (${d.tbd ? d.tbd.frames_buffered : 0} / 8)...`, font: { size: 13, color: '#5C6778' } },
+        paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+        xaxis: { visible: false }, yaxis: { visible: false }
+      }, PLOT_CFG);
+    }
+  } else if (ov === 'clutter_map' && d.cmap_view && d.cmap_view.ready) {
+    const zCm = decodeRdmI16(d.cmap_view.z_i16_b64, d.cmap_view.n_range, d.cmap_view.m_doppler, 0.1);
+    Plotly.react('plotAux', [
+      {
+        type: 'heatmap', z: zCm, x: d.cmap_view.v_mps, y: d.cmap_view.r_km,
+        colorscale: PARULA, zmin: d.cmap_view.zmin, zmax: d.cmap_view.zmax,
+        colorbar: { title: 'P / M(k-1) dB', thickness: 13 }
+      },
+      {
+        type: 'scatter', mode: 'markers', name: 'Truth',
+        x: d.truth_now.map(a => a.v_mps), y: d.truth_now.map(a => a.r_km),
+        marker: { symbol: 'circle-open', size: 14, color: '#FFFFFF', line: { width: 2.2, color: '#FFFFFF' } }
+      }
+    ], {
+      title: { text: `Adaptive Clutter-Map Ratio P / M(k-1) (β=0.125 · ${d.cmap_view.updates} CPIs learned)`, font: { size: 13, color: '#161B22' } },
+      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+      xaxis: { title: 'Radial Velocity v_r (m/s)', gridcolor: '#E8E5DD' },
+      yaxis: { title: 'Range (km)', gridcolor: '#E8E5DD' },
+      margin: { l: 55, r: 14, t: 40, b: 48 },
+      legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 10.5 } }
+    }, PLOT_CFG);
+  }
 
   // 2. Lower-Left: 2D Ground-Plane Aircraft Trajectory + Projected Track Estimate Overlay
   const arcAng = [];
@@ -1018,8 +1281,9 @@ function renderFrame(d) {
   }, PLOT_CFG);
 
   // 3. Lower-Right: Range vs. Time Trajectory & Track Estimate Overlay
-  const cfar_t = [], cfar_r = [];
+  const cfar_t = [], cfar_r = [], tbd_t = [], tbd_r = [];
   d.hist_cfar_r.forEach(h => h.r_km.forEach(r => { cfar_t.push(h.t); cfar_r.push(r); }));
+  (d.hist_tbd_r || []).forEach(h => h.r_km.forEach(r => { tbd_t.push(h.t); tbd_r.push(r); }));
   const rtM_t = [], rtM_r = [], rtImm_t = [], rtImm_r = [], rtC_t = [], rtC_r = [];
   d.hist_tracks.forEach(h => h.tracks.forEach(tr => {
     if (tr.matched) {
@@ -1031,13 +1295,16 @@ function renderFrame(d) {
   }));
 
   const trajRtTraces = [
-    { type: 'scatter', mode: 'markers', name: `PL ${d.cfar_name}-CFAR Hits`, x: cfar_t, y: cfar_r, marker: { size: 4, color: 'rgba(148,163,184,0.55)' } },
+    { type: 'scatter', mode: 'markers', name: `${d.cfar_name} Hits`, x: cfar_t, y: cfar_r, marker: { size: 4, color: 'rgba(148,163,184,0.55)' } },
     { type: 'scatter', mode: 'lines', name: 'AC1 Truth Range', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.r_km), line: { color: '#1E4D8C', width: 2.6, dash: 'dash' } },
     { type: 'scatter', mode: 'lines', name: 'AC2 Truth Range', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.r_km), line: { color: '#7A4B94', width: 2.6, dash: 'dash' } },
     { type: 'scatter', mode: 'markers', name: 'R5F Split-KNet Estimate', x: rtM_t, y: rtM_r, marker: { symbol: 'diamond', size: 7, color: '#157F5B' } },
     { type: 'scatter', mode: 'markers', name: 'R5F IMM-CV/CA Estimate', x: rtImm_t, y: rtImm_r, marker: { symbol: 'square-open', size: 9, color: '#C48A14', line: { width: 1.6 } } },
     { type: 'scatter', mode: 'markers', name: 'Clutter / Confuser Tracks', x: rtC_t, y: rtC_r, marker: { symbol: 'x', size: 6, color: '#C84B28' } }
   ];
+  if (tbd_t.length) {
+    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'tbd_2p1d_0 Sub-CFAR Peaks', x: tbd_t, y: tbd_r, marker: { symbol: 'star', size: 8, color: '#F6C437', line: { width: 0.8, color: '#161B22' } } });
+  }
   Plotly.react('plotTrajRT', trajRtTraces, {
     title: { text: 'Range vs. Time Trajectory: Simulated Aircraft Truth vs. R5F Track Estimates', font: { size: 13, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
@@ -1091,9 +1358,29 @@ pollLoop();
 """
 
 
+def _bind_http_server(
+    host: str,
+    preferred_port: int,
+    handler_cls: type[BaseHTTPRequestHandler],
+    max_attempts: int = 32,
+) -> tuple[ThreadingHTTPServer, int]:
+    candidates = [preferred_port + offset for offset in range(max_attempts)] + [0]
+    last_err: OSError | None = None
+    for port in candidates:
+        try:
+            server = ThreadingHTTPServer((host, port), handler_cls)
+            bound_port = int(server.server_address[1])
+            return server, bound_port
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            last_err = exc
+    raise last_err if last_err is not None else OSError(errno.EADDRINUSE, "No free local HTTP port available")
+
+
 def serve_live_web_gui(args: argparse.Namespace) -> None:
     session = LiveRadarSession(args)
-    http_port = int(getattr(args, "web_port", 8765))
+    requested_port = int(getattr(args, "web_port", 8765))
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *a: Any) -> None:  # noqa: A002
@@ -1135,17 +1422,21 @@ def serve_live_web_gui(args: argparse.Namespace) -> None:
                 self.send_response(404)
                 self.end_headers()
 
-    server = ThreadingHTTPServer(("127.0.0.1", http_port), Handler)
-    url = f"http://127.0.0.1:{http_port}"
-    print(f"[WEB-GUI] Serving live zero-freeze Plotly Radar GUI at {url} (Ctrl+C to stop)")
-    if not getattr(args, "no_browser", False):
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    server: ThreadingHTTPServer | None = None
     try:
+        server, http_port = _bind_http_server("127.0.0.1", requested_port, Handler)
+        if http_port != requested_port:
+            print(f"[WEB-GUI] Port {requested_port} already in use; fell back to port {http_port}")
+        url = f"http://127.0.0.1:{http_port}"
+        print(f"[WEB-GUI] Serving live zero-freeze Plotly Radar GUI at {url} (Ctrl+C to stop)")
+        if not getattr(args, "no_browser", False):
+            threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n[WEB-GUI] Shutting down cleanly...")
     finally:
-        server.server_close()
+        if server is not None:
+            server.server_close()
         session.close()
 
 
@@ -1159,7 +1450,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--el", type=float, default=12.0, help="Initial antenna elevation (deg)")
     ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M (default 1024)")
     ap.add_argument("--pl-mti", choices=("auto", "on", "off"), default="off")
-    ap.add_argument("--cfar-mode", choices=("auto", "ca", "go", "so", "os-med"), default="ca")
+    ap.add_argument("--cfar-mode", choices=("auto", "ca", "go", "so", "os-med", "clutter-map"), default="ca")
+    ap.add_argument("--overlay", choices=("none", "tbd_2p1d", "clutter_map"), default="none")
+    ap.add_argument("--scenario", choices=("nominal", "dim_subcfar", "slow_hover"), default="nominal")
     ap.add_argument("--stc", action="store_true")
     ap.add_argument("--mti-notch-mps", type=float, default=0.0, help="R5F post-CFAR software notch (m/s, 0=off)")
     ap.add_argument("--dt-s", type=float, default=0.25, help="Simulated aircraft time step per CPI (s)")

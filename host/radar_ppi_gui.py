@@ -1066,9 +1066,21 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--cfar-mode",
-        choices=("auto", "ca", "go", "so", "os-med"),
+        choices=("auto", "ca", "go", "so", "os-med", "clutter-map"),
         default="auto",
-        help="Initial hardware CFAR_CFG[18:17] 2D CFAR mode (auto reads board register)",
+        help="Initial 2D CFAR mode (CA/GO/SO/OS-MED hardware or Adaptive Clutter-Map)",
+    )
+    ap.add_argument(
+        "--overlay",
+        choices=("none", "tbd_2p1d", "clutter_map"),
+        default="none",
+        help="Optional side-by-side heatmap overlay in Plotly web UI (tbd_2p1d or clutter_map)",
+    )
+    ap.add_argument(
+        "--scenario",
+        choices=("nominal", "dim_subcfar", "slow_hover"),
+        default="nominal",
+        help="Simulated aircraft target scenario in Plotly web UI",
     )
     ap.add_argument(
         "--source",
