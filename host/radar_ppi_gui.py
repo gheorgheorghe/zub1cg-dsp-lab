@@ -721,10 +721,25 @@ def create_gui_figure():
 
 
 def run_gui(args: argparse.Namespace) -> dict[str, Any]:
+    import ctypes.util
+    import os
     import matplotlib
 
     if args.headless_snapshot:
         matplotlib.use("Agg", force=True)
+    elif getattr(args, "web", False):
+        matplotlib.use("WebAgg", force=True)
+    elif "MPLBACKEND" not in os.environ:
+        be = matplotlib.get_backend().lower()
+        # On minimal Ubuntu 24.04 X11 installs without libxcb-xinerama0 / libxcb-cursor0,
+        # Qt xcb aborts; fall back cleanly to interactive WebAgg (browser) when tornado is present.
+        if "qt" in be and not (ctypes.util.find_library("xcb-xinerama") or ctypes.util.find_library("xcb-cursor")):
+            try:
+                import tornado  # noqa: F401
+                matplotlib.use("WebAgg", force=True)
+                print("[GUI] Qt xcb runtime lib missing; using interactive Matplotlib WebAgg (opens in browser at http://127.0.0.1:8988)")
+            except ImportError:
+                pass
     import matplotlib.pyplot as plt
 
     client = ZUBoardClient(host=args.host, port=args.port, timeout=3.0, mock=args.mock)
@@ -1064,6 +1079,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--el", type=float, default=12.0, help="Antenna elevation angle (deg) for --source real-dem")
     ap.add_argument("--stc", action="store_true", help="Enable front-end STC/AGC for extreme grazing --source real-dem")
+    ap.add_argument("--web", action="store_true", help="Force interactive Matplotlib WebAgg browser backend (http://127.0.0.1:8988)")
     ap.add_argument(
         "--headless-snapshot",
         default="",
