@@ -1,0 +1,2085 @@
+{
+  "receipt": {
+    "timestamp": "2026-12-04T05:34:34Z",
+    "generated_utc": "2026-12-04T05:34:34Z",
+    "mode": "mock",
+    "command": "python host/run_clutter_hil_study.py --mock",
+    "git_commit": "b53cc75",
+    "seed": 20261203,
+    "python_version": "3.12.3",
+    "host_platform": "Linux x86_64",
+    "provenance": "bit-exact-pl-rtl + real-dem (terrain-radar 8-16 m/px DEMs + 0-LSB 256x64 PL RTL + C99 R5F)",
+    "data_source": [
+      "studies/clutter_sites/hawthorne_rooftop.npz",
+      "studies/clutter_sites/columbus_afb_tripod.npz",
+      "studies/clutter_sites/point_mugu_beach.npz",
+      "model/realistic_clutter.py",
+      "model/radar_sim_model.py",
+      "sw/r5f_radar_tracker/src/radar_tracker_core.c"
+    ]
+  },
+  "waveform": {
+    "fc_ghz": 16.5,
+    "prf_khz": 30.0,
+    "tau_tx_us": 10.0,
+    "r_blind_km": 1.5,
+    "r_start_km": 1.574,
+    "r_end_km": 4.922,
+    "v_ua_mps": 136.27,
+    "lo_pn_default_dbc_hz": -92.0,
+    "mod_spur_freq_khz": 2.8,
+    "mod_spur_dbc": -44.0,
+    "grid_pl": "256x64",
+    "grid_hires": "1536x1024"
+  },
+  "sites": {
+    "hawthorne_rooftop": {
+      "name": "Hawthorne Rooftop (One Rocket Rd, 20 m AGL, Look N 0\u00b0)",
+      "short_label": "Hawthorne Rooftop (20 m)",
+      "lat": 33.9215,
+      "lon": -118.3268,
+      "radar_height_agl_m": 20.0,
+      "radar_abs_alt_m": 37.51,
+      "look_az_deg": 0.0,
+      "surface_type": "urban",
+      "clutter_onset_el_deg": 12.0,
+      "dem_resolution_m": 7.92,
+      "terrain_min_m": 28.02,
+      "terrain_max_m": 70.48,
+      "los_mean_pct": 73.6,
+      "elevations": {
+        "18.0": {
+          "el_deg": 18.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 18.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 58.68,
+            "peak_clutter_range_km": 1.718,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -5.76,
+            "clean_thermal_floor_db": -1.53,
+            "haze_lift_db": -4.22,
+            "spur_pos_db": 13.12,
+            "spur_neg_db": 14.14,
+            "adc_peak_lsb_unclipped": 17775.9,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 11,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 62.84
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 46,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 55.69
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 85,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 55.04
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 127,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 47.64
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 178,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 46.82
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 229,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 41.81
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 18.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 58.59,
+            "peak_clutter_range_km": 1.72,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -5.55,
+            "clean_thermal_floor_db": -1.56,
+            "haze_lift_db": -3.98,
+            "spur_pos_db": 14.51,
+            "spur_neg_db": 14.27,
+            "adc_peak_lsb_unclipped": 6189.0,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 67,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 62.9
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 278,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 55.06
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 512,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 54.76
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 764,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 47.42
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 1071,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 46.92
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 1378,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 41.8
+              }
+            ]
+          },
+          "pl_cfar_total": 18,
+          "pl_cfar_notched_8mps": 12,
+          "pl_cfar_passed_outside_8mps": 6,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 17.0,
+            "clutter_notched_total": 115,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 4,
+            "mean_false_confirmed_tracks": 3.29,
+            "mean_r5f_cpi_us": 62.0
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 17.0,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 102.1
+          }
+        },
+        "12.0": {
+          "el_deg": 12.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 12.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 61.05,
+            "peak_clutter_range_km": 1.718,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -4.37,
+            "clean_thermal_floor_db": -1.57,
+            "haze_lift_db": -2.8,
+            "spur_pos_db": 15.55,
+            "spur_neg_db": 16.54,
+            "adc_peak_lsb_unclipped": 23150.0,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 11,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 65.2
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 46,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 56.96
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 85,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 53.83
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 127,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 46.73
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 178,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 45.61
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 229,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 42.36
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 12.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 60.98,
+            "peak_clutter_range_km": 1.72,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -5.49,
+            "clean_thermal_floor_db": -1.56,
+            "haze_lift_db": -3.94,
+            "spur_pos_db": 16.7,
+            "spur_neg_db": 16.52,
+            "adc_peak_lsb_unclipped": 7649.4,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 67,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 65.29
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 278,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 56.08
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 512,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 53.36
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 764,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 46.44
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 1071,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 45.77
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 1378,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 42.35
+              }
+            ]
+          },
+          "pl_cfar_total": 20,
+          "pl_cfar_notched_8mps": 13,
+          "pl_cfar_passed_outside_8mps": 7,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 17.0,
+            "clutter_notched_total": 115,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 3,
+            "mean_false_confirmed_tracks": 2.71,
+            "mean_r5f_cpi_us": 56.5
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 17.0,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 102.6
+          }
+        },
+        "8.0": {
+          "el_deg": 8.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 8.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 75.88,
+            "peak_clutter_range_km": 1.718,
+            "bins_above_65db_cnr": 44,
+            "peak_bin_haze_floor_db": 3.28,
+            "clean_thermal_floor_db": -3.66,
+            "haze_lift_db": 6.95,
+            "spur_pos_db": 25.52,
+            "spur_neg_db": 26.39,
+            "adc_peak_lsb_unclipped": 132588.3,
+            "adc_clip_pct": 60.95,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 11,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 80.04
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 46,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 73.86
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 85,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 74.79
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 127,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 67.19
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 178,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 66.52
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 229,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 60.41
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 8.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 75.78,
+            "peak_clutter_range_km": 1.72,
+            "bins_above_65db_cnr": 185,
+            "peak_bin_haze_floor_db": -2.83,
+            "clean_thermal_floor_db": -1.56,
+            "haze_lift_db": -1.27,
+            "spur_pos_db": 30.96,
+            "spur_neg_db": 30.91,
+            "adc_peak_lsb_unclipped": 43022.5,
+            "adc_clip_pct": 0.13,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 67,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 80.09
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 278,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 73.37
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 512,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 74.59
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 764,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 67.01
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 1071,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 66.6
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 1378,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 60.41
+              }
+            ]
+          },
+          "pl_cfar_total": 81,
+          "pl_cfar_notched_8mps": 28,
+          "pl_cfar_passed_outside_8mps": 53,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 83.5,
+            "clutter_notched_total": 167,
+            "target_custody_pct": 50.0,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 100.4
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 83.5,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 0.0,
+            "max_false_confirmed_tracks": 8,
+            "mean_false_confirmed_tracks": 8.0,
+            "mean_r5f_cpi_us": 110.7
+          }
+        },
+        "2.0": {
+          "el_deg": 2.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 2.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 100.17,
+            "peak_clutter_range_km": 2.69,
+            "bins_above_65db_cnr": 234,
+            "peak_bin_haze_floor_db": 3.43,
+            "clean_thermal_floor_db": 0.0,
+            "haze_lift_db": 3.43,
+            "spur_pos_db": 23.85,
+            "spur_neg_db": 23.59,
+            "adc_peak_lsb_unclipped": 2145366.6,
+            "adc_clip_pct": 99.609,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 11,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 103.96
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 46,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 98.3
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 85,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 100.17
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 127,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 92.42
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 178,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 91.85
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 229,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 85.06
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "hawthorne_rooftop",
+            "el_deg": 2.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 100.01,
+            "peak_clutter_range_km": 2.691,
+            "bins_above_65db_cnr": 1390,
+            "peak_bin_haze_floor_db": 6.3,
+            "clean_thermal_floor_db": 0.0,
+            "haze_lift_db": 6.3,
+            "spur_pos_db": 40.86,
+            "spur_neg_db": 40.77,
+            "adc_peak_lsb_unclipped": 686160.0,
+            "adc_clip_pct": 96.449,
+            "reflectors_in_window": [
+              {
+                "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+                "range_km": 1.72,
+                "range_bin": 67,
+                "rcs_dbsm": 56.0,
+                "ref_el_deg": 0.39,
+                "cnr_db": 104.01
+              },
+              {
+                "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+                "range_km": 2.18,
+                "range_bin": 278,
+                "rcs_dbsm": 53.0,
+                "ref_el_deg": 0.61,
+                "cnr_db": 97.89
+              },
+              {
+                "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+                "range_km": 2.69,
+                "range_bin": 512,
+                "rcs_dbsm": 58.5,
+                "ref_el_deg": 0.83,
+                "cnr_db": 100.01
+              },
+              {
+                "label": "Mid-Hill Midrise Facade (3.24 km)",
+                "range_km": 3.24,
+                "range_bin": 764,
+                "rcs_dbsm": 54.0,
+                "ref_el_deg": 0.79,
+                "cnr_db": 92.26
+              },
+              {
+                "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+                "range_km": 3.91,
+                "range_bin": 1071,
+                "rcs_dbsm": 57.0,
+                "ref_el_deg": 0.81,
+                "cnr_db": 91.91
+              },
+              {
+                "label": "Upper Hill Urban Cluster (4.58 km)",
+                "range_km": 4.58,
+                "range_bin": 1378,
+                "rcs_dbsm": 53.5,
+                "ref_el_deg": 0.63,
+                "cnr_db": 85.05
+              }
+            ]
+          },
+          "pl_cfar_total": 144,
+          "pl_cfar_notched_8mps": 30,
+          "pl_cfar_passed_outside_8mps": 114,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 131.7,
+            "clutter_notched_total": 141,
+            "target_custody_pct": 0.0,
+            "max_false_confirmed_tracks": 8,
+            "mean_false_confirmed_tracks": 8.0,
+            "mean_r5f_cpi_us": 73.5
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 131.7,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 0.0,
+            "max_false_confirmed_tracks": 8,
+            "mean_false_confirmed_tracks": 7.57,
+            "mean_r5f_cpi_us": 79.0
+          }
+        }
+      }
+    },
+    "columbus_afb_tripod": {
+      "name": "Columbus AFB Tripod (SW of Runways 13/31, 2.5 m AGL, Look NE 45\u00b0)",
+      "short_label": "Columbus AFB (2.5 m)",
+      "lat": 33.633,
+      "lon": -88.452,
+      "radar_height_agl_m": 2.5,
+      "radar_abs_alt_m": 65.28,
+      "look_az_deg": 45.0,
+      "surface_type": "airfield",
+      "clutter_onset_el_deg": 3.0,
+      "dem_resolution_m": 15.9,
+      "terrain_min_m": 60.39,
+      "terrain_max_m": 64.96,
+      "los_mean_pct": 41.5,
+      "elevations": {
+        "8.0": {
+          "el_deg": 8.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 8.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 53.15,
+            "peak_clutter_range_km": 2.243,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": 0.66,
+            "clean_thermal_floor_db": -1.53,
+            "haze_lift_db": 2.19,
+            "spur_pos_db": 7.27,
+            "spur_neg_db": 7.68,
+            "adc_peak_lsb_unclipped": 4323.1,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 8,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 51.86
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 51,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 53.15
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 103,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 41.1
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 173,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 39.42
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 8.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 53.16,
+            "peak_clutter_range_km": 2.239,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -1.65,
+            "clean_thermal_floor_db": -1.57,
+            "haze_lift_db": -0.09,
+            "spur_pos_db": 8.61,
+            "spur_neg_db": 3.32,
+            "adc_peak_lsb_unclipped": 1351.5,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 49,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 51.86
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 305,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 53.16
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 617,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 41.09
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 1044,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 39.42
+              }
+            ]
+          },
+          "pl_cfar_total": 23,
+          "pl_cfar_notched_8mps": 21,
+          "pl_cfar_passed_outside_8mps": 2,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 17.5,
+            "clutter_notched_total": 151,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 0,
+            "mean_false_confirmed_tracks": 0.0,
+            "mean_r5f_cpi_us": 29.8
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 17.5,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 100.9
+          }
+        },
+        "4.0": {
+          "el_deg": 4.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 4.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 61.95,
+            "peak_clutter_range_km": 2.243,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": 0.53,
+            "clean_thermal_floor_db": -1.53,
+            "haze_lift_db": 2.07,
+            "spur_pos_db": 16.4,
+            "spur_neg_db": 17.06,
+            "adc_peak_lsb_unclipped": 9379.0,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 8,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 59.09
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 51,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 61.95
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 103,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 47.45
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 173,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 46.42
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 4.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 61.95,
+            "peak_clutter_range_km": 2.239,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -1.89,
+            "clean_thermal_floor_db": -1.57,
+            "haze_lift_db": -0.33,
+            "spur_pos_db": 17.01,
+            "spur_neg_db": 15.57,
+            "adc_peak_lsb_unclipped": 2017.9,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 49,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 59.09
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 305,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 61.95
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 617,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 47.44
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 1044,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 46.42
+              }
+            ]
+          },
+          "pl_cfar_total": 27,
+          "pl_cfar_notched_8mps": 23,
+          "pl_cfar_passed_outside_8mps": 4,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 21.7,
+            "clutter_notched_total": 163,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 4,
+            "mean_false_confirmed_tracks": 4.0,
+            "mean_r5f_cpi_us": 68.9
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 21.7,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 100.2
+          }
+        },
+        "2.5": {
+          "el_deg": 2.5,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 2.5,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 74.62,
+            "peak_clutter_range_km": 2.243,
+            "bins_above_65db_cnr": 4,
+            "peak_bin_haze_floor_db": 8.11,
+            "clean_thermal_floor_db": -1.63,
+            "haze_lift_db": 9.74,
+            "spur_pos_db": 29.17,
+            "spur_neg_db": 29.98,
+            "adc_peak_lsb_unclipped": 44880.1,
+            "adc_clip_pct": 2.032,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 8,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 72.85
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 51,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 74.62
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 103,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 61.85
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 173,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 60.35
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 2.5,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 74.63,
+            "peak_clutter_range_km": 2.239,
+            "bins_above_65db_cnr": 4,
+            "peak_bin_haze_floor_db": -0.38,
+            "clean_thermal_floor_db": -1.55,
+            "haze_lift_db": 1.18,
+            "spur_pos_db": 29.73,
+            "spur_neg_db": 29.42,
+            "adc_peak_lsb_unclipped": 9038.4,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 49,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 72.85
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 305,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 74.63
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 617,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 61.84
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 1044,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 60.35
+              }
+            ]
+          },
+          "pl_cfar_total": 42,
+          "pl_cfar_notched_8mps": 24,
+          "pl_cfar_passed_outside_8mps": 18,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 36.9,
+            "clutter_notched_total": 188,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 106.2
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 36.9,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 0.0,
+            "max_false_confirmed_tracks": 8,
+            "mean_false_confirmed_tracks": 8.0,
+            "mean_r5f_cpi_us": 106.0
+          }
+        },
+        "0.8": {
+          "el_deg": 0.8,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 0.8,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 79.8,
+            "peak_clutter_range_km": 2.243,
+            "bins_above_65db_cnr": 8,
+            "peak_bin_haze_floor_db": 11.31,
+            "clean_thermal_floor_db": -2.83,
+            "haze_lift_db": 14.14,
+            "spur_pos_db": 32.72,
+            "spur_neg_db": 33.65,
+            "adc_peak_lsb_unclipped": 87714.3,
+            "adc_clip_pct": 44.312,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 8,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 78.62
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 51,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 79.8
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 103,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 67.94
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 173,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 66.2
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "columbus_afb_tripod",
+            "el_deg": 0.8,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 79.81,
+            "peak_clutter_range_km": 2.239,
+            "bins_above_65db_cnr": 14,
+            "peak_bin_haze_floor_db": 1.87,
+            "clean_thermal_floor_db": -1.55,
+            "haze_lift_db": 3.42,
+            "spur_pos_db": 34.93,
+            "spur_neg_db": 34.75,
+            "adc_peak_lsb_unclipped": 18527.8,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Runway 13R ILS Localizer / Shack (1.68 km)",
+                "range_km": 1.68,
+                "range_bin": 49,
+                "rcs_dbsm": 28.0,
+                "ref_el_deg": 0.18,
+                "cnr_db": 78.61
+              },
+              {
+                "label": "Flightline Hangar Row (2.24 km)",
+                "range_km": 2.24,
+                "range_bin": 305,
+                "rcs_dbsm": 34.0,
+                "ref_el_deg": 0.31,
+                "cnr_db": 79.81
+              },
+              {
+                "label": "Control Tower / Apron Lighting (2.92 km)",
+                "range_km": 2.92,
+                "range_bin": 617,
+                "rcs_dbsm": 27.0,
+                "ref_el_deg": 0.1,
+                "cnr_db": 67.93
+              },
+              {
+                "label": "NE Perimeter Treeline & Substation (3.85 km)",
+                "range_km": 3.85,
+                "range_bin": 1044,
+                "rcs_dbsm": 30.0,
+                "ref_el_deg": 0.16,
+                "cnr_db": 66.2
+              }
+            ]
+          },
+          "pl_cfar_total": 67,
+          "pl_cfar_notched_8mps": 29,
+          "pl_cfar_passed_outside_8mps": 38,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 64.8,
+            "clutter_notched_total": 242,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 110.8
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 64.8,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 0.0,
+            "max_false_confirmed_tracks": 8,
+            "mean_false_confirmed_tracks": 8.0,
+            "mean_r5f_cpi_us": 109.6
+          }
+        }
+      }
+    },
+    "point_mugu_beach": {
+      "name": "Point Mugu Beach Tripod (Shoreline, 2.5 m AGL, Look SW 225\u00b0)",
+      "short_label": "Point Mugu Beach (2.5 m)",
+      "lat": 34.1045,
+      "lon": -119.12,
+      "radar_height_agl_m": 2.5,
+      "radar_abs_alt_m": 5.86,
+      "look_az_deg": 225.0,
+      "surface_type": "ocean",
+      "clutter_onset_el_deg": 3.0,
+      "dem_resolution_m": 7.9,
+      "terrain_min_m": 0.0,
+      "terrain_max_m": 0.0,
+      "los_mean_pct": 94.9,
+      "elevations": {
+        "8.0": {
+          "el_deg": 8.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 8.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 47.94,
+            "peak_clutter_range_km": 2.48,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -1.66,
+            "clean_thermal_floor_db": -1.5,
+            "haze_lift_db": -0.16,
+            "spur_pos_db": 6.8,
+            "spur_neg_db": 2.01,
+            "adc_peak_lsb_unclipped": 2400.5,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 5,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 48.22
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 69,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 47.94
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 156,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 37.31
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 219,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 35.34
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 8.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 47.94,
+            "peak_clutter_range_km": 2.479,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -1.24,
+            "clean_thermal_floor_db": -1.56,
+            "haze_lift_db": 0.33,
+            "spur_pos_db": 5.58,
+            "spur_neg_db": 3.97,
+            "adc_peak_lsb_unclipped": 1086.0,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 30,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 48.22
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 415,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 47.94
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 938,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 37.31
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 1319,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 35.34
+              }
+            ]
+          },
+          "pl_cfar_total": 10,
+          "pl_cfar_notched_8mps": 8,
+          "pl_cfar_passed_outside_8mps": 2,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 8.7,
+            "clutter_notched_total": 64,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 0,
+            "mean_false_confirmed_tracks": 0.0,
+            "mean_r5f_cpi_us": 29.1
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 8.7,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 5,
+            "mean_false_confirmed_tracks": 4.86,
+            "mean_r5f_cpi_us": 80.6
+          }
+        },
+        "4.0": {
+          "el_deg": 4.0,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 4.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 52.47,
+            "peak_clutter_range_km": 2.48,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -1.9,
+            "clean_thermal_floor_db": -1.51,
+            "haze_lift_db": -0.39,
+            "spur_pos_db": 9.42,
+            "spur_neg_db": 4.91,
+            "adc_peak_lsb_unclipped": 3539.4,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 5,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 51.38
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 69,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 52.47
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 156,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 41.61
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 219,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 40.05
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 4.0,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 52.47,
+            "peak_clutter_range_km": 2.479,
+            "bins_above_65db_cnr": 0,
+            "peak_bin_haze_floor_db": -1.27,
+            "clean_thermal_floor_db": -1.57,
+            "haze_lift_db": 0.29,
+            "spur_pos_db": 7.21,
+            "spur_neg_db": 4.15,
+            "adc_peak_lsb_unclipped": 1174.8,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 30,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 51.38
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 415,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 52.47
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 938,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 41.6
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 1319,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 40.05
+              }
+            ]
+          },
+          "pl_cfar_total": 10,
+          "pl_cfar_notched_8mps": 8,
+          "pl_cfar_passed_outside_8mps": 2,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 9.9,
+            "clutter_notched_total": 75,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 0,
+            "mean_false_confirmed_tracks": 0.0,
+            "mean_r5f_cpi_us": 29.6
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 9.9,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 5,
+            "mean_false_confirmed_tracks": 4.71,
+            "mean_r5f_cpi_us": 178.4
+          }
+        },
+        "2.5": {
+          "el_deg": 2.5,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 2.5,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 68.26,
+            "peak_clutter_range_km": 2.48,
+            "bins_above_65db_cnr": 1,
+            "peak_bin_haze_floor_db": 4.48,
+            "clean_thermal_floor_db": -1.5,
+            "haze_lift_db": 5.98,
+            "spur_pos_db": 22.74,
+            "spur_neg_db": 22.62,
+            "adc_peak_lsb_unclipped": 21403.3,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 5,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 68.27
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 69,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 68.26
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 156,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 57.58
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 219,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 55.69
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 2.5,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 68.26,
+            "peak_clutter_range_km": 2.479,
+            "bins_above_65db_cnr": 1,
+            "peak_bin_haze_floor_db": -0.93,
+            "clean_thermal_floor_db": -1.57,
+            "haze_lift_db": 0.63,
+            "spur_pos_db": 18.29,
+            "spur_neg_db": 6.2,
+            "adc_peak_lsb_unclipped": 3928.0,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 30,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 68.27
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 415,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 68.26
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 938,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 57.58
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 1319,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 55.7
+              }
+            ]
+          },
+          "pl_cfar_total": 18,
+          "pl_cfar_notched_8mps": 11,
+          "pl_cfar_passed_outside_8mps": 7,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 14.9,
+            "clutter_notched_total": 81,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 5.0,
+            "mean_r5f_cpi_us": 73.4
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 14.9,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 101.2
+          }
+        },
+        "0.8": {
+          "el_deg": 0.8,
+          "pl_provenance": "bit-exact-pl-rtl",
+          "diagnostics_256x64": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 0.8,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 75.01,
+            "peak_clutter_range_km": 2.48,
+            "bins_above_65db_cnr": 3,
+            "peak_bin_haze_floor_db": 9.66,
+            "clean_thermal_floor_db": -1.55,
+            "haze_lift_db": 11.21,
+            "spur_pos_db": 29.26,
+            "spur_neg_db": 29.63,
+            "adc_peak_lsb_unclipped": 47516.4,
+            "adc_clip_pct": 3.406,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 5,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 75.49
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 69,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 75.01
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 156,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 64.42
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 219,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 62.38
+              }
+            ]
+          },
+          "diagnostics_1536x1024": {
+            "site_key": "point_mugu_beach",
+            "el_deg": 0.8,
+            "prf_khz": 30.0,
+            "tau_tx_us": 10.0,
+            "r_blind_km": 1.499,
+            "r_start_km": 1.574,
+            "r_end_km": 4.922,
+            "lo_pn_10khz_dbc_hz": -92.0,
+            "peak_cnr_db": 75.01,
+            "peak_clutter_range_km": 2.479,
+            "bins_above_65db_cnr": 3,
+            "peak_bin_haze_floor_db": 0.06,
+            "clean_thermal_floor_db": -1.56,
+            "haze_lift_db": 1.62,
+            "spur_pos_db": 24.53,
+            "spur_neg_db": 8.51,
+            "adc_peak_lsb_unclipped": 8509.0,
+            "adc_clip_pct": 0.0,
+            "reflectors_in_window": [
+              {
+                "label": "Outer Surf Break / Whitecap Zone (1.64 km)",
+                "range_km": 1.64,
+                "range_bin": 30,
+                "rcs_dbsm": 25.0,
+                "ref_el_deg": -0.14,
+                "cnr_db": 75.5
+              },
+              {
+                "label": "Coastal Navigation / Range Buoy (2.48 km)",
+                "range_km": 2.48,
+                "range_bin": 415,
+                "rcs_dbsm": 31.5,
+                "ref_el_deg": -0.04,
+                "cnr_db": 75.01
+              },
+              {
+                "label": "Offshore Swell Crest / Vessel Wake (3.62 km)",
+                "range_km": 3.62,
+                "range_bin": 938,
+                "rcs_dbsm": 27.5,
+                "ref_el_deg": -0.06,
+                "cnr_db": 64.41
+              },
+              {
+                "label": "Sea-Range Instrumentation Float (4.45 km)",
+                "range_km": 4.45,
+                "range_bin": 1319,
+                "rcs_dbsm": 29.0,
+                "ref_el_deg": -0.03,
+                "cnr_db": 62.38
+              }
+            ]
+          },
+          "pl_cfar_total": 25,
+          "pl_cfar_notched_8mps": 11,
+          "pl_cfar_passed_outside_8mps": 14,
+          "r5f_mti_on": {
+            "mti_notch_mps": 8.0,
+            "mean_raw_cfar": 24.3,
+            "clutter_notched_total": 94,
+            "target_custody_pct": 100.0,
+            "max_false_confirmed_tracks": 6,
+            "mean_false_confirmed_tracks": 6.0,
+            "mean_r5f_cpi_us": 99.4
+          },
+          "r5f_mti_off": {
+            "mti_notch_mps": 0.0,
+            "mean_raw_cfar": 24.3,
+            "clutter_notched_total": 0,
+            "target_custody_pct": 50.0,
+            "max_false_confirmed_tracks": 7,
+            "mean_false_confirmed_tracks": 7.0,
+            "mean_r5f_cpi_us": 104.3
+          }
+        }
+      }
+    }
+  },
+  "phase_noise_sweep_hawthorne_8deg": {
+    "-110": {
+      "site_key": "hawthorne_rooftop",
+      "el_deg": 8.0,
+      "prf_khz": 30.0,
+      "tau_tx_us": 10.0,
+      "r_blind_km": 1.499,
+      "r_start_km": 1.574,
+      "r_end_km": 4.922,
+      "lo_pn_10khz_dbc_hz": -110.0,
+      "peak_cnr_db": 75.88,
+      "peak_clutter_range_km": 1.718,
+      "bins_above_65db_cnr": 44,
+      "peak_bin_haze_floor_db": -4.32,
+      "clean_thermal_floor_db": -3.7,
+      "haze_lift_db": -0.62,
+      "spur_pos_db": 26.27,
+      "spur_neg_db": 27.13,
+      "adc_peak_lsb_unclipped": 132459.9,
+      "adc_clip_pct": 60.931,
+      "reflectors_in_window": [
+        {
+          "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+          "range_km": 1.72,
+          "range_bin": 11,
+          "rcs_dbsm": 56.0,
+          "ref_el_deg": 0.39,
+          "cnr_db": 80.04
+        },
+        {
+          "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+          "range_km": 2.18,
+          "range_bin": 46,
+          "rcs_dbsm": 53.0,
+          "ref_el_deg": 0.61,
+          "cnr_db": 73.86
+        },
+        {
+          "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+          "range_km": 2.69,
+          "range_bin": 85,
+          "rcs_dbsm": 58.5,
+          "ref_el_deg": 0.83,
+          "cnr_db": 74.79
+        },
+        {
+          "label": "Mid-Hill Midrise Facade (3.24 km)",
+          "range_km": 3.24,
+          "range_bin": 127,
+          "rcs_dbsm": 54.0,
+          "ref_el_deg": 0.79,
+          "cnr_db": 67.19
+        },
+        {
+          "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+          "range_km": 3.91,
+          "range_bin": 178,
+          "rcs_dbsm": 57.0,
+          "ref_el_deg": 0.81,
+          "cnr_db": 66.52
+        },
+        {
+          "label": "Upper Hill Urban Cluster (4.58 km)",
+          "range_km": 4.58,
+          "range_bin": 229,
+          "rcs_dbsm": 53.5,
+          "ref_el_deg": 0.63,
+          "cnr_db": 60.41
+        }
+      ]
+    },
+    "-92": {
+      "site_key": "hawthorne_rooftop",
+      "el_deg": 8.0,
+      "prf_khz": 30.0,
+      "tau_tx_us": 10.0,
+      "r_blind_km": 1.499,
+      "r_start_km": 1.574,
+      "r_end_km": 4.922,
+      "lo_pn_10khz_dbc_hz": -92.0,
+      "peak_cnr_db": 75.88,
+      "peak_clutter_range_km": 1.718,
+      "bins_above_65db_cnr": 44,
+      "peak_bin_haze_floor_db": 3.28,
+      "clean_thermal_floor_db": -3.66,
+      "haze_lift_db": 6.95,
+      "spur_pos_db": 25.52,
+      "spur_neg_db": 26.39,
+      "adc_peak_lsb_unclipped": 132588.3,
+      "adc_clip_pct": 60.95,
+      "reflectors_in_window": [
+        {
+          "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+          "range_km": 1.72,
+          "range_bin": 11,
+          "rcs_dbsm": 56.0,
+          "ref_el_deg": 0.39,
+          "cnr_db": 80.04
+        },
+        {
+          "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+          "range_km": 2.18,
+          "range_bin": 46,
+          "rcs_dbsm": 53.0,
+          "ref_el_deg": 0.61,
+          "cnr_db": 73.86
+        },
+        {
+          "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+          "range_km": 2.69,
+          "range_bin": 85,
+          "rcs_dbsm": 58.5,
+          "ref_el_deg": 0.83,
+          "cnr_db": 74.79
+        },
+        {
+          "label": "Mid-Hill Midrise Facade (3.24 km)",
+          "range_km": 3.24,
+          "range_bin": 127,
+          "rcs_dbsm": 54.0,
+          "ref_el_deg": 0.79,
+          "cnr_db": 67.19
+        },
+        {
+          "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+          "range_km": 3.91,
+          "range_bin": 178,
+          "rcs_dbsm": 57.0,
+          "ref_el_deg": 0.81,
+          "cnr_db": 66.52
+        },
+        {
+          "label": "Upper Hill Urban Cluster (4.58 km)",
+          "range_km": 4.58,
+          "range_bin": 229,
+          "rcs_dbsm": 53.5,
+          "ref_el_deg": 0.63,
+          "cnr_db": 60.41
+        }
+      ]
+    },
+    "-80": {
+      "site_key": "hawthorne_rooftop",
+      "el_deg": 8.0,
+      "prf_khz": 30.0,
+      "tau_tx_us": 10.0,
+      "r_blind_km": 1.499,
+      "r_start_km": 1.574,
+      "r_end_km": 4.922,
+      "lo_pn_10khz_dbc_hz": -80.0,
+      "peak_cnr_db": 75.88,
+      "peak_clutter_range_km": 1.718,
+      "bins_above_65db_cnr": 44,
+      "peak_bin_haze_floor_db": 14.39,
+      "clean_thermal_floor_db": -1.22,
+      "haze_lift_db": 15.62,
+      "spur_pos_db": 22.84,
+      "spur_neg_db": 23.57,
+      "adc_peak_lsb_unclipped": 133013.7,
+      "adc_clip_pct": 61.023,
+      "reflectors_in_window": [
+        {
+          "label": "Industrial Warehouse Dihedral Wall (1.72 km)",
+          "range_km": 1.72,
+          "range_bin": 11,
+          "rcs_dbsm": 56.0,
+          "ref_el_deg": 0.39,
+          "cnr_db": 80.04
+        },
+        {
+          "label": "Commercial Rooftop / HVAC Array (2.18 km)",
+          "range_km": 2.18,
+          "range_bin": 46,
+          "rcs_dbsm": 53.0,
+          "ref_el_deg": 0.61,
+          "cnr_db": 73.86
+        },
+        {
+          "label": "Inglewood Ridge Commercial Complex (2.69 km)",
+          "range_km": 2.69,
+          "range_bin": 85,
+          "rcs_dbsm": 58.5,
+          "ref_el_deg": 0.83,
+          "cnr_db": 74.79
+        },
+        {
+          "label": "Mid-Hill Midrise Facade (3.24 km)",
+          "range_km": 3.24,
+          "range_bin": 127,
+          "rcs_dbsm": 54.0,
+          "ref_el_deg": 0.79,
+          "cnr_db": 67.19
+        },
+        {
+          "label": "Ridge Crest Telecom Tower / Building (3.91 km)",
+          "range_km": 3.91,
+          "range_bin": 178,
+          "rcs_dbsm": 57.0,
+          "ref_el_deg": 0.81,
+          "cnr_db": 66.52
+        },
+        {
+          "label": "Upper Hill Urban Cluster (4.58 km)",
+          "range_km": 4.58,
+          "range_bin": 229,
+          "rcs_dbsm": 53.5,
+          "ref_el_deg": 0.63,
+          "cnr_db": 60.41
+        }
+      ]
+    }
+  },
+  "prf_window_sweep": {
+    "20": {
+      "prf_khz": 20,
+      "pri_us": 50.0,
+      "tau_tx_us": 10.0,
+      "r_blind_km": 1.499,
+      "r_start_km": 1.574,
+      "r_end_km": 7.42,
+      "r_ua_km": 7.495,
+      "v_ua_mps": 90.85,
+      "duty_cycle_pct": 20.0,
+      "peak_cnr_db": 74.78,
+      "bins_above_65db": 19
+    },
+    "30": {
+      "prf_khz": 30,
+      "pri_us": 33.33,
+      "tau_tx_us": 10.0,
+      "r_blind_km": 1.499,
+      "r_start_km": 1.574,
+      "r_end_km": 4.922,
+      "r_ua_km": 4.997,
+      "v_ua_mps": 136.27,
+      "duty_cycle_pct": 30.0,
+      "peak_cnr_db": 75.88,
+      "bins_above_65db": 44
+    },
+    "40": {
+      "prf_khz": 40,
+      "pri_us": 25.0,
+      "tau_tx_us": 10.0,
+      "r_blind_km": 1.499,
+      "r_start_km": 1.574,
+      "r_end_km": 3.672,
+      "r_ua_km": 3.747,
+      "v_ua_mps": 181.69,
+      "duty_cycle_pct": 40.0,
+      "peak_cnr_db": 79.8,
+      "bins_above_65db": 63
+    }
+  },
+  "falsification_checks": {
+    "phase_noise_monotonicity": {
+      "passed": true,
+      "haze_minus110_db": -0.62,
+      "haze_minus92_db": 6.95,
+      "haze_minus80_db": 15.62
+    },
+    "symmetric_modulation_balance": {
+      "passed": true,
+      "pos_spur_db": 25.52,
+      "neg_spur_db": 26.39,
+      "asymmetry_db": 0.87
+    },
+    "monostatic_blind_and_rolloff": {
+      "passed": true,
+      "r_start_km": 1.574,
+      "bottom_edge_db": -15.0,
+      "top_edge_db": -15.0
+    }
+  }
+}
