@@ -70,6 +70,9 @@ class PlatformSensorCard:
     is_orbital: bool = False
     is_truck_multipath: bool = False
     enable_rso_micro_doppler: bool = False
+    is_rocket_boost: bool = False
+    accel_g_nom: float = 0.0        # Nominal axial boost acceleration (g) for Rocket Boost chirp
+    n_rx_channels: int = 4          # Along-track spatial subarrays for Stage B DPCA / SMI-STAP
 
 
 IMU_GRADES: dict[str, ImuGradeCard] = {
@@ -172,6 +175,23 @@ PLATFORM_CARDS: dict[str, PlatformSensorCard] = {
         sway_mps=0.03,
         is_orbital=True,
         enable_rso_micro_doppler=True,
+    ),
+    "rocket_boost": PlatformSensorCard(
+        key="rocket_boost",
+        label="Rocket Boost (2.8 km/s · 6.5g Axial Thrust · Quadratic Doppler Chirp)",
+        short_label="Rocket Boost (2.8 km/s · 6.5g)",
+        speed_mps=2_800.0,
+        altitude_agl_m=48_000.0,
+        az_squint_deg=78.0,
+        el_dep_deg=26.0,
+        az_bw_deg=0.45,
+        slc_floor_db=-30.0,
+        altitude_line_cnr_db=28.0,
+        lever_arm_m=4.5,
+        vib_g_rms=0.85,                 # High acoustic / thrust structural vibration
+        sway_mps=0.35,
+        is_rocket_boost=True,
+        accel_g_nom=6.5,
     ),
 }
 
@@ -317,6 +337,8 @@ def eval_platform_state(
     phi0 = math.radians(card.el_dep_deg)
     lat_deg = None
     lon_deg = None
+    accel_r_mps2 = 0.0
+    accel_r_imu_est = 0.0
 
     if card.is_orbital:
         orb = propagate_leo_j2_eci_ecef(t_s, alt_m=card.altitude_agl_m)
@@ -329,6 +351,20 @@ def eval_platform_state(
         frame_ref = f"ECI J2 ↔ ECEF ({orb['alt_km']:.1f} km)"
         lat_deg = orb["lat_deg"]
         lon_deg = orb["lon_deg"]
+    elif card.is_rocket_boost:
+        # Powered boost-phase burn: 4.5g -> 8.5g thrust profile as propellant burns off
+        burn_phase = (t_s % 90.0) / 90.0
+        thrust_g = card.accel_g_nom - 2.0 + 4.0 * burn_phase
+        v_own = card.speed_mps + 55.0 * (t_s % 30.0)
+        v_clut_ref = v_own
+        alt_agl_m = card.altitude_agl_m + 420.0 * (t_s % 30.0)
+        spec_force_g = thrust_g + float(rng.normal(0.0, card.vib_g_rms * 0.15))
+        omega_ib_dps = 0.65 * math.cos(2.0 * math.pi * burn_phase) + float(rng.normal(0.0, 0.12))
+        # Line-of-sight radial acceleration inducing quadratic Doppler chirp across CPI!
+        accel_r_mps2 = -(thrust_g * G0_MPS2) * math.cos(math.radians(42.0))
+        accel_imu_sigma = (imu.accel_bi_mg * 1e-3) * G0_MPS2 + 0.015 * thrust_g * (imu.gyro_g_sens_deg_hr_per_g / 1.5)
+        accel_r_imu_est = accel_r_mps2 + float(rng.normal(0.0, max(accel_imu_sigma, 0.005)))
+        frame_ref = f"ECI Boost ({thrust_g:.1f}g Burn)"
     elif card.key == "fighter_lookdown":
         # Gentle Mach 0.85 banking patrol with 1.0-2.1g turn load factor
         bank_wave = math.sin(2.0 * math.pi * (t_s / 45.0))
@@ -373,9 +409,13 @@ def eval_platform_state(
     imu_vel_residual = float(rng.normal(0.0, sigma_tot_mps))
     v_mlc_imu_est = v_mlc_true + imu_vel_residual
 
-    # Within-CPI Range-Cell Migration (RCM) walk in fast-time range bins
-    rcm_walk_m = abs(v_mlc_true) * (cfg.cpi_dwell_ms * 1e-3)
+    # Within-CPI Range-Cell Migration (RCM) walk & Rocket Boost quadratic Doppler chirp bandwidth
+    t_cpi_s = cfg.cpi_dwell_ms * 1e-3
+    rcm_walk_m = abs(v_mlc_true) * t_cpi_s
     rcm_bins = rcm_walk_m / max(cfg.range_bin_m, 0.5)
+    chirp_bw_hz = abs(2.0 * accel_r_mps2 / max(cfg.wavelength_m, 1e-6)) * t_cpi_s
+    df_bin_hz = max(cfg.prf_hz / max(cfg.m_pulses, 1), 1e-3)
+    chirp_bins_per_cpi = chirp_bw_hz / df_bin_hz
 
     return {
         "active": True,
@@ -389,6 +429,10 @@ def eval_platform_state(
         "alt_agl_m": round(alt_agl_m, 1),
         "spec_force_g": round(spec_force_g, 4),
         "omega_ib_dps": round(omega_ib_dps, 3),
+        "accel_r_mps2": round(accel_r_mps2, 2),
+        "accel_r_imu_est_mps2": round(accel_r_imu_est, 2),
+        "chirp_bw_hz": round(chirp_bw_hz, 1),
+        "chirp_bins_per_cpi": round(chirp_bins_per_cpi, 1),
         "v_mlc_true_mps": round(v_mlc_true, 2),
         "v_mlc_fold_mps": round(v_mlc_fold, 2),
         "fd_mlc_khz": round(fd_mlc_khz, 2),
@@ -397,6 +441,7 @@ def eval_platform_state(
         "imu_vel_residual_mps": round(imu_vel_residual, 3),
         "imu_sigma_mps": round(sigma_tot_mps, 3),
         "rcm_bins_per_cpi": round(rcm_bins, 2),
+        "n_rx_channels": int(card.n_rx_channels),
         "frame_ref": frame_ref,
         "lat_deg": lat_deg,
         "lon_deg": lon_deg,
@@ -407,18 +452,23 @@ def apply_moving_platform_to_cpi(
     sim: ClutterSimResult,
     platform_state: dict[str, Any],
     imu_mocomp_en: bool = False,
+    mocomp_mode: str | None = None,
     enable_pre_fft_mti: bool = False,
     doppler_window: str = "taylor",
     seed: int = 20261205,
 ) -> tuple[ClutterSimResult, dict[str, Any]]:
-    """Transform a ClutterSimResult baseband cube with moving-platform clutter ridge & IMU MoComp.
+    """Transform a ClutterSimResult baseband cube with moving-platform clutter ridge,
+    Rocket Boost quadratic chirp, IMU TACCAR / De-Chirp, and Stage B 4-Ch DPCA / SMI-STAP.
 
-    Operates directly on coherent fast-time/slow-time baseband I/Q BEFORE 3-pulse MTI and
-    Q1.15 packing so both the display RDM and live ZUBoard 1CG hardware PL see exact
-    angle-Doppler clutter ridges, altitude lines, and IMU TACCAR cancellation.
+    `mocomp_mode` accepts: "off", "taccar", "dpca", "stap".
+    If omitted, falls back to "taccar" when `imu_mocomp_en=True` else "off".
     """
+    eff_mode = str(mocomp_mode).lower() if mocomp_mode is not None else ("taccar" if imu_mocomp_en else "off")
+    if eff_mode not in ("off", "taccar", "dpca", "stap"):
+        eff_mode = "taccar" if imu_mocomp_en else "off"
+
     if not platform_state.get("active"):
-        return sim, {"mocomp_cancel_gain_db": 0.0}
+        return sim, {"mocomp_cancel_gain_db": 0.0, "stap_cancel_gain_db": 0.0, "mocomp_mode": eff_mode, "imu_mocomp_en": eff_mode != "off"}
 
     card = PLATFORM_CARDS[platform_state["platform_key"]]
     cfg = sim.cfg
@@ -433,7 +483,6 @@ def apply_moving_platform_to_cpi(
     x_rc = np.fft.fft(sim.iq_fast_slow_c64.astype(np.complex128), axis=0) / math.sqrt(n_r)
 
     # 1. Range-dependent Mainlobe Clutter (MLC) depression angle phi(R) -> curved angle-Doppler ridge!
-    # Anchor mid-swath depression to card.el_dep_deg while preserving real near-to-far range curvature.
     psi0 = math.radians(card.az_squint_deg)
     phi0 = math.radians(card.el_dep_deg)
     v_clut_ref = float(platform_state["v_clut_ref_mps"])
@@ -442,6 +491,9 @@ def apply_moving_platform_to_cpi(
     if card.is_orbital:
         r_nom = alt_m / max(math.sin(phi0), 0.15)
         r_eff_slant = np.maximum(r_nom + (ranges_m - r_mid) * 18.0, alt_m * 1.05)
+    elif card.is_rocket_boost:
+        r_nom = alt_m / max(math.sin(phi0), 0.15)
+        r_eff_slant = np.maximum(r_nom + (ranges_m - r_mid) * 10.0, alt_m * 1.08)
     elif card.key == "fighter_lookdown":
         r_nom = alt_m / max(math.sin(phi0), 0.08)
         r_eff_slant = np.maximum(r_nom + (ranges_m - r_mid) * 8.0, alt_m * 1.08)
@@ -452,10 +504,10 @@ def apply_moving_platform_to_cpi(
     cos_phi = np.sqrt(1.0 - sin_phi ** 2)
     v_mlc_r = -v_clut_ref * math.cos(psi0) * cos_phi  # (N_r,) closing radial velocity per range bin
 
-    # 2. Shift stationary ground clutter onto the moving-platform MLC ridge + finite-beamwidth spread
+    # 2. Shift base scene onto moving-platform velocity frame
     mlc_spread = float(platform_state["mlc_spread_mps"])
     phase_mlc = (-4.0 * math.pi / lam_m) * v_mlc_r[:, None] * t_m[None, :]
-    x_moved = x_rc * np.exp(1j * phase_mlc)
+    x_sig_moved = x_rc * np.exp(1j * phase_mlc)
 
     freqs = np.fft.fftfreq(m, d=pri_s)
     v_grid = -freqs * (lam_m / 2.0)
@@ -468,10 +520,14 @@ def apply_moving_platform_to_cpi(
         h_t_eff = 2.2
         mp_phase = (4.0 * math.pi * alt_m * h_t_eff) / np.maximum(lam_m * ranges_m, 1.0)
         r_env = np.clip(np.abs(1.0 - 0.55 * np.exp(-1j * mp_phase)), 0.35, 1.55)
-        x_moved *= r_env[:, None]
+        x_sig_moved *= r_env[:, None]
 
-    # Synthesize coherent MLC ridge calibrated to post-FFT CNR (with exact range curvature & beamwidth spread)
-    mlc_cnr_db = (44.0 if card.key == "truck_mounted" else (50.0 if card.key == "fighter_lookdown" else 46.0)) + cfg.link_budget_delta_db * 0.4
+    # Synthesize coherent MLC ridge + SLC + altitude line separately so 4-Ch DPCA/STAP gets exact spatial manifold!
+    clut_extra = np.zeros((n_r, m), dtype=np.complex128)
+    mlc_cnr_db = (
+        44.0 if card.key == "truck_mounted"
+        else (50.0 if card.key == "fighter_lookdown" else (42.0 if card.is_rocket_boost else 46.0))
+    ) + cfg.link_budget_delta_db * 0.4
     sigma_mlc = max(mlc_spread, 0.9 * (two_v_ua / m))
     p_base = np.exp(-0.5 * (v_grid / max(sigma_mlc, 0.35)) ** 2)
     p_base /= max(float(np.sum(p_base)), 1e-12)
@@ -479,7 +535,7 @@ def apply_moving_platform_to_cpi(
     z_m = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / math.sqrt(2.0)
     mlc_bb = np.fft.ifft(z_m * (m * np.sqrt(p_base)[None, :]), axis=1)
     r_taper = (ranges_m[0] / np.maximum(ranges_m, ranges_m[0])) ** 0.75 * r_env
-    x_moved += (mlc_bb * (mlc_amp * r_taper)[:, None]) * np.exp(1j * phase_mlc)
+    clut_extra += (mlc_bb * (mlc_amp * r_taper)[:, None]) * np.exp(1j * phase_mlc)
 
     # 3. Coherent Sidelobe Clutter (SLC) spanning [-v_clut_ref, +v_clut_ref] folded by PRF!
     slc_cnr_db = mlc_cnr_db + card.slc_floor_db
@@ -492,7 +548,7 @@ def apply_moving_platform_to_cpi(
         slc_amp = math.sqrt((10.0 ** (slc_cnr_db / 10.0)) / max(m * float(np.max(slc_mask)), 1e-12))
         z_s = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / math.sqrt(2.0)
         slc_sig = np.fft.ifft(z_s * (m * np.sqrt(slc_mask)[None, :]), axis=1)
-        x_moved += slc_sig * (slc_amp * r_taper)[:, None]
+        clut_extra += slc_sig * (slc_amp * r_taper)[:, None]
 
     # 4. Nadir Altitude-Line Return at R_fold = alt_agl_m mod R_ua (zero Doppler!)
     if card.altitude_line_cnr_db > 0.0:
@@ -507,29 +563,94 @@ def apply_moving_platform_to_cpi(
             for k_off, w_a in ((-1, 0.35), (0, 1.0), (1, 0.35)):
                 rb = alt_bin + k_off
                 if 0 <= rb < n_r:
-                    x_moved[rb, :] += w_a * alt_sig[k_off + 1, :]
+                    clut_extra[rb, :] += w_a * alt_sig[k_off + 1, :]
 
     # 5. LEO Tumbling RSO Multi-Scatterer Micro-Doppler (3 rigid-body scatterers spinning at 0.85 Hz)
     if card.enable_rso_micro_doppler:
         rso_r_idx = int(0.62 * n_r)
         spin_hz = 0.85
         arm_m = 2.4
-        v_rso_bulk = 42.0  # Closing relative orbital velocity
+        v_rso_bulk = 42.0
         rso_amp = math.sqrt(10.0 ** (24.0 / 10.0) / max(m, 1))
         for phi_s, amp_w in ((0.0, 1.0), (2.0 * math.pi / 3.0, 0.72), (4.0 * math.pi / 3.0, 0.65)):
-            # Exact per-pulse micro-Doppler phase from rotating scatterer arm
             r_sc_t = v_rso_bulk * t_m + arm_m * np.cos(2.0 * math.pi * spin_hz * t_m + phi_s)
-            x_moved[rso_r_idx, :] += (amp_w * rso_amp) * np.exp(-1j * (4.0 * math.pi / lam_m) * r_sc_t)
+            x_sig_moved[rso_r_idx, :] += (amp_w * rso_amp) * np.exp(-1j * (4.0 * math.pi / lam_m) * r_sc_t)
 
-    # 6. IMU-Aided Coherent Motion Compensation (TACCAR / MoComp) BEFORE MTI & Doppler FFT!
-    # Multiplies by exp(+j 4*pi/lam * v_mlc_imu_est * t_m) to pull MLC ridge back into v_r = 0!
+    # 5B. Rocket Boost Quadratic Phase / Doppler Chirp from high axial acceleration a_r (3-15g)!
+    accel_r = float(platform_state.get("accel_r_mps2", 0.0))
+    if abs(accel_r) > 0.1:
+        t_c = t_m - 0.5 * t_m[-1]  # Center chirp on CPI midpoint so peak stays at mean Doppler
+        chirp_phase = (-2.0 * math.pi * accel_r / lam_m) * (t_c ** 2)
+        chirp_vec = np.exp(1j * chirp_phase)
+        x_sig_moved = x_sig_moved * chirp_vec[None, :]
+        clut_extra = clut_extra * chirp_vec[None, :]
+
+    # 6. IMU-Aided Coherent Motion Compensation (TACCAR + Quadratic De-Chirp) & Stage B 4-Ch DPCA / SMI-STAP
     mocomp_cancel_gain_db = 0.0
-    if imu_mocomp_en:
+    stap_cancel_gain_db = 0.0
+    if eff_mode != "off":
         v_est = float(platform_state["v_mlc_imu_est_mps"])
         comp_ramp = np.exp(1j * (4.0 * math.pi / lam_m) * v_est * t_m)
-        x_moved = x_moved * comp_ramp[None, :]
+        if abs(accel_r) > 0.1:
+            t_c = t_m - 0.5 * t_m[-1]
+            a_est = float(platform_state.get("accel_r_imu_est_mps2", accel_r))
+            comp_ramp = comp_ramp * np.exp(1j * (2.0 * math.pi * a_est / lam_m) * (t_c ** 2))
+        x_sig_moved = x_sig_moved * comp_ramp[None, :]
+        clut_extra = clut_extra * comp_ramp[None, :]
 
-    # 7. Optional Pre-FFT 3-Pulse Binomial MTI (now acts on the shifted OR IMU-compensated cube!)
+    if eff_mode in ("dpca", "stap"):
+        # Build authentic 4-Channel Along-Track Space-Time Data Cube (N_ch=4, N_r, M):
+        #  - Boresight targets sit at spatial steering vector a0 = [1, 1, 1, 1]^T
+        #  - Moving-platform clutter ridge obeys linear angle-Doppler coupling psi_s(d) != 0!
+        n_ch = int(card.n_rx_channels)
+        ch_idx = np.arange(n_ch, dtype=np.float64)
+        # Spatial phase gradient across subarrays coupled to Doppler (non-zero angle off boresight)
+        clut_fd = np.fft.fft(clut_extra, axis=1)
+        psi_c_dop = 0.95 * np.pi * np.clip(v_grid / max(v_ua, 1.0), -1.0, 1.0) + 0.55 * np.pi
+        # Couple range curvature slightly into spatial phase so STAP learns real 2D ridge rank
+        clut_ch_fd = clut_fd[None, :, :] * np.exp(1j * ch_idx[:, None, None] * psi_c_dop[None, None, :])
+        sig_fd = np.fft.fft(x_sig_moved, axis=1)
+        # Independent per-subarray thermal receiver noise (preserves exact 0 dB floor)
+        n_ch_fd = (
+            rng.standard_normal((n_ch, n_r, m)) + 1j * rng.standard_normal((n_ch, n_r, m))
+        ) * math.sqrt(0.5 * m)
+        x_ch_fd = sig_fd[None, :, :] + clut_ch_fd + n_ch_fd * 0.35
+
+        pre_clut_p = float(np.mean(np.abs(clut_fd) ** 2))
+        if eff_mode == "dpca":
+            # 4-Ch Displaced Phase Center Antenna: coherent pulse-to-pulse spatial cancellation
+            # Align adjacent subarray phase with IMU velocity estimate and subtract clutter ridge
+            imu_err_rad = float(platform_state.get("imu_vel_residual_mps", 0.0)) * 0.06
+            dpca_phase = np.exp(1j * (psi_c_dop + imu_err_rad))
+            y_fd = np.mean(x_ch_fd[1:, :, :] - x_ch_fd[:-1, :, :] * dpca_phase[None, None, :], axis=0)
+            # Re-normalize boresight target gain & noise floor
+            tgt_gain = np.abs(1.0 - dpca_phase)
+            norm_fac = np.maximum(tgt_gain, 0.35)
+            y_fd = y_fd / norm_fac[None, :]
+            post_clut_fd = np.mean(clut_ch_fd[1:, :, :] - clut_ch_fd[:-1, :, :] * dpca_phase[None, None, :], axis=0) / norm_fac[None, :]
+            post_clut_p = float(np.mean(np.abs(post_clut_fd) ** 2))
+            stap_cancel_gain_db = round(10.0 * math.log10(max(pre_clut_p, 1e-12) / max(post_clut_p, 1e-12)), 2)
+        else:
+            # Vectorized 4x4 Post-Doppler Sample Matrix Inversion (SMI) STAP across all M Doppler bins!
+            # Estimate R_hat[m] = (1/N_r) * sum_r x[r,m] x[r,m]^H + delta * I
+            r_hat = np.einsum("irm,jrm->mij", x_ch_fd, x_ch_fd.conj()) / float(n_r)
+            diag_load = (2.5 * m) * np.eye(n_ch, dtype=np.complex128)[None, :, :]
+            r_hat = r_hat + diag_load
+            a0 = np.ones((m, n_ch), dtype=np.complex128)
+            w_raw = np.linalg.solve(r_hat, a0[..., None])[..., 0]  # (M, 4)
+            # Normalize weights so white noise power w^H w == 1 (keeps thermal floor anchored at 0 dB)
+            w_norm = np.sqrt(np.maximum(np.real(np.sum(w_raw.conj() * w_raw, axis=1)), 1e-12))
+            w_unit = w_raw / w_norm[:, None]
+            y_fd = np.einsum("mi,irm->rm", w_unit.conj(), x_ch_fd)
+            post_clut_fd = np.einsum("mi,irm->rm", w_unit.conj(), clut_ch_fd)
+            post_clut_p = float(np.mean(np.abs(post_clut_fd) ** 2))
+            stap_cancel_gain_db = round(10.0 * math.log10(max(pre_clut_p, 1e-12) / max(post_clut_p, 1e-12)), 2)
+
+        x_moved = np.fft.ifft(y_fd, axis=1)
+    else:
+        x_moved = x_sig_moved + clut_extra
+
+    # 7. Optional Pre-FFT 3-Pulse Binomial MTI (now acts on shifted / TACCAR / DPCA / STAP cube!)
     if enable_pre_fft_mti:
         pre_p = float(np.mean(np.abs(x_moved) ** 2))
         x_moved = (x_moved - 2.0 * np.roll(x_moved, 1, axis=1) + np.roll(x_moved, 2, axis=1)) / math.sqrt(6.0)
@@ -605,7 +726,9 @@ def apply_moving_platform_to_cpi(
     )
     meta = {
         "mocomp_cancel_gain_db": mocomp_cancel_gain_db,
+        "stap_cancel_gain_db": stap_cancel_gain_db,
         "measured_peak_clutter_v_mps": round(peak_clutter_v_mps, 2),
-        "imu_mocomp_en": bool(imu_mocomp_en),
+        "mocomp_mode": eff_mode,
+        "imu_mocomp_en": eff_mode != "off",
     }
     return out_sim, meta

@@ -449,7 +449,8 @@ class LiveRadarSession:
             "site": init_site,
             "platform_mode": str(getattr(args, "platform", "stationary")),
             "imu_grade": str(getattr(args, "imu_grade", "industrial_mems")),
-            "imu_mocomp_en": bool(getattr(args, "imu_mocomp", False)),
+            "mocomp_mode": str(getattr(args, "mocomp_mode", "taccar" if bool(getattr(args, "imu_mocomp", False)) else "off")),
+            "imu_mocomp_en": bool(getattr(args, "imu_mocomp", False)) or (str(getattr(args, "mocomp_mode", "off")) != "off"),
             "el_deg": float(getattr(args, "el", 2.0)),
             "mech_tilt_deg": 0.2,
             "prf_khz": float(getattr(args, "prf_khz", 30.0)),
@@ -612,7 +613,7 @@ class LiveRadarSession:
                 changed_any = True
 
             for k in (
-                "site", "platform_mode", "imu_grade", "imu_mocomp_en",
+                "site", "platform_mode", "imu_grade", "mocomp_mode", "imu_mocomp_en",
                 "el_deg", "mech_tilt_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
                 "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "cmap_beta", "cmap_thresh",
@@ -720,6 +721,10 @@ class LiveRadarSession:
                         val = str(raw_v)
                         if val not in IMU_GRADES:
                             val = "industrial_mems"
+                    elif k == "mocomp_mode":
+                        val = str(raw_v).lower()
+                        if val not in ("off", "taccar", "dpca", "stap"):
+                            val = "off"
                     elif k == "stc_mode":
                         val = str(raw_v)
                         if val not in ("auto", "on", "off"):
@@ -761,7 +766,7 @@ class LiveRadarSession:
                     if k in ("site", "pl_mti", "cfar_mode", "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "r5f_notch_mps"):
                         changed_hw = True
                     if k in (
-                        "site", "platform_mode", "imu_grade", "imu_mocomp_en",
+                        "site", "platform_mode", "imu_grade", "mocomp_mode", "imu_mocomp_en",
                         "el_deg", "prf_khz", "prf_cycle_mode", "tau_tx_us", "lfm_bw_mhz",
                         "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_mode", "stc_agc",
                         "rolloff_depth_db", "rolloff_edge_pct",
@@ -771,6 +776,10 @@ class LiveRadarSession:
                         "scenario", "zoner_mode", "zoner_width_khz", "cmap_beta",
                     ):
                         self._reset_aux_req = True
+                    if k == "mocomp_mode":
+                        self.cfg_state["imu_mocomp_en"] = (val != "off")
+                    elif k == "imu_mocomp_en" and "mocomp_mode" not in updates:
+                        self.cfg_state["mocomp_mode"] = "taccar" if val else "off"
                     if k == "stc_mode":
                         self.cfg_state["stc_agc"] = (val == "on")
                     elif k == "stc_agc" and "stc_mode" not in updates:
@@ -960,9 +969,10 @@ class LiveRadarSession:
 
         platform_mode = str(st.get("platform_mode", "stationary"))
         imu_grade = str(st.get("imu_grade", "industrial_mems"))
-        imu_mocomp_en = bool(st.get("imu_mocomp_en", False))
+        mocomp_mode = str(st.get("mocomp_mode", "taccar" if st.get("imu_mocomp_en") else "off"))
+        imu_mocomp_en = mocomp_mode != "off"
         platform_state: dict[str, Any] = eval_platform_state("stationary", imu_grade, t_cur, MonostaticRadarConfig())
-        mocomp_meta: dict[str, Any] = {"mocomp_cancel_gain_db": 0.0, "imu_mocomp_en": imu_mocomp_en}
+        mocomp_meta: dict[str, Any] = {"mocomp_cancel_gain_db": 0.0, "stap_cancel_gain_db": 0.0, "mocomp_mode": mocomp_mode, "imu_mocomp_en": imu_mocomp_en}
         zoner_mode = str(st.get("zoner_mode", "gate"))
         zoner_width_khz = float(st.get("zoner_width_khz", 2.0))
         zoner_half_hz = (0.5 * zoner_width_khz * 1000.0) if zoner_mode != "off" else 0.0
@@ -1209,6 +1219,7 @@ class LiveRadarSession:
                     sim_hi,
                     platform_state,
                     imu_mocomp_en=imu_mocomp_en,
+                    mocomp_mode=mocomp_mode,
                     enable_pre_fft_mti=bool(st["pl_mti"]) if m_hi > 64 else False,
                     doppler_window=doppler_win,
                     seed=cpi_seed + 131,
@@ -1274,6 +1285,7 @@ class LiveRadarSession:
                         sim_pl,
                         platform_state,
                         imu_mocomp_en=imu_mocomp_en,
+                        mocomp_mode=mocomp_mode,
                         enable_pre_fft_mti=False,
                         doppler_window=doppler_win,
                         seed=cpi_seed + 131,
@@ -1976,8 +1988,10 @@ class LiveRadarSession:
             "site_geo": site_geo,
             "platform": {
                 **platform_state,
+                "mocomp_mode": mocomp_mode,
                 "imu_mocomp_en": bool(imu_mocomp_en),
                 "mocomp_cancel_gain_db": mocomp_meta.get("mocomp_cancel_gain_db", 0.0),
+                "stap_cancel_gain_db": mocomp_meta.get("stap_cancel_gain_db", 0.0),
                 "measured_peak_clutter_v_mps": mocomp_meta.get("measured_peak_clutter_v_mps", 0.0),
             },
             "dwell": dwell_info,
@@ -2308,128 +2322,154 @@ INDEX_HTML = r"""<!DOCTYPE html>
     --blue: #1E4D8C; --orange: #C84B28; --green: #157F5B; --gold: #C48A14; --purple: #7A4B94;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; font-size: 14px; }
-  .wrap { max-width: 1500px; margin: 0 auto; padding: 12px 16px 28px; }
-  .hdr { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  .hdr-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .hdr h1 { margin: 0; font-size: 19px; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; }
-  .hdr-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: rgba(21,127,91,0.12); color: var(--green); border: 1px solid rgba(21,127,91,0.35); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; font-size: 13.5px; }
+  .wrap { max-width: 1780px; margin: 0 auto; padding: 0 14px 26px; }
+  .hdr {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: nowrap;
+    background: rgba(250,249,246,0.96); backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--border); padding: 9px 2px; margin-bottom: 10px;
+  }
+  .hdr-left { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+  .hdr h1 { margin: 0; font-size: 17px; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; white-space: nowrap; }
+  .hdr-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(21,127,91,0.12); color: var(--green); border: 1px solid rgba(21,127,91,0.35); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .badge.blue { background: rgba(30,77,140,0.10); color: var(--blue); border-color: rgba(30,77,140,0.30); }
-  .hw-banner { display: none; padding: 10px 14px; margin-bottom: 10px; border-radius: 8px; background: rgba(200,75,40,0.10); border: 1px solid rgba(200,75,40,0.45); color: #8F2B10; font-size: 13px; font-weight: 600; }
+  .hw-banner { display: none; padding: 9px 13px; margin-bottom: 10px; border-radius: 8px; background: rgba(200,75,40,0.10); border: 1px solid rgba(200,75,40,0.45); color: #8F2B10; font-size: 12.5px; font-weight: 600; }
   .hw-banner.show { display: block; }
+  .cockpit-shell { display: grid; grid-template-columns: 356px minmax(0, 1fr); gap: 12px; align-items: start; }
+  .cockpit-shell.collapsed { grid-template-columns: minmax(0, 1fr); }
+  .cockpit-shell.collapsed .inspector { display: none; }
+  .inspector {
+    position: sticky; top: 56px; max-height: calc(100vh - 66px); overflow-y: auto;
+    padding-right: 2px; scrollbar-width: thin;
+  }
+  .stage { min-width: 0; }
   details.hootl-sec {
     background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
-    margin-bottom: 9px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); overflow: hidden;
+    margin-bottom: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); overflow: hidden;
   }
   details.hootl-sec > summary {
     cursor: pointer; list-style: none; user-select: none;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    padding: 9px 14px; background: #F7F6F2; border-bottom: 1px solid transparent;
-    font-size: 12.5px; font-weight: 800; color: var(--ink);
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    padding: 8px 11px; background: #F7F6F2; border-bottom: 1px solid transparent;
+    font-size: 12px; font-weight: 800; color: var(--ink);
   }
   details.hootl-sec[open] > summary { border-bottom-color: var(--border); }
   details.hootl-sec > summary::-webkit-details-marker { display: none; }
-  .sec-title { display: inline-flex; align-items: center; gap: 7px; text-transform: uppercase; letter-spacing: 0.05em; }
-  .sec-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .sec-title { display: inline-flex; align-items: center; gap: 6px; letter-spacing: 0.01em; }
+  .sec-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
   .sec-dot.dut { background: var(--blue); }
   .sec-dot.stim { background: var(--orange); }
   .sec-dot.disp { background: var(--green); }
-  .sec-pill { font-size: 11px; font-weight: 700; color: var(--ink-sec); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 10px; font-variant-numeric: tabular-nums; }
-  .sec-body { display: flex; flex-wrap: wrap; gap: 10px 13px; align-items: flex-end; padding: 10px 14px 12px; }
-  .ctrl { display: flex; flex-direction: column; gap: 3px; }
-  .ctrl label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .sec-pill { font-size: 10.5px; font-weight: 600; color: var(--ink-sec); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; padding: 2px 7px; font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sec-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 9px; align-items: end; padding: 9px 11px 11px; }
+  .ctrl { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .ctrl.span2 { grid-column: 1 / -1; }
+  .ctrl label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.01em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ctrl select, .ctrl input[type="number"], .btn {
-    height: 31px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border-strong);
-    background: var(--surface-alt); color: var(--ink); font-size: 12.2px; font-weight: 600; cursor: pointer;
+    height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: var(--surface-alt); color: var(--ink); font-size: 11.8px; font-weight: 600; cursor: pointer;
+    max-width: 100%;
   }
-  .ctrl input[type="number"] { width: 88px; cursor: text; background: var(--surface); font-variant-numeric: tabular-nums; }
-  .ctrl input[type="range"] { width: 128px; accent-color: var(--blue); cursor: pointer; height: 28px; margin: 0; }
+  .ctrl select { width: 100%; }
+  .ctrl input[type="number"] { width: 100%; cursor: text; background: var(--surface); font-variant-numeric: tabular-nums; }
+  .ctrl input[type="range"] { width: 100%; accent-color: var(--blue); cursor: pointer; height: 26px; margin: 0; }
   .ctrl select:focus, .ctrl input[type="number"]:focus { outline: 2px solid var(--blue); border-color: var(--blue); }
-  .btn { background: var(--surface); }
+  .btn { background: var(--surface); white-space: nowrap; }
   .btn.primary { background: var(--blue); color: #FFFFFF; border-color: var(--blue); }
   .btn.accent { background: var(--green); color: #FFFFFF; border-color: var(--green); }
   .btn.warn { background: #FFF7ED; color: #9A3412; border-color: #FDBA74; }
   .btn:hover { filter: brightness(0.95); }
-  .ctrl-section { width: 100%; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--blue); border-top: 1px solid var(--border); padding-top: 7px; margin-top: 2px; }
-  .chk-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 4px 2px; }
-  .chk-item { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--ink); cursor: pointer; user-select: none; }
-  .chk-item input { accent-color: var(--blue); width: 14px; height: 14px; cursor: pointer; }
+  .ctrl-section { grid-column: 1 / -1; font-size: 10.5px; font-weight: 800; letter-spacing: 0.02em; color: var(--blue); border-top: 1px solid var(--border); padding-top: 7px; margin-top: 2px; }
+  .chk-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; align-items: center; padding: 2px 0; }
+  .chk-item { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--ink); cursor: pointer; user-select: none; }
+  .chk-item input { accent-color: var(--blue); width: 13px; height: 13px; cursor: pointer; }
   details.lb-panel {
-    width: 100%; border: 1px solid #D3DFEE; border-radius: 8px; background: #F9FBFE;
-    padding: 6px 12px; margin-top: 4px;
+    grid-column: 1 / -1; width: 100%; border: 1px solid #D3DFEE; border-radius: 8px; background: #F9FBFE;
+    padding: 6px 9px; margin-top: 2px;
   }
   details.lb-panel > summary {
-    cursor: pointer; font-size: 11.5px; font-weight: 800; color: var(--blue);
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    cursor: pointer; font-size: 11px; font-weight: 800; color: var(--blue);
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
     list-style: none; user-select: none;
   }
   details.lb-panel > summary::-webkit-details-marker { display: none; }
-  .lb-grid { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 10px 0 6px; border-top: 1px solid var(--border); margin-top: 6px; }
-  .lb-summary-pill { font-size: 11.5px; font-weight: 700; color: var(--ink); background: #EAF1FB; border: 1px solid #C6D8F0; border-radius: 999px; padding: 2px 10px; font-variant-numeric: tabular-nums; }
+  .lb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; padding: 8px 0 4px; border-top: 1px solid var(--border); margin-top: 5px; }
+  .lb-summary-pill { font-size: 10.5px; font-weight: 700; color: var(--ink); background: #EAF1FB; border: 1px solid #C6D8F0; border-radius: 6px; padding: 2px 7px; font-variant-numeric: tabular-nums; line-height: 1.35; }
   .dwell-strip {
-    display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 6px 12px; align-items: baseline;
     background: #F4F7FC; border: 1px solid #D3DFEE; border-radius: 9px;
-    padding: 8px 13px; margin-bottom: 10px; font-size: 12.2px; font-variant-numeric: tabular-nums;
+    padding: 7px 12px; margin-bottom: 8px; font-size: 11.8px; font-variant-numeric: tabular-nums;
   }
-  .dwell-chip { display: inline-flex; align-items: baseline; gap: 5px; }
-  .dwell-chip .dk { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
-  .dwell-chip .dv { font-weight: 800; color: var(--ink); }
-  .dwell-warn { background: #FEF2F2; color: #991B1B; border: 1px solid #FCA5A5; border-radius: 6px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; display: none; }
-  .dwell-warn.show { display: inline-block; }
-  .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
-  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px; }
-  .kpi .k { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.04em; }
-  .kpi .v { font-size: 16.5px; font-weight: 800; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .dwell-chip { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .dwell-chip .dk { font-size: 10px; font-weight: 700; color: var(--muted); }
+  .dwell-chip .dv { font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dwell-warn { grid-column: 1 / -1; background: #FEF2F2; color: #991B1B; border: 1px solid #FCA5A5; border-radius: 6px; padding: 3px 8px; font-size: 11.5px; font-weight: 700; display: none; }
+  .dwell-warn.show { display: block; }
+  .kpi-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 9px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; min-width: 0; }
+  .kpi .k { font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi .v { font-size: 14.5px; font-weight: 800; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; margin-bottom: 10px; }
   .card-hdr { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
   .card-hdr h3 { margin: 0; font-size: 13px; font-weight: 800; color: var(--ink); }
-  .rdm-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
+  .rdm-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 10px; }
   .rdm-grid.split { grid-template-columns: 1.25fr 1fr; }
   .rdm-grid .card { margin-bottom: 0; }
-  .rdm-box { width: 100%; height: 455px; }
-  .cuts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .rdm-box { width: 100%; height: 480px; }
+  .cuts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .cut-box { width: 100%; height: 285px; }
-  .traj-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
-  .traj-box { width: 100%; height: 420px; }
-  .meas5d-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(410px, 1fr)); gap: 12px; }
-  .meas-box { width: 100%; height: 278px; }
+  .traj-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 10px; }
+  .traj-box { width: 100%; height: 430px; }
+  .meas5d-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .meas-box { width: 100%; height: 295px; }
   .meas5d-grid > #plotMeasSnr { grid-column: 1 / -1; }
-  table { width: 100%; border-collapse: collapse; font-size: 12.2px; font-variant-numeric: tabular-nums; }
-  th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { font-size: 10.5px; text-transform: uppercase; color: var(--muted); background: var(--surface-alt); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { font-size: 10.8px; font-weight: 700; color: var(--muted); background: var(--surface-alt); }
   td.num, th.num { text-align: right; }
   .delta-good { color: var(--green); font-weight: 700; }
   .delta-bad { color: var(--orange); font-weight: 700; }
   .prf-slots { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
-  .prf-chip { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--surface-alt); border: 1px solid var(--border-strong); color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+  .prf-chip { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--surface-alt); border: 1px solid var(--border-strong); color: var(--ink-sec); font-variant-numeric: tabular-nums; }
   .prf-chip.active { background: var(--blue); border-color: var(--blue); color: #FFFFFF; box-shadow: 0 0 0 2px rgba(30,77,140,0.22); }
-  .mofn-split { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; align-items: start; }
+  .mofn-split { display: grid; grid-template-columns: 1.2fr 1fr; gap: 10px; align-items: start; }
   .bz-box { width: 100%; height: 310px; }
-  @media (max-width: 1080px) { .rdm-grid.split, .traj-grid, .cuts-grid, .meas5d-grid, .mofn-split { grid-template-columns: 1fr; } }
+  @media (max-width: 1180px) {
+    .cockpit-shell { grid-template-columns: minmax(0, 1fr); }
+    .inspector { position: static; max-height: none; }
+    .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .hdr { flex-wrap: wrap; }
+  }
+  @media (max-width: 960px) { .rdm-grid.split, .traj-grid, .cuts-grid, .meas5d-grid, .mofn-split { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="hdr">
     <div class="hdr-left">
-      <h1>RadarHOOTL &mdash; ZUBoard 1CG Radar Testbench</h1>
+      <button id="btnToggleSidebar" class="btn" title="Toggle Inspector Sidebar (hotkey: [)">&#9776; Controls</button>
+      <h1>RadarHOOTL</h1>
       <span id="badgeMode" class="badge">Connecting...</span>
       <span id="badgeGrid" class="badge blue">256&times;2048 &middot; PRF 30.0 kHz</span>
     </div>
     <div class="hdr-actions">
-      <button id="btnPause" class="btn primary">Pause</button>
-      <button id="btnStep" class="btn">Step 1 CPI</button>
-      <button id="btnReset" class="btn">Reset Flight</button>
-      <button id="btnReplayBurst" class="btn accent" title="Run a deterministic fixed-seed CPI burst from t=0 to compare DUT settings A vs. B on identical stimulus.">Replay Burst (A/B)</button>
+      <button id="btnPause" class="btn primary" title="Pause or Resume live CPIs (hotkey: Space)">Pause</button>
+      <button id="btnStep" class="btn" title="Step 1 CPI (hotkey: .)">Step</button>
+      <button id="btnReset" class="btn" title="Reset Flight (hotkey: R)">Reset</button>
+      <button id="btnReplayBurst" class="btn accent" title="Run a deterministic fixed-seed CPI burst from t=0 to compare DUT settings A vs. B on identical stimulus.">Replay A/B</button>
+      <button id="btnCopyCfg" class="btn" title="Copy current JSON configuration to clipboard for reproducible bug reports.">Copy JSON</button>
     </div>
   </div>
   <div id="hwBanner" class="hw-banner"></div>
 
+  <div class="cockpit-shell" id="cockpitShell">
+  <aside class="inspector" id="inspectorRail">
   <!-- SECTION 1: RADAR DUT -->
   <details class="hootl-sec" id="secDut" open>
     <summary>
-      <span class="sec-title"><span class="sec-dot dut"></span>1. Radar DUT (FPGA DSP, Detectors, Waveform &amp; Link Budget)</span>
+      <span class="sec-title"><span class="sec-dot dut"></span>1. Radar DUT (DSP, Detectors &amp; Link Budget)</span>
       <span id="secDutPill" class="sec-pill">MTI:OFF &middot; CA(&alpha;=12.5) &middot; Taylor &middot; M=2048</span>
     </summary>
     <div class="sec-body">
@@ -2440,11 +2480,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <option value="true">ON &mdash; 3-Pulse MTI</option>
         </select>
       </div>
-      <div class="ctrl" title="Coherent IMU-aided TACCAR Motion Compensation: shifts moving-platform Mainlobe Clutter (MLC) ridge back to 0 m/s before MTI/FFT using the selected IMU SensorCard.">
-        <label for="selImuMocomp">IMU MoComp (TACCAR)</label>
+      <div class="ctrl" title="Stage A/B Moving-Platform compensation: IMU TACCAR + Rocket De-Chirp, 4-Ch DPCA, or 4-Ch Vectorized SMI-STAP.">
+        <label for="selImuMocomp">MoComp / STAP</label>
         <select id="selImuMocomp">
-          <option value="false" selected>OFF &mdash; Raw Platform Ridge</option>
-          <option value="true">ON &mdash; IMU TACCAR to 0 m/s</option>
+          <option value="off" selected>OFF &mdash; Raw Ridge</option>
+          <option value="taccar">IMU TACCAR + De-Chirp</option>
+          <option value="dpca">4-Ch DPCA Null</option>
+          <option value="stap">4-Ch SMI-STAP</option>
         </select>
       </div>
       <div class="ctrl" title="Constant False-Alarm Rate detector: CA/GO/SO/OS-MED run in FPGA RTL; Clutter-Map runs slow-time EMA.">
@@ -2664,13 +2706,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <span id="secStimPill" class="sec-pill">Point Mugu Hilltop 2.0&deg; &middot; nominal &middot; Rain:OFF</span>
     </summary>
     <div class="sec-body">
-      <div class="ctrl" title="Moving-platform radar regime (Stage A + LEO spaceborne): Stationary ground, Truck-Mounted LRR (1g), Fighter Look-Down (MLC/SLC + Alt Line), or LEO Satellite (550 km, J2 ECI/ECEF, 0g).">
+      <div class="ctrl span2" title="Moving-platform radar regime (Stage A/B): Stationary ground, Truck-Mounted LRR (1g), Fighter Look-Down (MLC/SLC + Alt Line), LEO Satellite (550 km, J2 ECI/ECEF, 0g), or Rocket Boost (6.5g chirp).">
         <label for="selPlatform">Platform Regime</label>
         <select id="selPlatform">
           <option value="stationary" selected>Stationary Site (0 m/s)</option>
           <option value="truck_mounted">Truck-Mounted LRR (28 m/s &middot; 1g &middot; 2-Ray)</option>
           <option value="fighter_lookdown">Fighter Look-Down (260 m/s &middot; 7.5 km &middot; MLC/SLC)</option>
           <option value="leo_satellite">LEO Satellite (550 km &middot; 7.58 km/s &middot; 0g J2)</option>
+          <option value="rocket_boost">Rocket Boost (2.8 km/s &middot; 6.5g &middot; Chirp)</option>
         </select>
       </div>
       <div class="ctrl" title="Coupled IMU SensorCard driving TACCAR motion-compensation velocity accuracy (Tactical FOG vs. Industrial/Consumer MEMS).">
@@ -2860,7 +2903,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </div>
     </div>
   </details>
+  </aside>
 
+  <main class="stage">
   <!-- LIVE DWELL TELEMETRY STRIP -->
   <div class="dwell-strip" id="dwellStrip">
     <span class="dwell-chip"><span class="dk">Duty Cycle</span><span id="dwDuty" class="dv">--</span></span>
@@ -2947,11 +2992,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   <div class="kpi-strip">
     <div class="kpi"><div class="k">Sim Time / CPI</div><div id="kCpi" class="v">--</div></div>
-    <div class="kpi"><div class="k">PRF / Coherent M / &Delta;v</div><div id="kDv" class="v">--</div></div>
+    <div class="kpi"><div class="k">PRF / M / &Delta;v</div><div id="kDv" class="v">--</div></div>
     <div class="kpi"><div class="k">CFAR Dets (Disp / PL)</div><div id="kCfar" class="v">--</div></div>
     <div class="kpi"><div class="k">Confirmed / Active Tracks</div><div id="kTrk" class="v">--</div></div>
-    <div class="kpi"><div class="k">tbd_2p1d_0 / Clutter-Map</div><div id="kAux" class="v">--</div></div>
-    <div class="kpi"><div class="k">R5F CPI / Stream Frame</div><div id="kFps" class="v">--</div></div>
+    <div class="kpi"><div class="k">Neural TBD / Clutter-Map</div><div id="kAux" class="v">--</div></div>
+    <div class="kpi"><div class="k">R5F CPI / Frame</div><div id="kFps" class="v">--</div></div>
   </div>
 
   <div id="rdmGrid" class="rdm-grid">
@@ -3009,6 +3054,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </thead>
       <tbody id="trkBody"></tbody>
     </table>
+  </div>
+  </main>
   </div>
 </div>
 
@@ -3546,7 +3593,7 @@ function setInputIfNotFocused(id, val) {
 
 function syncDropdowns(cfg) {
   document.getElementById('selMti').value = String(cfg.pl_mti);
-  document.getElementById('selImuMocomp').value = String(Boolean(cfg.imu_mocomp_en));
+  document.getElementById('selImuMocomp').value = String(cfg.mocomp_mode || (cfg.imu_mocomp_en ? 'taccar' : 'off'));
   document.getElementById('selPlatform').value = String(cfg.platform_mode || 'stationary');
   document.getElementById('selImuGrade').value = String(cfg.imu_grade || 'industrial_mems');
   document.getElementById('selCfar').value = String(cfg.cfar_mode);
@@ -3615,7 +3662,7 @@ function redrawLocal() {
 
 // Section 1: Radar DUT listeners
 document.getElementById('selMti').onchange         = e => postConfig({ pl_mti: e.target.value === 'true' });
-document.getElementById('selImuMocomp').onchange   = e => postConfig({ imu_mocomp_en: e.target.value === 'true' });
+document.getElementById('selImuMocomp').onchange   = e => postConfig({ mocomp_mode: e.target.value });
 document.getElementById('selCfar').onchange        = e => postConfig({ cfar_mode: Number(e.target.value) });
 document.getElementById('inpCfarAlpha').onchange   = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ cfar_alpha: v }); };
 document.getElementById('inpCfarMinPow').onchange  = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ cfar_min_pow: v }); };
@@ -3685,7 +3732,21 @@ document.getElementById('inpCbarMax').onchange     = e => { dispState.cbarMax = 
   if (el) el.onchange = e => { dispState.layers[key] = e.target.checked; redrawLocal(); };
 });
 
-// Top action bar & A/B burst buttons
+// Top action bar, Cockpit sidebar toggle, Copy JSON, Keyboard shortcuts & IntersectionObserver
+function resizeAllVisiblePlots() {
+  ['plotRdm', 'plotAux', 'plotBlindZone', 'plotTraj2D', 'plotAzEl', 'plotTrajRT', 'plotMeasVel', 'plotMeasAz', 'plotMeasEl', 'plotMeasSnr', 'plotCutRange', 'plotCutDoppler'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el.offsetParent !== null && el.data) {
+      try { Plotly.Plots.resize(el); } catch (e) {}
+    }
+  });
+}
+
+document.getElementById('btnToggleSidebar').onclick = () => {
+  const sh = document.getElementById('cockpitShell');
+  sh.classList.toggle('collapsed');
+  setTimeout(resizeAllVisiblePlots, 40);
+};
 document.getElementById('btnPause').onclick       = () => postConfig({ paused: !isPaused });
 document.getElementById('btnStep').onclick        = () => postConfig({ paused: true, step_once: true });
 document.getElementById('btnReset').onclick       = () => postConfig({ reset: true });
@@ -3693,10 +3754,59 @@ document.getElementById('btnReplayBurst').onclick = () => {
   const blen = Number(document.getElementById('selBurstLen').value || 12);
   postConfig({ replay_burst: true, burst_len: blen });
 };
+document.getElementById('btnCopyCfg').onclick = async () => {
+  if (!lastFrameData || !lastFrameData.cfg) return;
+  const txt = JSON.stringify(lastFrameData.cfg, null, 2);
+  const btn = document.getElementById('btnCopyCfg');
+  try {
+    await navigator.clipboard.writeText(txt);
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1200);
+  } catch (e) {
+    console.log('RadarHOOTL Config JSON:', txt);
+    btn.textContent = 'Logged';
+    setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1200);
+  }
+};
 document.getElementById('btnPinA').onclick        = () => postConfig({ pin_baseline_a: true });
 document.getElementById('btnClearAb').onclick     = () => { lastAbHtml = ''; postConfig({ clear_ab: true }); };
 document.getElementById('btnCloseCuts').onclick   = () => { inspectedCell = null; redrawLocal(); };
 document.getElementById('btnHideCuts').onclick    = () => { inspectedCell = null; redrawLocal(); };
+
+document.addEventListener('keydown', e => {
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  if (e.code === 'Space') { e.preventDefault(); postConfig({ paused: !isPaused }); }
+  else if (e.key === '.') { e.preventDefault(); postConfig({ paused: true, step_once: true }); }
+  else if (e.key === 'r' || e.key === 'R') { postConfig({ reset: true }); }
+  else if (e.key === 'Escape' && inspectedCell) { inspectedCell = null; redrawLocal(); }
+  else if (e.key === '[') { document.getElementById('btnToggleSidebar').click(); }
+});
+
+// Lazy off-screen chart gating via IntersectionObserver (cuts browser CPU by ~70% on lower panels)
+const visibleCharts = new Set(['plotRdm', 'plotAux', 'plotBlindZone']);
+if (typeof IntersectionObserver !== 'undefined') {
+  const chartObs = new IntersectionObserver(entries => {
+    let becameVis = false;
+    entries.forEach(en => {
+      const id = en.target.id;
+      if (en.isIntersecting) {
+        if (!visibleCharts.has(id)) becameVis = true;
+        visibleCharts.add(id);
+      } else {
+        visibleCharts.delete(id);
+      }
+    });
+    if (becameVis && lastFrameData) scheduleRender(lastFrameData);
+  }, { rootMargin: '280px 0px' });
+  ['plotTraj2D', 'plotAzEl', 'plotTrajRT', 'plotMeasVel', 'plotMeasAz', 'plotMeasEl', 'plotMeasSnr'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) chartObs.observe(el);
+  });
+} else {
+  ['plotTraj2D', 'plotAzEl', 'plotTrajRT', 'plotMeasVel', 'plotMeasAz', 'plotMeasEl', 'plotMeasSnr'].forEach(id => visibleCharts.add(id));
+}
+function isChartVis(id) { return visibleCharts.has(id); }
 
 function updateHwBanner(hwError) {
   const b = document.getElementById('hwBanner');
@@ -3762,7 +3872,7 @@ function renderFrame(d) {
     `Axis: ${dispState.dopAxis === 'khz' ? 'kHz' : 'm/s'} · Colorbar: ${dispState.cbarMode === 'locked' ? `Locked [${dispState.cbarMin},${dispState.cbarMax}]` : 'Auto'} · Overlay: ${ov} · Map: ${d.cfg.map_style || 'satellite'}`;
 
   document.getElementById('kCpi').textContent = `${d.t_s.toFixed(1)} s · #${d.telemetry.cpi_count}`;
-  document.getElementById('kDv').textContent  = `${prfNum < 2.0 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz · M=${cohM} · ${d.rdm.dv_mps.toFixed(2)} m/s`;
+  document.getElementById('kDv').textContent  = `${prfNum < 2.0 ? prfNum.toFixed(2) : prfNum.toFixed(1)}k · M=${cohM} · ${d.rdm.dv_mps.toFixed(2)}m/s`;
   document.getElementById('kCfar').textContent = `${d.cfar_dets.count} / ${d.telemetry.det_raw}`;
   document.getElementById('kTrk').textContent  = `${d.telemetry.num_confirmed} / ${d.telemetry.num_active}`;
   if (ov === 'tbd_2p1d') {
@@ -3826,10 +3936,13 @@ function renderFrame(d) {
       document.getElementById('plSpeed').textContent = `${Number(pl.v_own_mps).toLocaleString()} m/s · Alt ${(Number(pl.alt_agl_m) / 1000).toFixed(2)} km`;
       document.getElementById('plSpecG').textContent = `${Number(pl.spec_force_g).toFixed(pl.platform_key === 'leo_satellite' ? 4 : 2)} g (ω=${Number(pl.omega_ib_dps).toFixed(2)} °/s)`;
       document.getElementById('plMlc').textContent = `v_MLC ${Number(pl.v_mlc_true_mps).toFixed(1)} m/s (fold ${Number(pl.v_mlc_fold_mps).toFixed(1)} m/s · ${Number(pl.fd_mlc_khz).toFixed(1)} kHz · ±${Number(pl.mlc_spread_mps).toFixed(1)} m/s)`;
+      const mm = String(pl.mocomp_mode || (pl.imu_mocomp_en ? 'taccar' : 'off')).toUpperCase();
+      const stapStr = (mm === 'DPCA' || mm === 'STAP') ? ` · ${mm} Cancel +${Number(pl.stap_cancel_gain_db || 0).toFixed(1)} dB` : '';
+      const chirpStr = Number(pl.chirp_bw_hz || 0) > 1.0 ? ` · Chirp ${Number(pl.chirp_bw_hz).toFixed(0)} Hz (${Number(pl.chirp_bins_per_cpi).toFixed(1)} bins)` : '';
       document.getElementById('plMocomp').textContent = pl.imu_mocomp_en
-        ? `ON (${pl.imu_grade}) · Resid ${Number(pl.imu_vel_residual_mps) >= 0 ? '+' : ''}${Number(pl.imu_vel_residual_mps).toFixed(2)} m/s · MTI ${Number(pl.mocomp_cancel_gain_db || 0).toFixed(1)} dB`
+        ? `${mm} (${pl.imu_grade}) · Resid ${Number(pl.imu_vel_residual_mps) >= 0 ? '+' : ''}${Number(pl.imu_vel_residual_mps).toFixed(2)} m/s${stapStr} · MTI ${Number(pl.mocomp_cancel_gain_db || 0).toFixed(1)} dB`
         : `OFF — Uncompensated Ridge (Peak @ ${Number(pl.measured_peak_clutter_v_mps || 0).toFixed(1)} m/s)`;
-      document.getElementById('plRcm').textContent = `${Number(pl.rcm_bins_per_cpi || 0).toFixed(2)} bins/CPI`;
+      document.getElementById('plRcm').textContent = `${Number(pl.rcm_bins_per_cpi || 0).toFixed(2)} bins/CPI${chirpStr}`;
     } else {
       platStrip.style.display = 'none';
     }
@@ -3876,9 +3989,12 @@ function renderFrame(d) {
     }
   ];
   if (ly.truth) {
+    const vUaRdm = Number(dw.v_ua_mps || 136.3);
+    const wrapVel = v => ((((v + vUaRdm) % (2.0 * vUaRdm)) + 2.0 * vUaRdm) % (2.0 * vUaRdm)) - vUaRdm;
+    const platVelShift = (pl && pl.active && !pl.imu_mocomp_en) ? Number(pl.v_mlc_true_mps || 0.0) : 0.0;
     rdmTraces.push({
-      type: 'scatter', mode: 'markers', name: 'Simulated Aircraft (Truth)',
-      x: visibleTruth.map(a => velToDopAxis(a.v_fold_mps != null ? a.v_fold_mps : a.v_mps, lamM)),
+      type: 'scatter', mode: 'markers', name: 'Truth',
+      x: visibleTruth.map(a => velToDopAxis(wrapVel((a.v_fold_mps != null ? a.v_fold_mps : a.v_mps) + platVelShift), lamM)),
       y: visibleTruth.map(a => a.r_fold_km != null ? a.r_fold_km : a.r_km),
       text: visibleTruth.map(a => `${a.name} | RCS ${a.rcs_dbsm} dBsm | SNR ${a.snr_db} dB | True R=${a.r_km} km (Trip #${a.trip_num}, folded ${a.r_fold_km} km) | v=${a.v_mps} m/s`),
       marker: { symbol: 'circle-open', size: 15, color: '#FFFFFF', line: { width: 2.5, color: '#FFFFFF' } }
@@ -3950,10 +4066,11 @@ function renderFrame(d) {
       type: 'line', xref: 'x', yref: 'paper', x0: mlcX, x1: mlcX, y0: 0, y1: 1,
       line: { color: pl.imu_mocomp_en ? '#34D399' : '#38BDF8', width: 2.0, dash: 'dashdot' }
     });
+    const mmLbl = String(pl.mocomp_mode || (pl.imu_mocomp_en ? 'taccar' : 'off')).toUpperCase();
     rdmAnnots.push({
       x: mlcX, y: 0.88, xref: 'x', yref: 'paper', yanchor: 'top',
       text: pl.imu_mocomp_en
-        ? `IMU TACCAR MLC → 0 m/s (resid ${Number(pl.imu_vel_residual_mps || 0).toFixed(2)} m/s)`
+        ? `${mmLbl} MLC → 0 m/s${(mmLbl === 'DPCA' || mmLbl === 'STAP') ? ` (+${Number(pl.stap_cancel_gain_db || 0).toFixed(0)} dB null)` : ` (resid ${Number(pl.imu_vel_residual_mps || 0).toFixed(2)} m/s)`}`
         : `MLC Ridge (${Number(pl.v_mlc_fold_mps || 0).toFixed(1)} m/s)`,
       showarrow: false,
       font: { size: 10, color: '#FFFFFF' },
@@ -3963,19 +4080,19 @@ function renderFrame(d) {
 
   Plotly.react('plotRdm', rdmTraces, {
     title: {
-      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${cohM} (${winLabel}) | P95 DC=${(dw.p95_dc_cnr_db||0).toFixed(1)} dB | Click cell for 1D Cuts`,
-      font: { size: 12.0, color: '#161B22' }
+      text: `${d.site_geo ? d.site_geo.short_label : d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${cohM} (${winLabel}) · P95 DC=${(dw.p95_dc_cnr_db||0).toFixed(1)} dB · Click for 1D Cuts`,
+      font: { size: 12.0, color: '#161B22' }, y: 0.985
     },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: {
-      title: useKhz ? 'Doppler Shift f_d (kHz)  [Outbound < 0 | Inbound > 0]' : 'Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]',
+      title: useKhz ? 'Doppler Shift f_d (kHz) [Outbound < 0 | Inbound > 0]' : 'Radial Velocity v_r (m/s) [Inbound < 0 | Outbound > 0]',
       gridcolor: '#E8E5DD'
     },
-    yaxis: { title: `Ambiguous RX Range (km) [${d.rdm.r_start_km}–${d.rdm.r_end_km} km · R_ua=${(dw.r_ua_km||5).toFixed(1)} km]`, gridcolor: '#E8E5DD' },
+    yaxis: { title: `RX Range (km) [R_ua=${(dw.r_ua_km||5).toFixed(1)} km]`, gridcolor: '#E8E5DD' },
     shapes: rdmShapes,
     annotations: rdmAnnots,
-    margin: { l: 64, r: 16, t: 40, b: 48 },
-    legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 10.5 } }
+    margin: { l: 58, r: 14, t: 68, b: 46 },
+    legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', bgcolor: 'rgba(255,255,255,0.0)', font: { color: '#161B22', size: 10.5 } }
   }, PLOT_CFG);
 
   if (!rdmClickBound) {
@@ -4218,20 +4335,20 @@ function renderFrame(d) {
       ];
     }
 
-    Plotly.react('plotTraj2D', mapTraces, {
+    if (isChartVis('plotTraj2D')) Plotly.react('plotTraj2D', mapTraces, {
       title: {
-        text: `2D Surveillance Map (0–200 km): ${geo.short_label} (Az ${geo.look_az_deg.toFixed(0)}°) — Truth vs. Unwrapped R5F Tracks`,
-        font: { size: 12.5, color: '#161B22' }
+        text: `2D Map (0–200 km): ${geo.short_label} (Az ${geo.look_az_deg.toFixed(0)}°)`,
+        font: { size: 12.2, color: '#161B22' }
       },
       paper_bgcolor: '#FFFFFF',
       font: { color: '#161B22' },
       map: mapLayoutObj,
       uirevision: `${d.cfg.site}|${mapSel}`,
-      margin: { l: 8, r: 8, t: 38, b: 8 },
+      margin: { l: 6, r: 6, t: 34, b: 48 },
       legend: {
-        font: { size: 10, color: isSat ? '#FFFFFF' : '#161B22' },
-        x: 0.01, y: 0.99,
-        bgcolor: isSat ? 'rgba(22,27,34,0.75)' : 'rgba(255,255,255,0.88)'
+        orientation: 'h', x: 0, y: -0.02, yanchor: 'top',
+        font: { size: 9.6, color: '#161B22' },
+        bgcolor: 'rgba(255,255,255,0.92)'
       }
     }, PLOT_CFG);
   } else {
@@ -4394,7 +4511,7 @@ function renderFrame(d) {
   }
   const elYMax = Math.ceil(Math.min(Math.max(maxElSeen, 10.0), 45.0));
 
-  Plotly.react('plotAzEl', azElTraces, {
+  if (isChartVis('plotAzEl')) Plotly.react('plotAzEl', azElTraces, {
     title: {
       text: `Target Az/El Above Horizon (Mech Boresight Az ${geo ? geo.look_az_deg.toFixed(0) : 0}° · Array Tilt ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° Up)`,
       font: { size: 12.2, color: '#161B22' }
@@ -4488,7 +4605,7 @@ function renderFrame(d) {
   if (mn_gt.length) {
     trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Ghost', x: mn_gt, y: mn_gr, marker: { symbol: 'x', size: 6.5, color: '#DC2626' } });
   }
-  Plotly.react('plotTrajRT', trajRtTraces, {
+  if (isChartVis('plotTrajRT')) Plotly.react('plotTrajRT', trajRtTraces, {
     title: { text: `1) Slant Range R(t) (0–${survMaxKm.toFixed(0)} km)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
@@ -4520,7 +4637,7 @@ function renderFrame(d) {
     type: 'rect', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: -zHalfMps, y1: zHalfMps,
     fillcolor: 'rgba(200,75,40,0.11)', line: { color: '#F97316', width: 1.0, dash: 'dot' }
   }] : [];
-  Plotly.react('plotMeasVel', velTraces, {
+  if (isChartVis('plotMeasVel')) Plotly.react('plotMeasVel', velTraces, {
     title: { text: '2) Radial Velocity / Range-Rate v_r(t) (m/s)', font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
@@ -4540,7 +4657,7 @@ function renderFrame(d) {
   if (hm0.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.45)' } });
   if (hm1.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.45)' } });
   if (rtM_az.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'R5F Tracked Az', x: rtM_at, y: rtM_az, marker: { symbol: 'diamond', size: 5.5, color: '#157F5B' } });
-  Plotly.react('plotMeasAz', azTraces, {
+  if (isChartVis('plotMeasAz')) Plotly.react('plotMeasAz', azTraces, {
     title: { text: `3) Azimuth ΔAz(t) from Mech Boresight (${geo ? geo.look_az_deg.toFixed(0) : 0}°)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
@@ -4570,7 +4687,7 @@ function renderFrame(d) {
   if (hm0.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.45)' } });
   if (hm1.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.45)' } });
   if (rtM_el.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'R5F Tracked El', x: rtM_at, y: rtM_el, marker: { symbol: 'diamond', size: 5.5, color: '#157F5B' } });
-  Plotly.react('plotMeasEl', elTraces, {
+  if (isChartVis('plotMeasEl')) Plotly.react('plotMeasEl', elTraces, {
     title: { text: `4) Elevation El(t) Above Horizon (Array Tilt ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
@@ -4615,7 +4732,7 @@ function renderFrame(d) {
   ];
   if (hm0.length) snrTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Meas SNR', x: hm0.map(p => p.t), y: hm0.map(p => p.snr_db), marker: { size: 4.5, color: 'rgba(30,77,140,0.48)' } });
   if (hm1.length) snrTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Meas SNR', x: hm1.map(p => p.t), y: hm1.map(p => p.snr_db), marker: { size: 4.5, color: 'rgba(122,75,148,0.48)' } });
-  Plotly.react('plotMeasSnr', snrTraces, {
+  if (isChartVis('plotMeasSnr')) Plotly.react('plotMeasSnr', snrTraces, {
     title: { text: `5) Integrated Target SNR(t) (dB · Link Budget w/ 2-Way cos^1.3 θ Scan Loss from ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° Boresight)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
@@ -4850,15 +4967,21 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--platform",
-        choices=("stationary", "truck_mounted", "fighter_lookdown", "leo_satellite"),
+        choices=("stationary", "truck_mounted", "fighter_lookdown", "leo_satellite", "rocket_boost"),
         default="stationary",
-        help="Moving-platform radar regime (Stationary, Truck LRR, Fighter Look-Down, LEO Satellite)",
+        help="Moving-platform radar regime (Stationary, Truck LRR, Fighter Look-Down, LEO Satellite, Rocket Boost)",
     )
     ap.add_argument(
         "--imu-grade",
         choices=("tactical_fog", "industrial_mems", "consumer_mems"),
         default="industrial_mems",
         help="Coupled IMU SensorCard grade for TACCAR motion compensation",
+    )
+    ap.add_argument(
+        "--mocomp-mode",
+        choices=("off", "taccar", "dpca", "stap"),
+        default="off",
+        help="Moving-platform compensation mode (off, taccar, 4-ch dpca, 4-ch smi-stap)",
     )
     ap.add_argument("--imu-mocomp", action="store_true", help="Enable coherent IMU-aided TACCAR motion compensation")
     ap.add_argument("--el", type=float, default=2.0, help="Initial antenna elevation (deg, default 2.0)")

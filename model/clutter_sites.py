@@ -134,7 +134,7 @@ SITE_SPECS: dict[str, SiteSpec] = {
         canopy_height_m=16.0,
         clutter_onset_el_deg=12.0,
         default_elevations_deg=(18.0, 12.0, 8.0, 2.0),
-        dem_export_filename="torrance_nne_r25km_z12_r25km_z12.npz",
+        dem_export_filename="torrance_nne_r60km_z10_r60km_z10.npz",
         description=(
             "Ku-band radar atop a commercial parking structure (~20 m AGL) in Torrance, CA (South Bay LA), "
             "facing NNE (25 deg) across the LA Basin toward the San Gabriel Mountains, Bakersfield, Mojave, and Las Vegas air corridors."
@@ -269,8 +269,9 @@ def extract_and_cache_site(spec: SiteSpec, force: bool = False) -> Path:
 
     # Polar integration across azimuth beamwidth (+/- az_bw/2) up to available DEM extent
     half_lat_m = 0.5 * (max_lat - min_lat) * 111_132.0
-    max_r_m = float(np.clip(half_lat_m - 250.0, 7450.0, 24500.0))
-    n_pts = int(round((max_r_m - 50.0) / 10.0)) + 1 if max_r_m <= 8000.0 else int(round((max_r_m - 50.0) / 25.0)) + 1
+    max_r_m = float(np.clip(half_lat_m - 250.0, 7450.0, 59_000.0))
+    step_m = 10.0 if max_r_m <= 8000.0 else (25.0 if max_r_m <= 26_000.0 else 50.0)
+    n_pts = int(round((max_r_m - 50.0) / step_m)) + 1
     ranges_m = np.linspace(50.0, max_r_m, n_pts, dtype=np.float64)
     az_offsets = np.linspace(-0.5 * spec.az_beamwidth_deg, 0.5 * spec.az_beamwidth_deg, 19)
     # Cosine-squared azimuth beam weighting
