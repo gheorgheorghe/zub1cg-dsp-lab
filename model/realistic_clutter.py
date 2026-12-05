@@ -687,7 +687,7 @@ def _synthesize_phase4_confusers(
     eff_rain = str(getattr(cfg, "rain_mode", "light")).lower()
     if not cfg.enable_weather_cell:
         eff_rain = "off"
-    if eff_rain == "light" and spec.surface_type != "ocean":
+    if eff_rain == "light":
         w_center_m = cfg.r_start_m + 0.62 * (cfg.r_end_m - cfg.r_start_m)
         w_half_m = 0.11 * (cfg.r_end_m - cfg.r_start_m)
         w_mask = np.abs(ranges_m - w_center_m) <= w_half_m
@@ -743,9 +743,9 @@ def _synthesize_phase4_confusers(
             meta["active_confusers"].append("Heavy inland rain squall (+38 dB volume clutter)")
         meta["weather_cell"] = {"mode": "heavy_squall", "is_coastal": is_beach_or_ocean}
 
-    # 4D. Wind-Turbine / Rotating Blade Flash (Rural open-terrain site only; absent in Hawthorne/Torrance urban RDMs)
-    if cfg.enable_wind_turbine and spec.surface_type == "airfield":
-        turb_r = 4180.0
+    # 4D. Wind-Turbine / Rotating Blade Flash (wideband +/- 68 m/s blade-tip Doppler flash)
+    if cfg.enable_wind_turbine:
+        turb_r = 4180.0 if (cfg.r_start_m <= 4180.0 <= cfg.r_end_m) else (cfg.r_start_m + 0.78 * (cfg.r_end_m - cfg.r_start_m))
         if cfg.r_start_m <= turb_r <= cfg.r_end_m:
             r_idx = int(np.argmin(np.abs(ranges_m - turb_r)))
             # Blade-tip Doppler spans +/- 65 m/s (flat wideband blade flash across ~45% of Doppler axis)

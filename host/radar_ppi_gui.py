@@ -1078,7 +1078,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--scenario",
-        choices=("nominal", "dim_subcfar", "slow_hover"),
+        choices=("nominal", "dim_subcfar", "slow_hover", "high_g", "crossing"),
         default="nominal",
         help="Simulated aircraft target scenario in Plotly web UI",
     )
