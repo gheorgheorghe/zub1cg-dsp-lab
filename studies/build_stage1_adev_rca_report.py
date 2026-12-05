@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = Path("/home/gheorghe/.gemini/antigravity/brain/8993d09f-6299-4d85-ba56-3412badd0096/scratch")
 LIVE_BEFORE_CSV = SCRATCH / "adev_soak_stage1_v4_selfcal_BEFORE_decim1000.csv"
 LIVE_AFTER_CSV = ROOT / "studies" / "hil_datasets" / "adev_soak_stage1_v4_selfcal.csv"
+LIVE_CTRL10_CSV = ROOT / "studies" / "hil_datasets" / "adev_soak_stage1_v4_ctrl10_1khz.csv"
 SIM_BASE_CSV = SCRATCH / "soak_baseline.csv"
 SIM_FIX_CSV = SCRATCH / "soak_fixed.csv"
 OUT_HTML = ROOT / "studies" / "stage1_adev_aliasing_rca.html"
@@ -64,6 +65,7 @@ def load_sim(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray
 def build_report() -> Path:
     t_l, lx, ly, lz = load_live(LIVE_BEFORE_CSV)
     t_la, lax, lay, laz = load_live(LIVE_AFTER_CSV)
+    t_lc, lcx, lcy, lcz = load_live(LIVE_CTRL10_CSV)
     t_b, bx, by, bz = load_sim(SIM_BASE_CSV)
     t_f, fx, fy, fz = load_sim(SIM_FIX_CSV)
 
@@ -79,6 +81,7 @@ def build_report() -> Path:
     taus = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 100.0, 150.0, 200.0]
     adev_live = [round(float(np.mean(v)), 4) for v in zip(oadev(lx, 20.0, taus), oadev(ly, 20.0, taus), oadev(lz, 20.0, taus))]
     adev_live_after = [round(float(np.mean(v)), 4) for v in zip(oadev(lax, 20.0, taus), oadev(lay, 20.0, taus), oadev(laz, 20.0, taus))]
+    adev_live_ctrl10 = [round(float(np.mean(v)), 4) for v in zip(oadev(lcx, 20.0, taus), oadev(lcy, 20.0, taus), oadev(lcz, 20.0, taus))]
     adev_live_diff = [round(float(np.mean(v)), 4) for v in zip(oadev(d_xy, 20.0, taus), oadev(d_yz, 20.0, taus), oadev(d_zx, 20.0, taus))]
     adev_sim_base = [round(float(np.mean(v)), 4) for v in zip(oadev(bx, 20.0, taus), oadev(by, 20.0, taus), oadev(bz, 20.0, taus))]
     adev_sim_fix = [round(float(np.mean(v)), 4) for v in zip(oadev(fx, 20.0, taus), oadev(fy, 20.0, taus), oadev(fz, 20.0, taus))]
@@ -110,6 +113,7 @@ def build_report() -> Path:
         "taus": taus,
         "adev_live": adev_live,
         "adev_live_after": adev_live_after,
+        "adev_live_ctrl10": adev_live_ctrl10,
         "adev_live_diff": adev_live_diff,
         "adev_sim_base": adev_sim_base,
         "adev_sim_fix": adev_sim_fix,
@@ -251,19 +255,19 @@ def build_report() -> Path:
       <thead>
         <tr>
           <th>Cluster Time (s)</th>
-          <th>Live Silicon Before (dph)</th>
-          <th>Bit-Exact Sim Before (dph)</th>
-          <th>Live Silicon After (dph)</th>
-          <th>Bit-Exact Sim After (dph)</th>
-          <th>Live Reduction</th>
+          <th>Live Before (1 kHz, CTRL[10]=0)</th>
+          <th>Bit-Exact Sim Before</th>
+          <th>Live 800 Hz Host Boxcar</th>
+          <th>Live 1 kHz Hardware CTRL[10]=1 (osr=1)</th>
+          <th>Hardware Notch Reduction</th>
         </tr>
       </thead>
       <tbody>
-        <tr><td>15.0</td><td>{adev_live[5]:.3f}</td><td>{adev_sim_base[5]:.3f}</td><td><strong>{adev_live_after[5]:.3f}</strong></td><td>{adev_sim_fix[5]:.3f}</td><td>ARW slope (-1/2)</td></tr>
-        <tr><td>60.0</td><td>{adev_live[7]:.3f}</td><td>{adev_sim_base[7]:.3f}</td><td><strong>{adev_live_after[7]:.3f}</strong></td><td>{adev_sim_fix[7]:.3f}</td><td>{adev_live[7]/adev_live_after[7]:.1f}× lower</td></tr>
-        <tr><td>100.0</td><td>{adev_live[8]:.3f}</td><td>{adev_sim_base[8]:.3f}</td><td><strong>{adev_live_after[8]:.3f}</strong></td><td>{adev_sim_fix[8]:.3f}</td><td>{adev_live[8]/adev_live_after[8]:.1f}× lower</td></tr>
-        <tr><td>150.0</td><td>{adev_live[9]:.3f}</td><td>{adev_sim_base[9]:.3f}</td><td><strong>{adev_live_after[9]:.3f}</strong></td><td>{adev_sim_fix[9]:.3f}</td><td>{adev_live[9]/adev_live_after[9]:.1f}× lower</td></tr>
-        <tr><td>200.0</td><td>{adev_live[10]:.3f}</td><td>{adev_sim_base[10]:.3f}</td><td><strong>{adev_live_after[10]:.3f}</strong></td><td>{adev_sim_fix[10]:.3f}</td><td><span class="pill">{adev_live[10]/adev_live_after[10]:.1f}× lower (hits target)</span></td></tr>
+        <tr><td>15.0</td><td>{adev_live[5]:.3f}</td><td>{adev_sim_base[5]:.3f}</td><td>{adev_live_after[5]:.3f}</td><td><strong>{adev_live_ctrl10[5]:.3f}</strong></td><td>ARW slope (-1/2)</td></tr>
+        <tr><td>60.0</td><td>{adev_live[7]:.3f}</td><td>{adev_sim_base[7]:.3f}</td><td>{adev_live_after[7]:.3f}</td><td><strong>{adev_live_ctrl10[7]:.3f}</strong></td><td>{adev_live[7]/adev_live_ctrl10[7]:.1f}× lower</td></tr>
+        <tr><td>100.0</td><td>{adev_live[8]:.3f}</td><td>{adev_sim_base[8]:.3f}</td><td>{adev_live_after[8]:.3f}</td><td><strong>{adev_live_ctrl10[8]:.3f}</strong></td><td>{adev_live[8]/adev_live_ctrl10[8]:.1f}× lower</td></tr>
+        <tr><td>150.0</td><td>{adev_live[9]:.3f}</td><td>{adev_sim_base[9]:.3f}</td><td>{adev_live_after[9]:.3f}</td><td><strong>{adev_live_ctrl10[9]:.3f}</strong></td><td>{adev_live[9]/adev_live_ctrl10[9]:.1f}× lower</td></tr>
+        <tr><td>200.0</td><td>{adev_live[10]:.3f}</td><td>{adev_sim_base[10]:.3f}</td><td>{adev_live_after[10]:.3f}</td><td><strong>{adev_live_ctrl10[10]:.3f}</strong></td><td><span class="pill">{adev_live[10]/adev_live_ctrl10[10]:.1f}× lower (beats target)</span></td></tr>
       </tbody>
     </table>
   </div>
@@ -292,6 +296,7 @@ def build_report() -> Path:
         <tr><td>Live 1 kHz osr=1 mean(dy)</td><td>+2.258e-5</td><td><strong>+3.260e-8</strong></td><td><span class="pill">693× (56.8 dB) rejection</span></td></tr>
         <tr><td>Live 1 kHz Preset Rate (180 dph)</td><td>+170.33 dph</td><td><strong>+180.47 dph</strong></td><td>-9.8 dph alias error eliminated</td></tr>
         <tr><td>Live 1 kHz Quiet Star Tracker</td><td>FWHM 1.50 px / SNR 1048</td><td><strong>FWHM 1.49 px / SNR 1070.1</strong></td><td>7/7 mission oracles PASS</td></tr>
+        <tr><td>Live 600 s Soak @ 1 kHz (osr=1)</td><td>2.525 dph @ 200 s</td><td><strong>{adev_live_ctrl10[10]:.3f} dph @ 200 s</strong></td><td><span class="pill">{adev_live[10]/adev_live_ctrl10[10]:.1f}× lower · parity with 800 Hz boxcar</span></td></tr>
       </tbody>
     </table>
   </div>
@@ -344,10 +349,11 @@ Plotly.newPlot('plot_ts', [
 }}, CFG);
 
 Plotly.newPlot('plot_adev', [
-  {{ x: D.taus, y: D.adev_live, name: 'Live Silicon Before (decim=1000)', mode: 'lines+markers', line: {{ color: '#C84B28', width: 2.6 }}, marker: {{ size: 7 }} }},
+  {{ x: D.taus, y: D.adev_live, name: 'Live Silicon Before (1 kHz, CTRL[10]=0)', mode: 'lines+markers', line: {{ color: '#C84B28', width: 2.6 }}, marker: {{ size: 7 }} }},
   {{ x: D.taus, y: D.adev_sim_base, name: 'Bit-Exact RTL Sim Before', mode: 'lines+markers', line: {{ color: '#C48A14', width: 1.8, dash: 'dash' }}, marker: {{ size: 5 }} }},
-  {{ x: D.taus, y: D.adev_live_after, name: 'Live Silicon After (decim=1250, osr=40)', mode: 'lines+markers', line: {{ color: '#157F5B', width: 3.2 }}, marker: {{ size: 8 }} }},
-  {{ x: D.taus, y: D.adev_sim_fix, name: 'Bit-Exact RTL Sim After', mode: 'lines+markers', line: {{ color: '#7A4B94', width: 1.8, dash: 'dot' }}, marker: {{ size: 5 }} }}
+  {{ x: D.taus, y: D.adev_live_after, name: 'Live Silicon 800 Hz Boxcar (osr=40)', mode: 'lines+markers', line: {{ color: '#157F5B', width: 2.8 }}, marker: {{ size: 7 }} }},
+  {{ x: D.taus, y: D.adev_live_ctrl10, name: 'Live Silicon 1 kHz Hardware CTRL[10]=1 (osr=1)', mode: 'lines+markers', line: {{ color: '#1E4D8C', width: 3.2 }}, marker: {{ size: 8, symbol: 'diamond' }} }},
+  {{ x: D.taus, y: D.adev_sim_fix, name: 'Bit-Exact RTL Sim After', mode: 'lines+markers', line: {{ color: '#7A4B94', width: 1.6, dash: 'dot' }}, marker: {{ size: 5 }} }}
 ], {{
   ...BASE,
   xaxis: {{ ...BASE.xaxis, type: 'log', title: 'Cluster Time τ (s)' }},
