@@ -247,6 +247,7 @@ class MonostaticRadarConfig:
     rolloff_frac_bottom: float = 0.085  # Bottom TX-recovery / eclipsing roll-off zone
     rolloff_frac_top: float = 0.075  # Top next-PRI eclipsing / DDC roll-off zone
     rolloff_depth_db: float = 15.0  # Edge attenuation depth in roll-off bands
+    enable_post_adc_rolloff: bool = True  # Digital post-ADC RX blanking / DDC roll-off mask (survives ADC clip)
     # ADC scaling for Q1.15 quantization (sets linear headroom before real clipping)
     adc_noise_rms_lsb: float = 200.0  # Noise floor per I/Q channel before FFT (matches ZUBoard PL)
     # Clutter calibration constants (maps site sigma0 + radar equation to realistic CNR)
@@ -271,6 +272,7 @@ class MonostaticRadarConfig:
     enable_wind_turbine: bool = True
     # Front-end Mitigation (for live ZUBoard MM2S recovery A/B testing)
     enable_stc_agc: bool = False  # Automatic IF/RF attenuation keeping fast-time peak <= 42% Q1.15 FS
+    auto_stc_clip_guard: bool = False  # Auto-STC: engages only when fast-time peak would exceed 85% Q1.15 FS
     enable_pre_fft_mti: bool = False  # 3-pulse binomial MTI canceller before Q1.15 packing / Doppler FFT
     agc_target_peak_frac: float = 0.42  # Headroom fraction of 32767 so 18-bit R2SDF never wraps
 
@@ -404,16 +406,20 @@ def monostatic_rolloff_envelope(cfg: MonostaticRadarConfig) -> np.ndarray:
     """Linear voltage envelope [0..1] for bottom & top monostatic roll-off zones."""
     n = cfg.n_range
     env = np.ones(n, dtype=np.float64)
+    if cfg.rolloff_depth_db <= 0.0:
+        return env
     min_lin = 10.0 ** (-cfg.rolloff_depth_db / 20.0)
 
-    n_bot = max(4, int(round(cfg.rolloff_frac_bottom * n)))
-    n_top = max(4, int(round(cfg.rolloff_frac_top * n)))
-
-    t_bot = np.linspace(0.0, 1.0, n_bot, dtype=np.float64)
-    env[:n_bot] = min_lin + (1.0 - min_lin) * (0.5 * (1.0 - np.cos(np.pi * t_bot)))
-
-    t_top = np.linspace(0.0, 1.0, n_top, dtype=np.float64)
-    env[n - n_top :] = min_lin + (1.0 - min_lin) * (0.5 * (1.0 + np.cos(np.pi * t_top)))
+    n_bot = int(round(max(0.0, cfg.rolloff_frac_bottom) * n))
+    n_top = int(round(max(0.0, cfg.rolloff_frac_top) * n))
+    if n_bot >= 2:
+        n_bot = min(n_bot, n // 2)
+        t_bot = np.linspace(0.0, 1.0, n_bot, dtype=np.float64)
+        env[:n_bot] = min_lin + (1.0 - min_lin) * (0.5 * (1.0 - np.cos(np.pi * t_bot)))
+    if n_top >= 2:
+        n_top = min(n_top, n // 2)
+        t_top = np.linspace(0.0, 1.0, n_top, dtype=np.float64)
+        env[n - n_top :] = min_lin + (1.0 - min_lin) * (0.5 * (1.0 + np.cos(np.pi * t_top)))
     return env
 
 
@@ -1049,6 +1055,11 @@ def simulate_tower_clutter_cpi(
 
     # 1. Real-DEM clutter CNR & radial velocity per range bin
     cnr_db, clut_vel_mps, reflector_meta = compute_site_cnr_profile(prof, el_deg, cfg, rng)
+    # When digital post-ADC RX blanking / DDC roll-off is active, apply the exact roll-off mask
+    # AFTER Q1.15 ADC quantization so heavy ADC clipping never washes out the top/bottom RX edges
+    # (and unclipped signals are not double-attenuated).
+    env_pre = np.ones(n_r, dtype=np.float64) if cfg.enable_post_adc_rolloff else env_lin
+    cnr_db_pre = (cnr_db - env_db) if cfg.enable_post_adc_rolloff else cnr_db
 
     win_d = make_slow_time_window(m, doppler_window)
     g_coh_d = float((np.sum(win_d) ** 2) / max(float(np.sum(win_d ** 2)), 1e-12))
@@ -1056,7 +1067,7 @@ def simulate_tower_clutter_cpi(
     # DwellConfig energy & resolution scaling (exact 0.0 dB at default 10 us / 10 MHz!)
     tau_gain_db = 10.0 * np.log10(max(cfg.tau_tx_us, 0.5) / 10.0)
     bw_clutter_db = 10.0 * np.log10(10_000_000.0 / max(cfg.lfm_bw_hz, 1e5))
-    cnr_lin = 10.0 ** ((cnr_db + tau_gain_db + bw_clutter_db) / 10.0)
+    cnr_lin = 10.0 ** ((cnr_db_pre + tau_gain_db + bw_clutter_db) / 10.0)
     clut_amp = np.sqrt(cnr_lin / g_coh_d)
     clut_phase0 = rng.uniform(0.0, 2.0 * np.pi, size=n_r)
     clut_c0 = clut_amp * np.exp(1j * clut_phase0)
@@ -1089,7 +1100,7 @@ def simulate_tower_clutter_cpi(
     clut_rc = _apply_symmetric_modulation(clut_rc, cfg, rng)
 
     # Phase 4: 2nd-trip folded DEM clutter, road vehicles, weather cell, wind turbine
-    conf_rc, conf_meta = _synthesize_phase4_confusers(prof, el_deg, cfg, env_lin, g_coh_d, rng)
+    conf_rc, conf_meta = _synthesize_phase4_confusers(prof, el_deg, cfg, env_pre, g_coh_d, rng)
 
     # Inject moving targets (physical Doppler fd = -2 * v_r / lambda, LFM range PSF width = c/(2*B))
     # Targets beyond R_ua fold modulo R_ua into the unambiguous RX window [r_start_m, r_end_m]
@@ -1109,18 +1120,18 @@ def simulate_tower_clutter_cpi(
         if psf_bins <= 1.25:
             for idx, w in ((r0, 1.0 - frac), (r0 + 1, frac)):
                 if 0 <= idx < n_r and w > 0.0:
-                    tgt_rc[idx, :] += w * env_lin[idx] * tone
+                    tgt_rc[idx, :] += w * env_pre[idx] * tone
         else:
             half_span = min(16, int(math.ceil(1.6 * psf_bins)))
             idxs = np.arange(max(0, r0 - half_span), min(n_r, r0 + half_span + 1))
             sigma_b = max(0.45 * psf_bins, 0.5)
             w_psf = np.exp(-0.5 * ((idxs - r_f) / sigma_b) ** 2)
             w_psf /= max(float(np.linalg.norm(w_psf)), 1e-9)
-            tgt_rc[idxs, :] += (w_psf * env_lin[idxs])[:, None] * tone[None, :]
+            tgt_rc[idxs, :] += (w_psf * env_pre[idxs])[:, None] * tone[None, :]
 
-    # Complex thermal AWGN (attenuated by bottom/top DDC roll-off)
+    # Complex thermal AWGN
     noise_rc = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
-    noise_rc *= env_lin[:, None]
+    noise_rc *= env_pre[:, None]
 
     # Total range-compressed complex matrix (N_r, M)
     x_rc = clut_rc + conf_rc + tgt_rc + noise_rc
@@ -1143,7 +1154,8 @@ def simulate_tower_clutter_cpi(
 
     peak_lsb_unclipped = float(max(np.max(np.abs(x_fast_lsb.real)), np.max(np.abs(x_fast_lsb.imag))))
     agc_atten_db = 0.0
-    if cfg.enable_stc_agc:
+    engage_stc = bool(cfg.enable_stc_agc) or (bool(cfg.auto_stc_clip_guard) and peak_lsb_unclipped > 0.85 * 32767.0)
+    if engage_stc:
         target_peak = cfg.agc_target_peak_frac * 32767.0
         if peak_lsb_unclipped > target_peak:
             gain = target_peak / peak_lsb_unclipped
@@ -1158,12 +1170,22 @@ def simulate_tower_clutter_cpi(
     iq_q = np.clip(np.round(x_fast_lsb.imag), -32768, 32767).astype(np.int16)
     iq_q15 = (iq_i.astype(np.float64) + 1j * iq_q.astype(np.float64)) / max(scale_lsb, 1e-9)
 
+    # Compute Range-Compressed cube & apply digital post-ADC RX blanking / DDC roll-off mask
+    # so top & bottom RX window edges roll off cleanly even when the front-end ADC clips heavily!
+    x_rc_q = np.fft.fft(iq_q15, axis=0) / np.sqrt(n_r)
+    if cfg.enable_post_adc_rolloff and cfg.rolloff_depth_db > 0.0:
+        x_rc_q = x_rc_q * env_lin[:, None]
+        # Re-project masked range-compressed baseband back to fast-time Q1.15 for FPGA PL MM2S
+        x_fast_post = np.fft.ifft(x_rc_q, axis=0) * np.sqrt(n_r)
+        iq_i = np.clip(np.round(x_fast_post.real * scale_lsb), -32768, 32767).astype(np.int16)
+        iq_q = np.clip(np.round(x_fast_post.imag * scale_lsb), -32768, 32767).astype(np.int16)
+        iq_q15 = x_fast_post
+
     iq_i_pm = iq_i.T.reshape(-1).astype(np.uint16).astype(np.uint32)
     iq_q_pm = iq_q.T.reshape(-1).astype(np.uint16).astype(np.uint32)
     packed_u32 = (iq_q_pm << 16) | iq_i_pm
 
     # Compute Range-Doppler Map (reverse Doppler columns so X-axis is ascending v_r = -fd*lambda/2)
-    x_rc_q = np.fft.fft(iq_q15, axis=0) / np.sqrt(n_r)
     rdm_c = np.fft.fftshift(np.fft.fft(x_rc_q * win_d[None, :], axis=1), axes=1)[:, ::-1]
     rdm_pow = np.abs(rdm_c) ** 2
     noise_pow_ref = float(np.sum(win_d ** 2))

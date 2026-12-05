@@ -473,7 +473,10 @@ class LiveRadarSession:
             "overlay": str(getattr(args, "overlay", "none")),
             "scenario": str(getattr(args, "scenario", "nominal")),
             "map_style": init_map,
+            "stc_mode": "on" if bool(getattr(args, "stc", False)) else "auto",
             "stc_agc": bool(getattr(args, "stc", False)),
+            "rolloff_depth_db": 15.0,
+            "rolloff_edge_pct": 8.5,
             "rain_mode": str(getattr(args, "rain_mode", "off")),
             "enable_road_traffic": bool(getattr(args, "road_traffic", False)),
             "enable_second_trip": True,
@@ -613,7 +616,8 @@ class LiveRadarSession:
                 "el_deg", "mech_tilt_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
                 "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "cmap_beta", "cmap_thresh",
-                "tbd_logit_thresh", "overlay", "scenario", "map_style", "stc_agc",
+                "tbd_logit_thresh", "overlay", "scenario", "map_style", "stc_mode", "stc_agc",
+                "rolloff_depth_db", "rolloff_edge_pct",
                 "rain_mode", "enable_road_traffic", "enable_second_trip",
                 "enable_wind_turbine", "wind_mps", "mast_sway_mps",
                 "lo_pn_dbc_hz", "mod_spur_enable", "k_dist_nu",
@@ -716,6 +720,14 @@ class LiveRadarSession:
                         val = str(raw_v)
                         if val not in IMU_GRADES:
                             val = "industrial_mems"
+                    elif k == "stc_mode":
+                        val = str(raw_v)
+                        if val not in ("auto", "on", "off"):
+                            val = "auto"
+                    elif k == "rolloff_depth_db":
+                        val = round(max(0.0, min(40.0, float(raw_v))), 1)
+                    elif k == "rolloff_edge_pct":
+                        val = round(max(0.0, min(20.0, float(raw_v))), 1)
                     elif k == "zoner_width_khz":
                         val = max(0.1, min(30.0, float(raw_v)))
                     elif k in (
@@ -751,13 +763,22 @@ class LiveRadarSession:
                     if k in (
                         "site", "platform_mode", "imu_grade", "imu_mocomp_en",
                         "el_deg", "prf_khz", "prf_cycle_mode", "tau_tx_us", "lfm_bw_mhz",
-                        "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_agc",
+                        "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_mode", "stc_agc",
+                        "rolloff_depth_db", "rolloff_edge_pct",
                         "rain_mode", "enable_road_traffic", "enable_second_trip",
                         "enable_wind_turbine", "wind_mps", "mast_sway_mps",
                         "lo_pn_dbc_hz", "mod_spur_enable", "k_dist_nu",
                         "scenario", "zoner_mode", "zoner_width_khz", "cmap_beta",
                     ):
                         self._reset_aux_req = True
+                    if k == "stc_mode":
+                        self.cfg_state["stc_agc"] = (val == "on")
+                    elif k == "stc_agc" and "stc_mode" not in updates:
+                        self.cfg_state["stc_mode"] = "on" if val else "off"
+                    if k == "site" and val == "torrance_rooftop" and "stc_mode" not in updates and "stc_agc" not in updates:
+                        # Protect high-clutter urban grazing sites automatically unless user explicitly turned STC OFF after switching
+                        if self.cfg_state.get("stc_mode") != "on":
+                            self.cfg_state["stc_mode"] = "auto"
                     if k == "prf_cycle_mode":
                         sched_info = PRF_SCHEDULES.get(val, PRF_SCHEDULES["off"])
                         if val != "off" and "mofn_m" not in updates:
@@ -1130,6 +1151,15 @@ class LiveRadarSession:
                 MovingTarget(name=a["name"], range_m=a["range_m"], vel_mps=a["vel_mps"], snr_db=a["snr_db"])
                 for a in acs
             ]
+            # Resolve Front-End STC/AGC mode (auto engages on high-clutter urban grazing or >85% FS clip guard)
+            stc_mode = str(st.get("stc_mode", "on" if st.get("stc_agc") else "auto"))
+            is_urban_grazing = (st["site"] == "torrance_rooftop" and float(st.get("el_deg", 2.0)) <= 6.0)
+            enable_stc_now = (stc_mode == "on") or (stc_mode == "auto" and is_urban_grazing)
+            auto_clip_guard = (stc_mode == "auto")
+            ro_depth_db = float(st.get("rolloff_depth_db", 15.0))
+            ro_edge_frac = float(st.get("rolloff_edge_pct", 8.5)) / 100.0
+            ro_top_frac = ro_edge_frac * (0.075 / 0.085)
+
             cfg_hi = MonostaticRadarConfig(
                 fc_hz=fc_hz,
                 n_range=256,
@@ -1140,6 +1170,10 @@ class LiveRadarSession:
                 fs_hz=fs_hz,
                 tau_guard_rx_us=guard_us,
                 tau_pre_tx_us=0.0,
+                rolloff_frac_bottom=ro_edge_frac,
+                rolloff_frac_top=ro_top_frac,
+                rolloff_depth_db=ro_depth_db,
+                enable_post_adc_rolloff=True,
                 link_budget_delta_db=lb_delta_db,
                 atm_delta_db_per_km=atm_delta_db_km,
                 lo_pn_10khz_dbc_hz=lo_pn_dbc_hz,
@@ -1156,7 +1190,8 @@ class LiveRadarSession:
                 rain_mode=rain_mode,
                 enable_wind_turbine=enable_wind_turbine,
                 enable_pre_fft_mti=(bool(st["pl_mti"]) if (m_hi > 64 and platform_mode == "stationary") else False),
-                enable_stc_agc=bool(st["stc_agc"]),
+                enable_stc_agc=enable_stc_now,
+                auto_stc_clip_guard=auto_clip_guard,
                 static_texture_seed=7777,
             )
             dwell_cfg_ref = cfg_hi
@@ -1202,6 +1237,10 @@ class LiveRadarSession:
                     fs_hz=fs_hz,
                     tau_guard_rx_us=guard_us,
                     tau_pre_tx_us=0.0,
+                    rolloff_frac_bottom=ro_edge_frac,
+                    rolloff_frac_top=ro_top_frac,
+                    rolloff_depth_db=ro_depth_db,
+                    enable_post_adc_rolloff=True,
                     link_budget_delta_db=lb_delta_db,
                     atm_delta_db_per_km=atm_delta_db_km,
                     lo_pn_10khz_dbc_hz=lo_pn_dbc_hz,
@@ -1218,7 +1257,8 @@ class LiveRadarSession:
                     rain_mode=rain_mode,
                     enable_wind_turbine=enable_wind_turbine,
                     enable_pre_fft_mti=False,
-                    enable_stc_agc=bool(st["stc_agc"]),
+                    enable_stc_agc=enable_stc_now,
+                    auto_stc_clip_guard=auto_clip_guard,
                     static_texture_seed=7777,
                 )
                 sim_pl = simulate_tower_clutter_cpi(
@@ -2444,12 +2484,21 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <label for="inpTbdThresh">TBD Logit Thr</label>
         <input id="inpTbdThresh" type="number" step="0.1" min="-1" max="6" value="0.5" />
       </div>
-      <div class="ctrl" title="Front-end Sensitivity Time Control / Auto Gain Control: attenuates intense clutter before Q1.15 ADC.">
+      <div class="ctrl" title="Front-end Sensitivity Time Control / Auto Gain Control: Auto-STC engages automatically on high-clutter urban grazing or >85% ADC peak; ON always holds 42% FS headroom; OFF allows raw ADC clipping.">
         <label for="selStc">Front-End STC/AGC</label>
         <select id="selStc">
-          <option value="false">OFF (Fixed High Gain)</option>
-          <option value="true">ON (Prevent ADC Clip)</option>
+          <option value="auto" selected>Auto-STC (Urban / Clip Guard)</option>
+          <option value="on">ON (Always 42% FS Headroom)</option>
+          <option value="off">OFF (Fixed High Gain)</option>
         </select>
+      </div>
+      <div class="ctrl" title="Digital post-ADC RX blanking / DDC roll-off attenuation depth at top & bottom RX window edges (survives heavy ADC clipping).">
+        <label for="inpRolloffDb">Rolloff Depth (dB)</label>
+        <input id="inpRolloffDb" type="number" step="3" min="0" max="40" value="15.0" />
+      </div>
+      <div class="ctrl" title="Width of the bottom & top RX-window roll-off edge taper (% of RX range swath).">
+        <label for="inpRolloffPct">Rolloff Edge (%)</label>
+        <input id="inpRolloffPct" type="number" step="1" min="0" max="20" value="8.5" />
       </div>
 
       <div class="ctrl-section">DwellConfig Waveform &amp; DC-Centered Zoner (kHz &rarr; m/s)</div>
@@ -3542,7 +3591,9 @@ function syncDropdowns(cfg) {
   document.getElementById('selM').value = String(cfg.m_pulses);
   document.getElementById('selSite').value = String(cfg.site);
   setSelectClosest('selEl', cfg.el_deg != null ? cfg.el_deg : 2.0);
-  document.getElementById('selStc').value = String(cfg.stc_agc);
+  document.getElementById('selStc').value = String(cfg.stc_mode || (cfg.stc_agc ? 'on' : 'auto'));
+  setInputIfNotFocused('inpRolloffDb', cfg.rolloff_depth_db != null ? cfg.rolloff_depth_db : 15.0);
+  setInputIfNotFocused('inpRolloffPct', cfg.rolloff_edge_pct != null ? cfg.rolloff_edge_pct : 8.5);
   document.getElementById('selZonerMode').value = String(cfg.zoner_mode || 'gate');
   setSelectClosest('selZonerKhz', cfg.zoner_width_khz != null ? cfg.zoner_width_khz : 2.0);
   if (cfg.map_style) document.getElementById('selMap').value = String(cfg.map_style);
@@ -3572,7 +3623,9 @@ document.getElementById('selCfarNms').onchange     = e => postConfig({ cfar_nms_
 document.getElementById('inpCmapBeta').onchange    = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ cmap_beta: v }); };
 document.getElementById('inpCmapThresh').onchange  = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ cmap_thresh: v }); };
 document.getElementById('inpTbdThresh').onchange   = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ tbd_logit_thresh: v }); };
-document.getElementById('selStc').onchange         = e => postConfig({ stc_agc: e.target.value === 'true' });
+document.getElementById('selStc').onchange         = e => postConfig({ stc_mode: e.target.value });
+document.getElementById('inpRolloffDb').onchange   = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ rolloff_depth_db: v }); };
+document.getElementById('inpRolloffPct').onchange  = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ rolloff_edge_pct: v }); };
 document.getElementById('selPrf').onchange         = e => postConfig({ prf_khz: Number(e.target.value) });
 document.getElementById('selPrfCycle').onchange    = e => postConfig({ prf_cycle_mode: e.target.value });
 document.getElementById('selMofnM').onchange       = e => postConfig({ mofn_m: Number(e.target.value) });
@@ -3698,8 +3751,10 @@ function renderFrame(d) {
   const lamM = Number(dw.wavelength_m || 0.018169);
   const winLabel = dw.doppler_win === 'blackman_harris' ? 'Blackman-Harris' : (dw.doppler_win === 'rect' ? 'Rect' : 'Taylor(-35dB,n̄=6)');
   const cycPill = (d.mofn && d.mofn.active) ? `Cycle ${d.mofn.m_required}/${d.mofn.n_schedule} (${prfNum.toFixed(1)} kHz)` : `${prfNum < 2 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz`;
+  const stcMode = String(d.cfg.stc_mode || (d.cfg.stc_agc ? 'on' : 'auto')).toUpperCase();
+  const agcStr = dw.agc_atten_db > 0 ? `${stcMode}(-${Number(dw.agc_atten_db).toFixed(1)}dB)` : stcMode;
   document.getElementById('secDutPill').textContent =
-    `MTI:${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}(α=${d.cfg.cfar_alpha},NMS:${d.cfg.cfar_nms_en ? 'ON' : 'OFF'}) · ${winLabel} · M=${cohM} · ${cycPill}`;
+    `MTI:${d.cfg.pl_mti ? 'ON' : 'OFF'} · STC:${agcStr} · RO:${Number(d.cfg.rolloff_depth_db ?? 15).toFixed(0)}dB/${Number(d.cfg.rolloff_edge_pct ?? 8.5).toFixed(1)}% · ${d.cfar_name}(α=${d.cfg.cfar_alpha}) · M=${cohM} · ${cycPill}`;
   const kLbl = Number(d.cfg.k_dist_nu) < 0 ? 'OFF' : (Number(d.cfg.k_dist_nu) === 0 ? 'Auto' : `ν=${d.cfg.k_dist_nu}`);
   document.getElementById('secStimPill').textContent =
     `${d.site_geo ? d.site_geo.short_label : d.cfg.site} ${d.cfg.el_deg.toFixed(1)}° · ${d.cfg.scenario} · Rain:${d.cfg.rain_mode} · Wind ${Number(d.cfg.wind_mps || 6.5).toFixed(1)} m/s · PN ${d.cfg.lo_pn_dbc_hz} dBc/Hz · K:${kLbl}`;

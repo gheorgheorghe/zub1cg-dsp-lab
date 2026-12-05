@@ -28,6 +28,7 @@ from model.realistic_clutter import (
     ClutterSimResult,
     MonostaticRadarConfig,
     make_slow_time_window,
+    monostatic_rolloff_envelope,
 )
 
 C_MPS = 299_792_458.0
@@ -541,7 +542,8 @@ def apply_moving_platform_to_cpi(
     x_fast_lsb = x_fast * scale_lsb
     peak_lsb = float(max(np.max(np.abs(x_fast_lsb.real)), np.max(np.abs(x_fast_lsb.imag))))
     agc_atten_db = 0.0
-    if cfg.enable_stc_agc and peak_lsb > cfg.agc_target_peak_frac * 32767.0:
+    engage_stc = bool(cfg.enable_stc_agc) or (bool(cfg.auto_stc_clip_guard) and peak_lsb > 0.85 * 32767.0)
+    if engage_stc and peak_lsb > cfg.agc_target_peak_frac * 32767.0:
         gain = (cfg.agc_target_peak_frac * 32767.0) / peak_lsb
         x_fast_lsb = x_fast_lsb * gain
         scale_lsb = scale_lsb * gain
@@ -553,12 +555,20 @@ def apply_moving_platform_to_cpi(
     iq_q = np.clip(np.round(x_fast_lsb.imag), -32768, 32767).astype(np.int16)
     iq_q15 = (iq_i.astype(np.float64) + 1j * iq_q.astype(np.float64)) / max(scale_lsb, 1e-9)
 
+    win_d = make_slow_time_window(m, doppler_window)
+    x_rc_q = np.fft.fft(iq_q15, axis=0) / math.sqrt(n_r)
+    if cfg.enable_post_adc_rolloff and cfg.rolloff_depth_db > 0.0:
+        env_post = monostatic_rolloff_envelope(cfg)
+        x_rc_q = x_rc_q * env_post[:, None]
+        x_fast_post = np.fft.ifft(x_rc_q, axis=0) * math.sqrt(n_r)
+        iq_i = np.clip(np.round(x_fast_post.real * scale_lsb), -32768, 32767).astype(np.int16)
+        iq_q = np.clip(np.round(x_fast_post.imag * scale_lsb), -32768, 32767).astype(np.int16)
+        iq_q15 = x_fast_post
+
     iq_i_pm = iq_i.T.reshape(-1).astype(np.uint16).astype(np.uint32)
     iq_q_pm = iq_q.T.reshape(-1).astype(np.uint16).astype(np.uint32)
     packed_u32 = (iq_q_pm << 16) | iq_i_pm
 
-    win_d = make_slow_time_window(m, doppler_window)
-    x_rc_q = np.fft.fft(iq_q15, axis=0) / math.sqrt(n_r)
     rdm_c = np.fft.fftshift(np.fft.fft(x_rc_q * win_d[None, :], axis=1), axes=1)[:, ::-1]
     rdm_pow = np.abs(rdm_c) ** 2
     noise_pow_ref = float(np.sum(win_d ** 2))
