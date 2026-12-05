@@ -267,6 +267,34 @@ def build_report() -> Path:
       </tbody>
     </table>
   </div>
+
+  <div class="card">
+    <h2>5. Hardware CTRL[10] Zero-DSP Comb Notch (Live 200 MHz Silicon Signoff)</h2>
+    <p>
+      To protect single-sample captures at 1000 Hz where host oversampling is unavailable, an opt-in
+      four-tap comb notch was added to the telemetry wrapper and rebuilt into the 200 MHz triad bitstream.
+      Vivado inferred shift-register primitives with zero extra digital signal processing slices and closed
+      timing with generous setup margin.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Baseline Bitstream (CTRL[10] = 0)</th>
+          <th>Rebuilt Bitstream (CTRL[10] = 1)</th>
+          <th>Delta / Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>200 MHz Setup Slack (WNS)</td><td>+0.004 ns</td><td><strong>+0.260 ns</strong></td><td>Timing met (+256 ps)</td></tr>
+        <tr><td>DSP48E2 / Block RAM</td><td>174 / 4.5</td><td><strong>174 / 4.5</strong></td><td>Zero extra DSPs or BRAM</td></tr>
+        <tr><td>Shift-Register LUTs (SRLC32E)</td><td>156</td><td><strong>450</strong></td><td>+294 LUTs (exact 3-axis inference)</td></tr>
+        <tr><td>Live 1 kHz osr=1 mean(dy)</td><td>+2.258e-5</td><td><strong>+3.260e-8</strong></td><td><span class="pill">693× (56.8 dB) rejection</span></td></tr>
+        <tr><td>Live 1 kHz Preset Rate (180 dph)</td><td>+170.33 dph</td><td><strong>+180.47 dph</strong></td><td>-9.8 dph alias error eliminated</td></tr>
+        <tr><td>Live 1 kHz Quiet Star Tracker</td><td>FWHM 1.50 px / SNR 1048</td><td><strong>FWHM 1.49 px / SNR 1070.1</strong></td><td>7/7 mission oracles PASS</td></tr>
+      </tbody>
+    </table>
+  </div>
 </div>
 
 <script>

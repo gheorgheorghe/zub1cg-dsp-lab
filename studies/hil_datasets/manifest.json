@@ -46,7 +46,7 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_vib_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.22715,
+          "rms_err_dps": 0.22607,
           "wall_s": 0.63,
           "slew_hold_pct": 0.0
         }
@@ -71,8 +71,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_quiet_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.22546,
-          "wall_s": 0.63,
+          "rms_err_dps": 0.22494,
+          "wall_s": 0.62,
           "slew_hold_pct": 0.0
         }
       }
@@ -196,8 +196,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_airplane_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.33998,
-          "wall_s": 0.61,
+          "rms_err_dps": 0.36184,
+          "wall_s": 0.62,
           "slew_hold_pct": 0.0
         }
       }
@@ -221,7 +221,7 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_heli_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.99785,
+          "rms_err_dps": 1.00842,
           "wall_s": 0.62,
           "slew_hold_pct": 0.0
         }

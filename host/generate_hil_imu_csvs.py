@@ -57,6 +57,7 @@ CTRL_SOFT_RST        = 1 << 5
 CTRL_STATE_LOAD      = 1 << 6
 CTRL_PI_LOAD         = 1 << 7
 CTRL_STREAM_RATE     = 1 << 8
+CTRL_NOTCH_2F0       = 1 << 10
 CTRL_CLQ_SLEW_FREEZE = 1 << 11
 CTRL_TRIAD_EN        = 1 << 12
 CTRL_AXIS_SEL_SHIFT  = 13
@@ -866,6 +867,7 @@ TIERS = {
         "g_sens_hz_per_g": 0.05,
         "split_hz": 0.0,
         "slew_freeze": True,
+        "notch_2f0": True,  # Opt-in hardware CTRL[10] zero-DSP 22 kHz comb notch (-53 dB on DX/DY even at osr=1 / 1 kHz)
         "drive_phi_base_lsb": -1,  # True SelfCal phase trim (-0.24 urad) once 2*f0 (22 kHz) stroboscopic aliasing is nulled!
         "accel_noise_mps2": 0.003,
         "accel_bias_mps2": [0.001, -0.001, 0.001],
@@ -929,7 +931,7 @@ def run_axis_on_fpga(
     client.reg_write(REG_CLQ_DECOUPLE_K, 0)
     client.reg_write(REG_DRIVE_PHI_BASE, int(tier_cfg.get("drive_phi_base_lsb", 0)) & 0xFFFFFF)
     client.reg_write(REG_DRIVE_PHI_FREQCO, 0)
-    ctrl_base = CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR
+    ctrl_base = CTRL_RUN | CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if tier_cfg.get("notch_2f0", False) else 0)
     ctrl_run = ctrl_base | (CTRL_CLQ_SLEW_FREEZE if tier_cfg["slew_freeze"] else 0)
     client.reg_write(0x00, ctrl_base)
 
@@ -996,7 +998,7 @@ def run_triad_on_fpga(
         f_hw_g = f_norm_g
 
     # 1. Program shared PI/init gains via program_cvg_preset, then clean lockstep soft-reset all 3 axes!
-    ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR
+    ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if tier_cfg.get("notch_2f0", False) else 0)
     program_cvg_preset(client, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
     # Clean lockstep soft-reset clears Axis 0's phase/LPF/integrator state so all 3 axes start bit-identical
     client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
