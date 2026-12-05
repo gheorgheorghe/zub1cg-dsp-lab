@@ -70,6 +70,12 @@ from model.radar_sim_model import (
     generate_echo_cpi_int16,
     run_rdm_pipeline_fixed,
 )
+from model.moving_platform import (
+    IMU_GRADES,
+    PLATFORM_CARDS,
+    apply_moving_platform_to_cpi,
+    eval_platform_state,
+)
 from model.prf_disambiguator import (
     PRF_SCHEDULES,
     MultiPRFDisambiguator,
@@ -441,6 +447,9 @@ class LiveRadarSession:
         init_mofn_m = int(getattr(args, "mofn_m", PRF_SCHEDULES[init_prf_cycle]["default_m"] if init_prf_cycle != "off" else 3))
         self.cfg_state: dict[str, Any] = {
             "site": init_site,
+            "platform_mode": str(getattr(args, "platform", "stationary")),
+            "imu_grade": str(getattr(args, "imu_grade", "industrial_mems")),
+            "imu_mocomp_en": bool(getattr(args, "imu_mocomp", False)),
             "el_deg": float(getattr(args, "el", 2.0)),
             "mech_tilt_deg": 0.2,
             "prf_khz": float(getattr(args, "prf_khz", 30.0)),
@@ -698,10 +707,18 @@ class LiveRadarSession:
                         val = str(raw_v)
                         if val not in ("off", "gate", "blank"):
                             val = "gate"
+                    elif k == "platform_mode":
+                        val = str(raw_v)
+                        if val not in PLATFORM_CARDS:
+                            val = "stationary"
+                    elif k == "imu_grade":
+                        val = str(raw_v)
+                        if val not in IMU_GRADES:
+                            val = "industrial_mems"
                     elif k == "zoner_width_khz":
                         val = max(0.1, min(30.0, float(raw_v)))
                     elif k in (
-                        "pl_mti", "cfar_nms_en", "stc_agc", "enable_road_traffic",
+                        "pl_mti", "imu_mocomp_en", "cfar_nms_en", "stc_agc", "enable_road_traffic",
                         "enable_second_trip", "enable_wind_turbine", "mod_spur_enable", "paused",
                     ):
                         val = bool(raw_v)
@@ -731,7 +748,8 @@ class LiveRadarSession:
                     if k in ("site", "pl_mti", "cfar_mode", "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "r5f_notch_mps"):
                         changed_hw = True
                     if k in (
-                        "site", "el_deg", "prf_khz", "prf_cycle_mode", "tau_tx_us", "lfm_bw_mhz",
+                        "site", "platform_mode", "imu_grade", "imu_mocomp_en",
+                        "el_deg", "prf_khz", "prf_cycle_mode", "tau_tx_us", "lfm_bw_mhz",
                         "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_agc",
                         "rain_mode", "enable_road_traffic", "enable_second_trip",
                         "enable_wind_turbine", "wind_mps", "mast_sway_mps",
@@ -918,6 +936,11 @@ class LiveRadarSession:
         enable_k_dist = k_dist_nu_cfg >= 0.0
         k_dist_shape_nu = k_dist_nu_cfg if k_dist_nu_cfg > 0.0 else None
 
+        platform_mode = str(st.get("platform_mode", "stationary"))
+        imu_grade = str(st.get("imu_grade", "industrial_mems"))
+        imu_mocomp_en = bool(st.get("imu_mocomp_en", False))
+        platform_state: dict[str, Any] = eval_platform_state("stationary", imu_grade, t_cur, MonostaticRadarConfig())
+        mocomp_meta: dict[str, Any] = {"mocomp_cancel_gain_db": 0.0, "imu_mocomp_en": imu_mocomp_en}
         zoner_mode = str(st.get("zoner_mode", "gate"))
         zoner_width_khz = float(st.get("zoner_width_khz", 2.0))
         zoner_half_hz = (0.5 * zoner_width_khz * 1000.0) if zoner_mode != "off" else 0.0
@@ -1131,11 +1154,12 @@ class LiveRadarSession:
                 enable_weather_cell=(rain_mode != "off"),
                 rain_mode=rain_mode,
                 enable_wind_turbine=enable_wind_turbine,
-                enable_pre_fft_mti=bool(st["pl_mti"]) if m_hi > 64 else False,
+                enable_pre_fft_mti=(bool(st["pl_mti"]) if (m_hi > 64 and platform_mode == "stationary") else False),
                 enable_stc_agc=bool(st["stc_agc"]),
                 static_texture_seed=7777,
             )
             dwell_cfg_ref = cfg_hi
+            platform_state = eval_platform_state(platform_mode, imu_grade, t_cur, cfg_hi, seed=cpi_seed + 911)
             sim_hi = simulate_tower_clutter_cpi(
                 st["site"],
                 el_deg=st["el_deg"],
@@ -1144,6 +1168,15 @@ class LiveRadarSession:
                 seed=cpi_seed,
                 doppler_window=doppler_win,
             )
+            if platform_state.get("active"):
+                sim_hi, mocomp_meta = apply_moving_platform_to_cpi(
+                    sim_hi,
+                    platform_state,
+                    imu_mocomp_en=imu_mocomp_en,
+                    enable_pre_fft_mti=bool(st["pl_mti"]) if m_hi > 64 else False,
+                    doppler_window=doppler_win,
+                    seed=cpi_seed + 131,
+                )
             diag = sim_hi.diagnostics
             mod_alias_khz_disp = float(diag.get("mod_alias_khz", 2.8))
             p95_dc_cnr_db = float(diag.get("p95_dc_cnr_db", 0.0))
@@ -1195,6 +1228,15 @@ class LiveRadarSession:
                     seed=cpi_seed,
                     doppler_window=doppler_win,
                 )
+                if platform_state.get("active"):
+                    sim_pl, _ = apply_moving_platform_to_cpi(
+                        sim_pl,
+                        platform_state,
+                        imu_mocomp_en=imu_mocomp_en,
+                        enable_pre_fft_mti=False,
+                        doppler_window=doppler_win,
+                        seed=cpi_seed + 131,
+                    )
 
             if self.mock:
                 res_pl = run_rdm_pipeline_fixed(
@@ -1891,6 +1933,12 @@ class LiveRadarSession:
             "cfar_name": CFAR_ALL_NAMES.get(st["cfar_mode"], "CA"),
             "site_label": SITES_INFO.get(st["site"], st["site"]),
             "site_geo": site_geo,
+            "platform": {
+                **platform_state,
+                "imu_mocomp_en": bool(imu_mocomp_en),
+                "mocomp_cancel_gain_db": mocomp_meta.get("mocomp_cancel_gain_db", 0.0),
+                "measured_peak_clutter_v_mps": mocomp_meta.get("measured_peak_clutter_v_mps", 0.0),
+            },
             "dwell": dwell_info,
             "link_budget": link_budget_info,
             "rdm": {
@@ -2351,6 +2399,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <option value="true">ON &mdash; 3-Pulse MTI</option>
         </select>
       </div>
+      <div class="ctrl" title="Coherent IMU-aided TACCAR Motion Compensation: shifts moving-platform Mainlobe Clutter (MLC) ridge back to 0 m/s before MTI/FFT using the selected IMU SensorCard.">
+        <label for="selImuMocomp">IMU MoComp (TACCAR)</label>
+        <select id="selImuMocomp">
+          <option value="false" selected>OFF &mdash; Raw Platform Ridge</option>
+          <option value="true">ON &mdash; IMU TACCAR to 0 m/s</option>
+        </select>
+      </div>
       <div class="ctrl" title="Constant False-Alarm Rate detector: CA/GO/SO/OS-MED run in FPGA RTL; Clutter-Map runs slow-time EMA.">
         <label for="selCfar">Detector (CFAR)</label>
         <select id="selCfar">
@@ -2559,6 +2614,23 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <span id="secStimPill" class="sec-pill">Point Mugu Hilltop 2.0&deg; &middot; nominal &middot; Rain:OFF</span>
     </summary>
     <div class="sec-body">
+      <div class="ctrl" title="Moving-platform radar regime (Stage A + LEO spaceborne): Stationary ground, Truck-Mounted LRR (1g), Fighter Look-Down (MLC/SLC + Alt Line), or LEO Satellite (550 km, J2 ECI/ECEF, 0g).">
+        <label for="selPlatform">Platform Regime</label>
+        <select id="selPlatform">
+          <option value="stationary" selected>Stationary Site (0 m/s)</option>
+          <option value="truck_mounted">Truck-Mounted LRR (28 m/s &middot; 1g &middot; 2-Ray)</option>
+          <option value="fighter_lookdown">Fighter Look-Down (260 m/s &middot; 7.5 km &middot; MLC/SLC)</option>
+          <option value="leo_satellite">LEO Satellite (550 km &middot; 7.58 km/s &middot; 0g J2)</option>
+        </select>
+      </div>
+      <div class="ctrl" title="Coupled IMU SensorCard driving TACCAR motion-compensation velocity accuracy (Tactical FOG vs. Industrial/Consumer MEMS).">
+        <label for="selImuGrade">IMU SensorCard</label>
+        <select id="selImuGrade">
+          <option value="tactical_fog">Tactical FOG (0.04 m/s INS)</option>
+          <option value="industrial_mems" selected>Industrial MEMS (0.35 m/s INS)</option>
+          <option value="consumer_mems">Consumer MEMS (1.6 m/s INS)</option>
+        </select>
+      </div>
       <div class="ctrl" title="Real-DEM radar site or built-in FPGA EchoGen BIST.">
         <label for="selSite">Radar Site / DEM</label>
         <select id="selSite">
@@ -2750,6 +2822,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <span class="dwell-chip"><span class="dk">P95 DC Clutter</span><span id="dwCnr" class="dv">--</span></span>
     <span class="dwell-chip"><span class="dk">DC Zoner</span><span id="dwZoner" class="dv">--</span></span>
     <span id="dwWarn" class="dwell-warn"></span>
+  </div>
+
+  <!-- LIVE MOVING-PLATFORM & COUPLED IMU TELEMETRY STRIP -->
+  <div class="dwell-strip" id="platStrip" style="display:none;background:#EFF8F5;border-color:#A7D7C5;">
+    <span class="dwell-chip"><span class="dk">Platform / Frame</span><span id="plFrame" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">Ownship Speed</span><span id="plSpeed" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">IMU Specific Force</span><span id="plSpecG" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">MLC Clutter Ridge</span><span id="plMlc" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">IMU MoComp (TACCAR)</span><span id="plMocomp" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">RCM Walk / CPI</span><span id="plRcm" class="dv">--</span></span>
   </div>
 
   <!-- LIVE MULTI-PRF M-OF-N DISAMBIGUATION, UNWRAPPED TRACKER & BLIND-ZONE MAP CARD -->
@@ -3414,6 +3496,9 @@ function setInputIfNotFocused(id, val) {
 
 function syncDropdowns(cfg) {
   document.getElementById('selMti').value = String(cfg.pl_mti);
+  document.getElementById('selImuMocomp').value = String(Boolean(cfg.imu_mocomp_en));
+  document.getElementById('selPlatform').value = String(cfg.platform_mode || 'stationary');
+  document.getElementById('selImuGrade').value = String(cfg.imu_grade || 'industrial_mems');
   document.getElementById('selCfar').value = String(cfg.cfar_mode);
   setInputIfNotFocused('inpCfarAlpha', cfg.cfar_alpha);
   setInputIfNotFocused('inpCfarMinPow', cfg.cfar_min_pow);
@@ -3478,6 +3563,7 @@ function redrawLocal() {
 
 // Section 1: Radar DUT listeners
 document.getElementById('selMti').onchange         = e => postConfig({ pl_mti: e.target.value === 'true' });
+document.getElementById('selImuMocomp').onchange   = e => postConfig({ imu_mocomp_en: e.target.value === 'true' });
 document.getElementById('selCfar').onchange        = e => postConfig({ cfar_mode: Number(e.target.value) });
 document.getElementById('inpCfarAlpha').onchange   = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ cfar_alpha: v }); };
 document.getElementById('inpCfarMinPow').onchange  = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ cfar_min_pow: v }); };
@@ -3509,6 +3595,8 @@ document.getElementById('selLbPreset').onchange    = e => { if (e.target.value !
 });
 
 // Section 2: HOOTL Stimulus listeners
+document.getElementById('selPlatform').onchange    = e => postConfig({ platform_mode: e.target.value });
+document.getElementById('selImuGrade').onchange    = e => postConfig({ imu_grade: e.target.value });
 document.getElementById('selSite').onchange        = e => postConfig({ site: e.target.value, reset: true });
 document.getElementById('selEl').onchange          = e => postConfig({ el_deg: Number(e.target.value) });
 document.getElementById('selScenario').onchange    = e => postConfig({ scenario: e.target.value });
@@ -3672,6 +3760,25 @@ function renderFrame(d) {
     }
   }
 
+  // Live Moving-Platform & Coupled IMU Telemetry Strip
+  const pl = d.platform || {};
+  const platStrip = document.getElementById('platStrip');
+  if (platStrip) {
+    if (pl.active) {
+      platStrip.style.display = '';
+      document.getElementById('plFrame').textContent = `${pl.short_label} · ${pl.frame_ref}`;
+      document.getElementById('plSpeed').textContent = `${Number(pl.v_own_mps).toLocaleString()} m/s · Alt ${(Number(pl.alt_agl_m) / 1000).toFixed(2)} km`;
+      document.getElementById('plSpecG').textContent = `${Number(pl.spec_force_g).toFixed(pl.platform_key === 'leo_satellite' ? 4 : 2)} g (ω=${Number(pl.omega_ib_dps).toFixed(2)} °/s)`;
+      document.getElementById('plMlc').textContent = `v_MLC ${Number(pl.v_mlc_true_mps).toFixed(1)} m/s (fold ${Number(pl.v_mlc_fold_mps).toFixed(1)} m/s · ${Number(pl.fd_mlc_khz).toFixed(1)} kHz · ±${Number(pl.mlc_spread_mps).toFixed(1)} m/s)`;
+      document.getElementById('plMocomp').textContent = pl.imu_mocomp_en
+        ? `ON (${pl.imu_grade}) · Resid ${Number(pl.imu_vel_residual_mps) >= 0 ? '+' : ''}${Number(pl.imu_vel_residual_mps).toFixed(2)} m/s · MTI ${Number(pl.mocomp_cancel_gain_db || 0).toFixed(1)} dB`
+        : `OFF — Uncompensated Ridge (Peak @ ${Number(pl.measured_peak_clutter_v_mps || 0).toFixed(1)} m/s)`;
+      document.getElementById('plRcm').textContent = `${Number(pl.rcm_bins_per_cpi || 0).toFixed(2)} bins/CPI`;
+    } else {
+      platStrip.style.display = 'none';
+    }
+  }
+
   // 1. Top-Left Range-Doppler Map (256 x M) — cache decoded zRows per CPI seq for instant local toggles!
   let zRows;
   if (lastDecodedSeq === d.seq && lastDecodedZ) {
@@ -3779,6 +3886,24 @@ function renderFrame(d) {
       bgcolor: 'rgba(200,75,40,0.82)', borderpad: 3
     }
   ] : [];
+  if (pl && pl.active) {
+    const mlcX = pl.imu_mocomp_en
+      ? velToDopAxis(-Number(pl.imu_vel_residual_mps || 0), lamM)
+      : velToDopAxis(Number(pl.v_mlc_fold_mps || 0), lamM);
+    rdmShapes.push({
+      type: 'line', xref: 'x', yref: 'paper', x0: mlcX, x1: mlcX, y0: 0, y1: 1,
+      line: { color: pl.imu_mocomp_en ? '#34D399' : '#38BDF8', width: 2.0, dash: 'dashdot' }
+    });
+    rdmAnnots.push({
+      x: mlcX, y: 0.88, xref: 'x', yref: 'paper', yanchor: 'top',
+      text: pl.imu_mocomp_en
+        ? `IMU TACCAR MLC → 0 m/s (resid ${Number(pl.imu_vel_residual_mps || 0).toFixed(2)} m/s)`
+        : `MLC Ridge (${Number(pl.v_mlc_fold_mps || 0).toFixed(1)} m/s)`,
+      showarrow: false,
+      font: { size: 10, color: '#FFFFFF' },
+      bgcolor: pl.imu_mocomp_en ? 'rgba(21,127,91,0.88)' : 'rgba(14,165,233,0.88)', borderpad: 3
+    });
+  }
 
   Plotly.react('plotRdm', rdmTraces, {
     title: {
@@ -4663,11 +4788,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--port", type=int, default=5000, help="ZUBoard 1CG UDP port")
     ap.add_argument("--mock", action="store_true", help="Run offline with bit-exact PL model + C99 R5F tracker")
     ap.add_argument("--source", choices=("real-dem", "echo-gen"), default="real-dem")
-    ap.add_argument(
-        "--site",
+    ap.add_argument("--site",
         choices=("point_mugu_hilltop", "malibu_hilltop", "point_mugu_beach", "torrance_rooftop", "columbus_afb_tripod", "rural"),
         default="point_mugu_hilltop",
     )
+    ap.add_argument(
+        "--platform",
+        choices=("stationary", "truck_mounted", "fighter_lookdown", "leo_satellite"),
+        default="stationary",
+        help="Moving-platform radar regime (Stationary, Truck LRR, Fighter Look-Down, LEO Satellite)",
+    )
+    ap.add_argument(
+        "--imu-grade",
+        choices=("tactical_fog", "industrial_mems", "consumer_mems"),
+        default="industrial_mems",
+        help="Coupled IMU SensorCard grade for TACCAR motion compensation",
+    )
+    ap.add_argument("--imu-mocomp", action="store_true", help="Enable coherent IMU-aided TACCAR motion compensation")
     ap.add_argument("--el", type=float, default=2.0, help="Initial antenna elevation (deg, default 2.0)")
     ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (0.75-40 kHz, default 30.0)")
     ap.add_argument("--prf-cycle", choices=("off", "mprf_3of5", "mprf_3of8", "hprf_2of4"), default="off", help="Multi-PRF cycling schedule for M-of-N disambiguation")
