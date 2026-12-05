@@ -117,6 +117,57 @@ KNOWN_HW_VERSIONS = {
 
 
 R_EFF_43_M = 6_371_000.0 * (4.0 / 3.0)
+ARRAY_SCAN_LOSS_EXP = 1.3  # Planar phased-array one-way gain ~ cos^1.3(theta)
+
+
+def compute_scan_loss_db(
+    az_deg: float,
+    el_bore_deg: float,
+    exponent: float = ARRAY_SCAN_LOSS_EXP,
+) -> tuple[float, float]:
+    """Return (off_boresight_theta_deg, two_way_scan_loss_db) for a planar phased array.
+
+    One-way gain rolls off as cos^exponent(theta); monostatic two-way SNR rolls off as
+    2 * 10 * exponent * log10(cos(theta)) dB relative to mechanical boresight.
+    """
+    cos_th = math.cos(math.radians(az_deg)) * math.cos(math.radians(el_bore_deg))
+    cos_th_clamped = max(0.05, min(1.0, cos_th))
+    theta_deg = math.degrees(math.acos(cos_th_clamped))
+    loss_2way_db = 20.0 * float(exponent) * math.log10(cos_th_clamped)
+    return theta_deg, loss_2way_db
+
+
+def _kalman_1d_angle_update(
+    st: dict[str, float],
+    z_deg: float,
+    sigma_deg: float,
+    dt_s: float,
+    q_acc: float = 0.04,
+) -> float:
+    """Update a 2-state [angle, angle_rate] constant-rate Kalman filter in-place."""
+    x0 = st["ang"] + st["rate"] * dt_s
+    x1 = st["rate"]
+    dt2 = dt_s * dt_s
+    dt3 = dt2 * dt_s
+    dt4 = dt2 * dt2
+    p00 = st["p00"] + dt_s * (st["p01"] + st["p10"]) + dt2 * st["p11"] + 0.25 * dt4 * q_acc
+    p01 = st["p01"] + dt_s * st["p11"] + 0.5 * dt3 * q_acc
+    p10 = st["p10"] + dt_s * st["p11"] + 0.5 * dt3 * q_acc
+    p11 = st["p11"] + dt2 * q_acc
+
+    r_var = max(sigma_deg * sigma_deg, 1e-4)
+    innov = z_deg - x0
+    s_var = p00 + r_var
+    k0 = p00 / s_var
+    k1 = p10 / s_var
+
+    st["ang"] = x0 + k0 * innov
+    st["rate"] = x1 + k1 * innov
+    st["p00"] = max(1e-6, (1.0 - k0) * p00)
+    st["p01"] = (1.0 - k0) * p01
+    st["p10"] = p10 - k1 * p00
+    st["p11"] = max(1e-6, p11 - k1 * p01)
+    return st["ang"]
 
 
 def _site_radar_alt_msl(site_key: str) -> float:
@@ -267,8 +318,10 @@ def eval_simulated_aircraft(
         az_deg = math.degrees(az_rad)
         el_hor_deg = math.degrees(math.atan2(dz_eff, max(r_horiz, 1.0)))
         el_bore_deg = el_hor_deg - float(mech_tilt_deg)
+        scan_angle_deg, scan_loss_db = compute_scan_loss_db(az_deg, el_bore_deg, ARRAY_SCAN_LOSS_EXP)
 
-        snr_db = compute_target_snr_db(rng, rcs_dbsm, cfg, lb, doppler_win, rain_atten_db_per_km)
+        snr_bore_db = compute_target_snr_db(rng, rcs_dbsm, cfg, lb, doppler_win, rain_atten_db_per_km)
+        snr_db = snr_bore_db + scan_loss_db
         r_ua = max(cfg.r_ua_m, 100.0)
         trip_idx = int(rng // r_ua) + 1
         r_fold = rng % r_ua if rng > r_ua else rng
@@ -276,9 +329,11 @@ def eval_simulated_aircraft(
         v_fold = ((vr + v_ua) % (2.0 * v_ua)) - v_ua
 
         # SNR-dependent monopulse angle & SNR measurement noise (3.2 deg Az BW, 4.6 deg El BW)
+        # Beamwidth widens as 1/cos(theta) off phased-array boresight
+        bw_stretch = 1.0 / max(math.cos(math.radians(scan_angle_deg)), 0.25)
         snr_lin = max(10.0 ** (snr_db / 10.0), 1.0)
-        sigma_az = min(1.8, 3.2 / (1.6 * math.sqrt(2.0 * snr_lin)))
-        sigma_el = min(2.4, 4.6 / (1.6 * math.sqrt(2.0 * snr_lin)))
+        sigma_az = min(1.8, (3.2 * bw_stretch) / (1.6 * math.sqrt(2.0 * snr_lin)))
+        sigma_el = min(2.4, (4.6 * bw_stretch) / (1.6 * math.sqrt(2.0 * snr_lin)))
         if meas_rng is not None:
             az_meas = az_deg + float(meas_rng.normal(0.0, sigma_az))
             el_hor_meas = el_hor_deg + float(meas_rng.normal(0.0, sigma_el))
@@ -295,6 +350,7 @@ def eval_simulated_aircraft(
             "x_m": x,
             "y_m": y,
             "z_msl_m": z_msl,
+            "dz_eff_m": dz_eff,
             "range_m": rng,
             "r_fold_m": r_fold,
             "trip_num": trip_idx,
@@ -304,11 +360,14 @@ def eval_simulated_aircraft(
             "az_deg": round(az_deg, 3),
             "el_hor_deg": round(el_hor_deg, 3),
             "el_bore_deg": round(el_bore_deg, 3),
+            "scan_angle_deg": round(scan_angle_deg, 2),
+            "scan_loss_db": round(scan_loss_db, 2),
             "az_meas_deg": round(az_meas, 3),
             "el_hor_meas_deg": round(el_hor_meas, 3),
             "el_bore_meas_deg": round(el_hor_meas - float(mech_tilt_deg), 3),
             "sigma_az_deg": round(sigma_az, 3),
             "sigma_el_deg": round(sigma_el, 3),
+            "snr_bore_db": round(snr_bore_db, 2),
             "snr_db": round(snr_db, 2),
             "snr_meas_db": round(snr_meas, 2),
         })
@@ -489,7 +548,7 @@ class LiveRadarSession:
             mech_tilt_deg=float(self.cfg_state["mech_tilt_deg"]),
         )
 
-        # Rolling trajectory, 5D measurable & track histories
+        # Rolling trajectory, 5D measurable, monopulse angle tracker & track histories
         self.hist_max = 90
         self.hist_truth: list[deque] = [deque(maxlen=self.hist_max), deque(maxlen=self.hist_max)]
         self.hist_meas: list[deque] = [deque(maxlen=self.hist_max), deque(maxlen=self.hist_max)]
@@ -497,6 +556,7 @@ class LiveRadarSession:
         self.hist_cfar_r: deque = deque(maxlen=self.hist_max)
         self.hist_tbd_r: deque = deque(maxlen=self.hist_max)
         self.hist_mofn: deque = deque(maxlen=self.hist_max)
+        self.monopulse_trackers: dict[int, dict[str, Any]] = {}
         self.latest_payload: dict[str, Any] | None = None
         self._latest_seq: int = -1
         self._latest_json_bytes: bytes | None = None
@@ -1371,7 +1431,10 @@ class LiveRadarSession:
         assoc_dr_m = max(180.0, 1.8 * dwell_cfg_ref.range_bin_m)
         assoc_dv_mps = max(18.0, 2.5 * (2.0 * v_ua_disp / 64.0))
         tracks_out: list[dict[str, Any]] = []
+        active_track_ids: set[int] = set()
         for trk in mb.active_tracks:
+            tid = int(trk.track_id)
+            active_track_ids.add(tid)
             isl = imm_map.get(trk.track_id)
             if is_echo:
                 r_km_est = trk.range_m / 1000.0
@@ -1405,22 +1468,66 @@ class LiveRadarSession:
                 trip_offset_km = (best_ac["trip_num"] - 1) * r_ua_km
                 true_r_km = trip_offset_km + r_km_est
                 true_imm_r_km = (trip_offset_km + imm_r_km) if imm_r_km is not None else None
-                az_proj = best_ac["az_rad"]
                 r_err_m = round(true_r_km * 1000.0 - best_ac["range_m"], 1)
                 trip_num = int(best_ac["trip_num"])
                 rcs_dbsm = float(best_ac["rcs_dbsm"])
+
+                # Per-track monopulse Az/El Kalman filter driven strictly by noisy monopulse measurements
+                z_az = float(best_ac["az_meas_deg"])
+                z_el = float(best_ac["el_hor_meas_deg"])
+                sig_az = float(best_ac["sigma_az_deg"])
+                sig_el = float(best_ac["sigma_el_deg"])
+                mp = self.monopulse_trackers.get(tid)
+                if mp is None or mp["ac_idx"] != best_ac["idx"]:
+                    mp = {
+                        "ac_idx": best_ac["idx"],
+                        "az": {"ang": z_az, "rate": 0.0, "p00": max(sig_az ** 2, 0.01), "p01": 0.0, "p10": 0.0, "p11": 0.25},
+                        "el": {"ang": z_el, "rate": 0.0, "p00": max(sig_el ** 2, 0.01), "p01": 0.0, "p10": 0.0, "p11": 0.10},
+                        "err3d_sq": deque(maxlen=40),
+                    }
+                    self.monopulse_trackers[tid] = mp
+                    az_est_deg = z_az
+                    el_est_deg = z_el
+                else:
+                    az_est_deg = _kalman_1d_angle_update(mp["az"], z_az, sig_az, self.dt_s, q_acc=0.05)
+                    el_est_deg = _kalman_1d_angle_update(mp["el"], z_el, sig_el, self.dt_s, q_acc=0.02)
+
+                r_est_m = true_r_km * 1000.0
+                az_rad_est = math.radians(az_est_deg)
+                el_rad_est = math.radians(el_est_deg)
+                r_horiz_est_m = r_est_m * math.cos(el_rad_est)
+                x_est_m = r_horiz_est_m * math.sin(az_rad_est)
+                y_est_m = r_horiz_est_m * math.cos(az_rad_est)
+                dz_est_m = r_est_m * math.sin(el_rad_est)
+                err_3d_m = math.sqrt(
+                    (x_est_m - float(best_ac["x_m"])) ** 2
+                    + (y_est_m - float(best_ac["y_m"])) ** 2
+                    + (dz_est_m - float(best_ac["dz_eff_m"])) ** 2
+                )
+                mp["err3d_sq"].append(err_3d_m * err_3d_m)
+                rmse_3d_m = round(math.sqrt(sum(mp["err3d_sq"]) / len(mp["err3d_sq"])), 1)
+                err_3d_out = round(err_3d_m, 1)
+                az_err_deg = round(az_est_deg - float(best_ac["az_deg"]), 3)
+                el_err_deg = round(el_est_deg - float(best_ac["el_hor_deg"]), 3)
+                x_est_km = x_est_m / 1000.0
+                y_est_km = y_est_m / 1000.0
             else:
                 true_r_km = r_km_est
                 true_imm_r_km = imm_r_km
-                az_proj = 0.0
                 r_err_m = None
                 trip_num = 1
                 rcs_dbsm = None
+                az_est_deg = 0.0
+                el_est_deg = float(st["el_deg"])
+                az_err_deg = None
+                el_err_deg = None
+                err_3d_out = None
+                rmse_3d_m = None
+                x_est_km = 0.0
+                y_est_km = true_r_km
 
-            x_est_km = true_r_km * math.sin(az_proj)
-            y_est_km = true_r_km * math.cos(az_proj)
             tracks_out.append({
-                "id": int(trk.track_id),
+                "id": tid,
                 "status": trk.status_name,
                 "status_code": int(trk.status),
                 "range_km": round(r_km_est, 3),
@@ -1428,6 +1535,13 @@ class LiveRadarSession:
                 "trip_num": trip_num,
                 "rcs_dbsm": rcs_dbsm,
                 "vel_mps": round(v_est, 2),
+                "az_est_deg": round(az_est_deg, 2),
+                "el_est_deg": round(el_est_deg, 2),
+                "el_bore_est_deg": round(el_est_deg - mech_tilt_deg, 2),
+                "az_err_deg": az_err_deg,
+                "el_err_deg": el_err_deg,
+                "err_3d_m": err_3d_out,
+                "rmse_3d_m": rmse_3d_m,
                 "x_km": round(x_est_km, 3),
                 "y_km": round(y_est_km, 3),
                 "imm_range_km": round(true_imm_r_km, 3) if true_imm_r_km is not None else None,
@@ -1438,6 +1552,10 @@ class LiveRadarSession:
                 "matched": best_ac["name"] if best_ac is not None else "Clutter/Confuser",
                 "r_err_m": r_err_m,
             })
+
+        # Prune monopulse angle filter state for deleted tracks
+        for stale_tid in [k for k in self.monopulse_trackers if k not in active_track_ids]:
+            del self.monopulse_trackers[stale_tid]
 
         # Append rolling 5D radar measurable histories (Range, Range-Rate, Az, El, SNR)
         for i in range(min(2, len(truth_disp))):
@@ -1452,6 +1570,9 @@ class LiveRadarSession:
                 "el_hor_deg": round(float(ac["el_hor_deg"]), 3),
                 "el_bore_deg": round(float(ac["el_bore_deg"]), 3),
                 "alt_km": round(float(ac.get("z_msl_m", 0.0)) / 1000.0, 2),
+                "scan_angle_deg": round(float(ac.get("scan_angle_deg", 0.0)), 2),
+                "scan_loss_db": round(float(ac.get("scan_loss_db", 0.0)), 2),
+                "snr_bore_db": round(float(ac.get("snr_bore_db", ac["snr_db"])), 2),
                 "snr_db": round(float(ac["snr_db"]), 2),
             })
             eclipsed_i = bool(ac["r_fold_m"] < dwell_cfg_ref.r_start_m or ac["r_fold_m"] > dwell_cfg_ref.r_end_m)
@@ -1473,6 +1594,9 @@ class LiveRadarSession:
                     "y_km": tr["y_km"],
                     "r_km": tr["true_range_km"],
                     "v_mps": tr["vel_mps"],
+                    "az_est_deg": tr["az_est_deg"],
+                    "el_est_deg": tr["el_est_deg"],
+                    "err_3d_m": tr["err_3d_m"],
                     "imm_r_km": tr["imm_range_km"],
                     "imm_v_mps": tr["imm_vel_mps"],
                     "matched": tr["matched"] != "Clutter/Confuser",
@@ -1523,11 +1647,16 @@ class LiveRadarSession:
                 "horizon_el_deg": hor_el,
             }
 
-        # Link Budget summary metrics
-        snr_180_10 = compute_target_snr_db(180_000.0, 10.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
-        max_r_10 = compute_max_range_km(10.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
-        max_r_0 = compute_max_range_km(0.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
-        max_r_m10 = compute_max_range_km(-10.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
+        # Link Budget summary metrics including phased-array cos^1.3(theta) scan-loss roll-off from +0.2 deg mech boresight
+        beam_scan_deg, beam_scan_loss_db = compute_scan_loss_db(0.0, float(st["el_deg"]) - mech_tilt_deg, ARRAY_SCAN_LOSS_EXP)
+        _, scan_loss_30_db = compute_scan_loss_db(30.0, 0.0, ARRAY_SCAN_LOSS_EXP)
+        _, scan_loss_45_db = compute_scan_loss_db(45.0, 0.0, ARRAY_SCAN_LOSS_EXP)
+        snr_180_10_bore = compute_target_snr_db(180_000.0, 10.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
+        snr_180_10 = snr_180_10_bore + beam_scan_loss_db
+        scan_range_scale = 10.0 ** (beam_scan_loss_db / 40.0)
+        max_r_10 = compute_max_range_km(10.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km) * scan_range_scale
+        max_r_0 = compute_max_range_km(0.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km) * scan_range_scale
+        max_r_m10 = compute_max_range_km(-10.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km) * scan_range_scale
         link_budget_info = {
             "preset": str(st.get("lb_preset", "long_range_180km")),
             "pt_w": round(lb.pt_w, 2),
@@ -1539,6 +1668,12 @@ class LiveRadarSession:
             "t_sys_k": round(lb.t_sys_k, 1),
             "rain_atten_db_per_km": round(rain_atten_db_per_km, 3),
             "link_delta_db": round(lb_delta_db, 1),
+            "scan_exp": ARRAY_SCAN_LOSS_EXP,
+            "beam_scan_angle_deg": round(beam_scan_deg, 2),
+            "beam_scan_loss_db": round(beam_scan_loss_db, 2),
+            "scan_loss_30deg_db": round(scan_loss_30_db, 2),
+            "scan_loss_45deg_db": round(scan_loss_45_db, 2),
+            "snr_180km_10dbsm_bore": round(snr_180_10_bore, 1),
             "snr_180km_10dbsm": round(snr_180_10, 1),
             "max_r_10dbsm_km": round(max_r_10, 1),
             "max_r_0dbsm_km": round(max_r_0, 1),
@@ -1651,6 +1786,9 @@ class LiveRadarSession:
                     "az_deg": round(float(ac["az_deg"]), 3),
                     "el_hor_deg": round(float(ac["el_hor_deg"]), 3),
                     "el_bore_deg": round(float(ac["el_bore_deg"]), 3),
+                    "scan_angle_deg": round(float(ac.get("scan_angle_deg", 0.0)), 2),
+                    "scan_loss_db": round(float(ac.get("scan_loss_db", 0.0)), 2),
+                    "snr_bore_db": round(float(ac.get("snr_bore_db", ac["snr_db"])), 1),
                     "az_meas_deg": round(float(ac["az_meas_deg"]), 3),
                     "el_hor_meas_deg": round(float(ac["el_hor_meas_deg"]), 3),
                     "alt_km": round(float(ac.get("z_msl_m", 0.0)) / 1000.0, 2),
@@ -1775,6 +1913,7 @@ class LiveRadarSession:
                 self.hist_cfar_r.clear()
                 self.hist_tbd_r.clear()
                 self.hist_mofn.clear()
+                self.monopulse_trackers.clear()
                 self.disambiguator.reset()
 
             if not self.mock and self.hw_error is not None:
@@ -2012,6 +2151,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .traj-box { width: 100%; height: 420px; }
   .meas5d-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(410px, 1fr)); gap: 12px; }
   .meas-box { width: 100%; height: 278px; }
+  .meas5d-grid > #plotMeasSnr { grid-column: 1 / -1; }
   table { width: 100%; border-collapse: collapse; font-size: 12.2px; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
   th { font-size: 10.5px; text-transform: uppercase; color: var(--muted); background: var(--surface-alt); }
@@ -2542,13 +2682,19 @@ INDEX_HTML = r"""<!DOCTYPE html>
   </div>
 
   <div class="card">
+    <div class="card-hdr">
+      <h3>Cortex-R5F Split-KNet + Monopulse Az/El 3D Tracker Table</h3>
+      <span id="trkRmseBadge" class="badge blue">3D Position RMSE: --</span>
+    </div>
     <table>
       <thead>
         <tr>
           <th>Track ID</th><th>Status</th><th>Matched Aircraft</th>
           <th class="num">RCS (dBsm)</th><th class="num">True Range (km)</th>
           <th class="num">Trip #</th><th class="num">Est Vel (m/s)</th>
+          <th class="num">Est Az (&deg;)</th><th class="num">Est El Hor (&deg;)</th>
           <th class="num">IMM P(CA)</th><th class="num">Range Err (m)</th>
+          <th class="num">3D Pos Err (m)</th><th class="num">3D RMSE (m)</th>
         </tr>
       </thead>
       <tbody id="trkBody"></tbody>
@@ -3215,15 +3361,18 @@ function renderFrame(d) {
   }
   document.getElementById('kFps').textContent  = `${d.telemetry.cpi_exec_us} µs / ${d.frame_ms.toFixed(0)} ms`;
 
-  // Live Link Budget summary pill & detection-range readout
+  // Live Link Budget summary pill & detection-range readout (including cos^1.3(theta) array scan loss)
   const lb = d.link_budget || {};
   if (lb.snr_180km_10dbsm != null) {
     const s180 = lb.snr_180km_10dbsm >= 0 ? `+${lb.snr_180km_10dbsm.toFixed(1)}` : lb.snr_180km_10dbsm.toFixed(1);
     const ld = lb.link_delta_db != null ? `${lb.link_delta_db >= 0 ? '+' : ''}${lb.link_delta_db.toFixed(1)} dB` : '0.0 dB';
+    const scLoss = lb.beam_scan_loss_db != null ? `${Number(lb.beam_scan_loss_db).toFixed(2)} dB @ θ=${Number(lb.beam_scan_angle_deg || 0).toFixed(1)}°` : '0.00 dB';
+    const sc30 = lb.scan_loss_30deg_db != null ? Number(lb.scan_loss_30deg_db).toFixed(1) : '-1.6';
+    const sc45 = lb.scan_loss_45deg_db != null ? Number(lb.scan_loss_45deg_db).toFixed(1) : '-3.9';
     document.getElementById('lbSummaryPill').textContent =
-      `Link Δ: ${ld} · 10 dBsm @ 180 km: ${s180} dB · R_max(10 dBsm): ${lb.max_r_10dbsm_km.toFixed(0)} km · P_t=${lb.pt_w} W`;
+      `Link Δ: ${ld} · Scan cos^1.3(θ): ${scLoss} (30°:${sc30}, 45°:${sc45} dB) · 10 dBsm@180km: ${s180} dB · R_max: ${lb.max_r_10dbsm_km.toFixed(0)} km`;
     document.getElementById('lbRangeReadout').textContent =
-      `10 dBsm: ${lb.max_r_10dbsm_km.toFixed(0)} km · 0 dBsm: ${lb.max_r_0dbsm_km.toFixed(0)} km · -10 dBsm: ${lb.max_r_m10dbsm_km.toFixed(0)} km`;
+      `10 dBsm: ${lb.max_r_10dbsm_km.toFixed(0)} km · 0 dBsm: ${lb.max_r_0dbsm_km.toFixed(0)} km · -10 dBsm: ${lb.max_r_m10dbsm_km.toFixed(0)} km (cos^1.3 θ scan: ${scLoss})`;
   }
 
   // Live DwellConfig timing, range ambiguity, P95 DC clutter & DC-centered zoner callout strip
@@ -3751,12 +3900,28 @@ function renderFrame(d) {
         `${a.name}<br>ΔAz (from mech boresight): ${a.az_deg >= 0 ? '+' : ''}${a.az_deg.toFixed(2)}°` +
         `<br>El above horizon: ${a.el_hor_deg >= 0 ? '+' : ''}${a.el_hor_deg.toFixed(2)}°` +
         `<br>ΔEl vs ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° array boresight: ${a.el_bore_deg >= 0 ? '+' : ''}${a.el_bore_deg.toFixed(2)}°` +
+        `<br>Scan Angle θ: ${Number(a.scan_angle_deg || 0).toFixed(1)}° · 2-Way cos^1.3(θ) Loss: ${Number(a.scan_loss_db || 0).toFixed(2)} dB` +
         `<br>Slant Range: ${a.r_km.toFixed(1)} km · Alt: ${a.alt_km.toFixed(2)} km MSL · SNR: ${a.snr_db.toFixed(1)} dB`
       ),
       hoverinfo: 'text',
-      textposition: 'top center',
+      textposition: d.truth_now.map((_, idx) => (idx === 0 ? 'top left' : 'bottom right')),
       textfont: { size: 10.5, color: '#161B22' },
       marker: { symbol: 'triangle-up', size: 12, color: acColors.slice(0, d.truth_now.length), line: { width: 1.5, color: '#FFFFFF' } }
+    });
+  }
+
+  // R5F Monopulse-tracked Az/El estimates
+  if (ly.trk && trkMatched.length) {
+    azElTraces.push({
+      type: 'scatter', mode: 'markers', name: 'R5F Monopulse Track Est',
+      x: trkMatched.map(t => t.az_est_deg),
+      y: trkMatched.map(t => t.el_est_deg),
+      hovertext: trkMatched.map(t =>
+        `T${t.id} (${t.matched})<br>Est Az: ${Number(t.az_est_deg).toFixed(2)}° · Est El: ${Number(t.el_est_deg).toFixed(2)}°` +
+        `<br>3D Pos Err: ${t.err_3d_m != null ? t.err_3d_m.toFixed(1) + ' m' : '--'} · 3D RMSE: ${t.rmse_3d_m != null ? t.rmse_3d_m.toFixed(1) + ' m' : '--'}`
+      ),
+      hoverinfo: 'text',
+      marker: { symbol: 'diamond', size: 10, color: '#157F5B', line: { width: 1.4, color: '#FFFFFF' } }
     });
   }
 
@@ -3808,11 +3973,14 @@ function renderFrame(d) {
   const cfar_t = [], cfar_r = [], tbd_t = [], tbd_r = [];
   d.hist_cfar_r.forEach(h => h.r_km.forEach(r => { cfar_t.push(h.t); cfar_r.push(r); }));
   (d.hist_tbd_r || []).forEach(h => h.r_km.forEach(r => { tbd_t.push(h.t); tbd_r.push(r); }));
-  const rtM_t = [], rtM_r = [], rtM_vt = [], rtM_v = [], rtImm_t = [], rtImm_r = [], rtImm_vt = [], rtImm_v = [], rtC_t = [], rtC_r = [];
+  const rtM_t = [], rtM_r = [], rtM_vt = [], rtM_v = [], rtM_at = [], rtM_az = [], rtM_el = [], rtImm_t = [], rtImm_r = [], rtImm_vt = [], rtImm_v = [], rtC_t = [], rtC_r = [];
   d.hist_tracks.forEach(h => h.tracks.forEach(tr => {
     if (tr.matched) {
       rtM_t.push(h.t); rtM_r.push(tr.r_km);
       if (tr.v_mps != null) { rtM_vt.push(h.t); rtM_v.push(tr.v_mps); }
+      if (tr.az_est_deg != null && tr.el_est_deg != null) {
+        rtM_at.push(h.t); rtM_az.push(tr.az_est_deg); rtM_el.push(tr.el_est_deg);
+      }
       if (tr.imm_r_km !== null) {
         rtImm_t.push(h.t); rtImm_r.push(tr.imm_r_km);
         if (tr.imm_v_mps != null) { rtImm_vt.push(h.t); rtImm_v.push(tr.imm_v_mps); }
@@ -3901,8 +4069,9 @@ function renderFrame(d) {
     { type: 'scatter', mode: 'lines', name: 'AC1 True ΔAz', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.az_deg), line: { color: '#1E4D8C', width: 2.4 } },
     { type: 'scatter', mode: 'lines', name: 'AC2 True ΔAz', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.az_deg), line: { color: '#7A4B94', width: 2.4 } },
   ];
-  if (hm0.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.52)' } });
-  if (hm1.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.52)' } });
+  if (hm0.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.45)' } });
+  if (hm1.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.45)' } });
+  if (rtM_az.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'R5F Tracked Az', x: rtM_at, y: rtM_az, marker: { symbol: 'diamond', size: 5.5, color: '#157F5B' } });
   Plotly.react('plotMeasAz', azTraces, {
     title: { text: `3) Azimuth ΔAz(t) from Mech Boresight (${geo ? geo.look_az_deg.toFixed(0) : 0}°)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
@@ -3930,8 +4099,9 @@ function renderFrame(d) {
       hovertemplate: 'AC2 t=%{x:.1f}s<br>El above hor: %{y:.2f}°<br>ΔEl vs mech boresight: %{customdata:+.2f}°<extra></extra>'
     },
   ];
-  if (hm0.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.52)' } });
-  if (hm1.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.52)' } });
+  if (hm0.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.45)' } });
+  if (hm1.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.45)' } });
+  if (rtM_el.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'R5F Tracked El', x: rtM_at, y: rtM_el, marker: { symbol: 'diamond', size: 5.5, color: '#157F5B' } });
   Plotly.react('plotMeasEl', elTraces, {
     title: { text: `4) Elevation El(t) Above Horizon (Array Tilt ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
@@ -3948,15 +4118,37 @@ function renderFrame(d) {
     legend: { orientation: 'h', y: -0.32, x: 0, font: { size: 9.5 } }
   }, PLOT_CFG);
 
-  // 4.5 Integrated Target SNR(t) (dB)
+  // 4.5 Integrated Target SNR(t) (dB · incl. cos^1.3(theta) Array Scan-Loss Roll-Off)
   const snrTraces = [
-    { type: 'scatter', mode: 'lines', name: 'AC1 Link SNR', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.snr_db), line: { color: '#1E4D8C', width: 2.4 } },
-    { type: 'scatter', mode: 'lines', name: 'AC2 Link SNR', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.snr_db), line: { color: '#7A4B94', width: 2.4 } },
+    {
+      type: 'scatter', mode: 'lines', name: 'AC1 SNR (w/ cos^1.3 θ)',
+      x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.snr_db),
+      customdata: d.hist_truth[0].map(p => [p.snr_bore_db != null ? p.snr_bore_db : p.snr_db, p.scan_angle_deg || 0, p.scan_loss_db || 0]),
+      line: { color: '#1E4D8C', width: 2.5 },
+      hovertemplate: 'AC1 t=%{x:.1f}s<br>Live SNR: %{y:.2f} dB<br>Boresight SNR (0°): %{customdata[0]:.2f} dB<br>Scan θ: %{customdata[1]:.1f}° · 2-Way Loss: %{customdata[2]:.2f} dB<extra></extra>'
+    },
+    {
+      type: 'scatter', mode: 'lines', name: 'AC1 Boresight Ref (0°)',
+      x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.snr_bore_db != null ? p.snr_bore_db : p.snr_db),
+      line: { color: 'rgba(30,77,140,0.42)', width: 1.4, dash: 'dot' }, hoverinfo: 'skip'
+    },
+    {
+      type: 'scatter', mode: 'lines', name: 'AC2 SNR (w/ cos^1.3 θ)',
+      x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.snr_db),
+      customdata: d.hist_truth[1].map(p => [p.snr_bore_db != null ? p.snr_bore_db : p.snr_db, p.scan_angle_deg || 0, p.scan_loss_db || 0]),
+      line: { color: '#7A4B94', width: 2.5 },
+      hovertemplate: 'AC2 t=%{x:.1f}s<br>Live SNR: %{y:.2f} dB<br>Boresight SNR (0°): %{customdata[0]:.2f} dB<br>Scan θ: %{customdata[1]:.1f}° · 2-Way Loss: %{customdata[2]:.2f} dB<extra></extra>'
+    },
+    {
+      type: 'scatter', mode: 'lines', name: 'AC2 Boresight Ref (0°)',
+      x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.snr_bore_db != null ? p.snr_bore_db : p.snr_db),
+      line: { color: 'rgba(122,75,148,0.42)', width: 1.4, dash: 'dot' }, hoverinfo: 'skip'
+    },
   ];
   if (hm0.length) snrTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Meas SNR', x: hm0.map(p => p.t), y: hm0.map(p => p.snr_db), marker: { size: 4.5, color: 'rgba(30,77,140,0.48)' } });
   if (hm1.length) snrTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Meas SNR', x: hm1.map(p => p.t), y: hm1.map(p => p.snr_db), marker: { size: 4.5, color: 'rgba(122,75,148,0.48)' } });
   Plotly.react('plotMeasSnr', snrTraces, {
-    title: { text: '5) Integrated Target SNR(t) (dB · Link Budget)', font: { size: 12, color: '#161B22' } },
+    title: { text: `5) Integrated Target SNR(t) (dB · Link Budget w/ 2-Way cos^1.3 θ Scan Loss from ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° Boresight)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
     yaxis: { title: 'Integrated SNR (dB)', gridcolor: '#E8E5DD' },
@@ -3970,16 +4162,30 @@ function renderFrame(d) {
     legend: { orientation: 'h', y: -0.32, x: 0, font: { size: 9.5 } }
   }, PLOT_CFG);
 
-  // 4. Track Table (skip DOM mutation when unchanged)
+  // 5. Track Table with Monopulse Az/El & 3D Position Error RMSE (skip DOM mutation when unchanged)
   const tb = document.getElementById('trkBody');
+  const rmseVals = d.tracks.filter(t => t.rmse_3d_m != null).map(t => Number(t.rmse_3d_m));
+  const rmseBadge = document.getElementById('trkRmseBadge');
+  if (rmseBadge) {
+    if (rmseVals.length) {
+      const meanRmse = rmseVals.reduce((a, b) => a + b, 0) / rmseVals.length;
+      rmseBadge.textContent = `Active Matched 3D RMSE: ${meanRmse.toFixed(1)} m (${rmseVals.length} track${rmseVals.length > 1 ? 's' : ''})`;
+    } else {
+      rmseBadge.textContent = '3D Position RMSE: awaiting matched track';
+    }
+  }
   let trkHtml;
   if (!d.tracks.length) {
-    trkHtml = '<tr><td colspan="9" style="color:#5C6778;text-align:center;">No active tracks yet — awaiting M-of-N initiation</td></tr>';
+    trkHtml = '<tr><td colspan="13" style="color:#5C6778;text-align:center;">No active tracks yet — awaiting M-of-N initiation</td></tr>';
   } else {
     trkHtml = d.tracks.slice(0, 8).map(t => {
       const ok = t.matched !== 'Clutter/Confuser';
       const stCol = ok ? '#157F5B' : '#C84B28';
       const trueR = t.true_range_km != null ? t.true_range_km : t.range_km;
+      const azStr = t.az_est_deg != null ? `${t.az_est_deg >= 0 ? '+' : ''}${Number(t.az_est_deg).toFixed(2)}` : '--';
+      const elStr = t.el_est_deg != null ? `${t.el_est_deg >= 0 ? '+' : ''}${Number(t.el_est_deg).toFixed(2)}` : '--';
+      const e3Str = t.err_3d_m != null ? `${Number(t.err_3d_m).toFixed(1)}` : '--';
+      const r3Str = t.rmse_3d_m != null ? `<strong>${Number(t.rmse_3d_m).toFixed(1)}</strong>` : '--';
       return `<tr>
         <td><strong>T${t.id}</strong></td>
         <td style="color:${stCol};font-weight:700;">${t.status}</td>
@@ -3988,8 +4194,12 @@ function renderFrame(d) {
         <td class="num">${trueR.toFixed(3)}</td>
         <td class="num">#${t.trip_num || 1}</td>
         <td class="num">${t.vel_mps >= 0 ? '+' : ''}${t.vel_mps.toFixed(1)}</td>
+        <td class="num">${azStr}</td>
+        <td class="num">${elStr}</td>
         <td class="num">${t.imm_p_ca !== null ? t.imm_p_ca.toFixed(2) : '--'}</td>
         <td class="num">${t.r_err_m !== null ? (t.r_err_m >= 0 ? '+' : '') + t.r_err_m.toFixed(1) : '--'}</td>
+        <td class="num">${e3Str}</td>
+        <td class="num">${r3Str}</td>
       </tr>`;
     }).join('');
   }
