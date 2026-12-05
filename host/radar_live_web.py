@@ -609,7 +609,8 @@ class LiveRadarSession:
                 changed_any = True
 
             for k in (
-                "site", "el_deg", "mech_tilt_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
+                "site", "platform_mode", "imu_grade", "imu_mocomp_en",
+                "el_deg", "mech_tilt_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
                 "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "cmap_beta", "cmap_thresh",
                 "tbd_logit_thresh", "overlay", "scenario", "map_style", "stc_agc",
