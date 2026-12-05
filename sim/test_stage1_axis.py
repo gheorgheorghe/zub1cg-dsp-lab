@@ -364,6 +364,119 @@ async def tb_stage1_axil_and_axis_telemetry(dut):
     )
 
 
+@cocotb.test()
+async def tb_stage1_ctrl10_notch_2f0(dut):
+    """Verify opt-in CTRL[10] zero-DSP 22 kHz comb notch rejects 2*f0 ripple at decim=1000 (osr=1)."""
+    cocotb.start_soon(Clock(dut.aclk, 10, units="ns").start())
+
+    dut.aresetn.value = 0
+    dut.s_axi_awvalid.value = 0
+    dut.s_axi_wvalid.value = 0
+    dut.s_axi_bready.value = 0
+    dut.s_axi_arvalid.value = 0
+    dut.s_axi_rready.value = 0
+    dut.s_axis_tdata.value = 0
+    dut.s_axis_tvalid.value = 0
+    dut.s_axis_tlast.value = 0
+    dut.m_axis_tready.value = 1
+
+    for _ in range(5):
+        await RisingEdge(dut.aclk)
+    dut.aresetn.value = 1
+    await RisingEdge(dut.aclk)
+
+    fs = 1_000_000.0
+    dt = 1.0 / fs
+    f0 = 11_000.0
+    w0 = 2.0 * math.pi * f0
+    ag = 0.40
+    k_xy = 2.0 * ag * (120.0 * math.pi / 180.0)
+    pll_scale = (2**40 / (2.0 * math.pi * fs)) / (2**22)
+
+    # Configure Axis 0 at lpf_shift=6 (fast settle + strong visible 22 kHz ripple) & decim=1000 (1 kHz osr=1!)
+    await axil_write(dut, 0x00, 0x0020)  # soft_rst=1
+    await axil_write(dut, 0x00, 0x001E)  # soft_rst=0, PLL/AGC/CLQ/FTR enabled
+    await axil_write(dut, 0x04, (32 << 24) | (6 << 16) | 1000)  # tick_div=32, lpf_shift=6, decim=1000
+    await axil_write(dut, 0x08, 4)
+    await axil_write(dut, 0x0C, int(round((f0 / fs) * (2**32))))
+    await axil_write(dut, 0x10, 1 << 22)
+    await axil_write(dut, 0x1C, to_s24(800.0 * pll_scale, 14))
+    await axil_write(dut, 0x20, to_s24(200_000.0 * dt * pll_scale, 14))
+    await axil_write(dut, 0x24, to_s24(160.0, 14))
+    await axil_write(dut, 0x28, to_s24(5_000.0 * dt, 14))
+    await axil_write(dut, 0x2C, to_s24(240.0, 14))
+    await axil_write(dut, 0x30, to_s24(12_000.0 * dt, 14))
+    await axil_write(dut, 0x34, to_s24(240.0, 14))
+    await axil_write(dut, 0x38, to_s24(12_000.0 * dt, 14))
+
+    for addr_lo, val in [
+        (0x54, math.cos(w0 * dt)),
+        (0x5C, math.sin(w0 * dt)),
+        (0x64, math.cos(w0 * dt)),
+        (0x6C, math.sin(w0 * dt)),
+    ]:
+        lo, hi = to_s36(val, 34)
+        await axil_write(dut, addr_lo, lo)
+        await axil_write(dut, addr_lo + 4, hi)
+    for addr_lo, val in [
+        (0x74, 0.5 * (w0 / 100_000.0) * dt),
+        (0x7C, 0.5 * (w0 / 95_000.0) * dt),
+        (0x84, 0.5 * k_xy * dt),
+        (0x8C, 0.0),
+        (0x94, 0.0),
+    ]:
+        lo, hi = to_s36(val, 42)
+        await axil_write(dut, addr_lo, lo)
+        await axil_write(dut, addr_lo + 4, hi)
+    lo_dt, hi_dt = to_s36(0.5 * dt, 36)
+    await axil_write(dut, 0x9C, lo_dt)
+    await axil_write(dut, 0xA0, hi_dt)
+
+    # Preload vx=1.0, agc_init, and run with CTRL[10]=0 first (raw point-sampled decim=1000)
+    await axil_write(dut, 0x44, 0)
+    await axil_write(dut, 0x48, 0)
+    await axil_write(dut, 0x4C, 0)
+    await axil_write(dut, 0x50, 0x1000)
+    await axil_write(dut, 0x40, int(round((w0 / 100_000.0) * (1 << 22))) & 0xFFFFFFFF)
+    await axil_write(dut, 0x00, 0x00DE)  # state_load + pi_load
+    await axil_write(dut, 0x00, 0x001F)  # run=1, CTRL[10]=0 (notch OFF)
+
+    async def capture_frames(n_frames: int) -> list[list[int]]:
+        frames = []
+        cur = []
+        while len(frames) < n_frames:
+            await RisingEdge(dut.aclk)
+            if dut.m_axis_tvalid.value and dut.m_axis_tready.value:
+                cur.append(from_s32(int(dut.m_axis_tdata.value)))
+                if len(cur) == 8:
+                    frames.append(cur)
+                    cur = []
+        return frames
+
+    # Settle 12 ms (12 frames @ 1 kHz), then measure raw aliased |dy| across 4 frames
+    _ = await capture_frames(12)
+    f_raw = await capture_frames(4)
+    dy_raw = sum(abs(fr[1]) for fr in f_raw) / (len(f_raw) * float(1 << 22))
+    dx_raw = sum(fr[0] for fr in f_raw) / (len(f_raw) * float(1 << 22))
+
+    # Enable CTRL[10]=1 (0x041F = zero-DSP 22 kHz comb notch ON) and capture 4 frames
+    await axil_write(dut, 0x00, 0x041F)
+    f_notch = await capture_frames(4)
+    dy_notch = sum(abs(fr[1]) for fr in f_notch) / (len(f_notch) * float(1 << 22))
+    dx_notch = sum(fr[0] for fr in f_notch) / (len(f_notch) * float(1 << 22))
+
+    ratio = dy_raw / max(dy_notch, 1e-12)
+    rej_db = 20.0 * math.log10(max(ratio, 1.0))
+    cocotb.log.info(
+        f"CTRL[10] 22 kHz Comb Notch @ decim=1000 (osr=1): "
+        f"dy_raw={dy_raw:.3e} -> dy_notch={dy_notch:.3e} ({ratio:.1f}x = {rej_db:.1f} dB) | "
+        f"dx={dx_raw:.5f} -> {dx_notch:.5f}"
+    )
+    assert dy_raw > 5e-4, f"Expected strong 22 kHz aliased dy ripple at lpf_shift=6, got {dy_raw:.3e}"
+    assert rej_db > 35.0, f"Expected >35 dB 22 kHz ripple rejection with CTRL[10]=1, got {rej_db:.1f} dB"
+    assert abs(dx_notch - dx_raw) < 0.01, f"Notch perturbed DC DX amplitude: {dx_raw:.5f} vs {dx_notch:.5f}"
+
+
 def test_runner():
     root = Path(__file__).resolve().parents[1]
     runner = get_runner("verilator")

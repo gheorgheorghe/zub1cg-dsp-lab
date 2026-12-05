@@ -866,7 +866,7 @@ TIERS = {
         "g_sens_hz_per_g": 0.05,
         "split_hz": 0.0,
         "slew_freeze": True,
-        "drive_phi_base_lsb": -51,  # Live XCZU1CG lockstep SelfCal phase trim (-12.2 urad) nulling -5.08 dph k_xy leakage!
+        "drive_phi_base_lsb": -1,  # True SelfCal phase trim (-0.24 urad) once 2*f0 (22 kHz) stroboscopic aliasing is nulled!
         "accel_noise_mps2": 0.003,
         "accel_bias_mps2": [0.001, -0.001, 0.001],
         "arw_dps_sqrt_hz": 0.0022,
@@ -972,14 +972,17 @@ def run_triad_on_fpga(
     f_norm_g: np.ndarray,
     fs_out_hz: float,
     turbo_div: int = 32,
-    fs_hw_min: float = 100.0,
+    fs_hw_min: float = 800.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Stream all 3 IMU axes (X, Y, Z) simultaneously via 200 MHz Triad + MM2S/S2MM DMA!"""
     p = PRESETS["drg_11khz_q100k"]
     n = len(w_true_dps)
-    # Anti-aliasing delta-angle oversampling: capture at >= fs_hw_min (100 Hz for dynamic missions,
-    # 1000 Hz zero-aliasing demod rate for quiet ADEV soaks) and boxcar-average onto fs_out_hz.
+    # Carrier-incommensurate oversampling: 800 Hz (decim=1250 = 27.5 cycles of 2*f0=22 kHz)
+    # places the 2*f0 lock-in ripple at exact Nyquist anti-phase (+A, -A), so even-OSR
+    # boxcar pre-averaging cancels dy ripple by >70 dB before ftr_aligned projection!
     osr = max(1, int(round(fs_hw_min / fs_out_hz))) if fs_out_hz < fs_hw_min else 1
+    if osr > 1 and (osr % 2) == 1:
+        osr += 1
     fs_hw = fs_out_hz * osr
     decim = int(round(HIL_FS_HZ / fs_hw))
     n_hw = n * osr
@@ -1083,19 +1086,23 @@ def run_triad_on_fpga(
             hold_hw[i0:i1, :] = 1
 
     rx_all = np.concatenate(rx_frames_list, axis=0)  # shape (n_hw, 3, 8)
-    w_hw_out = np.zeros((n_hw, 3), dtype=np.float64)
-    clq_hw_out = np.zeros((n_hw, 3), dtype=np.float64)
-    for ax in range(3):
-        res_ax = decode_hw_frames(rx_all[:, ax, :], p, decim_hz=fs_hw, omega_true=w_hw_dps[:, ax])
-        w_hw_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
-        clq_hw_out[:, ax] = res_ax.clq_adj
-
+    # Boxcar-average raw hardware telemetry over OSR BEFORE decode_hw_frames so
+    # anti-phase 2*f0 (22 kHz) lock-in ripple on dy cancels (>70 dB) prior to
+    # ftr_aligned = ftr_adj * cd - clq_adj * sd projection and dsx/dt differentiation.
     if osr > 1:
-        w_out = w_hw_out.reshape(n, osr, 3).mean(axis=1)
-        clq_out = clq_hw_out.reshape(n, osr, 3).mean(axis=1)
+        rx_dec = rx_all.astype(np.float64).reshape(n, osr, 3, 8).mean(axis=1)
         hold_all = hold_hw.reshape(n, osr, 3).max(axis=1)
     else:
-        w_out, clq_out, hold_all = w_hw_out, clq_hw_out, hold_hw
+        rx_dec = rx_all
+        hold_all = hold_hw
+
+    w_out = np.zeros((n, 3), dtype=np.float64)
+    clq_out = np.zeros((n, 3), dtype=np.float64)
+    for ax in range(3):
+        res_ax = decode_hw_frames(rx_dec[:, ax, :], p, decim_hz=fs_out_hz, omega_true=w_true_dps[:, ax])
+        w_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
+        clq_out[:, ax] = res_ax.clq_adj
+
     return w_out, clq_out, hold_all
 
 
@@ -1315,7 +1322,7 @@ def main() -> None:
                 w_meas_dps, clq_all, hold_all = run_triad_on_fpga(
                     client, tier_cfg, w_true_dps, f_norm_g, fs_hz,
                     turbo_div=turbo_div,
-                    fs_hw_min=1000.0 if tr_key == "adev_soak" else 100.0,
+                    fs_hw_min=800.0,
                 )
             else:
                 for ax in range(3):

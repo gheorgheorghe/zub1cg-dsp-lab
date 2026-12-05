@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis test-model test-radar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link test-model test-radar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -83,8 +83,12 @@ lint:
 		rtl/radar_rf/sv_radar_rdm_cfar_top.sv \
 		rtl/radar_rf/radar_rf_axis_wrap.sv \
 		rtl/radar_rf/stage2_bd_wrap.v
+	verilator --lint-only -Wall --sv --top-module tb_hil_wire_link \
+		rtl/common/sv_async_fifo.sv \
+		rtl/common/sv_hil_wire_link.sv \
+		sim/tb_hil_wire_link.sv
 
-sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis
+sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link
 
 sim-nco:
 	@echo "=== Running cocotb: sv_nco_cordic ==="
@@ -121,6 +125,10 @@ sim-radar-echo:
 sim-radar-axis:
 	@echo "=== Running cocotb: Stage 2 Radar AXI4-Lite + AXI4-Stream DSP Slot Wrapper ==="
 	$(PY) -m pytest -s sim/test_stage2_axis.py
+
+sim-wire-link:
+	@echo "=== Running cocotb: Dual-Board 2-bit SDR Wire Link (+50 ppm drift & CRC-8) ==="
+	$(PY) -m pytest -s sim/test_hil_wire_link.py
 
 test-model:
 	@echo "=== Running Stage 1 DRG/HRG golden model & bit-width study ==="

@@ -21,8 +21,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "walk_stage1_v4_selfcal.csv",
-          "rms_err_dps": 1.2233,
-          "wall_s": 8.34,
+          "rms_err_dps": 0.54215,
+          "wall_s": 23.64,
           "slew_hold_pct": 0.0
         }
       }
@@ -96,8 +96,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "auto_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.0191,
-          "wall_s": 144.45,
+          "rms_err_dps": 0.00893,
+          "wall_s": 209.06,
           "slew_hold_pct": 0.0
         }
       }
@@ -171,8 +171,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "adev_soak_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.00737,
-          "wall_s": 145.81,
+          "rms_err_dps": 0.00378,
+          "wall_s": 99.26,
           "slew_hold_pct": 0.0
         }
       }

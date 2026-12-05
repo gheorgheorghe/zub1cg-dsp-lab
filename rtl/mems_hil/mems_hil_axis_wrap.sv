@@ -6,6 +6,7 @@
 //       using ~174/216 DSP48E2 (80.6%) at 200 MHz pl_clk0 (6.25 MHz/axis Turbo
 //       at tick_div=32, 18.75 MHz aggregate 2-DOF CVG ticks/sec!).
 //     - 100% backwards-compatible Stage 1 v4 AXI4-Lite register map (0x5A55_0104):
+//         CTRL[10]    = notch_2f0_en (1 = zero-DSP 4-tap 22 kHz comb notch on DX/DY telemetry)
 //         CTRL[12]    = triad_en (0 = legacy 8-word Axis 0; 1 = 24-word 3-axis)
 //         CTRL[14:13] = axis_sel (0=X, 1=Y, 2=Z, 3=Broadcast write to all 3 axes)
 //         STATUS[15:8]= 8'd3 (hardware core count = 3 axes)
@@ -286,8 +287,8 @@ module mems_hil_axis_wrap #(
                     s_axi_rdata <= rw_regs[rd_idx];
                 end else begin
                     unique case (rd_idx)
-                        6'd48: s_axi_rdata <= {{8{dx_bus[rd_axis][23]}}, dx_bus[rd_axis]};   // 0xC0 DX_RO
-                        6'd49: s_axi_rdata <= {{8{dy_bus[rd_axis][23]}}, dy_bus[rd_axis]};   // 0xC4 DY_RO
+                        6'd48: s_axi_rdata <= {{8{dx_telem[rd_axis][23]}}, dx_telem[rd_axis]}; // 0xC0 DX_RO
+                        6'd49: s_axi_rdata <= {{8{dy_telem[rd_axis][23]}}, dy_telem[rd_axis]}; // 0xC4 DY_RO
                         6'd50: s_axi_rdata <= {{8{sx_bus[rd_axis][23]}}, sx_bus[rd_axis]};   // 0xC8 SX_RO
                         6'd51: s_axi_rdata <= {{8{sy_bus[rd_axis][23]}}, sy_bus[rd_axis]};   // 0xCC SY_RO
                         6'd52: s_axi_rdata <= pll_adj_bus[rd_axis];                          // 0xD0 PLL_ADJ_RO
@@ -313,10 +314,19 @@ module mems_hil_axis_wrap #(
     logic core_rst_n;
     logic run_en;
     logic stream_rate_en;
+    logic notch_2f0_en;
 
     assign run_en         = rw_regs[0][0];
     assign core_rst_n     = aresetn && !rw_regs[0][5];
     assign stream_rate_en = rw_regs[0][8];
+    assign notch_2f0_en   = rw_regs[0][10];
+
+    // Per-axis opt-in zero-DSP 4-tap 2*f0 (22 kHz @ 1 MHz) comb notch on DX/DY telemetry:
+    //   H(z) = 1/4 * (1 + z^-23) * (1 + z^-22) -> -60.5 dB at 22 kHz, exact 1.0 DC gain.
+    //   Reset-free shift registers infer UltraScale+ SRLC32E LUTs (0 DSP, 0 BRAM);
+    //   notch_warm gates output until 46 ticks flush the delay line cleanly.
+    logic signed [23:0] dx_telem [0:NUM_AXES-1];
+    logic signed [23:0] dy_telem [0:NUM_AXES-1];
 
     logic [15:0] decim_div;
     logic [3:0]  lpf_shift;
@@ -417,6 +427,57 @@ module mems_hil_axis_wrap #(
                 .clq_adj_out        (clq_adj_bus[ax]),
                 .ftr_adj_out        (ftr_adj_bus[ax])
             );
+
+            // Opt-in zero-DSP 2*f0 comb notch (1 + z^-23)(1 + z^-22)/4 on DX/DY telemetry
+            logic signed [23:0] dx_dly [0:22];
+            logic signed [23:0] dy_dly [0:22];
+            logic signed [24:0] dx_s1_dly [0:21];
+            logic signed [24:0] dy_s1_dly [0:21];
+            logic signed [24:0] dx_s1_now, dy_s1_now;
+            logic signed [25:0] dx_s2_now, dy_s2_now;
+            logic signed [23:0] dx_notch_r, dy_notch_r;
+            logic [5:0]         notch_warm_cnt;
+            logic               notch_warm;
+
+            assign dx_s1_now  = 25'(dx_bus[ax]) + 25'(dx_dly[22]);
+            assign dy_s1_now  = 25'(dy_bus[ax]) + 25'(dy_dly[22]);
+            assign dx_s2_now  = 26'(dx_s1_now) + 26'(dx_s1_dly[21]) + 26'sd2;
+            assign dy_s2_now  = 26'(dy_s1_now) + 26'(dy_s1_dly[21]) + 26'sd2;
+            assign notch_warm = (notch_warm_cnt == 6'd46);
+
+            // Reset-free shift lines for SRLC32E inference
+            always_ff @(posedge aclk) begin
+                if (step_done[ax]) begin
+                    dx_dly[0]    <= dx_bus[ax];
+                    dy_dly[0]    <= dy_bus[ax];
+                    dx_s1_dly[0] <= dx_s1_now;
+                    dy_s1_dly[0] <= dy_s1_now;
+                    for (int k = 1; k < 23; k++) begin
+                        dx_dly[k] <= dx_dly[k - 1];
+                        dy_dly[k] <= dy_dly[k - 1];
+                    end
+                    for (int k = 1; k < 22; k++) begin
+                        dx_s1_dly[k] <= dx_s1_dly[k - 1];
+                        dy_s1_dly[k] <= dy_s1_dly[k - 1];
+                    end
+                    dx_notch_r <= dx_s2_now[25:2];
+                    dy_notch_r <= dy_s2_now[25:2];
+                end
+            end
+
+            always_ff @(posedge aclk) begin
+                if (!core_rst_n) begin
+                    notch_warm_cnt <= 6'd0;
+                end else if (step_done[ax] && !notch_warm) begin
+                    notch_warm_cnt <= notch_warm_cnt + 6'd1;
+                end
+            end
+
+            assign dx_telem[ax] = (notch_2f0_en && notch_warm) ? dx_notch_r : dx_bus[ax];
+            assign dy_telem[ax] = (notch_2f0_en && notch_warm) ? dy_notch_r : dy_bus[ax];
+
+            logic notch_unused_ok;
+            assign notch_unused_ok = &{1'b0, dx_s2_now[1:0], dy_s2_now[1:0]};
         end
     endgenerate
 
@@ -492,8 +553,8 @@ module mems_hil_axis_wrap #(
                     stream_ovf <= 1'b1;
                 end else begin
                     for (int a = 0; a < NUM_AXES; a++) begin
-                        snap_words[a*8 + 0] <= {{8{dx_bus[a][23]}}, dx_bus[a]};
-                        snap_words[a*8 + 1] <= {{8{dy_bus[a][23]}}, dy_bus[a]};
+                        snap_words[a*8 + 0] <= {{8{dx_telem[a][23]}}, dx_telem[a]};
+                        snap_words[a*8 + 1] <= {{8{dy_telem[a][23]}}, dy_telem[a]};
                         snap_words[a*8 + 2] <= {{8{sx_bus[a][23]}}, sx_bus[a]};
                         snap_words[a*8 + 3] <= {{8{sy_bus[a][23]}}, sy_bus[a]};
                         snap_words[a*8 + 4] <= pll_adj_bus[a];
@@ -529,7 +590,7 @@ module mems_hil_axis_wrap #(
     logic unused_ok;
     assign unused_ok = &{1'b0, wr_addr_eff[1:0], s_axi_araddr[1:0], s_axis_tlast,
                          tick_pulse, step_done[2:1],
-                         rw_regs[0][31:15], rw_regs[0][10], rw_regs[1][23:20],
+                         rw_regs[0][31:15], rw_regs[1][23:20],
                          rw_regs[3],
                          rw_regs[4][31:24], rw_regs[5][31:24], rw_regs[6][31:24],
                          rw_regs[7][31:24], rw_regs[8][31:24], rw_regs[9][31:24],

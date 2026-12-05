@@ -449,16 +449,21 @@ def run_adev_test(
         rrw_dps = np.cumsum(rrw_dps_per_rt_s * math.sqrt(1.0 / fs_adev) * rng.standard_normal(n))
         rate_dps = white_dps + pink_dps + rrw_dps
     else:
+        # Capture at 800 Hz (decim=1250 = 27.5 cycles of 2*f0=22 kHz -> Nyquist anti-phase)
+        # and boxcar 4x -> 200 Hz before decode_hw_frames so 2*f0 dy ripple cancels >70 dB.
         fs_adev = 200.0
-        decim = int(round(HIL_FS_HZ / fs_adev))
-        n_frames = 2000  # 10 s live capture
+        osr = 4
+        fs_hw = fs_adev * osr
+        decim = int(round(HIL_FS_HZ / fs_hw))
+        n_frames_hw = 2000 * osr  # 10 s live capture @ 800 Hz -> 2000 frames @ 200 Hz
         program_cvg_preset(
             client, params, decim=decim, lpf_shift=9, pkt_frames=500,
             enable_noise=True, rrw_step_amp=8,
         )
         time.sleep(0.15)
-        bursts = [capture_telemetry_frames(client, 500) for _ in range(n_frames // 500)]
-        raw = np.vstack(bursts)
+        bursts = [capture_telemetry_frames(client, 500) for _ in range(n_frames_hw // 500)]
+        raw_hw = np.vstack(bursts).astype(np.float64)
+        raw = raw_hw.reshape(-1, osr, 8).mean(axis=1)
         res = decode_hw_frames(raw, params, decim_hz=fs_adev, omega_true=np.zeros(raw.shape[0]))
         rate_dps = res.omega_ftr_dps
 
