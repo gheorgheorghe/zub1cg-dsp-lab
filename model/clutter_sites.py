@@ -69,62 +69,109 @@ class SiteSpec:
 
 
 SITE_SPECS: dict[str, SiteSpec] = {
+    "point_mugu_hilltop": SiteSpec(
+        key="point_mugu_hilltop",
+        name="Point Mugu Hilltop — Laguna Peak Ridge (415 m MSL, Look SW 225°)",
+        short_label="Pt Mugu Hilltop (415 m)",
+        lat=34.107779289630294,
+        lon=-119.06587732590233,
+        radar_height_agl_m=10.0,
+        look_az_deg=225.0,
+        az_beamwidth_deg=4.6,
+        surface_type="ocean",
+        sigma0_ref_db=-40.0,  # Calibrated sea backscatter -> ~25-35 dB P95 DC CNR
+        canopy_height_m=1.2,
+        clutter_onset_el_deg=2.0,
+        default_elevations_deg=(4.0, 2.0, 0.8, 0.0),
+        dem_export_filename="point_mugu_hilltop_r25km_z12_r25km_z12.npz",
+        description=(
+            "Long-range radar atop the Point Mugu / Laguna Peak hilltop cluster (415 m MSL, 10 m mast), "
+            "looking SW (225 deg) over the Pacific Sea Range and Channel Islands with an unobstructed -1.06 deg ocean horizon."
+        ),
+        discrete_reflectors=(
+            DiscreteReflector(1850.0, 32.0, 12.0, "Coastal Highway Ridge Cut (1.85 km)", doppler_mps=0.0),
+            DiscreteReflector(3400.0, 18.0, 4.0, "Point Mugu Pier / Surf Break (3.40 km)", doppler_mps=0.0),
+            DiscreteReflector(6800.0, 14.0, 3.0, "Offshore Range Instrumentation Buoy (6.80 km)", doppler_mps=0.0),
+            DiscreteReflector(14200.0, 22.0, 8.0, "Offshore Support Vessel / Platform (14.2 km)", doppler_mps=1.2),
+        ),
+    ),
+    "malibu_hilltop": SiteSpec(
+        key="malibu_hilltop",
+        name="Malibu Hilltop — Santa Monica Ridge (314 m MSL, Look SE 145°)",
+        short_label="Malibu Hilltop (314 m)",
+        lat=34.047500,
+        lon=-118.775083,
+        radar_height_agl_m=10.0,
+        look_az_deg=145.0,
+        az_beamwidth_deg=4.6,
+        surface_type="ocean",
+        sigma0_ref_db=-36.0,  # Coastal ridge overlooking Santa Monica Bay + Catalina corridor
+        canopy_height_m=1.5,
+        clutter_onset_el_deg=2.5,
+        default_elevations_deg=(4.0, 2.0, 0.8, 0.0),
+        dem_export_filename="malibu_hilltop_r25km_z12_r25km_z12.npz",
+        description=(
+            "Hilltop radar on the Malibu coastal ridge (34°02'51.0\"N 118°46'30.3\"W, 314 m MSL), "
+            "looking SE (145 deg) across Santa Monica Bay toward Catalina Island and LAX oceanic approaches."
+        ),
+        discrete_reflectors=(
+            DiscreteReflector(1950.0, 36.0, 16.0, "PCH Coastal Bluff & Hillside Homes (1.95 km)", doppler_mps=0.0),
+            DiscreteReflector(3850.0, 16.0, 3.0, "Malibu Near-Shore Kelp/Surf Line (3.85 km)", doppler_mps=0.0),
+            DiscreteReflector(9600.0, 19.0, 6.0, "Santa Monica Bay Cargo Anchorage (9.60 km)", doppler_mps=0.6),
+        ),
+    ),
     "torrance_rooftop": SiteSpec(
         key="torrance_rooftop",
-        name="Torrance Rooftop (South Bay LA, 20 m AGL, Look S 180°)",
+        name="Torrance Rooftop (South Bay LA, 20 m AGL, Look NNE 25°)",
         short_label="Torrance Rooftop (20 m)",
         lat=33.8358,
         lon=-118.3406,
         radar_height_agl_m=20.0,
-        look_az_deg=180.0,
+        look_az_deg=25.0,
         az_beamwidth_deg=9.0,
         surface_type="urban",
         sigma0_ref_db=-6.0,  # Dense Ku-band urban/industrial vertical facades + dihedral corner reflectors
         canopy_height_m=16.0,
         clutter_onset_el_deg=12.0,
         default_elevations_deg=(18.0, 12.0, 8.0, 2.0),
-        dem_export_filename="torrance_rooftop_r7km_z14.npz",
+        dem_export_filename="torrance_nne_r25km_z12_r25km_z12.npz",
         description=(
-            "2x2-tile Ku-band tripod atop a commercial parking structure (~20 m AGL) in "
-            "Torrance, CA (South Bay LA), facing South (180 deg) over dense urban "
-            "commercial rooftops and rising Palos Verdes foothill terrain. "
-            "Urban rooftops & vertical facades enter elevation sidelobes below ~10-15 deg."
+            "Ku-band radar atop a commercial parking structure (~20 m AGL) in Torrance, CA (South Bay LA), "
+            "facing NNE (25 deg) across the LA Basin toward the San Gabriel Mountains, Bakersfield, Mojave, and Las Vegas air corridors."
         ),
         discrete_reflectors=(
             DiscreteReflector(1720.0, 56.0, 20.0, "Industrial Warehouse Dihedral Wall (1.72 km)"),
             DiscreteReflector(2180.0, 53.0, 24.0, "Commercial Rooftop / HVAC Array (2.18 km)"),
             DiscreteReflector(2690.0, 58.5, 26.0, "South Bay Retail Plaza Facade (2.69 km)"),
-            DiscreteReflector(3240.0, 54.0, 22.0, "Foothill Midrise Corridor (3.24 km)"),
-            DiscreteReflector(3910.0, 57.0, 28.0, "Palos Verdes Foothill Ridge Tower (3.91 km)"),
-            DiscreteReflector(4580.0, 53.5, 24.0, "Upper Hillside Residential Cluster (4.58 km)"),
-            DiscreteReflector(5450.0, 49.0, 20.0, "Far Palos Verdes Ridge Facade (5.45 km)"),
+            DiscreteReflector(3240.0, 54.0, 22.0, "LA Basin Midrise Corridor (3.24 km)"),
+            DiscreteReflector(3910.0, 57.0, 28.0, "Downtown / I-110 Corridor Towers (3.91 km)"),
+            DiscreteReflector(4580.0, 53.5, 24.0, "Metro Industrial Cluster (4.58 km)"),
+            DiscreteReflector(5450.0, 49.0, 20.0, "Mid-Basin Commercial Facades (5.45 km)"),
         ),
     ),
     "columbus_afb_tripod": SiteSpec(
         key="columbus_afb_tripod",
-        name="Columbus AFB Tripod (SW of Runways 13/31, 2.5 m AGL, Look NE 45°)",
+        name="Columbus AFB Tripod (Open Flat Terrain, 2.5 m AGL, Look NE 45°)",
         short_label="Columbus AFB (2.5 m)",
-        lat=33.6330,
-        lon=-88.4520,
+        lat=33.63899201259772,
+        lon=-88.45108920840346,
         radar_height_agl_m=2.5,
         look_az_deg=45.0,
         az_beamwidth_deg=9.0,
         surface_type="airfield",
-        sigma0_ref_db=-24.0,  # Flat concrete/asphalt runways + short mowed grass
+        sigma0_ref_db=-24.0,  # Flat open ground + short grass
         canopy_height_m=1.5,
         clutter_onset_el_deg=3.0,
         default_elevations_deg=(8.0, 4.0, 2.5, 0.8),
-        dem_export_filename="columbus_afb_tripod_los_r7km_z13.npz",
+        dem_export_filename="columbus_afb_new_r15km_z12_r15km_z12.npz",
         description=(
-            "2x2-tile Ku-band ground tripod (~2.5 m AGL) just SW of Columbus AFB (KCBM) "
-            "parallel runways 13/31, facing NE (45 deg) perpendicular to the airstrips. "
-            "Flat open tarmac (~61-65 m MSL, horizon 0.0 deg) stays clean until elevation "
-            "steers below ~3 deg where hangars, ILS structures, and treeline saturate."
+            "Ku-band ground tripod (~2.5 m AGL) at Columbus AFB (33.6390 N, -88.4511 W), "
+            "facing NE (45 deg) across flat runways, open terrain, and distant treeline."
         ),
         discrete_reflectors=(
-            DiscreteReflector(1680.0, 28.0, 8.0, "Runway 13R ILS Localizer / Shack (1.68 km)"),
-            DiscreteReflector(2240.0, 34.0, 14.0, "Flightline Hangar Row (2.24 km)"),
-            DiscreteReflector(2920.0, 27.0, 10.0, "Control Tower / Apron Lighting (2.92 km)"),
+            DiscreteReflector(1680.0, 28.0, 8.0, "Near Utility Shack / Shed (1.68 km)"),
+            DiscreteReflector(2240.0, 34.0, 14.0, "Airfield Hangar / Metal Building Row (2.24 km)"),
+            DiscreteReflector(2920.0, 27.0, 10.0, "Airfield Tower / Light Pole (2.92 km)"),
             DiscreteReflector(3850.0, 30.0, 16.0, "NE Perimeter Treeline & Substation (3.85 km)"),
             DiscreteReflector(5200.0, 26.0, 15.0, "Distant Forest Edge (5.20 km)"),
         ),
@@ -139,22 +186,21 @@ SITE_SPECS: dict[str, SiteSpec] = {
         look_az_deg=225.0,
         az_beamwidth_deg=9.0,
         surface_type="ocean",
-        sigma0_ref_db=-27.0,  # Ku-band sea state 2-3 at low grazing angle
+        sigma0_ref_db=-57.0,  # Calibrated dry sea clutter -> P95 DC pixel power ~25-35 dB CNR
         canopy_height_m=0.8,  # Ocean wave crest height
         clutter_onset_el_deg=3.0,
         default_elevations_deg=(8.0, 4.0, 2.5, 0.8),
         dem_export_filename="point_mugu_beach_los_r7km_z14.npz",
         description=(
-            "2x2-tile Ku-band ground tripod (~2.5 m AGL) just on the beach at NBVC Point Mugu, "
-            "facing SW (225 deg) out over the Pacific Ocean (horizon -0.07 deg). Clean open-water "
-            "profile above ~3 deg; below ~3 deg, low-grazing sea clutter and near-shore surf/buoys "
-            "brighten the zero-Doppler band and throw phase-noise haze."
+            "Ku-band ground tripod (~2.5 m AGL) on the beach at NBVC Point Mugu, "
+            "facing SW (225 deg) out over the Pacific Ocean (horizon -0.07 deg). Dry sea clutter "
+            "targets ~25-35 dB P95 DC CNR; heavy coastal rain spikes beach clutter by +50 to +60 dB."
         ),
         discrete_reflectors=(
-            DiscreteReflector(1640.0, 25.0, 2.0, "Outer Surf Break / Whitecap Zone (1.64 km)", doppler_mps=-1.2),
-            DiscreteReflector(2480.0, 31.5, 4.5, "Coastal Navigation / Range Buoy (2.48 km)", doppler_mps=-0.4),
-            DiscreteReflector(3620.0, 27.5, 3.0, "Offshore Swell Crest / Vessel Wake (3.62 km)", doppler_mps=-0.9),
-            DiscreteReflector(4450.0, 29.0, 5.0, "Sea-Range Instrumentation Float (4.45 km)", doppler_mps=-0.3),
+            DiscreteReflector(1640.0, 12.0, 1.5, "Near-Shore Surf Glint (1.64 km)", doppler_mps=0.0),
+            DiscreteReflector(2480.0, 15.0, 3.0, "Coastal Navigation Buoy (2.48 km)", doppler_mps=0.0),
+            DiscreteReflector(3620.0, 11.0, 2.0, "Offshore Swell Glint (3.62 km)", doppler_mps=0.0),
+            DiscreteReflector(4450.0, 13.0, 3.0, "Sea-Range Float (4.45 km)", doppler_mps=0.0),
         ),
     ),
 }
@@ -221,8 +267,11 @@ def extract_and_cache_site(spec: SiteSpec, force: bool = False) -> Path:
     radar_ground_m = float(_sample_bilinear(elev, r0, c0)[0])
     radar_abs_m = radar_ground_m + spec.radar_height_agl_m
 
-    # Polar integration across 2x2-tile azimuth beamwidth (+/- az_bw/2)
-    ranges_m = np.linspace(50.0, 7450.0, 741, dtype=np.float64)  # 10 m grid
+    # Polar integration across azimuth beamwidth (+/- az_bw/2) up to available DEM extent
+    half_lat_m = 0.5 * (max_lat - min_lat) * 111_132.0
+    max_r_m = float(np.clip(half_lat_m - 250.0, 7450.0, 24500.0))
+    n_pts = int(round((max_r_m - 50.0) / 10.0)) + 1 if max_r_m <= 8000.0 else int(round((max_r_m - 50.0) / 25.0)) + 1
+    ranges_m = np.linspace(50.0, max_r_m, n_pts, dtype=np.float64)
     az_offsets = np.linspace(-0.5 * spec.az_beamwidth_deg, 0.5 * spec.az_beamwidth_deg, 19)
     # Cosine-squared azimuth beam weighting
     az_weights = np.cos(np.deg2rad(az_offsets / (0.5 * spec.az_beamwidth_deg) * 60.0)) ** 2
@@ -291,24 +340,40 @@ def extract_and_cache_site(spec: SiteSpec, force: bool = False) -> Path:
     return out_path
 
 
-def load_site_profile(site_key: str) -> SiteDemProfile:
-    """Load cached real-DEM site profile (extracting from terrain-radar export if needed)."""
-    if site_key not in SITE_SPECS:
+SITE_KEY_ALIASES: dict[str, str] = {
+    "rural": "columbus_afb_tripod",
+    "rural_tripod": "columbus_afb_tripod",
+    "hawthorne": "torrance_rooftop",
+    "mugu": "point_mugu_beach",
+}
+
+
+_PROFILE_CACHE: dict[str, SiteDemProfile] = {}
+
+
+def load_site_profile(site_key: str, *, force_reload: bool = False) -> SiteDemProfile:
+    """Load cached real-DEM site profile (in-memory memoized for fast multi-CPI streaming)."""
+    key = SITE_KEY_ALIASES.get(site_key, site_key)
+    if key not in SITE_SPECS:
         raise KeyError(f"Unknown site '{site_key}'. Choose from: {list(SITE_SPECS)}")
-    spec = SITE_SPECS[site_key]
+    if not force_reload and key in _PROFILE_CACHE:
+        return _PROFILE_CACHE[key]
+    spec = SITE_SPECS[key]
     cache_path = extract_and_cache_site(spec, force=False)
-    d = np.load(cache_path)
-    return SiteDemProfile(
-        spec=spec,
-        ranges_m=d["ranges_m"].astype(np.float64),
-        terrain_elev_m=d["terrain_elev_m"].astype(np.float64),
-        radar_abs_alt_m=float(d["radar_abs_alt_m"]),
-        los_vis_frac=d["los_vis_frac"].astype(np.float64),
-        terrain_el_deg=d["terrain_el_deg"].astype(np.float64),
-        grazing_angle_deg=d["grazing_angle_deg"].astype(np.float64),
-        horizon_angle_deg_360=d["horizon_angle_deg_360"].astype(np.float64),
-        dem_resolution_m=float(d["dem_resolution_m"]),
-    )
+    with np.load(cache_path) as d:
+        prof = SiteDemProfile(
+            spec=spec,
+            ranges_m=d["ranges_m"].astype(np.float64),
+            terrain_elev_m=d["terrain_elev_m"].astype(np.float64),
+            radar_abs_alt_m=float(d["radar_abs_alt_m"]),
+            los_vis_frac=d["los_vis_frac"].astype(np.float64),
+            terrain_el_deg=d["terrain_el_deg"].astype(np.float64),
+            grazing_angle_deg=d["grazing_angle_deg"].astype(np.float64),
+            horizon_angle_deg_360=d["horizon_angle_deg_360"].astype(np.float64),
+            dem_resolution_m=float(d["dem_resolution_m"]),
+        )
+    _PROFILE_CACHE[key] = prof
+    return prof
 
 
 def build_all_site_caches(force: bool = True) -> dict[str, dict[str, Any]]:
@@ -316,7 +381,7 @@ def build_all_site_caches(force: bool = True) -> dict[str, dict[str, Any]]:
     summary: dict[str, dict[str, Any]] = {}
     for key, spec in SITE_SPECS.items():
         path = extract_and_cache_site(spec, force=force)
-        prof = load_site_profile(key)
+        prof = load_site_profile(key, force_reload=force)
         in_win = (prof.ranges_m >= 1500.0) & (prof.ranges_m <= 5000.0)
         summary[key] = {
             "cache_path": str(path.relative_to(_REPO_ROOT)),

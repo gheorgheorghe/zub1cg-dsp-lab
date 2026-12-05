@@ -1096,22 +1096,25 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--site",
-        choices=("torrance_rooftop", "columbus_afb_tripod", "rural", "point_mugu_beach"),
-        default="torrance_rooftop",
+        choices=("point_mugu_hilltop", "malibu_hilltop", "point_mugu_beach", "torrance_rooftop", "columbus_afb_tripod", "rural"),
+        default="point_mugu_hilltop",
         help="Real-DEM deployment site when --source real-dem is active",
     )
-    ap.add_argument("--el", type=float, default=12.0, help="Antenna elevation angle (deg) for --source real-dem")
-    ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (20-40 kHz, default 30.0)")
+    ap.add_argument("--el", type=float, default=2.0, help="Antenna elevation angle (deg) for --source real-dem")
+    ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (0.75-40 kHz, default 30.0)")
     ap.add_argument("--stc", action="store_true", help="Enable front-end STC/AGC for extreme grazing --source real-dem")
-    ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M for live Plotly web UI (default 1024)")
+    ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024, 2048), default=2048, help="Slow-time pulses M for live Plotly web UI (default 2048)")
     ap.add_argument("--tau-tx-us", type=float, default=10.0, help="Transmit pulse duration in us (default 10.0)")
     ap.add_argument("--lfm-bw-mhz", type=float, default=10.0, help="LFM chirp bandwidth in MHz (default 10.0)")
     ap.add_argument("--fs-mhz", type=float, default=67.5, help="Fast-time sample rate in MHz (default 67.5)")
-    ap.add_argument("--guard-us", type=float, default=0.5, help="T/R guard margin per side in us (default 0.5)")
-    ap.add_argument("--doppler-win", choices=("hann", "hamming", "blackman", "rect"), default="hann")
+    ap.add_argument("--guard-us", type=float, default=0.93, help="T/R idle switching time in us (default 0.93)")
+    ap.add_argument("--doppler-win", choices=("taylor", "blackman_harris", "rect"), default="taylor")
     ap.add_argument("--fc-ghz", type=float, default=16.5, help="Carrier frequency in GHz (default 16.5)")
     ap.add_argument("--zoner-mode", choices=("off", "gate", "blank"), default="gate", help="DC-centered zoner mode")
-    ap.add_argument("--zoner-width-mps", type=float, default=16.0, help="DC-centered zoner full width in m/s (default 16.0)")
+    ap.add_argument("--zoner-width-khz", type=float, default=2.0, help="DC-centered zoner full width in kHz (default 2.0)")
+    ap.add_argument("--lb-preset", choices=("long_range_180km", "tactical_80km", "bench_tripod_15km"), default="long_range_180km")
+    ap.add_argument("--rain-mode", choices=("off", "light", "heavy_squall"), default="off")
+    ap.add_argument("--road-traffic", action="store_true", help="Enable moving highway vehicle confusers")
     ap.add_argument("--web-port", type=int, default=8765, help="Local HTTP port for live Plotly web UI (default 8765)")
     ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab for live Plotly web UI")
     ap.add_argument("--matplotlib", action="store_true", help="Use legacy Matplotlib interactive backend instead of Plotly web UI")

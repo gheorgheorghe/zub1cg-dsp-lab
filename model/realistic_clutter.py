@@ -41,9 +41,149 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from model.clutter_sites import SiteDemProfile, load_site_profile
+from model.clutter_sites import R_EFF_M, SiteDemProfile, load_site_profile
 
 C_MPS = 299_792_458.0
+K_BOLTZMANN = 1.380649e-23
+
+
+def make_slow_time_window(m: int, window_name: str = "taylor") -> np.ndarray:
+    """Return length-M slow-time Doppler window.
+
+    Supported primary windows:
+      - 'taylor': Taylor window with SLL = -35 dB and nbar = 6 (default)
+      - 'blackman_harris': 4-term super-strong Blackman-Harris (-92 dB sidelobes)
+      - 'rect': Rectangular / uniform window (-13 dB sidelobes)
+    Legacy aliases ('hann', 'hamming', 'blackman') remain supported for older scripts.
+    """
+    w = str(window_name).lower().strip()
+    if w == "taylor":
+        from scipy.signal.windows import taylor
+
+        return taylor(int(m), nbar=6, sll=35.0, norm=False).astype(np.float64)
+    if w in ("blackman_harris", "blackman-harris", "bh4"):
+        from scipy.signal.windows import blackmanharris
+
+        return blackmanharris(int(m), sym=True).astype(np.float64)
+    if w in ("rect", "rectangular", "boxcar", "none"):
+        return np.ones(int(m), dtype=np.float64)
+    if w == "hann":
+        return np.hanning(int(m)).astype(np.float64)
+    if w == "hamming":
+        return np.hamming(int(m)).astype(np.float64)
+    if w == "blackman":
+        return np.blackman(int(m)).astype(np.float64)
+    from scipy.signal.windows import taylor
+
+    return taylor(int(m), nbar=6, sll=35.0, norm=False).astype(np.float64)
+
+
+@dataclass
+class LinkBudgetConfig:
+    """Overwriteable monostatic radar range-equation link budget parameters."""
+
+    pt_w: float = 6_000.0  # Peak TX power (W) -> 37.8 dBW
+    g_tx_dbi: float = 34.5  # TX antenna gain (dBi)
+    g_rx_dbi: float = 34.5  # RX antenna gain (dBi)
+    nf_db: float = 3.5  # Receiver noise figure (dB)
+    loss_sys_db: float = 4.5  # RF/waveguide/beamshape/straddle system loss (dB)
+    atm_loss_db_per_km: float = 0.016  # Two-way clear-air atmospheric attenuation (dB/km)
+    t_sys_k: float = 290.0  # Standard reference noise temperature (K)
+
+
+LINK_BUDGET_PRESETS: dict[str, dict[str, Any]] = {
+    "long_range_180km": {
+        "label": "Long-Range Surveillance (10 dBsm @ 180 km)",
+        "pt_w": 6_000.0,
+        "g_tx_dbi": 34.5,
+        "g_rx_dbi": 34.5,
+        "nf_db": 3.5,
+        "loss_sys_db": 4.5,
+        "atm_loss_db_per_km": 0.016,
+        "t_sys_k": 290.0,
+    },
+    "tactical_80km": {
+        "label": "Medium-Range Tactical AESA (~80 km)",
+        "pt_w": 1_000.0,
+        "g_tx_dbi": 32.0,
+        "g_rx_dbi": 32.0,
+        "nf_db": 4.0,
+        "loss_sys_db": 5.0,
+        "atm_loss_db_per_km": 0.020,
+        "t_sys_k": 290.0,
+    },
+    "bench_tripod_15km": {
+        "label": "Compact 2x2-Tile Bench Tripod (~15 km)",
+        "pt_w": 25.0,
+        "g_tx_dbi": 22.0,
+        "g_rx_dbi": 22.0,
+        "nf_db": 4.5,
+        "loss_sys_db": 5.5,
+        "atm_loss_db_per_km": 0.020,
+        "t_sys_k": 290.0,
+    },
+}
+
+
+def compute_target_snr_db(
+    range_m: float,
+    rcs_dbsm: float,
+    cfg: "MonostaticRadarConfig",
+    lb: LinkBudgetConfig,
+    window_name: str = "taylor",
+    rain_atten_db_per_km: float = 0.0,
+) -> float:
+    """Compute post-pulse-compression, post-Doppler-FFT integrated target SNR (dB).
+
+    Uses the standard coherent pulse-Doppler radar range equation:
+        SNR = (Pt * Gt * Gr * lam^2 * sigma * tau_tx * M_eff) /
+              ((4*pi)^3 * R^4 * k_B * T0 * F * L_sys * L_atm(R))
+    where M_eff = (sum(w)^2) / sum(w^2) captures the exact slow-time window processing loss.
+    """
+    r_m = max(float(range_m), 100.0)
+    win = make_slow_time_window(cfg.m_pulses, window_name)
+    m_eff = float((np.sum(win) ** 2) / max(float(np.sum(win ** 2)), 1e-12))
+
+    pt_dbw = 10.0 * math.log10(max(float(lb.pt_w), 1e-3))
+    lam_db = 20.0 * math.log10(cfg.wavelength_m)
+    t_int_db = 10.0 * math.log10(max(cfg.tau_tx_us * 1e-6, 1e-9) * m_eff)
+    four_pi3_db = 30.0 * math.log10(4.0 * math.pi)
+    r4_db = 40.0 * math.log10(r_m)
+    kt0_db = 10.0 * math.log10(K_BOLTZMANN * max(float(lb.t_sys_k), 50.0))
+    atm_db = (float(lb.atm_loss_db_per_km) + float(rain_atten_db_per_km)) * (r_m / 1000.0)
+    return float(
+        pt_dbw
+        + float(lb.g_tx_dbi)
+        + float(lb.g_rx_dbi)
+        + lam_db
+        + float(rcs_dbsm)
+        + t_int_db
+        - four_pi3_db
+        - r4_db
+        - kt0_db
+        - float(lb.nf_db)
+        - float(lb.loss_sys_db)
+        - atm_db
+    )
+
+
+def compute_max_range_km(
+    rcs_dbsm: float,
+    snr_req_db: float,
+    cfg: "MonostaticRadarConfig",
+    lb: LinkBudgetConfig,
+    window_name: str = "taylor",
+    rain_atten_db_per_km: float = 0.0,
+) -> float:
+    """Solve the radar range equation (including atmospheric loss) for max detection range (km)."""
+    lo, hi = 0.2, 600.0
+    for _ in range(18):
+        mid = 0.5 * (lo + hi)
+        if compute_target_snr_db(mid * 1000.0, rcs_dbsm, cfg, lb, window_name, rain_atten_db_per_km) >= snr_req_db:
+            lo = mid
+        else:
+            hi = mid
+    return round(lo, 1)
 
 
 @dataclass
@@ -95,6 +235,7 @@ class MonostaticRadarConfig:
     enable_second_trip: bool = True
     enable_road_traffic: bool = True
     enable_weather_cell: bool = True
+    rain_mode: str = "light"  # "off", "light" (moderate diffuse cell), "heavy_squall" (+50-60 dB beach rain spike)
     enable_wind_turbine: bool = True
     # Front-end Mitigation (for live ZUBoard MM2S recovery A/B testing)
     enable_stc_agc: bool = False  # Automatic IF/RF attenuation keeping fast-time peak <= 42% Q1.15 FS
@@ -495,21 +636,36 @@ def _synthesize_phase4_confusers(
     t_m = np.arange(m, dtype=np.float64) * cfg.pri_s
     spec = prof.spec
 
-    # 4A. 2nd-Trip Range-Folded Clutter (real DEM terrain beyond R_ua = 5.0 km folding into near RX window)
-    if cfg.enable_second_trip:
-        r_true_2nd = ranges_m + cfg.r_ua_m
-        valid_2nd = r_true_2nd <= float(prof.ranges_m[-1])
-        if np.any(valid_2nd):
-            cnr2_lin, v2 = _site_area_cnr_at_ranges(prof, r_true_2nd[valid_2nd], el_deg, cfg, rng)
-            # 2nd-trip suffers 1/R^3 naturally + partial pulse-to-pulse decorrelation
-            amp2 = np.sqrt(cnr2_lin / g_coh_d) * env_lin[valid_2nd]
-            ph2 = rng.uniform(0.0, 2.0 * np.pi, size=amp2.size)
-            # Slight frequency offset / decorrelation from 2nd-trip ambiguity
-            fd2 = -2.0 * (v2 + rng.normal(0.0, 0.35, size=amp2.size)) / cfg.wavelength_m
-            out[valid_2nd, :] += (amp2 * np.exp(1j * ph2))[:, None] * np.exp(1j * 2.0 * np.pi * fd2[:, None] * t_m[None, :])
-            peak_2nd_db = float(10.0 * np.log10(max(float(np.max(cnr2_lin * env_lin[valid_2nd] ** 2)), 1e-12)))
+    # 4A. Multi-Trip Range-Folded Clutter (trips 2..N within 4/3-Earth radar horizon folding into [0, R_ua])
+    r_hor_m = math.sqrt(2.0 * R_EFF_M * max(prof.radar_abs_alt_m, 2.0))
+    n_clutter_amb = max(0, int(math.ceil(r_hor_m / max(cfg.r_ua_m, 100.0))) - 1)
+    meta["radar_horizon_km"] = round(r_hor_m / 1e3, 1)
+    meta["n_clutter_ambiguities"] = int(n_clutter_amb)
+    meta["folded_trips_summed"] = 0
+    folded_pow_accum = np.zeros(n_r, dtype=np.float64)
+    if cfg.enable_second_trip and n_clutter_amb >= 1:
+        max_trip = min(n_clutter_amb + 1, 8)
+        prof_max_r = float(prof.ranges_m[-1])
+        for trip_k in range(2, max_trip + 1):
+            r_true_k = ranges_m + (trip_k - 1) * cfg.r_ua_m
+            valid_k = r_true_k <= min(r_hor_m, max(prof_max_r * 3.0, r_hor_m))
+            if not np.any(valid_k):
+                continue
+            r_eval = np.minimum(r_true_k[valid_k], prof_max_r)
+            cnrk_lin, vk = _site_area_cnr_at_ranges(prof, r_eval, el_deg, cfg, rng)
+            # Apply extra 1/R^3 spreading loss beyond cached DEM radius
+            extra_ratio = np.maximum(r_true_k[valid_k] / np.maximum(r_eval, 100.0), 1.0)
+            cnrk_lin = cnrk_lin / (extra_ratio ** 3.0)
+            folded_pow_accum[valid_k] += cnrk_lin * (env_lin[valid_k] ** 2)
+            ampk = np.sqrt(cnrk_lin / g_coh_d) * env_lin[valid_k]
+            phk = rng.uniform(0.0, 2.0 * np.pi, size=ampk.size)
+            fdk = -2.0 * (vk + rng.normal(0.0, 0.35, size=ampk.size)) / cfg.wavelength_m
+            out[valid_k, :] += (ampk * np.exp(1j * phk))[:, None] * np.exp(1j * 2.0 * np.pi * fdk[:, None] * t_m[None, :])
+            meta["folded_trips_summed"] += 1
+        if np.any(folded_pow_accum > 0.0):
+            peak_2nd_db = float(10.0 * np.log10(max(float(np.max(folded_pow_accum)), 1e-12)))
             meta["second_trip_peak_cnr_db"] = round(peak_2nd_db, 2)
-            meta["active_confusers"].append(f"2nd-trip folded DEM ({peak_2nd_db:.1f} dB peak)")
+            meta["active_confusers"].append(f"{meta['folded_trips_summed']} folded DEM trips ({peak_2nd_db:.1f} dB peak)")
 
     # 4B. Moving Road Traffic / Coastal Vessel (outside +/- 8 m/s MTI notch!)
     if cfg.enable_road_traffic:
@@ -527,34 +683,65 @@ def _synthesize_phase4_confusers(
                 out[r_idx, :] += a_v * np.exp(1j * (2.0 * np.pi * fd_v * t_m + float(rng.uniform(0, 2 * np.pi))))
                 meta["active_confusers"].append(f"{v_lbl} ({v_r/1e3:.2f} km, {v_vel:+.1f} m/s)")
 
-    # 4C. Range-Extended Diffuse Rain / Weather Cell (land sites only; shifted by -15 m/s radial wind)
-    if cfg.enable_weather_cell and spec.surface_type != "ocean":
-        w_center_m = 3650.0
-        w_half_m = 380.0
+    # 4C. Weather / Rain Clutter (OFF, Light Diffuse Rain Cell, or Heavy Coastal Rain Squall +50-60 dB!)
+    eff_rain = str(getattr(cfg, "rain_mode", "light")).lower()
+    if not cfg.enable_weather_cell:
+        eff_rain = "off"
+    if eff_rain == "light" and spec.surface_type != "ocean":
+        w_center_m = cfg.r_start_m + 0.62 * (cfg.r_end_m - cfg.r_start_m)
+        w_half_m = 0.11 * (cfg.r_end_m - cfg.r_start_m)
         w_mask = np.abs(ranges_m - w_center_m) <= w_half_m
         if np.any(w_mask):
             idx_w = np.where(w_mask)[0]
-            # Smooth Gaussian range profile for rain cell
-            r_env = np.exp(-0.5 * ((ranges_m[idx_w] - w_center_m) / (0.45 * w_half_m)) ** 2)
-            # Peak diffuse weather bin ~ 16 dB above thermal floor, broad sigma_v = 3.8 m/s around -15.5 m/s
+            r_env = np.exp(-0.5 * ((ranges_m[idx_w] - w_center_m) / max(0.45 * w_half_m, 1.0)) ** 2)
             v_w = -15.5
             sigma_vw = 3.8
             freqs = np.fft.fftfreq(m, d=cfg.pri_s)
             v_grid = -freqs * (cfg.wavelength_m / 2.0)
             w_psd = np.exp(-0.5 * ((v_grid - v_w) / sigma_vw) ** 2)
             w_psd /= max(float(np.sum(w_psd)), 1e-12)
-            # Scale so peak spectral bin power = 10^(16.5/10) relative to thermal noise
-            # In FFT domain, E[|FFT(x)|^2] = sum(win^2) * Var(x) * M * w_psd[k]
-            # Wait: peak of M * w_psd is ~ M / (sqrt(2*pi)*sigma_bins) -> calibrate directly!
             peak_psd_val = float(np.max(w_psd))
             target_peak_lin = 10.0 ** (16.5 / 10.0)
-            # For unit-noise-variance signal x with spectrum m*sqrt(w_psd), E[|FFT(x)|^2] / (M) = M * w_psd
             scale_w = np.sqrt(target_peak_lin / max(m * peak_psd_val, 1e-12))
             z_w = (rng.standard_normal((idx_w.size, m)) + 1j * rng.standard_normal((idx_w.size, m))) / np.sqrt(2.0)
             sig_w = np.fft.ifft(z_w * (m * np.sqrt(w_psd)[None, :]), axis=1) * (scale_w * r_env * env_lin[idx_w])[:, None]
             out[idx_w, :] += sig_w
-            meta["weather_cell"] = {"range_km": [round((w_center_m - w_half_m) / 1e3, 2), round((w_center_m + w_half_m) / 1e3, 2)], "mean_vel_mps": v_w, "sigma_v_mps": sigma_vw}
-            meta["active_confusers"].append(f"Rain cell (3.27-4.03 km, {v_w:.1f} m/s)")
+            meta["weather_cell"] = {"mode": "light", "mean_vel_mps": v_w, "sigma_v_mps": sigma_vw}
+            meta["active_confusers"].append(f"Light rain cell ({v_w:.1f} m/s)")
+    elif eff_rain == "heavy_squall":
+        # Heavy Ku-band rain curtain + beach raindrop splash / surf roughening:
+        # Spikes coastal beach clutter by +50-60 dB (from ~30 dB dry P95 DC up to ~82-90 dB!)
+        # and generates a strong broadband wind-driven rain sheet across the near-to-mid range swath.
+        r_norm = np.clip((ranges_m - cfg.r_start_m) / max(cfg.r_end_m - cfg.r_start_m, 1.0), 0.0, 1.0)
+        # Near-range beach rain-splash + rain curtain falls off smoothly with range
+        r_prof = np.exp(-1.6 * r_norm)
+        freqs = np.fft.fftfreq(m, d=cfg.pri_s)
+        v_grid = -freqs * (cfg.wavelength_m / 2.0)
+        # Coastal beach squall: intense near-DC splash/wet-surf surge + wind-driven rain curtain (-8 m/s)
+        is_beach_or_ocean = spec.surface_type == "ocean"
+        if is_beach_or_ocean:
+            # +55 dB spike near DC (raindrop-roughened surf + wet radome/spray) + broad squall sheet
+            dc_spike_db = 90.0 if spec.key == "point_mugu_beach" else 82.0
+            p_dc = np.exp(-0.5 * (v_grid / 0.85) ** 2)
+            p_dc /= max(float(np.sum(p_dc)), 1e-12)
+            sc_dc = np.sqrt((10.0 ** (dc_spike_db / 10.0)) / max(m * float(np.max(p_dc)), 1e-12))
+            z_dc = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
+            out += np.fft.ifft(z_dc * (m * np.sqrt(p_dc)[None, :]), axis=1) * (sc_dc * r_prof * env_lin)[:, None]
+
+            p_sq = np.exp(-0.5 * ((v_grid + 9.5) / 5.2) ** 2)
+            p_sq /= max(float(np.sum(p_sq)), 1e-12)
+            sc_sq = np.sqrt((10.0 ** (44.0 / 10.0)) / max(m * float(np.max(p_sq)), 1e-12))
+            z_sq = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
+            out += np.fft.ifft(z_sq * (m * np.sqrt(p_sq)[None, :]), axis=1) * (sc_sq * r_prof * env_lin)[:, None]
+            meta["active_confusers"].append(f"Heavy coastal rain squall (+55 dB beach clutter spike)")
+        else:
+            p_sq = np.exp(-0.5 * ((v_grid + 14.0) / 4.8) ** 2)
+            p_sq /= max(float(np.sum(p_sq)), 1e-12)
+            sc_sq = np.sqrt((10.0 ** (38.0 / 10.0)) / max(m * float(np.max(p_sq)), 1e-12))
+            z_sq = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
+            out += np.fft.ifft(z_sq * (m * np.sqrt(p_sq)[None, :]), axis=1) * (sc_sq * r_prof * env_lin)[:, None]
+            meta["active_confusers"].append("Heavy inland rain squall (+38 dB volume clutter)")
+        meta["weather_cell"] = {"mode": "heavy_squall", "is_coastal": is_beach_or_ocean}
 
     # 4D. Wind-Turbine / Rotating Blade Flash (Rural open-terrain site only; absent in Hawthorne/Torrance urban RDMs)
     if cfg.enable_wind_turbine and spec.surface_type == "airfield":
@@ -825,15 +1012,8 @@ def simulate_tower_clutter_cpi(
     # 1. Real-DEM clutter CNR & radial velocity per range bin
     cnr_db, clut_vel_mps, reflector_meta = compute_site_cnr_profile(prof, el_deg, cfg, rng)
 
-    if doppler_window == "hann":
-        win_d = np.hanning(m)
-    elif doppler_window == "hamming":
-        win_d = np.hamming(m)
-    elif doppler_window == "blackman":
-        win_d = np.blackman(m)
-    else:
-        win_d = np.ones(m, dtype=np.float64)
-    g_coh_d = (np.sum(win_d) ** 2) / np.sum(win_d ** 2)
+    win_d = make_slow_time_window(m, doppler_window)
+    g_coh_d = float((np.sum(win_d) ** 2) / max(float(np.sum(win_d ** 2)), 1e-12))
 
     # DwellConfig energy & resolution scaling (exact 0.0 dB at default 10 us / 10 MHz!)
     tau_gain_db = 10.0 * np.log10(max(cfg.tau_tx_us, 0.5) / 10.0)
@@ -874,15 +1054,17 @@ def simulate_tower_clutter_cpi(
     conf_rc, conf_meta = _synthesize_phase4_confusers(prof, el_deg, cfg, env_lin, g_coh_d, rng)
 
     # Inject moving targets (physical Doppler fd = -2 * v_r / lambda, LFM range PSF width = c/(2*B))
+    # Targets beyond R_ua fold modulo R_ua into the unambiguous RX window [r_start_m, r_end_m]
     tgt_rc = np.zeros((n_r, m), dtype=np.complex128)
     psf_bins = cfg.range_res_m / max(cfg.range_bin_m, 1e-3)
     for tgt in targets:
-        if tgt.range_m < cfg.r_start_m or tgt.range_m > cfg.r_end_m:
+        r_fold = tgt.range_m % cfg.r_ua_m if tgt.range_m > cfg.r_ua_m else tgt.range_m
+        if r_fold < cfg.r_start_m or r_fold > cfg.r_end_m:
             continue
-        r_f = (tgt.range_m - cfg.r_start_m) / cfg.range_bin_m
+        r_f = (r_fold - cfg.r_start_m) / cfg.range_bin_m
         r0 = int(np.floor(r_f))
         frac = r_f - r0
-        a_tgt = np.sqrt((10.0 ** ((tgt.snr_db + tau_gain_db) / 10.0)) / g_coh_d)
+        a_tgt = np.sqrt((10.0 ** (tgt.snr_db / 10.0)) / g_coh_d)
         fd_tgt = -2.0 * tgt.vel_mps / cfg.wavelength_m
         ph0 = float(rng.uniform(0.0, 2.0 * np.pi))
         tone = a_tgt * np.exp(1j * (2.0 * np.pi * fd_tgt * t_m + ph0))
@@ -891,7 +1073,6 @@ def simulate_tower_clutter_cpi(
                 if 0 <= idx < n_r and w > 0.0:
                     tgt_rc[idx, :] += w * env_lin[idx] * tone
         else:
-            # Physical LFM range mainlobe spread when bandwidth B produces ΔR > ΔR_bin
             half_span = min(16, int(math.ceil(1.6 * psf_bins)))
             idxs = np.arange(max(0, r0 - half_span), min(n_r, r0 + half_span + 1))
             sigma_b = max(0.45 * psf_bins, 0.5)
@@ -953,8 +1134,12 @@ def simulate_tower_clutter_cpi(
     # Diagnostics
     vel_axis = cfg.velocity_mps_axis
     dop_axis = -vel_axis * (2.0 / cfg.wavelength_m)
+    dc_col = int(np.argmin(np.abs(vel_axis)))
+    p95_dc_cnr_db = float(np.percentile(rdm_db[:, dc_col], 95))
     mid_mask = (np.arange(n_r) >= int(0.12 * n_r)) & (np.arange(n_r) <= int(0.88 * n_r))
-    far_dop_mask = np.abs(dop_axis) >= 6_000.0
+    far_dop_mask = np.abs(dop_axis) >= min(6_000.0, 0.25 * cfg.prf_hz)
+    if not np.any(far_dop_mask):
+        far_dop_mask = np.ones_like(dop_axis, dtype=bool)
     peak_clut_bin = int(np.argmax(cnr_db))
     peak_cnr_db = float(cnr_db[peak_clut_bin])
     stripe_floor_db = float(np.median(rdm_db[peak_clut_bin, far_dop_mask]))
@@ -966,6 +1151,11 @@ def simulate_tower_clutter_cpi(
     neg_spur_idx = int(np.argmin(np.abs(dop_axis + mod_alias_hz)))
     spur_pos_db = float(rdm_db[peak_clut_bin, pos_spur_idx])
     spur_neg_db = float(rdm_db[peak_clut_bin, neg_spur_idx])
+    r_hor_km = math.sqrt(2.0 * R_EFF_M * max(prof.radar_abs_alt_m, 2.0)) / 1000.0
+    n_clut_amb = max(0, int(math.ceil((r_hor_km * 1000.0) / max(cfg.r_ua_m, 100.0))) - 1)
+    n_tgt_amb_180 = max(0, int(math.ceil(180_000.0 / max(cfg.r_ua_m, 100.0))) - 1)
+    trip2_pk = conf_meta.get("second_trip_peak_cnr_db")
+    first_trip_dom_db = round(peak_cnr_db - float(trip2_pk), 1) if trip2_pk is not None else None
 
     diagnostics = {
         "site_key": site_key,
@@ -976,6 +1166,11 @@ def simulate_tower_clutter_cpi(
         "r_blind_km": round(cfg.r_blind_m / 1e3, 3),
         "r_start_km": round(cfg.r_start_m / 1e3, 3),
         "r_end_km": round(cfg.r_end_m / 1e3, 3),
+        "p95_dc_cnr_db": round(p95_dc_cnr_db, 1),
+        "radar_horizon_km": round(r_hor_km, 1),
+        "n_clutter_ambiguities": int(n_clut_amb),
+        "n_target_ambiguities_180km": int(n_tgt_amb_180),
+        "first_trip_dominance_db": first_trip_dom_db,
         "lo_pn_10khz_dbc_hz": cfg.lo_pn_10khz_dbc_hz,
         "peak_cnr_db": round(peak_cnr_db, 2),
         "peak_clutter_range_km": round(float(ranges_m[peak_clut_bin]) / 1e3, 3),

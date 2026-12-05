@@ -70,11 +70,14 @@ from model.radar_sim_model import (
     generate_echo_cpi_int16,
     run_rdm_pipeline_fixed,
 )
-from model.clutter_sites import SITE_SPECS
 from model.realistic_clutter import (
+    LINK_BUDGET_PRESETS,
     AdaptiveClutterMapCFAR,
+    LinkBudgetConfig,
     MonostaticRadarConfig,
     MovingTarget,
+    compute_max_range_km,
+    compute_target_snr_db,
     rdm_to_tbd_q10_64x64,
     simulate_tower_clutter_cpi,
 )
@@ -84,14 +87,21 @@ CFAR_ALL_NAMES = {0: "CA", 1: "GO", 2: "SO", 3: "OS-MED", 4: "CLUTTER-MAP"}
 SITE_CLI_ALIASES = {
     "rural": "columbus_afb_tripod",
     "rural_tripod": "columbus_afb_tripod",
+    "columbus": "columbus_afb_tripod",
     "hawthorne": "torrance_rooftop",
-    "mugu": "point_mugu_beach",
+    "torrance": "torrance_rooftop",
+    "mugu": "point_mugu_hilltop",
+    "mugu_hilltop": "point_mugu_hilltop",
+    "mugu_beach": "point_mugu_beach",
+    "malibu": "malibu_hilltop",
 }
 SITES_INFO = {
-    "torrance_rooftop": "Torrance Rooftop (South Bay LA, 20 m AGL)",
-    "columbus_afb_tripod": "Rural (2.5 m AGL)",
-    "point_mugu_beach": "Point Mugu Beach Tripod (2.5 m AGL)",
-    "echo_gen": "Hardware PL EchoGen (src_sel=0)",
+    "point_mugu_hilltop": "Point Mugu Hilltop — Laguna Peak (415 m MSL · SW 225°)",
+    "malibu_hilltop": "Malibu Hilltop — Santa Monica Ridge (314 m MSL · SE 145°)",
+    "point_mugu_beach": "Point Mugu Beach — Shoreline Surf (2.5 m AGL · SW 225°)",
+    "torrance_rooftop": "Torrance Rooftop — LA Basin → Bakersfield/Vegas (20 m · NNE 25°)",
+    "columbus_afb_tripod": "Columbus AFB — Flat Airfield (2.5 m · NE 45°)",
+    "echo_gen": "FPGA Built-In Self-Test EchoGen (Simple DC Bar)",
 }
 KNOWN_HW_VERSIONS = {
     0x5A550201: "Stage 2 Radar (0x5A550201)",
@@ -101,56 +111,75 @@ KNOWN_HW_VERSIONS = {
 }
 
 
-def eval_simulated_aircraft(t_s: float, scenario: str = "nominal") -> list[dict[str, float]]:
-    """Evaluate 2 smooth 2D simulated aircraft trajectories inside the 1.57-4.92 km RX window.
+def eval_simulated_aircraft(
+    t_s: float,
+    scenario: str = "nominal",
+    dwell_cfg: MonostaticRadarConfig | None = None,
+    link_budget: LinkBudgetConfig | None = None,
+    doppler_win: str = "taylor",
+    rain_atten_db_per_km: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Evaluate 2 long-range (20-185 km) simulated aircraft defined strictly in RCS (dBsm).
 
-    Scenarios:
-      - nominal:     26-28 dB UAS + Jet crossing the active window.
-      - dim_subcfar: 13.5-14.5 dB dim UAS targets where single-CPI CFAR struggles
-                     and 8-CPI tbd_2p1d_0 integration reveals the dim tracks.
-      - slow_hover:  +5.5 m/s slow hovering UAS (inside 3P-MTI blind notch, preserved
-                     by Adaptive Clutter-Map) + fast -68 m/s inbound UAS.
+    SNR is computed dynamically from the active radar link budget, range R(t),
+    pulse duration tau_tx, slow-time pulses M, carrier wavelength, and window loss.
     """
-    period = 36.0
-    dt_fd = 0.02
+    period = 60.0
+    dt_fd = 0.05
+    cfg = dwell_cfg or MonostaticRadarConfig(n_range=256, m_pulses=2048, prf_hz=30_000.0, tau_tx_us=10.0)
+    lb = link_budget or LinkBudgetConfig()
 
-    def _pos_ac1(tau: float) -> tuple[float, float]:
+    def _pos_long_in(tau: float) -> tuple[float, float]:
+        # Inbound airliner / maritime patrol corridor: 178 km -> 122 km (~ -93 m/s)
         uu = (tau % period) / period
-        y = 4480.0 - 2560.0 * uu + 95.0 * math.sin(2.0 * math.pi * uu)
-        x = -460.0 + 780.0 * uu + 180.0 * math.sin(4.0 * math.pi * uu)
+        y = 176_500.0 - 56_000.0 * uu + 1_200.0 * math.sin(2.0 * math.pi * uu)
+        x = -22_000.0 + 40_000.0 * uu + 4_500.0 * math.sin(2.0 * math.pi * uu)
         return x, y
 
-    def _pos_ac2(tau: float) -> tuple[float, float]:
+    def _pos_long_out(tau: float) -> tuple[float, float]:
+        # Outbound regional jet corridor: 98.7 km -> 154 km (~ +92 m/s)
         uu = (tau % period) / period
-        y = 1920.0 + 2660.0 * uu - 60.0 * math.sin(2.0 * math.pi * uu)
-        x = 380.0 - 640.0 * uu + 210.0 * math.sin(math.pi * uu)
+        y = 96_600.0 + 56_000.0 * uu - 900.0 * math.sin(2.0 * math.pi * uu)
+        x = 20_000.0 - 36_000.0 * uu + 5_000.0 * math.sin(math.pi * uu)
+        return x, y
+
+    def _pos_dim_1(tau: float) -> tuple[float, float]:
+        uu = (tau % period) / period
+        y = 122_000.0 - 44_000.0 * uu
+        x = -14_000.0 + 26_000.0 * uu + 3_000.0 * math.sin(2.0 * math.pi * uu)
+        return x, y
+
+    def _pos_dim_2(tau: float) -> tuple[float, float]:
+        uu = (tau % period) / period
+        y = 66_000.0 + 36_000.0 * uu
+        x = 12_000.0 - 22_000.0 * uu + 2_400.0 * math.sin(math.pi * uu)
         return x, y
 
     def _pos_slow_hover(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
-        # Creeps gently outbound at ~+5.5 m/s radial velocity near 2.9-3.1 km
-        y = 2880.0 + 198.0 * uu
-        x = -120.0 + 40.0 * math.sin(2.0 * math.pi * uu)
+        # Slow hovering coastal UAS at 38.5 km creeping outbound at ~+5.5 m/s
+        y = 38_400.0 + 330.0 * uu
+        x = -3_200.0 + 600.0 * math.sin(2.0 * math.pi * uu)
         return x, y
 
     if scenario == "dim_subcfar":
         specs = (
-            ("AC1 Dim-UAS (13.5 dB)", 13.5, _pos_ac1),
-            ("AC2 Dim-UAS (14.5 dB)", 14.5, _pos_ac2),
+            ("AC1 Low-RCS Jet (0 dBsm)", 0.0, _pos_dim_1),
+            ("AC2 Medium UAS (-5 dBsm)", -5.0, _pos_dim_2),
         )
     elif scenario == "slow_hover":
         specs = (
-            ("AC1 Slow-Hover (+5.5 m/s)", 21.0, _pos_slow_hover),
-            ("AC2 Inbound-UAS", 25.0, _pos_ac1),
+            ("AC1 Slow-Hover UAS (-10 dBsm)", -10.0, _pos_slow_hover),
+            ("AC2 Airliner (10 dBsm)", 10.0, _pos_long_in),
         )
     else:
         specs = (
-            ("AC1 Inbound-UAS", 26.0, _pos_ac1),
-            ("AC2 Outbound-Jet", 28.0, _pos_ac2),
+            ("AC1 Airliner (10 dBsm)", 10.0, _pos_long_in),
+            ("AC2 Regional Jet (10 dBsm)", 10.0, _pos_long_out),
         )
 
-    out: list[dict[str, float]] = []
-    for idx, (name, snr_db, fn) in enumerate(specs):
+    out: list[dict[str, Any]] = []
+    for idx, (name, rcs_dbsm, fn) in enumerate(specs):
         x, y = fn(t_s)
         t_p = min(period - 1e-3, (t_s % period) + dt_fd)
         t_m = max(1e-3, (t_s % period) - dt_fd)
@@ -161,22 +190,32 @@ def eval_simulated_aircraft(t_s: float, scenario: str = "nominal") -> list[dict[
         rng = math.hypot(x, y)
         vr = (x * vx + y * vy) / max(rng, 1.0)
         az_rad = math.atan2(x, y)
+        snr_db = compute_target_snr_db(rng, rcs_dbsm, cfg, lb, doppler_win, rain_atten_db_per_km)
+        r_ua = max(cfg.r_ua_m, 100.0)
+        trip_idx = int(rng // r_ua) + 1
+        r_fold = rng % r_ua if rng > r_ua else rng
+        v_ua = max(cfg.v_ua_mps, 0.5)
+        v_fold = ((vr + v_ua) % (2.0 * v_ua)) - v_ua
         out.append({
             "idx": idx,
             "name": name,
+            "rcs_dbsm": rcs_dbsm,
             "x_m": x,
             "y_m": y,
             "range_m": rng,
+            "r_fold_m": r_fold,
+            "trip_num": trip_idx,
             "vel_mps": vr,
+            "v_fold_mps": v_fold,
             "az_rad": az_rad,
-            "snr_db": snr_db,
+            "snr_db": round(snr_db, 2),
         })
     return out
 
 
 def compute_planned_paths(scenario: str = "nominal") -> list[dict[str, Any]]:
     """Precompute dense planned 2D trajectory curves for background plot guides."""
-    ts = np.linspace(0.0, 35.8, 120)
+    ts = np.linspace(0.0, 59.5, 120)
     acs0 = eval_simulated_aircraft(0.0, scenario)
     paths = [
         {"name": acs0[0]["name"], "x_km": [], "y_km": [], "r_km": [], "t_s": []},
@@ -208,7 +247,7 @@ class LiveRadarSession:
         self.wake_evt = threading.Event()
         self.stop_evt = threading.Event()
 
-        raw_site = getattr(args, "site", "torrance_rooftop")
+        raw_site = getattr(args, "site", "point_mugu_hilltop")
         norm_site = SITE_CLI_ALIASES.get(raw_site, raw_site)
         init_site = "echo_gen" if getattr(args, "source", "real-dem") == "echo-gen" else norm_site
         init_cfar = CFAR_NAME_TO_ID.get(getattr(args, "cfar_mode", "ca"), 0)
@@ -219,29 +258,45 @@ class LiveRadarSession:
             init_map = "open-street-map"
         elif init_map == "grid":
             init_map = "none"
-        init_zoner_w = float(getattr(args, "zoner_width_mps", 16.0))
+        init_fc_ghz = float(getattr(args, "fc_ghz", 16.5))
+        init_lam = 299_792_458.0 / (init_fc_ghz * 1e9)
+        init_zoner_khz = float(getattr(args, "zoner_width_khz", 2.0))
         init_zoner_mode = str(getattr(args, "zoner_mode", "gate"))
-        init_r5f_notch = (0.5 * init_zoner_w) if init_zoner_mode != "off" else float(getattr(args, "mti_notch_mps", 0.0))
+        init_zoner_half_mps = (0.5 * init_zoner_khz * 1000.0 * init_lam / 2.0) if init_zoner_mode != "off" else 0.0
+        init_r5f_notch = init_zoner_half_mps if init_zoner_mode != "off" else float(getattr(args, "mti_notch_mps", 0.0))
+        init_lb_preset = str(getattr(args, "lb_preset", "long_range_180km"))
+        lb_p = LINK_BUDGET_PRESETS.get(init_lb_preset, LINK_BUDGET_PRESETS["long_range_180km"])
         self.cfg_state: dict[str, Any] = {
             "site": init_site,
-            "el_deg": float(getattr(args, "el", 12.0)),
+            "el_deg": float(getattr(args, "el", 2.0)),
             "prf_khz": float(getattr(args, "prf_khz", 30.0)),
             "tau_tx_us": float(getattr(args, "tau_tx_us", 10.0)),
             "lfm_bw_mhz": float(getattr(args, "lfm_bw_mhz", 10.0)),
             "fs_mhz": float(getattr(args, "fs_mhz", 67.5)),
-            "guard_us": float(getattr(args, "guard_us", 0.5)),
-            "doppler_win": str(getattr(args, "doppler_win", "hann")),
-            "fc_ghz": float(getattr(args, "fc_ghz", 16.5)),
-            "m_pulses": int(getattr(args, "m_pulses", 1024)),
+            "guard_us": float(getattr(args, "guard_us", 0.93)),
+            "doppler_win": str(getattr(args, "doppler_win", "taylor")),
+            "fc_ghz": init_fc_ghz,
+            "m_pulses": int(getattr(args, "m_pulses", 2048)),
             "pl_mti": bool(init_mti),
             "cfar_mode": int(init_cfar),
             "overlay": str(getattr(args, "overlay", "none")),
             "scenario": str(getattr(args, "scenario", "nominal")),
             "map_style": init_map,
             "stc_agc": bool(getattr(args, "stc", False)),
+            "rain_mode": str(getattr(args, "rain_mode", "off")),
+            "enable_road_traffic": bool(getattr(args, "road_traffic", False)),
+            "enable_second_trip": True,
             "zoner_mode": init_zoner_mode,
-            "zoner_width_mps": init_zoner_w,
-            "r5f_notch_mps": init_r5f_notch,
+            "zoner_width_khz": init_zoner_khz,
+            "r5f_notch_mps": round(init_r5f_notch, 2),
+            "lb_preset": init_lb_preset,
+            "lb_pt_w": float(lb_p["pt_w"]),
+            "lb_g_tx_dbi": float(lb_p["g_tx_dbi"]),
+            "lb_g_rx_dbi": float(lb_p["g_rx_dbi"]),
+            "lb_nf_db": float(lb_p["nf_db"]),
+            "lb_loss_sys_db": float(lb_p["loss_sys_db"]),
+            "lb_atm_db_per_km": float(lb_p["atm_loss_db_per_km"]),
+            "lb_t_sys_k": float(lb_p["t_sys_k"]),
             "paused": False,
         }
         self._hw_dirty = True
@@ -313,11 +368,28 @@ class LiveRadarSession:
         with self.lock:
             changed_hw = False
             changed_any = False
+            # Handle link budget preset expansion first so individual overrides still apply
+            if "lb_preset" in updates and str(updates["lb_preset"]) in LINK_BUDGET_PRESETS:
+                pk = str(updates["lb_preset"])
+                pr = LINK_BUDGET_PRESETS[pk]
+                self.cfg_state["lb_preset"] = pk
+                self.cfg_state["lb_pt_w"] = float(pr["pt_w"])
+                self.cfg_state["lb_g_tx_dbi"] = float(pr["g_tx_dbi"])
+                self.cfg_state["lb_g_rx_dbi"] = float(pr["g_rx_dbi"])
+                self.cfg_state["lb_nf_db"] = float(pr["nf_db"])
+                self.cfg_state["lb_loss_sys_db"] = float(pr["loss_sys_db"])
+                self.cfg_state["lb_atm_db_per_km"] = float(pr["atm_loss_db_per_km"])
+                self.cfg_state["lb_t_sys_k"] = float(pr["t_sys_k"])
+                changed_any = True
+
             for k in (
                 "site", "el_deg", "prf_khz", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
-                "overlay", "scenario", "map_style", "stc_agc", "zoner_mode",
-                "zoner_width_mps", "r5f_notch_mps", "paused",
+                "overlay", "scenario", "map_style", "stc_agc", "rain_mode",
+                "enable_road_traffic", "enable_second_trip", "zoner_mode",
+                "zoner_width_khz", "r5f_notch_mps",
+                "lb_pt_w", "lb_g_tx_dbi", "lb_g_rx_dbi", "lb_nf_db",
+                "lb_loss_sys_db", "lb_atm_db_per_km", "lb_t_sys_k", "paused",
             ):
                 if k not in updates:
                     continue
@@ -328,29 +400,29 @@ class LiveRadarSession:
                         if val not in SITES_INFO:
                             continue
                     elif k == "el_deg":
-                        val = max(0.2, min(60.0, float(raw_v)))
+                        val = max(-1.0, min(60.0, float(raw_v)))
                     elif k == "prf_khz":
                         val = float(raw_v)
-                        if val < 15.0 or val > 45.0:
+                        if val < 0.5 or val > 45.0:
                             val = 30.0
                     elif k == "tau_tx_us":
-                        val = max(1.0, min(25.0, float(raw_v)))
+                        val = max(1.0, min(50.0, float(raw_v)))
                     elif k == "lfm_bw_mhz":
                         val = max(1.0, min(60.0, float(raw_v)))
                     elif k == "fs_mhz":
                         val = max(10.0, min(200.0, float(raw_v)))
                     elif k == "guard_us":
-                        val = max(0.1, min(5.0, float(raw_v)))
+                        val = max(0.05, min(10.0, float(raw_v)))
                     elif k == "doppler_win":
                         val = str(raw_v)
-                        if val not in ("hann", "hamming", "blackman", "rect"):
-                            val = "hann"
+                        if val not in ("taylor", "blackman_harris", "rect"):
+                            val = "taylor"
                     elif k == "fc_ghz":
                         val = max(3.0, min(35.0, float(raw_v)))
                     elif k == "m_pulses":
                         val = int(raw_v)
-                        if val not in (64, 512, 1024):
-                            val = 1024
+                        if val not in (64, 512, 1024, 2048):
+                            val = 2048
                     elif k == "cfar_mode":
                         val = int(raw_v)
                         if val not in (0, 1, 2, 3, 4):
@@ -371,16 +443,30 @@ class LiveRadarSession:
                             val = "none"
                         if val not in ("satellite", "open-street-map", "carto-positron", "none"):
                             val = "satellite"
+                    elif k == "rain_mode":
+                        val = str(raw_v)
+                        if val not in ("off", "light", "heavy_squall"):
+                            val = "off"
                     elif k == "zoner_mode":
                         val = str(raw_v)
                         if val not in ("off", "gate", "blank"):
                             val = "gate"
-                    elif k == "zoner_width_mps":
-                        val = max(2.0, min(120.0, float(raw_v)))
-                    elif k in ("pl_mti", "stc_agc", "paused"):
+                    elif k == "zoner_width_khz":
+                        val = max(0.1, min(30.0, float(raw_v)))
+                    elif k in ("pl_mti", "stc_agc", "enable_road_traffic", "enable_second_trip", "paused"):
                         val = bool(raw_v)
                     elif k == "r5f_notch_mps":
                         val = max(0.0, min(120.0, float(raw_v)))
+                    elif k == "lb_pt_w":
+                        val = max(0.1, min(1_000_000.0, float(raw_v)))
+                    elif k in ("lb_g_tx_dbi", "lb_g_rx_dbi"):
+                        val = max(0.0, min(60.0, float(raw_v)))
+                    elif k in ("lb_nf_db", "lb_loss_sys_db"):
+                        val = max(0.0, min(30.0, float(raw_v)))
+                    elif k == "lb_atm_db_per_km":
+                        val = max(0.0, min(2.0, float(raw_v)))
+                    elif k == "lb_t_sys_k":
+                        val = max(50.0, min(2000.0, float(raw_v)))
                     else:
                         continue
                 except (TypeError, ValueError):
@@ -388,22 +474,30 @@ class LiveRadarSession:
                 if self.cfg_state.get(k) != val:
                     self.cfg_state[k] = val
                     changed_any = True
+                    if k.startswith("lb_") and k != "lb_preset" and "lb_preset" not in updates:
+                        self.cfg_state["lb_preset"] = "custom"
                     if k in ("site", "pl_mti", "cfar_mode", "r5f_notch_mps"):
                         changed_hw = True
                     if k in (
                         "site", "el_deg", "prf_khz", "tau_tx_us", "lfm_bw_mhz",
                         "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_agc",
-                        "scenario", "zoner_mode", "zoner_width_mps",
+                        "rain_mode", "enable_road_traffic", "enable_second_trip",
+                        "scenario", "zoner_mode", "zoner_width_khz",
                     ):
                         self._reset_aux_req = True
                     if k == "scenario":
                         self.planned_paths = compute_planned_paths(val)
                         self._reset_req = True
-            # Keep R5F zero-Doppler gate synced to DC-centered zoner half-width
-            if "zoner_mode" in updates or "zoner_width_mps" in updates:
-                new_notch = (0.5 * float(self.cfg_state["zoner_width_mps"])) if self.cfg_state["zoner_mode"] != "off" else 0.0
-                if abs(float(self.cfg_state.get("r5f_notch_mps", 0.0)) - new_notch) > 1e-6:
-                    self.cfg_state["r5f_notch_mps"] = new_notch
+            # Keep R5F zero-Doppler gate synced to DC-centered zoner half-width (kHz -> m/s)
+            if "zoner_mode" in updates or "zoner_width_khz" in updates or "fc_ghz" in updates:
+                lam_m = 299_792_458.0 / (float(self.cfg_state["fc_ghz"]) * 1e9)
+                half_mps = (
+                    0.5 * float(self.cfg_state["zoner_width_khz"]) * 1000.0 * lam_m / 2.0
+                    if self.cfg_state["zoner_mode"] != "off"
+                    else 0.0
+                )
+                if abs(float(self.cfg_state.get("r5f_notch_mps", 0.0)) - half_mps) > 1e-4:
+                    self.cfg_state["r5f_notch_mps"] = round(half_mps, 2)
                     changed_hw = True
                     changed_any = True
             if updates.get("step_once"):
@@ -484,19 +578,34 @@ class LiveRadarSession:
         is_echo = st["site"] == "echo_gen"
         hw_cfar_mode = 1 if st["cfar_mode"] == 4 else (st["cfar_mode"] & 0x3)
         use_clutter_map_cfar = st["cfar_mode"] == 4
-        acs = eval_simulated_aircraft(t_cur, st.get("scenario", "nominal"))
 
         prf_khz_disp = float(st.get("prf_khz", 30.0))
         tau_tx_us = float(st.get("tau_tx_us", 10.0))
         lfm_bw_hz = float(st.get("lfm_bw_mhz", 10.0)) * 1e6
         fs_hz = float(st.get("fs_mhz", 67.5)) * 1e6
-        guard_us = float(st.get("guard_us", 0.5))
+        guard_us = float(st.get("guard_us", 0.93))
         fc_hz = float(st.get("fc_ghz", 16.5)) * 1e9
-        doppler_win = str(st.get("doppler_win", "hann"))
+        doppler_win = str(st.get("doppler_win", "taylor"))
+        rain_mode = str(st.get("rain_mode", "off"))
+        rain_atten_db_per_km = 0.15 if rain_mode == "heavy_squall" else (0.02 if rain_mode == "light" else 0.0)
+        enable_road_traffic = bool(st.get("enable_road_traffic", False))
+        enable_second_trip = bool(st.get("enable_second_trip", True))
         zoner_mode = str(st.get("zoner_mode", "gate"))
-        zoner_half_mps = (0.5 * float(st.get("zoner_width_mps", 16.0))) if zoner_mode != "off" else 0.0
+        zoner_width_khz = float(st.get("zoner_width_khz", 2.0))
+        zoner_half_hz = (0.5 * zoner_width_khz * 1000.0) if zoner_mode != "off" else 0.0
         zoner_suppressed = 0
         mod_alias_khz_disp = 2.8
+
+        lb = LinkBudgetConfig(
+            pt_w=float(st.get("lb_pt_w", 6000.0)),
+            g_tx_dbi=float(st.get("lb_g_tx_dbi", 34.5)),
+            g_rx_dbi=float(st.get("lb_g_rx_dbi", 34.5)),
+            nf_db=float(st.get("lb_nf_db", 3.5)),
+            loss_sys_db=float(st.get("lb_loss_sys_db", 4.5)),
+            atm_loss_db_per_km=float(st.get("lb_atm_db_per_km", 0.016)),
+            t_sys_k=float(st.get("lb_t_sys_k", 290.0)),
+        )
+
         dwell_cfg_ref = MonostaticRadarConfig(
             fc_hz=fc_hz,
             prf_hz=prf_khz_disp * 1000.0,
@@ -504,13 +613,46 @@ class LiveRadarSession:
             lfm_bw_hz=lfm_bw_hz,
             fs_hz=fs_hz,
             tau_guard_rx_us=guard_us,
-            tau_pre_tx_us=guard_us,
+            tau_pre_tx_us=0.0,
             n_range=256,
             m_pulses=m_hi,
         )
+        zoner_half_mps = zoner_half_hz * dwell_cfg_ref.wavelength_m / 2.0
+        acs = eval_simulated_aircraft(
+            t_cur,
+            st.get("scenario", "nominal"),
+            dwell_cfg=dwell_cfg_ref,
+            link_budget=lb,
+            doppler_win=doppler_win,
+            rain_atten_db_per_km=rain_atten_db_per_km,
+        )
+
+        p95_dc_cnr_db = 0.0
+        radar_horizon_km = 0.0
+        n_clutter_amb = 0
+        n_target_amb_180 = max(0, int(math.ceil(180_000.0 / max(dwell_cfg_ref.r_ua_m, 100.0))) - 1)
+        first_trip_dom_db: float | None = None
+        adc_clip_pct = 0.0
+        agc_atten_db = 0.0
+        coherent_m = m_hi
 
         if is_echo:
             # Hardware-native 256x64 PL echo_gen path
+            coherent_m = 64
+            dwell_cfg_ref = MonostaticRadarConfig(
+                fc_hz=float(getattr(self.physics, "f0_hz", 13.6e9)),
+                prf_hz=self.physics.prf_hz,
+                tau_tx_us=10.0,
+                lfm_bw_hz=10_000_000.0,
+                fs_hz=67_500_000.0,
+                tau_guard_rx_us=0.93,
+                tau_pre_tx_us=0.0,
+                n_range=256,
+                m_pulses=64,
+            )
+            zoner_half_mps = zoner_half_hz * dwell_cfg_ref.wavelength_m / 2.0
+            n_target_amb_180 = max(0, int(math.ceil(180_000.0 / max(dwell_cfg_ref.r_ua_m, 100.0))) - 1)
+
             if self.mock:
                 tgts = [
                     TargetSpec.from_physical(1550.0, -58.0, 0.095, 256, 64, self.physics, name="T0"),
@@ -569,6 +711,8 @@ class LiveRadarSession:
             p_pos = p_ord[p_ord > 0.0]
             noise_lin = float(np.median(p_pos)) if p_pos.size > 0 else 1.0
             rdm_db = 10.0 * np.log10(np.maximum(p_ord, noise_lin * 1e-4) / max(noise_lin, 1.0))
+            dc_col = int(np.argmin(np.abs(v_axis_mps)))
+            p95_dc_cnr_db = float(np.percentile(rdm_db[:, dc_col], 95))
 
             disp_m = 64
             prf_khz_disp = round(self.physics.prf_hz / 1e3, 2)
@@ -576,17 +720,6 @@ class LiveRadarSession:
             v_ua_disp = float(abs(self.physics.doppler_bin_to_vel_mps(32, 64)))
             r_start_km, r_end_km = float(r_axis_km[0]), float(r_axis_km[-1])
             dv_mps = 2.0 * v_ua_disp / 64.0
-            dwell_cfg_ref = MonostaticRadarConfig(
-                fc_hz=float(getattr(self.physics, "f0_hz", 13.6e9)),
-                prf_hz=self.physics.prf_hz,
-                tau_tx_us=10.0,
-                lfm_bw_hz=10_000_000.0,
-                fs_hz=67_500_000.0,
-                tau_guard_rx_us=0.5,
-                tau_pre_tx_us=0.5,
-                n_range=256,
-                m_pulses=64,
-            )
             if zoner_mode == "blank" and zoner_half_mps > 0.0:
                 abs_v = np.abs(v_axis_mps)
                 edge_w = max(1.5 * dv_mps, 0.5)
@@ -602,11 +735,19 @@ class LiveRadarSession:
             det_v = [self.physics.doppler_bin_to_vel_mps(d["doppler_bin"], 64) for d in pl_dets]
             det_r_km = [self.physics.bin_to_range_m(d["range_bin"], 256) / 1000.0 for d in pl_dets]
             truth_disp = [
-                {"idx": 0, "name": "T0 EchoGen", "x_m": 0.0, "y_m": 1550.0, "range_m": 1550.0, "vel_mps": -58.0, "az_rad": 0.0},
-                {"idx": 1, "name": "T1 EchoGen", "x_m": 0.0, "y_m": 2850.0, "range_m": 2850.0, "vel_mps": +82.0, "az_rad": 0.0},
+                {
+                    "idx": 0, "name": "T0 EchoGen", "rcs_dbsm": 10.0, "snr_db": 28.0,
+                    "x_m": 0.0, "y_m": 1550.0, "range_m": 1550.0, "r_fold_m": 1550.0,
+                    "trip_num": 1, "vel_mps": -58.0, "v_fold_mps": -58.0, "az_rad": 0.0,
+                },
+                {
+                    "idx": 1, "name": "T1 EchoGen", "rcs_dbsm": 10.0, "snr_db": 26.0,
+                    "x_m": 0.0, "y_m": 2850.0, "range_m": 2850.0, "r_fold_m": 2850.0,
+                    "trip_num": 1, "vel_mps": +82.0, "v_fold_mps": +82.0, "az_rad": 0.0,
+                },
             ]
         else:
-            # Real-DEM monostatic Ku-band clutter at M = 512 / 1024 (or 64) slow-time pulses!
+            # Real-DEM monostatic Ku-band clutter at M = 2048 / 1024 / 512 / 64 slow-time pulses
             prf_khz_disp = float(st.get("prf_khz", 30.0))
             prf_hz = prf_khz_disp * 1000.0
             moving_tgts = [
@@ -622,10 +763,14 @@ class LiveRadarSession:
                 lfm_bw_hz=lfm_bw_hz,
                 fs_hz=fs_hz,
                 tau_guard_rx_us=guard_us,
-                tau_pre_tx_us=guard_us,
+                tau_pre_tx_us=0.0,
                 enable_icm_sway=True,
                 enable_k_dist=True,
                 enable_confusers=True,
+                enable_second_trip=enable_second_trip,
+                enable_road_traffic=enable_road_traffic,
+                enable_weather_cell=(rain_mode != "off"),
+                rain_mode=rain_mode,
                 enable_wind_turbine=False,
                 enable_pre_fft_mti=bool(st["pl_mti"]) if m_hi > 64 else False,
                 enable_stc_agc=bool(st["stc_agc"]),
@@ -640,7 +785,15 @@ class LiveRadarSession:
                 seed=20261203 + self.cpi_seq * 17,
                 doppler_window=doppler_win,
             )
-            mod_alias_khz_disp = float(sim_hi.diagnostics.get("mod_alias_khz", 2.8))
+            diag = sim_hi.diagnostics
+            mod_alias_khz_disp = float(diag.get("mod_alias_khz", 2.8))
+            p95_dc_cnr_db = float(diag.get("p95_dc_cnr_db", 0.0))
+            radar_horizon_km = float(diag.get("radar_horizon_km", 0.0))
+            n_clutter_amb = int(diag.get("n_clutter_ambiguities", 0))
+            n_target_amb_180 = int(diag.get("n_target_ambiguities_180km", 0))
+            first_trip_dom_db = diag.get("first_trip_dominance_db")
+            adc_clip_pct = float(diag.get("adc_clip_pct", 0.0))
+            agc_atten_db = float(diag.get("agc_atten_db", 0.0))
 
             # Build 256x64 coherent sub-aperture for live 150 MHz ZUBoard PL MM2S + 500 MHz R5F tracker
             if m_hi == 64:
@@ -655,10 +808,14 @@ class LiveRadarSession:
                     lfm_bw_hz=lfm_bw_hz,
                     fs_hz=fs_hz,
                     tau_guard_rx_us=guard_us,
-                    tau_pre_tx_us=guard_us,
+                    tau_pre_tx_us=0.0,
                     enable_icm_sway=True,
                     enable_k_dist=True,
                     enable_confusers=True,
+                    enable_second_trip=enable_second_trip,
+                    enable_road_traffic=enable_road_traffic,
+                    enable_weather_cell=(rain_mode != "off"),
+                    rain_mode=rain_mode,
                     enable_wind_turbine=False,
                     enable_pre_fft_mti=False,
                     enable_stc_agc=bool(st["stc_agc"]),
@@ -742,18 +899,22 @@ class LiveRadarSession:
                 rdm_db = 10.0 * np.log10(np.maximum(p_ord, noise_lin * 1e-4) / max(noise_lin, 1.0))
                 v_axis_mps = sim_pl.vel_axis_mps
                 disp_m = 64
+            elif m_hi == 2048:
+                # Full 256x2048 physics & coherent gain computed above; peak-hold 2:1 along Doppler for snappy browser draw
+                rdm_db = sim_hi.rdm_power_db_rel_noise.reshape(256, 1024, 2).max(axis=2)
+                v_axis_mps = sim_hi.vel_axis_mps.reshape(1024, 2).mean(axis=1)
+                disp_m = 1024
             else:
-                # Display full high-resolution 256 x M (512 or 1024 slow-time!) RDM
+                # Display full high-resolution 256 x M (512 or 1024 slow-time) RDM
                 rdm_db = sim_hi.rdm_power_db_rel_noise.copy()
                 v_axis_mps = sim_hi.vel_axis_mps
                 disp_m = m_hi
 
-            dv_mps = 2.0 * v_ua_disp / float(disp_m)
+            dv_mps = 2.0 * v_ua_disp / float(m_hi)
             # Optional DC-Centered Zoner Blank mode: smooth -45 dB notch across |v_r| <= zoner_half_mps
             if zoner_mode == "blank" and zoner_half_mps > 0.0:
                 abs_v = np.abs(v_axis_mps)
-                edge_w = max(1.5 * dv_mps, 0.5)
-                # 0 inside DC zone -> smooth cosine taper -> 1 outside
+                edge_w = max(1.5 * (2.0 * v_ua_disp / float(disp_m)), 0.4)
                 taper = np.clip((abs_v - zoner_half_mps) / edge_w, 0.0, 1.0)
                 taper = 0.5 * (1.0 - np.cos(np.pi * taper))
                 rdm_db = rdm_db - 45.0 * (1.0 - taper)[None, :]
@@ -794,14 +955,9 @@ class LiveRadarSession:
 
             y_q10 = run_c99_tbd_2p1d_infer(np.stack(self.tbd_ring, axis=0))
             y_logit = y_q10.astype(np.float64) / 1024.0
-            # Align Doppler axis to ascending v_r (flip roll-32 axis so inbound < 0 is left, outbound > 0 is right)
             y_disp = y_logit[:, ::-1]
             r_tbd_km = r_axis_km.reshape(64, 4).mean(axis=1)
-            if is_echo:
-                v_tbd_mps = v_pl_axis_mps
-            else:
-                v_tbd_mps = sim_pl.vel_axis_mps
-            # 3x3 NMS peak extraction on logit map (sub-CFAR threshold > 0.5)
+            v_tbd_mps = v_pl_axis_mps if is_echo else sim_pl.vel_axis_mps
             y_pad = np.pad(y_disp, ((1, 1), (0, 0)), mode="edge")
             y_pad = np.pad(y_pad, ((0, 0), (1, 1)), mode="wrap")
             win3 = sliding_window_view(y_pad, (3, 3))
@@ -845,9 +1001,12 @@ class LiveRadarSession:
                 "det_count": len(cm_dets),
             })
 
-        # Map live Cortex-R5F tracks onto the displayed monostatic range/velocity frame & match to simulated aircraft
+        # Map live Cortex-R5F tracks onto the displayed monostatic range/velocity frame & unwrap matched long-range tracks
         imm_map = imm_mb.by_track_id if imm_mb is not None else {}
         v_ua_r5f = max(abs(self.physics.doppler_bin_to_vel_mps(32, 64)), 1.0)
+        r_ua_km = dwell_cfg_ref.r_ua_m / 1000.0
+        assoc_dr_m = max(180.0, 1.8 * dwell_cfg_ref.range_bin_m)
+        assoc_dv_mps = max(18.0, 2.5 * (2.0 * v_ua_disp / 64.0))
         tracks_out: list[dict[str, Any]] = []
         for trk in mb.active_tracks:
             isl = imm_map.get(trk.track_id)
@@ -867,31 +1026,48 @@ class LiveRadarSession:
                 else:
                     imm_r_km, imm_v = None, None
 
-            # Associate track to closest simulated aircraft for 2D ground-plane azimuth projection
+            # Associate folded R5F track against each aircraft's folded (r_fold, v_fold)
             best_ac = None
             best_cost = 1e9
             for ac in truth_disp:
-                dr_m = abs(r_km_est * 1000.0 - ac["range_m"])
-                dv_e = abs(v_est - ac["vel_mps"])
-                if dr_m < 140.0 and dv_e < 18.0:
-                    c = (dr_m / 40.0) ** 2 + (dv_e / 6.0) ** 2
+                dr_m = abs(r_km_est * 1000.0 - ac["r_fold_m"])
+                dv_e = abs(v_est - ac["v_fold_mps"])
+                if dr_m < assoc_dr_m and dv_e < assoc_dv_mps:
+                    c = (dr_m / max(40.0, dwell_cfg_ref.range_bin_m)) ** 2 + (dv_e / 6.0) ** 2
                     if c < best_cost:
                         best_cost = c
                         best_ac = ac
 
-            az_proj = best_ac["az_rad"] if best_ac is not None else 0.0
-            x_est_km = r_km_est * math.sin(az_proj)
-            y_est_km = r_km_est * math.cos(az_proj)
-            r_err_m = round(r_km_est * 1000.0 - best_ac["range_m"], 1) if best_ac is not None else None
+            if best_ac is not None:
+                trip_offset_km = (best_ac["trip_num"] - 1) * r_ua_km
+                true_r_km = trip_offset_km + r_km_est
+                true_imm_r_km = (trip_offset_km + imm_r_km) if imm_r_km is not None else None
+                az_proj = best_ac["az_rad"]
+                r_err_m = round(true_r_km * 1000.0 - best_ac["range_m"], 1)
+                trip_num = int(best_ac["trip_num"])
+                rcs_dbsm = float(best_ac["rcs_dbsm"])
+            else:
+                true_r_km = r_km_est
+                true_imm_r_km = imm_r_km
+                az_proj = 0.0
+                r_err_m = None
+                trip_num = 1
+                rcs_dbsm = None
+
+            x_est_km = true_r_km * math.sin(az_proj)
+            y_est_km = true_r_km * math.cos(az_proj)
             tracks_out.append({
                 "id": int(trk.track_id),
                 "status": trk.status_name,
                 "status_code": int(trk.status),
                 "range_km": round(r_km_est, 3),
+                "true_range_km": round(true_r_km, 3),
+                "trip_num": trip_num,
+                "rcs_dbsm": rcs_dbsm,
                 "vel_mps": round(v_est, 2),
                 "x_km": round(x_est_km, 3),
                 "y_km": round(y_est_km, 3),
-                "imm_range_km": round(imm_r_km, 3) if imm_r_km is not None else None,
+                "imm_range_km": round(true_imm_r_km, 3) if true_imm_r_km is not None else None,
                 "imm_vel_mps": round(imm_v, 2) if imm_v is not None else None,
                 "imm_accel": round(isl.imm_accel_mps2, 2) if isl is not None else None,
                 "imm_p_ca": round(isl.imm_p_ca, 3) if isl is not None else None,
@@ -900,7 +1076,7 @@ class LiveRadarSession:
                 "r_err_m": r_err_m,
             })
 
-        # Append rolling histories for trajectory overlays
+        # Append rolling histories for 200 km 2D Map & Range-vs-Time overlays
         for i in range(min(2, len(truth_disp))):
             ac = truth_disp[i]
             self.hist_truth[i].append({
@@ -918,7 +1094,7 @@ class LiveRadarSession:
                     "status_code": tr["status_code"],
                     "x_km": tr["x_km"],
                     "y_km": tr["y_km"],
-                    "r_km": tr["range_km"],
+                    "r_km": tr["true_range_km"],
                     "imm_r_km": tr["imm_range_km"],
                     "matched": tr["matched"] != "Clutter/Confuser",
                 }
@@ -934,7 +1110,7 @@ class LiveRadarSession:
             "r_km": tbd_payload["peaks_r_km"][:10] if tbd_payload["ready"] else [],
         })
 
-        # Pack RDM as compact Uint8 (256-level quantized over [zmin, zmax]): 2x smaller & 2x faster browser decode!
+        # Pack RDM as compact Uint8 (256-level quantized over [zmin, zmax])
         zmax_db = round(max(float(zmax_db), float(zmin_db) + 6.0), 1)
         z_span = max(float(zmax_db - zmin_db), 1e-3)
         rdm_u8 = np.clip(np.round(((rdm_db - zmin_db) / z_span) * 255.0), 0, 255).astype(np.uint8)
@@ -955,7 +1131,28 @@ class LiveRadarSession:
             else None
         )
 
-        # DwellConfig timing, waveform & DC-centered zoner callout telemetry
+        # Link Budget summary metrics
+        snr_180_10 = compute_target_snr_db(180_000.0, 10.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
+        max_r_10 = compute_max_range_km(10.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
+        max_r_0 = compute_max_range_km(0.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
+        max_r_m10 = compute_max_range_km(-10.0, 13.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
+        link_budget_info = {
+            "preset": str(st.get("lb_preset", "long_range_180km")),
+            "pt_w": round(lb.pt_w, 2),
+            "g_tx_dbi": round(lb.g_tx_dbi, 2),
+            "g_rx_dbi": round(lb.g_rx_dbi, 2),
+            "nf_db": round(lb.nf_db, 2),
+            "loss_sys_db": round(lb.loss_sys_db, 2),
+            "atm_db_per_km": round(lb.atm_loss_db_per_km, 4),
+            "t_sys_k": round(lb.t_sys_k, 1),
+            "rain_atten_db_per_km": round(rain_atten_db_per_km, 3),
+            "snr_180km_10dbsm": round(snr_180_10, 1),
+            "max_r_10dbsm_km": round(max_r_10, 1),
+            "max_r_0dbsm_km": round(max_r_0, 1),
+            "max_r_m10dbsm_km": round(max_r_m10, 1),
+        }
+
+        # DwellConfig timing, waveform, ambiguity & DC-centered zoner callout telemetry
         dwell_warnings: list[str] = []
         if dwell_cfg_ref.duty_cycle_pct > 50.0:
             dwell_warnings.append(f"High duty cycle ({dwell_cfg_ref.duty_cycle_pct:.1f}% > 50%)")
@@ -963,16 +1160,20 @@ class LiveRadarSession:
             dwell_warnings.append(f"Short RX window ({dwell_cfg_ref.rx_window_us:.1f} us)")
         if dwell_cfg_ref.fs_hz < dwell_cfg_ref.lfm_bw_hz:
             dwell_warnings.append(f"Undersampled LFM (fs {dwell_cfg_ref.fs_hz/1e6:.1f} < BW {dwell_cfg_ref.lfm_bw_hz/1e6:.1f} MHz)")
+        if adc_clip_pct > 2.0:
+            dwell_warnings.append(f"ADC clipping {adc_clip_pct:.1f}% (enable STC/AGC)")
         dwell_info = {
             "prf_khz": round(prf_khz_disp, 2),
             "pri_us": round(dwell_cfg_ref.pri_us, 2),
             "tau_tx_us": round(dwell_cfg_ref.tx_window_us, 2),
+            "idle_switch_us": round(guard_us, 2),
             "rx_window_us": round(dwell_cfg_ref.rx_window_us, 2),
             "guard_us": round(guard_us, 2),
-            "duty_cycle_pct": round(dwell_cfg_ref.duty_cycle_pct, 1),
+            "duty_cycle_pct": round(dwell_cfg_ref.duty_cycle_pct, 2),
             "lfm_bw_mhz": round(dwell_cfg_ref.lfm_bw_hz / 1e6, 2),
             "fs_mhz": round(dwell_cfg_ref.fs_hz / 1e6, 2),
             "fc_ghz": round(dwell_cfg_ref.fc_hz / 1e9, 2),
+            "coherent_m": int(coherent_m),
             "doppler_win": doppler_win,
             "range_res_m": round(dwell_cfg_ref.range_res_m, 2),
             "sample_spacing_m": round(dwell_cfg_ref.sample_spacing_m, 2),
@@ -985,11 +1186,20 @@ class LiveRadarSession:
             "r_ua_km": round(dwell_cfg_ref.r_ua_m / 1e3, 2),
             "v_ua_mps": round(dwell_cfg_ref.v_ua_mps, 1),
             "zoner_mode": zoner_mode,
-            "zoner_full_mps": round(2.0 * zoner_half_mps, 1),
-            "zoner_half_mps": round(zoner_half_mps, 1),
-            "zoner_half_hz": round(2.0 * zoner_half_mps / dwell_cfg_ref.wavelength_m, 0),
+            "zoner_full_khz": round(zoner_width_khz if zoner_mode != "off" else 0.0, 2),
+            "zoner_half_khz": round(zoner_half_hz / 1000.0, 2),
+            "zoner_full_mps": round(2.0 * zoner_half_mps, 2),
+            "zoner_half_mps": round(zoner_half_mps, 2),
+            "zoner_half_hz": round(zoner_half_hz, 0),
             "zoner_half_bins": int(round(zoner_half_mps / max(dv_mps, 1e-6))),
             "zoner_suppressed": int(zoner_suppressed),
+            "p95_dc_cnr_db": round(p95_dc_cnr_db, 1),
+            "radar_horizon_km": round(radar_horizon_km, 1),
+            "n_clutter_ambiguities": int(n_clutter_amb),
+            "n_target_ambiguities_180km": int(n_target_amb_180),
+            "first_trip_dominance_db": first_trip_dom_db,
+            "adc_clip_pct": round(adc_clip_pct, 2),
+            "agc_atten_db": round(agc_atten_db, 1),
             "warnings": dwell_warnings,
         }
 
@@ -1005,9 +1215,11 @@ class LiveRadarSession:
             "site_label": SITES_INFO.get(st["site"], st["site"]),
             "site_geo": site_geo,
             "dwell": dwell_info,
+            "link_budget": link_budget_info,
             "rdm": {
                 "n_range": 256,
                 "m_pulses": disp_m,
+                "coherent_m": int(coherent_m),
                 "prf_khz": round(prf_khz_disp, 2),
                 "mod_alias_khz": round(mod_alias_khz_disp, 3),
                 "dv_mps": round(dv_mps, 3),
@@ -1029,10 +1241,16 @@ class LiveRadarSession:
             "truth_now": [
                 {
                     "name": ac["name"],
+                    "rcs_dbsm": round(float(ac["rcs_dbsm"]), 1),
+                    "snr_db": round(float(ac["snr_db"]), 1),
                     "x_km": round(ac["x_m"] / 1000.0, 3),
                     "y_km": round(ac["y_m"] / 1000.0, 3),
                     "r_km": round(ac["range_m"] / 1000.0, 3),
+                    "r_fold_km": round(ac["r_fold_m"] / 1000.0, 3),
+                    "trip_num": int(ac["trip_num"]),
+                    "eclipsed": bool(ac["r_fold_m"] < dwell_cfg_ref.r_start_m or ac["r_fold_m"] > dwell_cfg_ref.r_end_m),
                     "v_mps": round(ac["vel_mps"], 2),
+                    "v_fold_mps": round(ac["v_fold_mps"], 2),
                 }
                 for ac in truth_disp
             ],
@@ -1229,15 +1447,28 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   .ctrl { display: flex; flex-direction: column; gap: 3px; }
   .ctrl label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
-  .ctrl select, .btn {
+  .ctrl select, .ctrl input[type="number"], .btn {
     height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border-strong);
     background: var(--surface-alt); color: var(--ink); font-size: 12.5px; font-weight: 600; cursor: pointer;
   }
-  .ctrl select:focus { outline: 2px solid var(--blue); border-color: var(--blue); }
+  .ctrl input[type="number"] { width: 96px; cursor: text; background: var(--surface); font-variant-numeric: tabular-nums; }
+  .ctrl select:focus, .ctrl input[type="number"]:focus { outline: 2px solid var(--blue); border-color: var(--blue); }
   .btn { background: var(--surface); }
   .btn.primary { background: var(--blue); color: #FFFFFF; border-color: var(--blue); }
   .btn:hover { filter: brightness(0.96); }
   .ctrl-section { width: 100%; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--blue); border-top: 1px solid var(--border); padding-top: 8px; margin-top: 2px; }
+  details.lb-panel {
+    width: 100%; border: 1px solid #D3DFEE; border-radius: 8px; background: #F9FBFE;
+    padding: 6px 12px; margin-top: 4px;
+  }
+  details.lb-panel > summary {
+    cursor: pointer; font-size: 11.5px; font-weight: 800; color: var(--blue);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    list-style: none; user-select: none;
+  }
+  details.lb-panel > summary::-webkit-details-marker { display: none; }
+  .lb-grid { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 10px 0 6px; border-top: 1px solid var(--border); margin-top: 6px; }
+  .lb-summary-pill { font-size: 11.5px; font-weight: 700; color: var(--ink); background: #EAF1FB; border: 1px solid #C6D8F0; border-radius: 999px; padding: 2px 10px; font-variant-numeric: tabular-nums; }
   .dwell-strip {
     display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
     background: #F4F7FC; border: 1px solid #D3DFEE; border-radius: 9px;
@@ -1278,6 +1509,59 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <div id="hwBanner" class="hw-banner"></div>
 
   <div class="controls">
+    <div class="ctrl" title="Real digital elevation model (DEM) clutter environment or the FPGA built-in self-test synthetic echo generator.">
+      <label for="selSite">Radar Site / Environment</label>
+      <select id="selSite">
+        <option value="point_mugu_hilltop" selected>Point Mugu Hilltop — Laguna Peak (415 m · SW 225&deg;)</option>
+        <option value="malibu_hilltop">Malibu Hilltop — Santa Monica Ridge (314 m · SE 145&deg;)</option>
+        <option value="point_mugu_beach">Point Mugu Beach — Shoreline Surf (2.5 m · SW 225&deg;)</option>
+        <option value="torrance_rooftop">Torrance Rooftop — LA Basin &rarr; Bakersfield/Vegas (20 m · NNE 25&deg;)</option>
+        <option value="columbus_afb_tripod">Columbus AFB — Flat Airfield (2.5 m · NE 45&deg;)</option>
+        <option value="echo_gen">FPGA Built-In Self-Test EchoGen (Simple DC Bar)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Antenna tilt angle above the horizon: lower angles bring more buildings, hills, or ocean waves into the beam.">
+      <label for="selEl">Antenna Tilt (Elevation)</label>
+      <select id="selEl">
+        <option value="18.0">18.0&deg; — High Sky (Clean)</option>
+        <option value="12.0">12.0&deg; — Rooftop Horizon</option>
+        <option value="8.0">8.0&deg; — Low Urban Ridge</option>
+        <option value="4.0">4.0&deg; — Low Grazing</option>
+        <option value="2.5">2.5&deg; — Near-Horizon Clutter</option>
+        <option value="2.0" selected>2.0&deg; — Low Scan (180 km Surveillance)</option>
+        <option value="0.8">0.8&deg; — Extreme Sea/Ground Grazing</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Choose simulated aircraft defined in Radar Cross Section (dBsm); SNR is computed live from range, RCS, waveform, and Link Budget.">
+      <label for="selScenario">Simulated Aircraft (RCS)</label>
+      <select id="selScenario">
+        <option value="nominal" selected>Long-Range Airliners (10 dBsm · 99–180 km)</option>
+        <option value="dim_subcfar">Low-RCS Jets / UAS (0 &amp; -5 dBsm · 67–123 km)</option>
+        <option value="slow_hover">Slow Coastal UAS (-10 dBsm @ 38.5 km · +5.5 m/s)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Weather/Rain clutter model: Light Rain adds a wind-blown diffuse rain cell blob; Heavy Rain / Beach Squall adds +50–60 dB coastal rain &amp; surf clutter spike.">
+      <label for="selRain">Weather / Rain Clutter</label>
+      <select id="selRain">
+        <option value="off" selected>OFF — Clear Sky</option>
+        <option value="light">Light Rain Cell (Diffuse Blob)</option>
+        <option value="heavy_squall">Heavy Rain / Beach Squall (+50–60 dB Spike)</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Toggle moving highway vehicles near the radar (moving discrete Doppler confusers).">
+      <label for="selVehicles">Road Vehicles</label>
+      <select id="selVehicles">
+        <option value="false" selected>OFF — Clean</option>
+        <option value="true">ON — Highway Traffic</option>
+      </select>
+    </div>
+    <div class="ctrl" title="Toggle folded multi-trip DEM terrain clutter from beyond R_ua out to the 4/3-Earth horizon.">
+      <label for="selSecondTrip">Multi-Trip Folded Clutter</label>
+      <select id="selSecondTrip">
+        <option value="true" selected>ON — Fold Out to Horizon</option>
+        <option value="false">OFF — 1st Trip Only</option>
+      </select>
+    </div>
     <div class="ctrl" title="3-pulse binomial Moving Target Indicator inside the FPGA: cancels stationary buildings and terrain at 0 m/s before the Doppler FFT.">
       <label for="selMti">Stationary Clutter Filter (FPGA MTI)</label>
       <select id="selMti">
@@ -1303,36 +1587,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <option value="clutter_map">Clutter-Map Ratio Heatmap (Slow Targets)</option>
       </select>
     </div>
-    <div class="ctrl" title="Choose target strength and flight profile injected into the real-terrain clutter.">
-      <label for="selScenario">Simulated Aircraft</label>
-      <select id="selScenario">
-        <option value="nominal">Strong Aircraft (26–28 dB SNR)</option>
-        <option value="dim_subcfar">Dim Drones (13–14 dB · Neural TBD Test)</option>
-        <option value="slow_hover">Slow Hovering Drone (+5.5 m/s · Clutter-Map Test)</option>
-      </select>
-    </div>
-    <div class="ctrl" title="Real digital elevation model (DEM) clutter environment or the FPGA built-in synthetic echo generator.">
-      <label for="selSite">Radar Site / Environment</label>
-      <select id="selSite">
-        <option value="torrance_rooftop">Torrance Rooftop — Urban South Bay LA (20 m)</option>
-        <option value="columbus_afb_tripod">Flat Rural Field — Open Terrain Tripod (2.5 m)</option>
-        <option value="point_mugu_beach">Point Mugu Beach — Pacific Ocean Clutter (2.5 m)</option>
-        <option value="echo_gen">FPGA Built-In Synthetic Echo Generator</option>
-      </select>
-    </div>
-    <div class="ctrl" title="Antenna tilt angle above the horizon: lower angles bring more buildings, hills, or ocean waves into the beam.">
-      <label for="selEl">Antenna Tilt (Elevation)</label>
-      <select id="selEl">
-        <option value="18.0">18.0&deg; — High Sky (Clean)</option>
-        <option value="12.0">12.0&deg; — Rooftop Horizon (Urban Onset)</option>
-        <option value="8.0">8.0&deg; — Low Urban Ridge (Heavy Clutter)</option>
-        <option value="4.0">4.0&deg; — Low Grazing</option>
-        <option value="2.5">2.5&deg; — Near-Horizon Clutter</option>
-        <option value="2.0">2.0&deg; — Severe Rooftop Saturation</option>
-        <option value="0.8">0.8&deg; — Extreme Sea/Ground Grazing</option>
-      </select>
-    </div>
-    <div class="ctrl" title="Sensitivity Time Control / Auto Gain Control: attenuates intense near-range clutter before the ADC to prevent clipping.">
+    <div class="ctrl" title="Sensitivity Time Control / Auto Gain Control: attenuates intense near-range or heavy-rain clutter before the ADC to prevent clipping.">
       <label for="selStc">Receiver Gain Control (STC/AGC)</label>
       <select id="selStc">
         <option value="false">OFF — Fixed High Gain (May Clip)</option>
@@ -1354,7 +1609,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <button id="btnReset" class="btn">Reset Flight</button>
     </div>
 
-    <div class="ctrl-section">DwellConfig Waveform &amp; DC-Centered Zoner</div>
+    <div class="ctrl-section">DwellConfig Waveform &amp; DC-Centered Zoner (kHz &rarr; m/s)</div>
     <div class="ctrl" title="Transmit pulse duration (τ_tx): sets blind range (c·τ_tx/2), duty cycle (τ_tx·PRF), and pulse-compression gain.">
       <label for="selTauTx">Pulse Duration (&tau;_tx)</label>
       <select id="selTauTx">
@@ -1388,43 +1643,48 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <option value="100.0">100.0 MHz (1.50 m/samp)</option>
       </select>
     </div>
-    <div class="ctrl" title="Pulse Repetition Frequency sets PRI (1/PRF), unambiguous range (c / 2·PRF), duty cycle, and unambiguous speed.">
+    <div class="ctrl" title="Pulse Repetition Frequency sets PRI (1/PRF), unambiguous range R_ua = c/(2·PRF), number of range ambiguities, and v_ua.">
       <label for="selPrf">Pulse Rate (PRF)</label>
       <select id="selPrf">
-        <option value="20.0">20 kHz (PRI 50.0 &mu;s · 7.5 km)</option>
-        <option value="25.0">25 kHz (PRI 40.0 &mu;s · 6.0 km)</option>
-        <option value="30.0" selected>30 kHz (PRI 33.3 &mu;s · 5.0 km)</option>
-        <option value="35.0">35 kHz (PRI 28.6 &mu;s · 4.3 km)</option>
-        <option value="40.0">40 kHz (PRI 25.0 &mu;s · 3.7 km)</option>
+        <option value="0.75">0.75 kHz (Low-PRF · 200 km Unamb.)</option>
+        <option value="0.83">0.83 kHz (Low-PRF · 180 km Unamb.)</option>
+        <option value="1.0">1.0 kHz (Low-PRF · 150 km Unamb.)</option>
+        <option value="1.5">1.5 kHz (Low-PRF · 100 km Unamb.)</option>
+        <option value="10.0">10.0 kHz (Med-PRF · 15.0 km)</option>
+        <option value="20.0">20.0 kHz (PRI 50.0 &mu;s · 7.5 km)</option>
+        <option value="25.0">25.0 kHz (PRI 40.0 &mu;s · 6.0 km)</option>
+        <option value="30.0" selected>30.0 kHz (PRI 33.3 &mu;s · 5.0 km)</option>
+        <option value="35.0">35.0 kHz (PRI 28.6 &mu;s · 4.3 km)</option>
+        <option value="40.0">40.0 kHz (PRI 25.0 &mu;s · 3.7 km)</option>
       </select>
     </div>
-    <div class="ctrl" title="T/R switch recovery guard after TX end plus pre-TX blanking margin before next pulse.">
-      <label for="selGuard">T/R Guard Margin</label>
+    <div class="ctrl" title="T/R idle switching time between TX end and RX window start (default 0.93 µs): RX window = PRI - τ_tx - idle_switch.">
+      <label for="selGuard">Idle Switch Time</label>
       <select id="selGuard">
-        <option value="0.25">0.25 &mu;s each side</option>
-        <option value="0.50" selected>0.50 &mu;s each side</option>
-        <option value="1.00">1.00 &mu;s each side</option>
-        <option value="2.00">2.00 &mu;s each side</option>
+        <option value="0.50">0.50 &mu;s</option>
+        <option value="0.93" selected>0.93 &mu;s (Default)</option>
+        <option value="1.50">1.50 &mu;s</option>
+        <option value="2.00">2.00 &mu;s</option>
       </select>
     </div>
-    <div class="ctrl" title="Number of slow-time pulses integrated per CPI dwell: more pulses sharpen Doppler velocity resolution.">
+    <div class="ctrl" title="Number of slow-time pulses integrated per CPI dwell: M=2048 gives +33.1 dB coherent gain for 180 km long-range detection.">
       <label for="selM">Slow-Time Pulses (M)</label>
       <select id="selM">
+        <option value="2048" selected>2048 Pulses (180 km Long-Range)</option>
         <option value="1024">1024 Pulses (Fine Res)</option>
         <option value="512">512 Pulses (Medium Res)</option>
         <option value="64">64 Pulses (Raw FPGA CPI)</option>
       </select>
     </div>
-    <div class="ctrl" title="Slow-time Doppler FFT taper controlling clutter sidelobe leakage vs. mainlobe width.">
-      <label for="selWin">Doppler Window</label>
+    <div class="ctrl" title="Slow-time Doppler FFT taper: Taylor (-35 dB, nbar=6), Super-Strong Blackman-Harris (-92 dB), or Rectangular.">
+      <label for="selWin">Slow-Time Window</label>
       <select id="selWin">
-        <option value="hann" selected>Hann (-31 dB SL)</option>
-        <option value="hamming">Hamming (-43 dB SL)</option>
-        <option value="blackman">Blackman (-58 dB SL)</option>
-        <option value="rect">Rectangular (-13 dB SL)</option>
+        <option value="taylor" selected>Taylor (SLL -35 dB, nbar=6)</option>
+        <option value="blackman_harris">Blackman-Harris 4-Term (-92 dB SL)</option>
+        <option value="rect">Rectangular (Uniform · -13 dB SL)</option>
       </select>
     </div>
-    <div class="ctrl" title="RF carrier frequency: sets wavelength λ = c/f_c and unambiguous radial velocity v_ua = ±λ·PRF/4.">
+    <div class="ctrl" title="RF carrier frequency: sets wavelength λ = c/f_c, kHz-to-m/s Doppler conversion, and free-space path loss.">
       <label for="selFc">Carrier Band (f_c)</label>
       <select id="selFc">
         <option value="10.0">10.0 GHz (X-Band)</option>
@@ -1432,7 +1692,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <option value="24.0">24.0 GHz (K-Band)</option>
       </select>
     </div>
-    <div class="ctrl" title="DC-Centered Zoner centered at 0 m/s: gates zero-Doppler clutter hits (or also blanks the DC clutter band on the RDM) and syncs the R5F tracker gate.">
+    <div class="ctrl" title="DC-Centered Zoner centered at 0 Hz / 0 m/s: gates zero-Doppler clutter hits (or blanks the DC band on the RDM) and syncs the R5F tracker gate.">
       <label for="selZonerMode">DC-Centered Zoner</label>
       <select id="selZonerMode">
         <option value="gate" selected>ON — Gate DC Clutter Hits</option>
@@ -1440,33 +1700,63 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <option value="off">OFF — Unzoned Full Doppler</option>
       </select>
     </div>
-    <div class="ctrl" title="Total Doppler span centered symmetrically around 0 m/s (DC) covered by the DC-centered zoner.">
-      <label for="selZonerWidth">DC Zoner Width (Centered at DC)</label>
-      <select id="selZonerWidth">
-        <option value="4.0">&plusmn;2 m/s (4 m/s full)</option>
-        <option value="8.0">&plusmn;4 m/s (8 m/s full)</option>
-        <option value="12.0">&plusmn;6 m/s (12 m/s full)</option>
-        <option value="16.0" selected>&plusmn;8 m/s (16 m/s full)</option>
-        <option value="24.0">&plusmn;12 m/s (24 m/s full)</option>
-        <option value="40.0">&plusmn;20 m/s (40 m/s full)</option>
-        <option value="60.0">&plusmn;30 m/s (60 m/s full)</option>
+    <div class="ctrl" title="Full Doppler frequency span (kHz) centered symmetrically around DC (0 Hz), converted live to m/s using active λ = c / f_c.">
+      <label for="selZonerKhz">DC Zoner Width (kHz)</label>
+      <select id="selZonerKhz">
+        <option value="0.5">0.5 kHz (&plusmn;0.25 kHz)</option>
+        <option value="1.0">1.0 kHz (&plusmn;0.50 kHz)</option>
+        <option value="2.0" selected>2.0 kHz (&plusmn;1.00 kHz)</option>
+        <option value="4.0">4.0 kHz (&plusmn;2.00 kHz)</option>
+        <option value="6.0">6.0 kHz (&plusmn;3.00 kHz)</option>
+        <option value="10.0">10.0 kHz (&plusmn;5.00 kHz)</option>
       </select>
     </div>
+
+    <details class="lb-panel" id="lbDetails">
+      <summary>
+        <span>&#9656; Radar Link Budget (Presets &amp; Overwriteable Terms)</span>
+        <span id="lbSummaryPill" class="lb-summary-pill">10 dBsm @ 180 km: -- dB · R_max(10 dBsm): -- km</span>
+      </summary>
+      <div class="lb-grid">
+        <div class="ctrl" title="Load a calibrated radar link budget preset, then overwrite any individual term to test sensitivity.">
+          <label for="selLbPreset">Link Budget Preset</label>
+          <select id="selLbPreset">
+            <option value="long_range_180km" selected>Long-Range Surveillance (10 dBsm @ 180 km)</option>
+            <option value="tactical_80km">Medium-Range Tactical AESA (~80 km)</option>
+            <option value="bench_tripod_15km">Compact 2&times;2-Tile Bench Tripod (~15 km)</option>
+            <option value="custom">Custom (Manual Override)</option>
+          </select>
+        </div>
+        <div class="ctrl"><label for="inpPt">Peak TX P_t (W)</label><input id="inpPt" type="number" step="50" min="0.1" max="1000000" value="6000" /></div>
+        <div class="ctrl"><label for="inpGtx">TX Gain G_tx (dBi)</label><input id="inpGtx" type="number" step="0.5" min="0" max="60" value="34.5" /></div>
+        <div class="ctrl"><label for="inpGrx">RX Gain G_rx (dBi)</label><input id="inpGrx" type="number" step="0.5" min="0" max="60" value="34.5" /></div>
+        <div class="ctrl"><label for="inpNf">Noise Fig NF (dB)</label><input id="inpNf" type="number" step="0.2" min="0" max="30" value="3.5" /></div>
+        <div class="ctrl"><label for="inpLoss">Sys Loss L_s (dB)</label><input id="inpLoss" type="number" step="0.5" min="0" max="30" value="4.5" /></div>
+        <div class="ctrl"><label for="inpAtm">Atm Loss (dB/km)</label><input id="inpAtm" type="number" step="0.002" min="0" max="2" value="0.016" /></div>
+        <div class="ctrl"><label for="inpTsys">Sys Temp T_0 (K)</label><input id="inpTsys" type="number" step="10" min="50" max="2000" value="290" /></div>
+        <div class="ctrl">
+          <label>Live Detection Range (13 dB SNR)</label>
+          <div id="lbRangeReadout" style="height:32px;display:flex;align-items:center;font-weight:700;font-size:12.5px;color:#157F5B;">--</div>
+        </div>
+      </div>
+    </details>
   </div>
 
   <div class="dwell-strip" id="dwellStrip">
     <span class="dwell-chip"><span class="dk">Duty Cycle</span><span id="dwDuty" class="dv">--</span></span>
     <span class="dwell-chip"><span class="dk">TX Window</span><span id="dwTx" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">Idle Switch</span><span id="dwIdle" class="dv">0.93 &mu;s</span></span>
     <span class="dwell-chip"><span class="dk">RX Window</span><span id="dwRx" class="dv">--</span></span>
-    <span class="dwell-chip"><span class="dk">PRI / CPI Dwell</span><span id="dwPri" class="dv">--</span></span>
-    <span class="dwell-chip"><span class="dk">Range Res / TBP</span><span id="dwRes" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">PRI / CPI</span><span id="dwPri" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">Range Ambiguities</span><span id="dwAmb" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">P95 DC Clutter</span><span id="dwCnr" class="dv">--</span></span>
     <span class="dwell-chip"><span class="dk">DC Zoner</span><span id="dwZoner" class="dv">--</span></span>
     <span id="dwWarn" class="dwell-warn"></span>
   </div>
 
   <div class="kpi-strip">
     <div class="kpi"><div class="k">Sim Time / CPI</div><div id="kCpi" class="v">--</div></div>
-    <div class="kpi"><div class="k">PRF / Doppler Res</div><div id="kDv" class="v">--</div></div>
+    <div class="kpi"><div class="k">PRF / Coherent M / &Delta;v</div><div id="kDv" class="v">--</div></div>
     <div class="kpi"><div class="k">CFAR Dets (Disp / PL)</div><div id="kCfar" class="v">--</div></div>
     <div class="kpi"><div class="k">Confirmed / Active Tracks</div><div id="kTrk" class="v">--</div></div>
     <div class="kpi"><div class="k">tbd_2p1d_0 / Clutter-Map</div><div id="kAux" class="v">--</div></div>
@@ -1488,9 +1778,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <thead>
         <tr>
           <th>Track ID</th><th>Status</th><th>Matched Aircraft</th>
-          <th class="num">Est Range (km)</th><th class="num">Est Vel (m/s)</th>
-          <th class="num">IMM Range (km)</th><th class="num">IMM P(CA)</th>
-          <th class="num">Range Err (m)</th>
+          <th class="num">RCS (dBsm)</th><th class="num">True Range (km)</th>
+          <th class="num">Trip #</th><th class="num">Est Vel (m/s)</th>
+          <th class="num">IMM P(CA)</th><th class="num">Range Err (m)</th>
         </tr>
       </thead>
       <tbody id="trkBody"></tbody>
@@ -1615,25 +1905,55 @@ async function postConfig(patch) {
   } catch (e) { console.error(e); }
 }
 
+function setSelectClosest(selId, val) {
+  const el = document.getElementById(selId);
+  if (!el) return;
+  const num = Number(val);
+  let bestVal = null, bestDiff = Infinity;
+  for (const opt of el.options) {
+    const diff = Math.abs(Number(opt.value) - num);
+    if (diff < bestDiff) { bestDiff = diff; bestVal = opt.value; }
+  }
+  if (bestVal !== null && bestDiff < 0.05) el.value = bestVal;
+}
+
+function setInputIfNotFocused(id, val) {
+  const el = document.getElementById(id);
+  if (el && document.activeElement !== el && val != null) {
+    el.value = String(val);
+  }
+}
+
 function syncDropdowns(cfg) {
   document.getElementById('selMti').value = String(cfg.pl_mti);
   document.getElementById('selCfar').value = String(cfg.cfar_mode);
   document.getElementById('selOverlay').value = String(cfg.overlay || 'none');
   document.getElementById('selScenario').value = String(cfg.scenario || 'nominal');
-  document.getElementById('selPrf').value = Number(cfg.prf_khz || 30.0).toFixed(1);
-  document.getElementById('selTauTx').value = Number(cfg.tau_tx_us || 10.0).toFixed(1);
-  document.getElementById('selBw').value = Number(cfg.lfm_bw_mhz || 10.0).toFixed(1);
-  document.getElementById('selFs').value = Number(cfg.fs_mhz || 67.5).toFixed(1);
-  document.getElementById('selGuard').value = Number(cfg.guard_us != null ? cfg.guard_us : 0.5).toFixed(2);
-  document.getElementById('selWin').value = String(cfg.doppler_win || 'hann');
-  document.getElementById('selFc').value = Number(cfg.fc_ghz || 16.5).toFixed(1);
+  document.getElementById('selRain').value = String(cfg.rain_mode || 'off');
+  document.getElementById('selVehicles').value = String(Boolean(cfg.enable_road_traffic));
+  document.getElementById('selSecondTrip').value = String(cfg.enable_second_trip !== false);
+  setSelectClosest('selPrf', cfg.prf_khz != null ? cfg.prf_khz : 30.0);
+  setSelectClosest('selTauTx', cfg.tau_tx_us != null ? cfg.tau_tx_us : 10.0);
+  setSelectClosest('selBw', cfg.lfm_bw_mhz != null ? cfg.lfm_bw_mhz : 10.0);
+  setSelectClosest('selFs', cfg.fs_mhz != null ? cfg.fs_mhz : 67.5);
+  setSelectClosest('selGuard', cfg.guard_us != null ? cfg.guard_us : 0.93);
+  document.getElementById('selWin').value = String(cfg.doppler_win || 'taylor');
+  setSelectClosest('selFc', cfg.fc_ghz != null ? cfg.fc_ghz : 16.5);
   document.getElementById('selM').value = String(cfg.m_pulses);
   document.getElementById('selSite').value = String(cfg.site);
-  document.getElementById('selEl').value = Number(cfg.el_deg).toFixed(1);
+  setSelectClosest('selEl', cfg.el_deg != null ? cfg.el_deg : 2.0);
   document.getElementById('selStc').value = String(cfg.stc_agc);
   document.getElementById('selZonerMode').value = String(cfg.zoner_mode || 'gate');
-  document.getElementById('selZonerWidth').value = Number(cfg.zoner_width_mps || 16.0).toFixed(1);
+  setSelectClosest('selZonerKhz', cfg.zoner_width_khz != null ? cfg.zoner_width_khz : 2.0);
   if (cfg.map_style) document.getElementById('selMap').value = String(cfg.map_style);
+  if (cfg.lb_preset) document.getElementById('selLbPreset').value = String(cfg.lb_preset);
+  setInputIfNotFocused('inpPt', cfg.lb_pt_w);
+  setInputIfNotFocused('inpGtx', cfg.lb_g_tx_dbi);
+  setInputIfNotFocused('inpGrx', cfg.lb_g_rx_dbi);
+  setInputIfNotFocused('inpNf', cfg.lb_nf_db);
+  setInputIfNotFocused('inpLoss', cfg.lb_loss_sys_db);
+  setInputIfNotFocused('inpAtm', cfg.lb_atm_db_per_km);
+  setInputIfNotFocused('inpTsys', cfg.lb_t_sys_k);
   isPaused = Boolean(cfg.paused);
   document.getElementById('btnPause').textContent = isPaused ? 'Resume' : 'Pause';
 }
@@ -1642,6 +1962,9 @@ document.getElementById('selMti').onchange        = e => postConfig({ pl_mti: e.
 document.getElementById('selCfar').onchange       = e => postConfig({ cfar_mode: Number(e.target.value) });
 document.getElementById('selOverlay').onchange    = e => postConfig({ overlay: e.target.value });
 document.getElementById('selScenario').onchange   = e => postConfig({ scenario: e.target.value });
+document.getElementById('selRain').onchange       = e => postConfig({ rain_mode: e.target.value });
+document.getElementById('selVehicles').onchange   = e => postConfig({ enable_road_traffic: e.target.value === 'true' });
+document.getElementById('selSecondTrip').onchange = e => postConfig({ enable_second_trip: e.target.value === 'true' });
 document.getElementById('selPrf').onchange        = e => postConfig({ prf_khz: Number(e.target.value) });
 document.getElementById('selTauTx').onchange      = e => postConfig({ tau_tx_us: Number(e.target.value) });
 document.getElementById('selBw').onchange         = e => postConfig({ lfm_bw_mhz: Number(e.target.value) });
@@ -1654,7 +1977,21 @@ document.getElementById('selSite').onchange       = e => postConfig({ site: e.ta
 document.getElementById('selEl').onchange         = e => postConfig({ el_deg: Number(e.target.value) });
 document.getElementById('selStc').onchange        = e => postConfig({ stc_agc: e.target.value === 'true' });
 document.getElementById('selZonerMode').onchange  = e => postConfig({ zoner_mode: e.target.value });
-document.getElementById('selZonerWidth').onchange = e => postConfig({ zoner_width_mps: Number(e.target.value) });
+document.getElementById('selZonerKhz').onchange   = e => postConfig({ zoner_width_khz: Number(e.target.value) });
+document.getElementById('selLbPreset').onchange   = e => {
+  if (e.target.value !== 'custom') postConfig({ lb_preset: e.target.value });
+};
+const lbInputMap = [
+  ['inpPt', 'lb_pt_w'], ['inpGtx', 'lb_g_tx_dbi'], ['inpGrx', 'lb_g_rx_dbi'],
+  ['inpNf', 'lb_nf_db'], ['inpLoss', 'lb_loss_sys_db'], ['inpAtm', 'lb_atm_db_per_km'], ['inpTsys', 'lb_t_sys_k']
+];
+lbInputMap.forEach(([id, key]) => {
+  const el = document.getElementById(id);
+  if (el) el.onchange = e => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v)) postConfig({ [key]: v });
+  };
+});
 document.getElementById('selMap').onchange        = e => {
   const ms = e.target.value;
   postConfig({ map_style: ms });
@@ -1699,12 +2036,14 @@ function renderFrame(d) {
     setTimeout(() => { try { Plotly.Plots.resize('plotRdm'); } catch (e) {} }, 20);
   }
 
-  const prfStr = `PRF ${Number(d.rdm.prf_khz || 30.0).toFixed(1)} kHz`;
+  const cohM = d.rdm.coherent_m || d.rdm.m_pulses;
+  const prfNum = Number(d.rdm.prf_khz || 30.0);
+  const prfStr = `PRF ${prfNum < 2.0 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz`;
   document.getElementById('badgeMode').textContent = `${d.mode_label} (${d.hw_version})`;
-  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${d.rdm.m_pulses} · ${prfStr} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
+  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${cohM} · ${prfStr} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
 
   document.getElementById('kCpi').textContent = `${d.t_s.toFixed(1)} s · #${d.telemetry.cpi_count}`;
-  document.getElementById('kDv').textContent  = `${Number(d.rdm.prf_khz || 30.0).toFixed(1)} kHz · ${d.rdm.dv_mps.toFixed(2)} m/s`;
+  document.getElementById('kDv').textContent  = `${prfNum < 2.0 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz · M=${cohM} · ${d.rdm.dv_mps.toFixed(2)} m/s`;
   document.getElementById('kCfar').textContent = `${d.cfar_dets.count} / ${d.telemetry.det_raw}`;
   document.getElementById('kTrk').textContent  = `${d.telemetry.num_confirmed} / ${d.telemetry.num_active}`;
   if (ov === 'tbd_2p1d') {
@@ -1720,17 +2059,31 @@ function renderFrame(d) {
   }
   document.getElementById('kFps').textContent  = `${d.telemetry.cpi_exec_us} µs / ${d.frame_ms.toFixed(0)} ms`;
 
-  // Live DwellConfig timing & DC-centered zoner callout strip
+  // Live Link Budget summary pill & detection-range readout
+  const lb = d.link_budget || {};
+  if (lb.snr_180km_10dbsm != null) {
+    const s180 = lb.snr_180km_10dbsm >= 0 ? `+${lb.snr_180km_10dbsm.toFixed(1)}` : lb.snr_180km_10dbsm.toFixed(1);
+    document.getElementById('lbSummaryPill').textContent =
+      `10 dBsm @ 180 km: ${s180} dB · R_max(10 dBsm): ${lb.max_r_10dbsm_km.toFixed(0)} km · P_t=${lb.pt_w} W · G=${lb.g_tx_dbi}/${lb.g_rx_dbi} dBi`;
+    document.getElementById('lbRangeReadout').textContent =
+      `10 dBsm: ${lb.max_r_10dbsm_km.toFixed(0)} km · 0 dBsm: ${lb.max_r_0dbsm_km.toFixed(0)} km · -10 dBsm: ${lb.max_r_m10dbsm_km.toFixed(0)} km`;
+  }
+
+  // Live DwellConfig timing, range ambiguity, P95 DC clutter & DC-centered zoner callout strip
   const dw = d.dwell || {};
   if (dw.pri_us != null) {
-    document.getElementById('dwDuty').textContent = `${dw.duty_cycle_pct.toFixed(1)}%`;
+    document.getElementById('dwDuty').textContent = `${dw.duty_cycle_pct.toFixed(2)}%`;
     document.getElementById('dwTx').textContent   = `${dw.tau_tx_us.toFixed(1)} µs (blind 0–${dw.r_blind_km.toFixed(2)} km)`;
+    document.getElementById('dwIdle').textContent = `${(dw.idle_switch_us != null ? dw.idle_switch_us : 0.93).toFixed(2)} µs`;
     document.getElementById('dwRx').textContent   = `${dw.rx_window_us.toFixed(2)} µs (${dw.rx_samples.toLocaleString()} samp @ ${dw.fs_mhz} MHz)`;
-    document.getElementById('dwPri').textContent  = `${dw.pri_us.toFixed(2)} µs PRI · ${dw.cpi_dwell_ms.toFixed(1)} ms CPI`;
-    document.getElementById('dwRes').textContent  = `ΔR ${dw.range_res_m.toFixed(1)} m · TBP ${dw.tbp.toFixed(0)} (+${dw.pc_gain_db.toFixed(1)} dB)`;
+    document.getElementById('dwPri').textContent  = `${dw.pri_us.toFixed(1)} µs PRI · ${dw.cpi_dwell_ms.toFixed(1)} ms CPI`;
+    const domStr = dw.first_trip_dominance_db != null ? ` · 1st-trip +${dw.first_trip_dominance_db.toFixed(1)} dB` : '';
+    document.getElementById('dwAmb').textContent  =
+      `${dw.n_clutter_ambiguities} clutter (hor ${dw.radar_horizon_km.toFixed(0)} km) · ${dw.n_target_ambiguities_180km} @ 180 km${domStr}`;
+    document.getElementById('dwCnr').textContent  = `${dw.p95_dc_cnr_db.toFixed(1)} dB`;
     document.getElementById('dwZoner').textContent = dw.zoner_mode === 'off'
       ? 'OFF (full Doppler)'
-      : `${dw.zoner_mode.toUpperCase()} ±${dw.zoner_half_mps.toFixed(1)} m/s (${dw.zoner_full_mps.toFixed(0)} m/s · ±${Math.round(dw.zoner_half_hz)} Hz · ${dw.zoner_suppressed} gated)`;
+      : `${dw.zoner_mode.toUpperCase()} ${dw.zoner_full_khz.toFixed(1)} kHz (±${dw.zoner_half_mps.toFixed(1)} m/s · ${dw.zoner_full_mps.toFixed(1)} m/s full · ${dw.zoner_suppressed} gated)`;
     const wEl = document.getElementById('dwWarn');
     if (dw.warnings && dw.warnings.length) {
       wEl.textContent = '⚠ ' + dw.warnings.join(' · ');
@@ -1741,12 +2094,13 @@ function renderFrame(d) {
     }
   }
 
-  // 1. Top-Left Range-Doppler Map (256 x 512/1024/64)
+  // 1. Top-Left Range-Doppler Map (256 x M)
   const zRows = d.rdm.z_u8_b64
     ? decodeRdmU8(d.rdm.z_u8_b64, d.rdm.n_range, d.rdm.m_pulses, d.rdm.zmin, d.rdm.zmax)
     : decodeRdmI16(d.rdm.z_i16_b64, d.rdm.n_range, d.rdm.m_pulses, 0.1);
   const trkMatched = d.tracks.filter(t => t.matched !== 'Clutter/Confuser');
   const trkOther   = d.tracks.filter(t => t.matched === 'Clutter/Confuser');
+  const visibleTruth = d.truth_now.filter(a => !a.eclipsed);
 
   const rdmTraces = [
     {
@@ -1756,8 +2110,9 @@ function renderFrame(d) {
     },
     {
       type: 'scatter', mode: 'markers', name: 'Simulated Aircraft (Truth)',
-      x: d.truth_now.map(a => a.v_mps), y: d.truth_now.map(a => a.r_km),
-      text: d.truth_now.map(a => `${a.name}: R=${a.r_km} km, v=${a.v_mps} m/s`),
+      x: visibleTruth.map(a => a.v_fold_mps != null ? a.v_fold_mps : a.v_mps),
+      y: visibleTruth.map(a => a.r_fold_km != null ? a.r_fold_km : a.r_km),
+      text: visibleTruth.map(a => `${a.name} | RCS ${a.rcs_dbsm} dBsm | SNR ${a.snr_db} dB | True R=${a.r_km} km (Trip #${a.trip_num}, folded ${a.r_fold_km} km) | v=${a.v_mps} m/s`),
       marker: { symbol: 'circle-open', size: 15, color: '#FFFFFF', line: { width: 2.5, color: '#FFFFFF' } }
     },
     {
@@ -1798,24 +2153,25 @@ function renderFrame(d) {
   const rdmAnnots = zonerActive ? [
     {
       x: 0, y: 0.98, xref: 'x', yref: 'paper', yanchor: 'top',
-      text: `DC Zoner (±${dw.zoner_half_mps.toFixed(0)} m/s)`,
+      text: `DC Zoner (${dw.zoner_full_khz.toFixed(1)} kHz → ±${dw.zoner_half_mps.toFixed(1)} m/s)`,
       showarrow: false,
       font: { size: 10.5, color: '#FFFFFF' },
       bgcolor: 'rgba(200,75,40,0.82)', borderpad: 3
     }
   ] : [];
 
+  const winLabel = dw.doppler_win === 'blackman_harris' ? 'Blackman-Harris' : (dw.doppler_win === 'rect' ? 'Rect' : 'Taylor(-35dB,n̄=6)');
   Plotly.react('plotRdm', rdmTraces, {
     title: {
-      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${d.rdm.m_pulses} Parula RDM | ${prfStr} · τ=${(dw.tau_tx_us||10).toFixed(0)}µs · B=${(dw.lfm_bw_mhz||10).toFixed(0)}MHz | MTI: ${d.cfg.pl_mti ? 'ON' : 'OFF'} | ${d.cfar_name}`,
-      font: { size: 12.5, color: '#161B22' }
+      text: `${d.site_label} @ ${d.cfg.el_deg.toFixed(1)}° — ${d.rdm.n_range}×${cohM} (${winLabel}) | ${prfStr} · τ=${(dw.tau_tx_us||10).toFixed(0)}µs | P95 DC=${(dw.p95_dc_cnr_db||0).toFixed(1)} dB | ${d.cfar_name}`,
+      font: { size: 12.2, color: '#161B22' }
     },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Radial Velocity v_r (m/s)  [Inbound < 0 | Outbound > 0]', gridcolor: '#E8E5DD' },
-    yaxis: { title: `Range (km) [${d.rdm.r_start_km}–${d.rdm.r_end_km} km]`, gridcolor: '#E8E5DD' },
+    yaxis: { title: `Ambiguous RX Range (km) [${d.rdm.r_start_km}–${d.rdm.r_end_km} km · R_ua=${(dw.r_ua_km||5).toFixed(1)} km]`, gridcolor: '#E8E5DD' },
     shapes: rdmShapes,
     annotations: rdmAnnots,
-    margin: { l: 60, r: 16, t: 40, b: 48 },
+    margin: { l: 64, r: 16, t: 40, b: 48 },
     legend: { x: 0.01, y: 0.99, bgcolor: 'rgba(22,27,34,0.78)', font: { color: '#FFFFFF', size: 10.5 } }
   }, PLOT_CFG);
 
@@ -1831,7 +2187,8 @@ function renderFrame(d) {
         },
         {
           type: 'scatter', mode: 'markers', name: 'Truth',
-          x: d.truth_now.map(a => a.v_mps), y: d.truth_now.map(a => a.r_km),
+          x: visibleTruth.map(a => a.v_fold_mps != null ? a.v_fold_mps : a.v_mps),
+          y: visibleTruth.map(a => a.r_fold_km != null ? a.r_fold_km : a.r_km),
           marker: { symbol: 'circle-open', size: 14, color: '#FFFFFF', line: { width: 2.2, color: '#FFFFFF' } }
         },
         {
@@ -1865,7 +2222,8 @@ function renderFrame(d) {
       },
       {
         type: 'scatter', mode: 'markers', name: 'Truth',
-        x: d.truth_now.map(a => a.v_mps), y: d.truth_now.map(a => a.r_km),
+        x: visibleTruth.map(a => a.v_fold_mps != null ? a.v_fold_mps : a.v_mps),
+        y: visibleTruth.map(a => a.r_fold_km != null ? a.r_fold_km : a.r_km),
         marker: { symbol: 'circle-open', size: 14, color: '#FFFFFF', line: { width: 2.2, color: '#FFFFFF' } }
       }
     ], {
@@ -1878,13 +2236,16 @@ function renderFrame(d) {
     }, PLOT_CFG);
   }
 
-  // 2. Lower-Left: 2D Ground-Plane Aircraft Trajectory + Projected Track Estimate Overlay (Map or Cartesian)
+  // 2. Lower-Left: 2D Ground-Plane Surveillance Map (0–200 km Long-Range Real-DEM, or 0–5 km EchoGen)
+  const isEcho = d.cfg.site === 'echo_gen';
   const rBlindKm = Number((dw && dw.r_blind_km) || 1.50);
   const rEndKm = Number(d.rdm.r_end_km || 4.92);
+  const survMaxKm = isEcho ? Math.max(5.0, rEndKm) : 200.0;
   const arcAng = [];
   for (let a = -30; a <= 30; a += 2) arcAng.push(a * Math.PI / 180);
-  const blindX = arcAng.map(a => rBlindKm * Math.sin(a)), blindY = arcAng.map(a => rBlindKm * Math.cos(a));
-  const maxX   = arcAng.map(a => rEndKm * Math.sin(a)), maxY   = arcAng.map(a => rEndKm * Math.cos(a));
+  const ring100X = arcAng.map(a => 100.0 * Math.sin(a)), ring100Y = arcAng.map(a => 100.0 * Math.cos(a));
+  const ring180X = arcAng.map(a => 180.0 * Math.sin(a)), ring180Y = arcAng.map(a => 180.0 * Math.cos(a));
+  const maxX     = arcAng.map(a => survMaxKm * Math.sin(a)), maxY = arcAng.map(a => survMaxKm * Math.cos(a));
 
   const trkHistM_x = [], trkHistM_y = [], trkHistC_x = [], trkHistC_y = [];
   d.hist_tracks.forEach(h => h.tracks.forEach(tr => {
@@ -1896,7 +2257,7 @@ function renderFrame(d) {
   const geo = d.site_geo || null;
   const useMap = Boolean(geo) && mapSel !== 'none' && mapSel !== 'grid';
   const curTrajMode = useMap ? 'map' : 'xy';
-  const mapSig = `${d.cfg.site}|${mapSel}|${rBlindKm.toFixed(2)}|${rEndKm.toFixed(2)}`;
+  const mapSig = `${d.cfg.site}|${mapSel}|${survMaxKm.toFixed(0)}`;
   const forceMapUpdate = mapSig !== lastMapSig || lastTrajMode !== curTrajMode;
   const skipMapForGesture = !forceMapUpdate && useMap && (mapPointerDown || performance.now() < mapInteractingUntil);
 
@@ -1917,36 +2278,40 @@ function renderFrame(d) {
     const colAc2 = isSat ? '#D8B4FE' : '#7A4B94';
     const colTrk = isSat ? '#34D399' : '#157F5B';
     const colClut = isSat ? '#FB923C' : '#C84B28';
-    const colArc = isSat ? 'rgba(248,250,252,0.75)' : '#64748B';
+    const colArc = isSat ? 'rgba(248,250,252,0.72)' : '#64748B';
     const colEdge = isSat ? 'rgba(248,250,252,0.55)' : '#94A3B8';
 
-    // Build radar FOV wedge outline: radar -> left edge -> far arc -> right edge -> radar
     const fovX = [0, ...maxX, 0];
     const fovY = [0, ...maxY, 0];
     const fovLL = mapPts(fovX, fovY, geo);
-    const blindLL = mapPts(blindX, blindY, geo);
+    const ring100LL = mapPts(ring100X, ring100Y, geo);
+    const ring180LL = mapPts(ring180X, ring180Y, geo);
     const plan0LL = mapPts(d.planned_paths[0].x_km, d.planned_paths[0].y_km, geo);
     const plan1LL = mapPts(d.planned_paths[1].x_km, d.planned_paths[1].y_km, geo);
     const hist0LL = mapPts(d.hist_truth[0].map(p => p.x_km), d.hist_truth[0].map(p => p.y_km), geo);
     const hist1LL = mapPts(d.hist_truth[1].map(p => p.x_km), d.hist_truth[1].map(p => p.y_km), geo);
     const trkMLL  = mapPts(trkHistM_x, trkHistM_y, geo);
-    const trkCLL  = mapPts(trkHistC_x, trkHistC_y, geo);
     const acNowLL = mapPts(d.truth_now.map(a => a.x_km), d.truth_now.map(a => a.y_km), geo);
     const tkNowLL = mapPts(trkMatched.map(t => t.x_km), trkMatched.map(t => t.y_km), geo);
-    const centerLL = xyToLatLon(0.0, 0.50 * rEndKm, geo);
+    const centerLL = xyToLatLon(0.0, 0.48 * survMaxKm, geo);
 
     const mapTraces = [
       {
-        type: 'scattermap', mode: 'lines', name: `FOV Sector (0–${rEndKm.toFixed(1)} km)`,
+        type: 'scattermap', mode: 'lines', name: `200 km FOV Sector`,
         lat: fovLL.lat, lon: fovLL.lon,
         line: { color: colEdge, width: 1.6 },
         fill: 'toself', fillcolor: isSat ? 'rgba(56,189,248,0.10)' : 'rgba(30,77,140,0.06)',
         hoverinfo: 'skip'
       },
       {
-        type: 'scattermap', mode: 'lines', name: `${rBlindKm.toFixed(2)} km TX Blind Arc`,
-        lat: blindLL.lat, lon: blindLL.lon,
-        line: { color: colArc, width: 1.8 }, hoverinfo: 'skip'
+        type: 'scattermap', mode: 'lines', name: '100 km Ring',
+        lat: ring100LL.lat, lon: ring100LL.lon,
+        line: { color: colArc, width: 1.3 }, hoverinfo: 'skip'
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: '180 km Design Range',
+        lat: ring180LL.lat, lon: ring180LL.lon,
+        line: { color: '#F6C437', width: 1.8 }, hoverinfo: 'skip'
       },
       {
         type: 'scattermap', mode: 'lines', name: 'AC1 Planned Path',
@@ -1969,20 +2334,15 @@ function renderFrame(d) {
         line: { color: colAc2, width: 3.5 }
       },
       {
-        type: 'scattermap', mode: 'markers', name: 'R5F Track Trail (Matched)',
+        type: 'scattermap', mode: 'markers', name: 'R5F Track Trail (Unwrapped)',
         lat: trkMLL.lat, lon: trkMLL.lon,
-        marker: { size: 6, color: colTrk, opacity: 0.65 }
-      },
-      {
-        type: 'scattermap', mode: 'markers', name: 'R5F Clutter Tracks',
-        lat: trkCLL.lat, lon: trkCLL.lon,
-        marker: { size: 5, color: colClut, opacity: 0.55 }
+        marker: { size: 6, color: colTrk, opacity: 0.70 }
       },
       {
         type: 'scattermap', mode: 'markers+text', name: 'Aircraft Now (Truth)',
         lat: acNowLL.lat, lon: acNowLL.lon,
-        text: d.truth_now.map(a => a.name.split(' ')[0]),
-        hovertext: d.truth_now.map(a => `${a.name}: R=${a.r_km} km, v=${a.v_mps} m/s`),
+        text: d.truth_now.map(a => `${a.name.split(' ')[0]} (${a.r_km.toFixed(0)} km)`),
+        hovertext: d.truth_now.map(a => `${a.name}: R=${a.r_km} km, RCS=${a.rcs_dbsm} dBsm, SNR=${a.snr_db} dB, v=${a.v_mps} m/s`),
         textposition: 'top left',
         textfont: { size: 11, color: isSat ? '#FFFFFF' : '#161B22' },
         marker: { size: 13, color: colAc1 }
@@ -1990,7 +2350,7 @@ function renderFrame(d) {
       {
         type: 'scattermap', mode: 'markers', name: 'R5F Track Estimate Now',
         lat: tkNowLL.lat, lon: tkNowLL.lon,
-        hovertext: trkMatched.map(t => `T${t.id} (${t.status}): R=${t.range_km} km, v=${t.vel_mps} m/s`),
+        hovertext: trkMatched.map(t => `T${t.id} (${t.status}): True R=${t.true_range_km} km (Trip #${t.trip_num}), v=${t.vel_mps} m/s`),
         marker: { size: 11, color: colTrk }
       },
       {
@@ -2005,7 +2365,7 @@ function renderFrame(d) {
 
     const mapLayoutObj = {
       center: { lat: centerLL[0], lon: centerLL[1] },
-      zoom: rEndKm > 6.0 ? 11.3 : (rEndKm < 4.2 ? 12.4 : 11.9),
+      zoom: 7.3,
       style: plotlyMapStyle,
     };
     if (isSat) {
@@ -2027,8 +2387,8 @@ function renderFrame(d) {
 
     Plotly.react('plotTraj2D', mapTraces, {
       title: {
-        text: `2D Map Overlay: ${geo.short_label} (Az ${geo.look_az_deg.toFixed(0)}°) — Truth vs. R5F Tracks`,
-        font: { size: 13, color: '#161B22' }
+        text: `2D Surveillance Map (0–200 km): ${geo.short_label} (Az ${geo.look_az_deg.toFixed(0)}°) — Truth vs. Unwrapped R5F Tracks`,
+        font: { size: 12.5, color: '#161B22' }
       },
       paper_bgcolor: '#FFFFFF',
       font: { color: '#161B22' },
@@ -2042,15 +2402,14 @@ function renderFrame(d) {
       }
     }, PLOT_CFG);
   } else {
+    const xHalf = isEcho ? 1.5 : 85.0;
     const traj2dTraces = [
-      { type: 'scatter', mode: 'lines', name: `${rBlindKm.toFixed(2)} km TX Blind Arc`, x: blindX, y: blindY, line: { color: '#94A3B8', width: 1.4, dash: 'dot' } },
-      { type: 'scatter', mode: 'lines', name: `${rEndKm.toFixed(2)} km RX Edge`, x: maxX, y: maxY, line: { color: '#CBD5E1', width: 1.2, dash: 'dot' } },
+      { type: 'scatter', mode: 'lines', name: `${survMaxKm.toFixed(0)} km FOV Edge`, x: maxX, y: maxY, line: { color: '#CBD5E1', width: 1.4, dash: 'dot' } },
       { type: 'scatter', mode: 'lines', name: 'AC1 Planned Path', x: d.planned_paths[0].x_km, y: d.planned_paths[0].y_km, line: { color: '#1E4D8C', width: 1.5, dash: 'dash' } },
       { type: 'scatter', mode: 'lines', name: 'AC2 Planned Path', x: d.planned_paths[1].x_km, y: d.planned_paths[1].y_km, line: { color: '#7A4B94', width: 1.5, dash: 'dash' } },
       { type: 'scatter', mode: 'lines', name: 'AC1 Recent Truth', x: d.hist_truth[0].map(p => p.x_km), y: d.hist_truth[0].map(p => p.y_km), line: { color: '#1E4D8C', width: 3.0 } },
       { type: 'scatter', mode: 'lines', name: 'AC2 Recent Truth', x: d.hist_truth[1].map(p => p.x_km), y: d.hist_truth[1].map(p => p.y_km), line: { color: '#7A4B94', width: 3.0 } },
-      { type: 'scatter', mode: 'markers', name: 'R5F Track Trail (Matched)', x: trkHistM_x, y: trkHistM_y, marker: { size: 5, color: 'rgba(21,127,91,0.55)' } },
-      { type: 'scatter', mode: 'markers', name: 'R5F Clutter Tracks', x: trkHistC_x, y: trkHistC_y, marker: { size: 4, color: 'rgba(200,75,40,0.45)', symbol: 'x' } },
+      { type: 'scatter', mode: 'markers', name: 'R5F Track Trail (Matched)', x: trkHistM_x, y: trkHistM_y, marker: { size: 5, color: 'rgba(21,127,91,0.65)' } },
       {
         type: 'scatter', mode: 'markers+text', name: 'Aircraft Now (Truth)',
         x: d.truth_now.map(a => a.x_km), y: d.truth_now.map(a => a.y_km),
@@ -2068,10 +2427,10 @@ function renderFrame(d) {
       }
     ];
     Plotly.react('plotTraj2D', traj2dTraces, {
-      title: { text: '2D Simulated Aircraft Trajectory & R5F Track Estimate Overlay', font: { size: 13, color: '#161B22' } },
+      title: { text: `2D Ground-Plane Trajectory (0–${survMaxKm.toFixed(0)} km)`, font: { size: 13, color: '#161B22' } },
       paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
-      xaxis: { title: 'Crossrange (km)', range: [-1.4, 1.4], gridcolor: '#E8E5DD', zerolinecolor: '#CBD5E1' },
-      yaxis: { title: 'Downrange (km)', range: [0, Math.max(5.1, rEndKm + 0.2)], gridcolor: '#E8E5DD' },
+      xaxis: { title: 'Crossrange (km)', range: [-xHalf, xHalf], gridcolor: '#E8E5DD', zerolinecolor: '#CBD5E1' },
+      yaxis: { title: 'Downrange (km)', range: [0, survMaxKm], gridcolor: '#E8E5DD' },
       margin: { l: 55, r: 12, t: 38, b: 46 },
       legend: { font: { size: 10 }, x: 0.01, y: 0.99, bgcolor: 'rgba(255,255,255,0.85)' }
     }, PLOT_CFG);
@@ -2092,21 +2451,25 @@ function renderFrame(d) {
   }));
 
   const trajRtTraces = [
-    { type: 'scatter', mode: 'markers', name: `${d.cfar_name} Hits`, x: cfar_t, y: cfar_r, marker: { size: 4, color: 'rgba(148,163,184,0.55)' } },
-    { type: 'scatter', mode: 'lines', name: 'AC1 Truth Range', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.r_km), line: { color: '#1E4D8C', width: 2.6, dash: 'dash' } },
-    { type: 'scatter', mode: 'lines', name: 'AC2 Truth Range', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.r_km), line: { color: '#7A4B94', width: 2.6, dash: 'dash' } },
-    { type: 'scatter', mode: 'markers', name: 'R5F Split-KNet Estimate', x: rtM_t, y: rtM_r, marker: { symbol: 'diamond', size: 7, color: '#157F5B' } },
-    { type: 'scatter', mode: 'markers', name: 'R5F IMM-CV/CA Estimate', x: rtImm_t, y: rtImm_r, marker: { symbol: 'square-open', size: 9, color: '#C48A14', line: { width: 1.6 } } },
-    { type: 'scatter', mode: 'markers', name: 'Clutter / Confuser Tracks', x: rtC_t, y: rtC_r, marker: { symbol: 'x', size: 6, color: '#C84B28' } }
+    { type: 'scatter', mode: 'lines', name: 'AC1 True Range', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.r_km), line: { color: '#1E4D8C', width: 2.6, dash: 'dash' } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 True Range', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.r_km), line: { color: '#7A4B94', width: 2.6, dash: 'dash' } },
+    { type: 'scatter', mode: 'markers', name: 'R5F Split-KNet (Unwrapped)', x: rtM_t, y: rtM_r, marker: { symbol: 'diamond', size: 7, color: '#157F5B' } },
+    { type: 'scatter', mode: 'markers', name: 'R5F IMM-CV/CA (Unwrapped)', x: rtImm_t, y: rtImm_r, marker: { symbol: 'square-open', size: 9, color: '#C48A14', line: { width: 1.6 } } },
   ];
+  if (isEcho || rEndKm >= 50.0) {
+    trajRtTraces.unshift({ type: 'scatter', mode: 'markers', name: `${d.cfar_name} Hits`, x: cfar_t, y: cfar_r, marker: { size: 4, color: 'rgba(148,163,184,0.55)' } });
+  }
+  if (rtC_t.length) {
+    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: '1st-Trip Clutter Tracks', x: rtC_t, y: rtC_r, marker: { symbol: 'x', size: 6, color: '#C84B28' } });
+  }
   if (tbd_t.length) {
     trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'tbd_2p1d_0 Sub-CFAR Peaks', x: tbd_t, y: tbd_r, marker: { symbol: 'star', size: 8, color: '#F6C437', line: { width: 0.8, color: '#161B22' } } });
   }
   Plotly.react('plotTrajRT', trajRtTraces, {
-    title: { text: 'Range vs. Time Trajectory: Simulated Aircraft Truth vs. R5F Track Estimates', font: { size: 13, color: '#161B22' } },
+    title: { text: `Range vs. Time (0–${survMaxKm.toFixed(0)} km): True Aircraft vs. Unwrapped R5F Tracks`, font: { size: 12.5, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
     xaxis: { title: 'Simulation Time (s)', gridcolor: '#E8E5DD' },
-    yaxis: { title: 'Range (km)', range: [d.rdm.r_start_km, d.rdm.r_end_km], gridcolor: '#E8E5DD' },
+    yaxis: { title: 'True Slant Range (km)', range: isEcho ? [d.rdm.r_start_km, d.rdm.r_end_km] : [0, 200], gridcolor: '#E8E5DD' },
     margin: { l: 55, r: 14, t: 38, b: 46 },
     legend: { orientation: 'h', y: -0.24, x: 0, font: { size: 10.5 } }
   }, PLOT_CFG);
@@ -2115,18 +2478,20 @@ function renderFrame(d) {
   const tb = document.getElementById('trkBody');
   let trkHtml;
   if (!d.tracks.length) {
-    trkHtml = '<tr><td colspan="8" style="color:#5C6778;text-align:center;">No active tracks yet — awaiting M-of-N initiation</td></tr>';
+    trkHtml = '<tr><td colspan="9" style="color:#5C6778;text-align:center;">No active tracks yet — awaiting M-of-N initiation</td></tr>';
   } else {
     trkHtml = d.tracks.slice(0, 8).map(t => {
       const ok = t.matched !== 'Clutter/Confuser';
       const stCol = ok ? '#157F5B' : '#C84B28';
+      const trueR = t.true_range_km != null ? t.true_range_km : t.range_km;
       return `<tr>
         <td><strong>T${t.id}</strong></td>
         <td style="color:${stCol};font-weight:700;">${t.status}</td>
         <td>${t.matched}</td>
-        <td class="num">${t.range_km.toFixed(3)}</td>
+        <td class="num">${t.rcs_dbsm != null ? t.rcs_dbsm.toFixed(1) : '--'}</td>
+        <td class="num">${trueR.toFixed(3)}</td>
+        <td class="num">#${t.trip_num || 1}</td>
         <td class="num">${t.vel_mps >= 0 ? '+' : ''}${t.vel_mps.toFixed(1)}</td>
-        <td class="num">${t.imm_range_km !== null ? t.imm_range_km.toFixed(3) : '--'}</td>
         <td class="num">${t.imm_p_ca !== null ? t.imm_p_ca.toFixed(2) : '--'}</td>
         <td class="num">${t.r_err_m !== null ? (t.r_err_m >= 0 ? '+' : '') + t.r_err_m.toFixed(1) : '--'}</td>
       </tr>`;
@@ -2305,18 +2670,25 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--port", type=int, default=5000, help="ZUBoard 1CG UDP port")
     ap.add_argument("--mock", action="store_true", help="Run offline with bit-exact PL model + C99 R5F tracker")
     ap.add_argument("--source", choices=("real-dem", "echo-gen"), default="real-dem")
-    ap.add_argument("--site", choices=("torrance_rooftop", "columbus_afb_tripod", "rural", "point_mugu_beach"), default="torrance_rooftop")
-    ap.add_argument("--el", type=float, default=12.0, help="Initial antenna elevation (deg)")
-    ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (20-40 kHz, default 30.0)")
+    ap.add_argument(
+        "--site",
+        choices=("point_mugu_hilltop", "malibu_hilltop", "point_mugu_beach", "torrance_rooftop", "columbus_afb_tripod", "rural"),
+        default="point_mugu_hilltop",
+    )
+    ap.add_argument("--el", type=float, default=2.0, help="Initial antenna elevation (deg, default 2.0)")
+    ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (0.75-40 kHz, default 30.0)")
     ap.add_argument("--tau-tx-us", type=float, default=10.0, help="Transmit pulse duration in us (default 10.0)")
     ap.add_argument("--lfm-bw-mhz", type=float, default=10.0, help="LFM chirp bandwidth in MHz (default 10.0)")
     ap.add_argument("--fs-mhz", type=float, default=67.5, help="Fast-time ADC sample rate in MHz (default 67.5)")
-    ap.add_argument("--guard-us", type=float, default=0.5, help="T/R guard margin per side in us (default 0.5)")
-    ap.add_argument("--doppler-win", choices=("hann", "hamming", "blackman", "rect"), default="hann")
+    ap.add_argument("--guard-us", type=float, default=0.93, help="T/R idle switching time in us (default 0.93)")
+    ap.add_argument("--doppler-win", choices=("taylor", "blackman_harris", "rect"), default="taylor")
     ap.add_argument("--fc-ghz", type=float, default=16.5, help="Carrier frequency in GHz (default 16.5)")
     ap.add_argument("--zoner-mode", choices=("off", "gate", "blank"), default="gate", help="DC-centered zoner mode")
-    ap.add_argument("--zoner-width-mps", type=float, default=16.0, help="DC-centered zoner full width in m/s (default 16.0 = +/-8 m/s)")
-    ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024), default=1024, help="Slow-time pulses M (default 1024)")
+    ap.add_argument("--zoner-width-khz", type=float, default=2.0, help="DC-centered zoner full width in kHz (default 2.0)")
+    ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024, 2048), default=2048, help="Slow-time pulses M (default 2048)")
+    ap.add_argument("--lb-preset", choices=("long_range_180km", "tactical_80km", "bench_tripod_15km"), default="long_range_180km")
+    ap.add_argument("--rain-mode", choices=("off", "light", "heavy_squall"), default="off")
+    ap.add_argument("--road-traffic", action="store_true", help="Enable moving highway vehicle confusers")
     ap.add_argument("--pl-mti", choices=("auto", "on", "off"), default="off")
     ap.add_argument("--cfar-mode", choices=("auto", "ca", "go", "so", "os-med", "clutter-map"), default="ca")
     ap.add_argument("--overlay", choices=("none", "tbd_2p1d", "clutter_map"), default="none")
