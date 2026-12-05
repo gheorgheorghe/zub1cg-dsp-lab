@@ -61,7 +61,7 @@ from host.zuboard_client import (
     STAGE2_VERSION,
     ZUBoardClient,
 )
-from model.clutter_sites import SITE_SPECS
+from model.clutter_sites import SITE_SPECS, load_site_profile
 from model.radar_sim_model import (
     RadarEchoConfig,
     RadarPhysics,
@@ -116,6 +116,18 @@ KNOWN_HW_VERSIONS = {
 }
 
 
+R_EFF_43_M = 6_371_000.0 * (4.0 / 3.0)
+
+
+def _site_radar_alt_msl(site_key: str) -> float:
+    if site_key in SITE_SPECS:
+        try:
+            return float(load_site_profile(site_key).radar_abs_alt_m)
+        except Exception:
+            return float(SITE_SPECS[site_key].radar_height_agl_m)
+    return 20.0
+
+
 def eval_simulated_aircraft(
     t_s: float,
     scenario: str = "nominal",
@@ -123,76 +135,90 @@ def eval_simulated_aircraft(
     link_budget: LinkBudgetConfig | None = None,
     doppler_win: str = "taylor",
     rain_atten_db_per_km: float = 0.0,
+    radar_alt_msl_m: float = 425.0,
+    mech_tilt_deg: float = 0.2,
+    meas_rng: np.random.Generator | None = None,
 ) -> list[dict[str, Any]]:
-    """Evaluate 2 long-range (20-185 km) simulated aircraft defined strictly in RCS (dBsm).
+    """Evaluate 2 long-range (20-185 km) 3D simulated aircraft defined strictly in RCS (dBsm).
 
-    SNR is computed dynamically from the active radar link budget, range R(t),
-    pulse duration tau_tx, slow-time pulses M, carrier wavelength, and window loss.
+    Computes all 5D radar measurables (Slant Range, Range-Rate, Azimuth, Elevation
+    above local horizon & relative to phased-array mechanical boresight, and SNR)
+    with 4/3-Earth curvature and SNR-dependent monopulse angular measurement noise.
     """
     period = 180.0
     dt_fd = 0.05
     cfg = dwell_cfg or MonostaticRadarConfig(n_range=256, m_pulses=2048, prf_hz=30_000.0, tau_tx_us=10.0)
     lb = link_budget or LinkBudgetConfig()
 
-    def _pos_long_in(tau: float) -> tuple[float, float]:
-        # Inbound commercial airliner / maritime patrol: 178 km -> 140 km (~ -212 m/s ≈ 412 kt)
+    def _pos_long_in(tau: float) -> tuple[float, float, float]:
+        # Inbound commercial airliner (FL350 = 10.67 km MSL): 178 km -> 140 km (~ -212 m/s)
         uu = (tau % period) / period
         y = 176_500.0 - 38_000.0 * uu + 800.0 * math.sin(2.0 * math.pi * uu)
         x = -22_000.0 + 26_000.0 * uu + 2_200.0 * math.sin(2.0 * math.pi * uu)
-        return x, y
+        z = 10_670.0 - 450.0 * uu
+        return x, y, z
 
-    def _pos_long_out(tau: float) -> tuple[float, float]:
-        # Outbound regional jet: 98.7 km -> 126 km (~ +155 m/s ≈ 301 kt)
+    def _pos_long_out(tau: float) -> tuple[float, float, float]:
+        # Outbound regional jet (FL240 = 7.32 km MSL climbing to FL270): 98.7 km -> 126 km
         uu = (tau % period) / period
         y = 96_600.0 + 28_000.0 * uu - 600.0 * math.sin(2.0 * math.pi * uu)
         x = 20_000.0 - 22_000.0 * uu + 2_400.0 * math.sin(math.pi * uu)
-        return x, y
+        z = 7_315.0 + 920.0 * uu
+        return x, y, z
 
-    def _pos_dim_1(tau: float) -> tuple[float, float]:
+    def _pos_dim_1(tau: float) -> tuple[float, float, float]:
         uu = (tau % period) / period
         y = 122_000.0 - 26_000.0 * uu
         x = -14_000.0 + 18_000.0 * uu + 1_800.0 * math.sin(2.0 * math.pi * uu)
-        return x, y
+        z = 6_700.0 - 300.0 * uu
+        return x, y, z
 
-    def _pos_dim_2(tau: float) -> tuple[float, float]:
+    def _pos_dim_2(tau: float) -> tuple[float, float, float]:
         uu = (tau % period) / period
         y = 66_000.0 + 11_000.0 * uu
         x = 12_000.0 - 12_000.0 * uu + 1_400.0 * math.sin(math.pi * uu)
-        return x, y
+        z = 3_350.0 + 250.0 * math.sin(2.0 * math.pi * uu)
+        return x, y, z
 
-    def _pos_slow_hover(tau: float) -> tuple[float, float]:
+    def _pos_slow_hover(tau: float) -> tuple[float, float, float]:
         uu = (tau % period) / period
-        # Slow hovering coastal UAS at 38.5 km creeping outbound at ~+5.5 m/s
+        # Slow hovering coastal UAS at 38.5 km, 1,070 m MSL (~3,500 ft, hugging horizon)
         y = 38_400.0 + 990.0 * uu
         x = -3_200.0 + 600.0 * math.sin(2.0 * math.pi * uu)
-        return x, y
+        z = 1_070.0 + 90.0 * math.sin(2.0 * math.pi * uu)
+        return x, y, z
 
-    def _pos_high_g_fighter(tau: float) -> tuple[float, float]:
+    def _pos_high_g_fighter(tau: float) -> tuple[float, float, float]:
         uu = (tau % period) / period
-        # 5.5G weaving tactical fighter: ~ -185 m/s base with +/- 76 m/s longitudinal/lateral weave
+        # 5.5G weaving tactical fighter with vertical pop-up/dive oscillations (+/- 480 m)
         y = 128_200.0 - 33_000.0 * uu + 110.0 * math.sin(40.0 * math.pi * uu)
         x = -14_000.0 + 18_000.0 * uu + 320.0 * math.sin(20.0 * math.pi * uu)
-        return x, y
+        z = 8_530.0 + 480.0 * math.sin(16.0 * math.pi * uu)
+        return x, y, z
 
-    def _pos_high_g_escort(tau: float) -> tuple[float, float]:
+    def _pos_high_g_escort(tau: float) -> tuple[float, float, float]:
         uu = (tau % period) / period
-        # Steady CV escort jet (+175 m/s) for IMM P(CA) contrast
+        # Steady CV escort jet (FL250 = 7.62 km MSL)
         y = 112_800.0 + 31_500.0 * uu
         x = 16_000.0 - 14_000.0 * uu
-        return x, y
+        z = 7_620.0
+        return x, y, z
 
-    def _pos_cross_east(tau: float) -> tuple[float, float]:
+    def _pos_cross_east(tau: float) -> tuple[float, float, float]:
         uu = (tau % period) / period
-        # Crosses AC2 right at u=0.5 (t=90s, x=0, y=114.35 km) at realistic ~278 m/s airspeed
+        # Crossing Eastbound at FL310 (9.45 km MSL)
         y = 121_500.0 - 14_300.0 * uu
         x = -24_000.0 + 48_000.0 * uu
-        return x, y
+        z = 9_450.0
+        return x, y, z
 
-    def _pos_cross_west(tau: float) -> tuple[float, float]:
+    def _pos_cross_west(tau: float) -> tuple[float, float, float]:
         uu = (tau % period) / period
+        # Crossing Westbound at FL290 (8.84 km MSL — 2,000 ft RVSM separation at crossover)
         y = 107_200.0 + 14_300.0 * uu
         x = 24_000.0 - 48_000.0 * uu
-        return x, y
+        z = 8_840.0
+        return x, y, z
 
     if scenario == "dim_subcfar":
         specs = (
@@ -222,53 +248,93 @@ def eval_simulated_aircraft(
 
     out: list[dict[str, Any]] = []
     for idx, (name, rcs_dbsm, fn) in enumerate(specs):
-        x, y = fn(t_s)
+        x, y, z_msl = fn(t_s)
         t_p = min(period - 1e-3, (t_s % period) + dt_fd)
         t_m = max(1e-3, (t_s % period) - dt_fd)
-        xp, yp = fn(t_p)
-        xm, ym = fn(t_m)
-        vx = (xp - xm) / max(t_p - t_m, 1e-4)
-        vy = (yp - ym) / max(t_p - t_m, 1e-4)
-        rng = math.hypot(x, y)
-        vr = (x * vx + y * vy) / max(rng, 1.0)
+        xp, yp, zp = fn(t_p)
+        xm, ym, zm = fn(t_m)
+        dt_span = max(t_p - t_m, 1e-4)
+        vx = (xp - xm) / dt_span
+        vy = (yp - ym) / dt_span
+        vz = (zp - zm) / dt_span
+
+        r_horiz = math.hypot(x, y)
+        earth_drop = (r_horiz ** 2) / (2.0 * R_EFF_43_M)
+        dz_eff = z_msl - radar_alt_msl_m - earth_drop
+        rng = math.hypot(r_horiz, dz_eff)
+        vr = (x * vx + y * vy + dz_eff * vz) / max(rng, 1.0)
         az_rad = math.atan2(x, y)
+        az_deg = math.degrees(az_rad)
+        el_hor_deg = math.degrees(math.atan2(dz_eff, max(r_horiz, 1.0)))
+        el_bore_deg = el_hor_deg - float(mech_tilt_deg)
+
         snr_db = compute_target_snr_db(rng, rcs_dbsm, cfg, lb, doppler_win, rain_atten_db_per_km)
         r_ua = max(cfg.r_ua_m, 100.0)
         trip_idx = int(rng // r_ua) + 1
         r_fold = rng % r_ua if rng > r_ua else rng
         v_ua = max(cfg.v_ua_mps, 0.5)
         v_fold = ((vr + v_ua) % (2.0 * v_ua)) - v_ua
+
+        # SNR-dependent monopulse angle & SNR measurement noise (3.2 deg Az BW, 4.6 deg El BW)
+        snr_lin = max(10.0 ** (snr_db / 10.0), 1.0)
+        sigma_az = min(1.8, 3.2 / (1.6 * math.sqrt(2.0 * snr_lin)))
+        sigma_el = min(2.4, 4.6 / (1.6 * math.sqrt(2.0 * snr_lin)))
+        if meas_rng is not None:
+            az_meas = az_deg + float(meas_rng.normal(0.0, sigma_az))
+            el_hor_meas = el_hor_deg + float(meas_rng.normal(0.0, sigma_el))
+            snr_meas = snr_db + float(meas_rng.normal(0.0, 0.65))
+        else:
+            az_meas = az_deg
+            el_hor_meas = el_hor_deg
+            snr_meas = snr_db
+
         out.append({
             "idx": idx,
             "name": name,
             "rcs_dbsm": rcs_dbsm,
             "x_m": x,
             "y_m": y,
+            "z_msl_m": z_msl,
             "range_m": rng,
             "r_fold_m": r_fold,
             "trip_num": trip_idx,
             "vel_mps": vr,
             "v_fold_mps": v_fold,
             "az_rad": az_rad,
+            "az_deg": round(az_deg, 3),
+            "el_hor_deg": round(el_hor_deg, 3),
+            "el_bore_deg": round(el_bore_deg, 3),
+            "az_meas_deg": round(az_meas, 3),
+            "el_hor_meas_deg": round(el_hor_meas, 3),
+            "el_bore_meas_deg": round(el_hor_meas - float(mech_tilt_deg), 3),
+            "sigma_az_deg": round(sigma_az, 3),
+            "sigma_el_deg": round(sigma_el, 3),
             "snr_db": round(snr_db, 2),
+            "snr_meas_db": round(snr_meas, 2),
         })
     return out
 
 
-def compute_planned_paths(scenario: str = "nominal") -> list[dict[str, Any]]:
-    """Precompute dense planned 2D trajectory curves for background plot guides."""
+def compute_planned_paths(
+    scenario: str = "nominal",
+    radar_alt_msl_m: float = 425.0,
+    mech_tilt_deg: float = 0.2,
+) -> list[dict[str, Any]]:
+    """Precompute dense planned 2D & Az/El trajectory curves for background plot guides."""
     ts = np.linspace(0.0, 179.0, 120)
-    acs0 = eval_simulated_aircraft(0.0, scenario)
+    acs0 = eval_simulated_aircraft(0.0, scenario, radar_alt_msl_m=radar_alt_msl_m, mech_tilt_deg=mech_tilt_deg)
     paths = [
-        {"name": acs0[0]["name"], "x_km": [], "y_km": [], "r_km": [], "t_s": []},
-        {"name": acs0[1]["name"], "x_km": [], "y_km": [], "r_km": [], "t_s": []},
+        {"name": acs0[0]["name"], "x_km": [], "y_km": [], "r_km": [], "az_deg": [], "el_hor_deg": [], "t_s": []},
+        {"name": acs0[1]["name"], "x_km": [], "y_km": [], "r_km": [], "az_deg": [], "el_hor_deg": [], "t_s": []},
     ]
     for tv in ts:
-        acs = eval_simulated_aircraft(float(tv), scenario)
+        acs = eval_simulated_aircraft(float(tv), scenario, radar_alt_msl_m=radar_alt_msl_m, mech_tilt_deg=mech_tilt_deg)
         for i in range(2):
             paths[i]["x_km"].append(round(acs[i]["x_m"] / 1000.0, 3))
             paths[i]["y_km"].append(round(acs[i]["y_m"] / 1000.0, 3))
             paths[i]["r_km"].append(round(acs[i]["range_m"] / 1000.0, 3))
+            paths[i]["az_deg"].append(round(acs[i]["az_deg"], 3))
+            paths[i]["el_hor_deg"].append(round(acs[i]["el_hor_deg"], 3))
             paths[i]["t_s"].append(round(float(tv), 2))
     return paths
 
@@ -315,6 +381,7 @@ class LiveRadarSession:
         self.cfg_state: dict[str, Any] = {
             "site": init_site,
             "el_deg": float(getattr(args, "el", 2.0)),
+            "mech_tilt_deg": 0.2,
             "prf_khz": float(getattr(args, "prf_khz", 30.0)),
             "prf_cycle_mode": init_prf_cycle,
             "mofn_m": init_mofn_m,
@@ -416,11 +483,16 @@ class LiveRadarSession:
             self.disambiguator.configure("off", init_mofn_m)
         self.sim_time_s = 0.0
         self.cpi_seq = 0
-        self.planned_paths = compute_planned_paths(self.cfg_state["scenario"])
+        self.planned_paths = compute_planned_paths(
+            self.cfg_state["scenario"],
+            radar_alt_msl_m=_site_radar_alt_msl(self.cfg_state["site"]),
+            mech_tilt_deg=float(self.cfg_state["mech_tilt_deg"]),
+        )
 
-        # Rolling trajectory & track histories for lower-panel overlays
+        # Rolling trajectory, 5D measurable & track histories
         self.hist_max = 90
         self.hist_truth: list[deque] = [deque(maxlen=self.hist_max), deque(maxlen=self.hist_max)]
+        self.hist_meas: list[deque] = [deque(maxlen=self.hist_max), deque(maxlen=self.hist_max)]
         self.hist_tracks: deque = deque(maxlen=self.hist_max)
         self.hist_cfar_r: deque = deque(maxlen=self.hist_max)
         self.hist_tbd_r: deque = deque(maxlen=self.hist_max)
@@ -461,7 +533,7 @@ class LiveRadarSession:
                 changed_any = True
 
             for k in (
-                "site", "el_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
+                "site", "el_deg", "mech_tilt_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
                 "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "cmap_beta", "cmap_thresh",
                 "tbd_logit_thresh", "overlay", "scenario", "map_style", "stc_agc",
@@ -482,6 +554,8 @@ class LiveRadarSession:
                             continue
                     elif k == "el_deg":
                         val = max(-1.0, min(60.0, float(raw_v)))
+                    elif k == "mech_tilt_deg":
+                        val = round(max(-10.0, min(30.0, float(raw_v))), 2)
                     elif k == "prf_khz":
                         val = float(raw_v)
                         if val < 0.5 or val > 45.0:
@@ -608,8 +682,13 @@ class LiveRadarSession:
                         sched_info = PRF_SCHEDULES.get(self.cfg_state["prf_cycle_mode"], PRF_SCHEDULES["off"])
                         n_s = max(len(sched_info["prfs_khz"]), 2)
                         self.cfg_state["mofn_m"] = max(2, min(n_s, int(val)))
+                    if k in ("scenario", "site", "mech_tilt_deg"):
+                        self.planned_paths = compute_planned_paths(
+                            self.cfg_state["scenario"],
+                            radar_alt_msl_m=_site_radar_alt_msl(self.cfg_state["site"]),
+                            mech_tilt_deg=float(self.cfg_state["mech_tilt_deg"]),
+                        )
                     if k == "scenario":
-                        self.planned_paths = compute_planned_paths(val)
                         self._reset_req = True
             # Keep R5F zero-Doppler gate synced to DC-centered zoner half-width (kHz -> m/s)
             if "zoner_mode" in updates or "zoner_width_khz" in updates or "fc_ghz" in updates:
@@ -807,6 +886,9 @@ class LiveRadarSession:
             m_pulses=m_hi,
         )
         zoner_half_mps = zoner_half_hz * dwell_cfg_ref.wavelength_m / 2.0
+        radar_alt_msl_m = _site_radar_alt_msl(st["site"])
+        mech_tilt_deg = float(st.get("mech_tilt_deg", 0.2))
+        meas_rng = np.random.default_rng(cpi_seed + 911)
         acs = eval_simulated_aircraft(
             t_cur,
             st.get("scenario", "nominal"),
@@ -814,6 +896,9 @@ class LiveRadarSession:
             link_budget=lb,
             doppler_win=doppler_win,
             rain_atten_db_per_km=rain_atten_db_per_km,
+            radar_alt_msl_m=radar_alt_msl_m,
+            mech_tilt_deg=mech_tilt_deg,
+            meas_rng=meas_rng,
         )
 
         p95_dc_cnr_db = 0.0
@@ -931,14 +1016,20 @@ class LiveRadarSession:
             det_pow_list = [float(d.get("cut_power", 1.0)) for d in pl_dets]
             truth_disp = [
                 {
-                    "idx": 0, "name": "T0 EchoGen", "rcs_dbsm": 10.0, "snr_db": 28.0,
-                    "x_m": 0.0, "y_m": 1550.0, "range_m": 1550.0, "r_fold_m": 1550.0,
+                    "idx": 0, "name": "T0 EchoGen", "rcs_dbsm": 10.0, "snr_db": 28.0, "snr_meas_db": 28.0,
+                    "x_m": 0.0, "y_m": 1550.0, "z_msl_m": 250.0, "range_m": 1550.0, "r_fold_m": 1550.0,
                     "trip_num": 1, "vel_mps": -58.0, "v_fold_mps": -58.0, "az_rad": 0.0,
+                    "az_deg": 0.0, "el_hor_deg": 8.0, "el_bore_deg": 8.0 - mech_tilt_deg,
+                    "az_meas_deg": 0.0, "el_hor_meas_deg": 8.0, "el_bore_meas_deg": 8.0 - mech_tilt_deg,
+                    "sigma_az_deg": 0.05, "sigma_el_deg": 0.07,
                 },
                 {
-                    "idx": 1, "name": "T1 EchoGen", "rcs_dbsm": 10.0, "snr_db": 26.0,
-                    "x_m": 0.0, "y_m": 2850.0, "range_m": 2850.0, "r_fold_m": 2850.0,
+                    "idx": 1, "name": "T1 EchoGen", "rcs_dbsm": 10.0, "snr_db": 26.0, "snr_meas_db": 26.0,
+                    "x_m": 0.0, "y_m": 2850.0, "z_msl_m": 420.0, "range_m": 2850.0, "r_fold_m": 2850.0,
                     "trip_num": 1, "vel_mps": +82.0, "v_fold_mps": +82.0, "az_rad": 0.0,
+                    "az_deg": 0.0, "el_hor_deg": 8.0, "el_bore_deg": 8.0 - mech_tilt_deg,
+                    "az_meas_deg": 0.0, "el_hor_meas_deg": 8.0, "el_bore_meas_deg": 8.0 - mech_tilt_deg,
+                    "sigma_az_deg": 0.06, "sigma_el_deg": 0.09,
                 },
             ]
         else:
@@ -1194,6 +1285,7 @@ class LiveRadarSession:
                 "targets": [
                     {
                         "r_km": m["range_km"],
+                        "v_mps": m["vel_mps"],
                         "x_km": m["x_km"],
                         "y_km": m["y_km"],
                         "votes": m["votes"],
@@ -1347,7 +1439,7 @@ class LiveRadarSession:
                 "r_err_m": r_err_m,
             })
 
-        # Append rolling histories for 200 km 2D Map & Range-vs-Time overlays
+        # Append rolling 5D radar measurable histories (Range, Range-Rate, Az, El, SNR)
         for i in range(min(2, len(truth_disp))):
             ac = truth_disp[i]
             self.hist_truth[i].append({
@@ -1356,7 +1448,21 @@ class LiveRadarSession:
                 "y_km": round(ac["y_m"] / 1000.0, 3),
                 "r_km": round(ac["range_m"] / 1000.0, 3),
                 "v_mps": round(ac["vel_mps"], 2),
+                "az_deg": round(float(ac["az_deg"]), 3),
+                "el_hor_deg": round(float(ac["el_hor_deg"]), 3),
+                "el_bore_deg": round(float(ac["el_bore_deg"]), 3),
+                "alt_km": round(float(ac.get("z_msl_m", 0.0)) / 1000.0, 2),
+                "snr_db": round(float(ac["snr_db"]), 2),
             })
+            eclipsed_i = bool(ac["r_fold_m"] < dwell_cfg_ref.r_start_m or ac["r_fold_m"] > dwell_cfg_ref.r_end_m)
+            if (not eclipsed_i) and float(ac["snr_db"]) >= 7.0:
+                self.hist_meas[i].append({
+                    "t": round(t_cur, 2),
+                    "az_deg": round(float(ac["az_meas_deg"]), 3),
+                    "el_hor_deg": round(float(ac["el_hor_meas_deg"]), 3),
+                    "el_bore_deg": round(float(ac["el_bore_meas_deg"]), 3),
+                    "snr_db": round(float(ac["snr_meas_db"]), 2),
+                })
         self.hist_tracks.append({
             "t": round(t_cur, 2),
             "tracks": [
@@ -1366,7 +1472,9 @@ class LiveRadarSession:
                     "x_km": tr["x_km"],
                     "y_km": tr["y_km"],
                     "r_km": tr["true_range_km"],
+                    "v_mps": tr["vel_mps"],
                     "imm_r_km": tr["imm_range_km"],
+                    "imm_v_mps": tr["imm_vel_mps"],
                     "matched": tr["matched"] != "Clutter/Confuser",
                 }
                 for tr in tracks_out
@@ -1390,17 +1498,30 @@ class LiveRadarSession:
         frame_ms = (time.perf_counter() - t0) * 1000.0
         knet_us = (mb.knet_step_ticks / 100.0) if mb.knet_step_ticks > 0 else float(mb.knet_step_us)
         site_spec = SITE_SPECS.get(st["site"])
-        site_geo = (
-            {
+        site_geo = None
+        if site_spec is not None:
+            hor_az = list(range(-35, 36, 1))
+            hor_el: list[float] = []
+            try:
+                prof_s = load_site_profile(st["site"])
+                h360 = prof_s.horizon_angle_deg_360
+                n_h = len(h360)
+                for daz in hor_az:
+                    ang_idx = int(round(((site_spec.look_az_deg + daz) % 360.0) * n_h / 360.0)) % n_h
+                    hor_el.append(round(float(h360[ang_idx]), 3))
+            except Exception:
+                hor_el = [0.0 for _ in hor_az]
+            site_geo = {
                 "lat": site_spec.lat,
                 "lon": site_spec.lon,
                 "look_az_deg": site_spec.look_az_deg,
                 "az_beamwidth_deg": site_spec.az_beamwidth_deg,
                 "short_label": site_spec.short_label,
+                "radar_alt_msl_m": round(radar_alt_msl_m, 1),
+                "mech_tilt_deg": round(mech_tilt_deg, 2),
+                "horizon_az_deg": hor_az,
+                "horizon_el_deg": hor_el,
             }
-            if site_spec is not None
-            else None
-        )
 
         # Link Budget summary metrics
         snr_180_10 = compute_target_snr_db(180_000.0, 10.0, dwell_cfg_ref, lb, doppler_win, rain_atten_db_per_km)
@@ -1527,6 +1648,12 @@ class LiveRadarSession:
                     "eclipsed": bool(ac["r_fold_m"] < dwell_cfg_ref.r_start_m or ac["r_fold_m"] > dwell_cfg_ref.r_end_m),
                     "v_mps": round(ac["vel_mps"], 2),
                     "v_fold_mps": round(ac["v_fold_mps"], 2),
+                    "az_deg": round(float(ac["az_deg"]), 3),
+                    "el_hor_deg": round(float(ac["el_hor_deg"]), 3),
+                    "el_bore_deg": round(float(ac["el_bore_deg"]), 3),
+                    "az_meas_deg": round(float(ac["az_meas_deg"]), 3),
+                    "el_hor_meas_deg": round(float(ac["el_hor_meas_deg"]), 3),
+                    "alt_km": round(float(ac.get("z_msl_m", 0.0)) / 1000.0, 2),
                 }
                 for ac in truth_disp
             ],
@@ -1544,6 +1671,7 @@ class LiveRadarSession:
             },
             "planned_paths": self.planned_paths,
             "hist_truth": [list(self.hist_truth[0]), list(self.hist_truth[1])],
+            "hist_meas": [list(self.hist_meas[0]), list(self.hist_meas[1])],
             "hist_tracks": list(self.hist_tracks),
             "hist_cfar_r": list(self.hist_cfar_r),
             "hist_tbd_r": list(self.hist_tbd_r),
@@ -1641,6 +1769,8 @@ class LiveRadarSession:
                 self.sim_time_s = 0.0
                 self.hist_truth[0].clear()
                 self.hist_truth[1].clear()
+                self.hist_meas[0].clear()
+                self.hist_meas[1].clear()
                 self.hist_tracks.clear()
                 self.hist_cfar_r.clear()
                 self.hist_tbd_r.clear()
@@ -1878,8 +2008,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .rdm-box { width: 100%; height: 455px; }
   .cuts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .cut-box { width: 100%; height: 285px; }
-  .traj-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; }
-  .traj-box { width: 100%; height: 410px; }
+  .traj-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+  .traj-box { width: 100%; height: 420px; }
+  .meas5d-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(410px, 1fr)); gap: 12px; }
+  .meas-box { width: 100%; height: 278px; }
   table { width: 100%; border-collapse: collapse; font-size: 12.2px; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
   th { font-size: 10.5px; text-transform: uppercase; color: var(--muted); background: var(--surface-alt); }
@@ -1889,7 +2021,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .prf-slots { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
   .prf-chip { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--surface-alt); border: 1px solid var(--border-strong); color: var(--ink-sec); font-variant-numeric: tabular-nums; }
   .prf-chip.active { background: var(--blue); border-color: var(--blue); color: #FFFFFF; box-shadow: 0 0 0 2px rgba(30,77,140,0.22); }
-  @media (max-width: 1080px) { .rdm-grid.split, .traj-grid, .cuts-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1080px) { .rdm-grid.split, .traj-grid, .cuts-grid, .meas5d-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -2068,6 +2200,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <option value="16.5" selected>16.5 GHz (Ku)</option>
           <option value="24.0">24.0 GHz (K)</option>
         </select>
+      </div>
+      <div class="ctrl" title="Phased-array mechanical boresight tilt above local horizontal (default +0.2° up).">
+        <label for="inpMechTilt">Array Tilt (&deg;)</label>
+        <input id="inpMechTilt" type="number" step="0.1" min="-10" max="30" value="0.2" />
       </div>
       <div class="ctrl" title="DC-Centered Zoner gating / blanking centered at 0 Hz.">
         <label for="selZonerMode">DC Zoner</label>
@@ -2387,7 +2523,22 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
   <div class="traj-grid">
     <div class="card"><div id="plotTraj2D" class="traj-box"></div></div>
-    <div class="card"><div id="plotTrajRT" class="traj-box"></div></div>
+    <div class="card"><div id="plotAzEl" class="traj-box"></div></div>
+  </div>
+
+  <!-- ALL 5D RADAR MEASURABLES VS. TIME -->
+  <div id="meas5dCard" class="card">
+    <div class="card-hdr">
+      <h3>5D Radar Measurables vs. Time (Slant Range, Radial Velocity, Azimuth, Elevation &amp; SNR)</h3>
+      <span id="meas5dBadge" class="badge blue">Array Mech Boresight: +0.2&deg; El &middot; Beam Steer: 2.0&deg;</span>
+    </div>
+    <div class="meas5d-grid">
+      <div id="plotTrajRT" class="meas-box"></div>
+      <div id="plotMeasVel" class="meas-box"></div>
+      <div id="plotMeasAz" class="meas-box"></div>
+      <div id="plotMeasEl" class="meas-box"></div>
+      <div id="plotMeasSnr" class="meas-box"></div>
+    </div>
   </div>
 
   <div class="card">
@@ -2882,6 +3033,7 @@ function syncDropdowns(cfg) {
   setSelectClosest('selGuard', cfg.guard_us != null ? cfg.guard_us : 0.93);
   document.getElementById('selWin').value = String(cfg.doppler_win || 'taylor');
   setSelectClosest('selFc', cfg.fc_ghz != null ? cfg.fc_ghz : 16.5);
+  setInputIfNotFocused('inpMechTilt', cfg.mech_tilt_deg != null ? cfg.mech_tilt_deg : 0.2);
   document.getElementById('selM').value = String(cfg.m_pulses);
   document.getElementById('selSite').value = String(cfg.site);
   setSelectClosest('selEl', cfg.el_deg != null ? cfg.el_deg : 2.0);
@@ -2924,6 +3076,7 @@ document.getElementById('selFs').onchange          = e => postConfig({ fs_mhz: N
 document.getElementById('selGuard').onchange       = e => postConfig({ guard_us: Number(e.target.value) });
 document.getElementById('selWin').onchange         = e => postConfig({ doppler_win: e.target.value });
 document.getElementById('selFc').onchange          = e => postConfig({ fc_ghz: Number(e.target.value) });
+document.getElementById('inpMechTilt').onchange    = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ mech_tilt_deg: v }); };
 document.getElementById('selM').onchange           = e => postConfig({ m_pulses: Number(e.target.value) });
 document.getElementById('selZonerMode').onchange   = e => postConfig({ zoner_mode: e.target.value });
 document.getElementById('selZonerKhz').onchange    = e => postConfig({ zoner_width_khz: Number(e.target.value) });
@@ -3519,55 +3672,302 @@ function renderFrame(d) {
     }, PLOT_CFG);
   }
 
-  // 3. Lower-Right: Range vs. Time Trajectory & Track Estimate Overlay
+  // 3. Upper-Right Companion: Target Az/El Skyplot (Above Horizon from Radar Mechanical Boresight)
+  const mechTilt = Number((d.cfg && d.cfg.mech_tilt_deg != null) ? d.cfg.mech_tilt_deg : 0.2);
+  const beamEl = Number((d.cfg && d.cfg.el_deg != null) ? d.cfg.el_deg : 2.0);
+  const bwAz = Number((geo && geo.az_beamwidth_deg) || 4.6);
+  const bwEl = 4.6;
+  const azElTraces = [];
+
+  // Real-DEM 360-deg terrain skyline (horizon masking profile)
+  if (geo && Array.isArray(geo.horizon_az_deg) && geo.horizon_az_deg.length) {
+    const hAz = geo.horizon_az_deg;
+    const hEl = geo.horizon_el_deg || hAz.map(() => 0.0);
+    const polyAz = [hAz[0], ...hAz, hAz[hAz.length - 1]];
+    const polyEl = [-3.0, ...hEl, -3.0];
+    azElTraces.push({
+      type: 'scatter', mode: 'lines', name: 'DEM Terrain Skyline',
+      x: polyAz, y: polyEl, fill: 'toself', fillcolor: 'rgba(100,116,139,0.20)',
+      line: { color: '#64748B', width: 1.6 },
+      hovertemplate: 'DEM Horizon<br>ΔAz: %{x:.0f}°<br>El: %{y:.2f}°<extra></extra>'
+    });
+  }
+
+  // Electronic scan 3-dB beam footprint centered at (ΔAz = 0°, El = beamEl)
+  const beamPts = 48;
+  const beamX = [], beamY = [];
+  for (let k = 0; k <= beamPts; k++) {
+    const th = (2 * Math.PI * k) / beamPts;
+    beamX.push(Number((0.5 * bwAz * Math.cos(th)).toFixed(2)));
+    beamY.push(Number((beamEl + 0.5 * bwEl * Math.sin(th)).toFixed(2)));
+  }
+  azElTraces.push({
+    type: 'scatter', mode: 'lines', name: `E-Scan Beam (${beamEl.toFixed(1)}° El, ${bwAz.toFixed(1)}° BW)`,
+    x: beamX, y: beamY, fill: 'toself', fillcolor: 'rgba(30,77,140,0.09)',
+    line: { color: '#1E4D8C', width: 1.3, dash: 'dot' },
+    hoverinfo: 'name'
+  });
+
+  // Planned Az/El trajectories & recent trails + monopulse angle measurements
+  const acColors = ['#1E4D8C', '#7A4B94'];
+  const acMeasColors = ['rgba(30,77,140,0.45)', 'rgba(122,75,148,0.45)'];
+  for (let i = 0; i < 2; i++) {
+    const pp = d.planned_paths && d.planned_paths[i];
+    if (ly.truth && pp && pp.az_deg && pp.el_hor_deg) {
+      azElTraces.push({
+        type: 'scatter', mode: 'lines', name: `AC${i + 1} Planned Az/El`,
+        x: pp.az_deg, y: pp.el_hor_deg,
+        line: { color: acColors[i], width: 1.4, dash: 'dash' },
+        hoverinfo: 'skip'
+      });
+    }
+    const ht = (d.hist_truth && d.hist_truth[i]) || [];
+    if (ly.truth && ht.length) {
+      azElTraces.push({
+        type: 'scatter', mode: 'lines', name: `AC${i + 1} Trail`,
+        x: ht.map(p => p.az_deg), y: ht.map(p => p.el_hor_deg),
+        line: { color: acColors[i], width: 2.8 },
+        hovertemplate: `AC${i + 1} Truth<br>ΔAz: %{x:.2f}°<br>El (hor): %{y:.2f}°<extra></extra>`
+      });
+    }
+    const hm = (d.hist_meas && d.hist_meas[i]) || [];
+    if (ly.cfar && hm.length) {
+      azElTraces.push({
+        type: 'scatter', mode: 'markers', name: `AC${i + 1} Monopulse Meas`,
+        x: hm.map(p => p.az_deg), y: hm.map(p => p.el_hor_deg),
+        marker: { size: 4.5, color: acMeasColors[i] },
+        hovertemplate: `AC${i + 1} Monopulse<br>ΔAz: %{x:.2f}°<br>El (hor): %{y:.2f}°<extra></extra>`
+      });
+    }
+  }
+
+  if (ly.truth && d.truth_now && d.truth_now.length) {
+    azElTraces.push({
+      type: 'scatter', mode: 'markers+text', name: 'Aircraft Now (Truth)',
+      x: d.truth_now.map(a => a.az_deg),
+      y: d.truth_now.map(a => a.el_hor_deg),
+      text: d.truth_now.map(a => `${a.name.split(' ')[0]} (${a.el_hor_deg.toFixed(1)}°)`),
+      hovertext: d.truth_now.map(a =>
+        `${a.name}<br>ΔAz (from mech boresight): ${a.az_deg >= 0 ? '+' : ''}${a.az_deg.toFixed(2)}°` +
+        `<br>El above horizon: ${a.el_hor_deg >= 0 ? '+' : ''}${a.el_hor_deg.toFixed(2)}°` +
+        `<br>ΔEl vs ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° array boresight: ${a.el_bore_deg >= 0 ? '+' : ''}${a.el_bore_deg.toFixed(2)}°` +
+        `<br>Slant Range: ${a.r_km.toFixed(1)} km · Alt: ${a.alt_km.toFixed(2)} km MSL · SNR: ${a.snr_db.toFixed(1)} dB`
+      ),
+      hoverinfo: 'text',
+      textposition: 'top center',
+      textfont: { size: 10.5, color: '#161B22' },
+      marker: { symbol: 'triangle-up', size: 12, color: acColors.slice(0, d.truth_now.length), line: { width: 1.5, color: '#FFFFFF' } }
+    });
+  }
+
+  // Phased-array mechanical boresight marker at (ΔAz = 0.0°, El = +0.2°)
+  azElTraces.push({
+    type: 'scatter', mode: 'markers', name: `Array Mech Boresight (0°, ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°)`,
+    x: [0.0], y: [mechTilt],
+    marker: { symbol: 'cross-thin', size: 14, color: '#C84B28', line: { width: 2.2, color: '#C84B28' } },
+    hovertemplate: `Phased Array Mechanical Boresight<br>ΔAz: 0.0° (True Az ${geo ? geo.look_az_deg.toFixed(0) : 0}°)<br>Mech Tilt: ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(2)}° above horizon<extra></extra>`
+  });
+
+  let maxElSeen = Math.max(beamEl + 4.0, mechTilt + 6.0, 10.0);
+  (d.truth_now || []).forEach(a => { if (a.el_hor_deg != null) maxElSeen = Math.max(maxElSeen, a.el_hor_deg + 2.5); });
+  if (geo && Array.isArray(geo.horizon_el_deg)) {
+    geo.horizon_el_deg.forEach(e => { maxElSeen = Math.max(maxElSeen, e + 3.0); });
+  }
+  const elYMax = Math.ceil(Math.min(Math.max(maxElSeen, 10.0), 45.0));
+
+  Plotly.react('plotAzEl', azElTraces, {
+    title: {
+      text: `Target Az/El Above Horizon (Mech Boresight Az ${geo ? geo.look_az_deg.toFixed(0) : 0}° · Array Tilt ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° Up)`,
+      font: { size: 12.2, color: '#161B22' }
+    },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Azimuth from Mech Boresight ΔAz (deg)', range: [-35, 35], gridcolor: '#E8E5DD', zeroline: false },
+    yaxis: { title: 'Elevation Above Horizon (deg)', range: [-2.5, elYMax], gridcolor: '#E8E5DD', zeroline: false },
+    shapes: [
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.0, y1: 0.0, line: { color: '#475569', width: 1.3, dash: 'dot' } },
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: mechTilt, y1: mechTilt, line: { color: '#C84B28', width: 1.5, dash: 'dash' } },
+      { type: 'line', xref: 'x', yref: 'paper', x0: 0.0, x1: 0.0, y0: 0, y1: 1, line: { color: '#94A3B8', width: 1.1, dash: 'dot' } }
+    ],
+    annotations: [
+      { xref: 'paper', yref: 'y', x: 0.99, y: mechTilt, xanchor: 'right', yanchor: 'bottom', text: `Array Mech Boresight (${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°)`, showarrow: false, font: { size: 9.8, color: '#C84B28' }, bgcolor: 'rgba(255,255,255,0.82)' },
+      { xref: 'paper', yref: 'y', x: 0.01, y: 0.0, xanchor: 'left', yanchor: 'top', text: 'Local Horizon (0.0°)', showarrow: false, font: { size: 9.5, color: '#475569' }, bgcolor: 'rgba(255,255,255,0.78)' }
+    ],
+    margin: { l: 54, r: 14, t: 38, b: 44 },
+    legend: { orientation: 'h', y: -0.22, x: 0, font: { size: 9.6 } }
+  }, PLOT_CFG);
+
+  // Update 5D Measurables badge
+  const measBadge = document.getElementById('meas5dBadge');
+  if (measBadge) {
+    const dElSteer = beamEl - mechTilt;
+    const altStr = (geo && geo.radar_alt_msl_m != null) ? ` · Site Alt: ${Number(geo.radar_alt_msl_m).toFixed(0)} m MSL` : '';
+    measBadge.textContent = `Array Mech Tilt: ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° · E-Scan: ${beamEl.toFixed(1)}° (ΔEl ${dElSteer >= 0 ? '+' : ''}${dElSteer.toFixed(1)}°)${altStr}`;
+  }
+
+  // 4. All 5D Radar Measurables vs. Time (Range, Velocity, Azimuth, Elevation, SNR)
   const cfar_t = [], cfar_r = [], tbd_t = [], tbd_r = [];
   d.hist_cfar_r.forEach(h => h.r_km.forEach(r => { cfar_t.push(h.t); cfar_r.push(r); }));
   (d.hist_tbd_r || []).forEach(h => h.r_km.forEach(r => { tbd_t.push(h.t); tbd_r.push(r); }));
-  const rtM_t = [], rtM_r = [], rtImm_t = [], rtImm_r = [], rtC_t = [], rtC_r = [];
+  const rtM_t = [], rtM_r = [], rtM_vt = [], rtM_v = [], rtImm_t = [], rtImm_r = [], rtImm_vt = [], rtImm_v = [], rtC_t = [], rtC_r = [];
   d.hist_tracks.forEach(h => h.tracks.forEach(tr => {
     if (tr.matched) {
       rtM_t.push(h.t); rtM_r.push(tr.r_km);
-      if (tr.imm_r_km !== null) { rtImm_t.push(h.t); rtImm_r.push(tr.imm_r_km); }
+      if (tr.v_mps != null) { rtM_vt.push(h.t); rtM_v.push(tr.v_mps); }
+      if (tr.imm_r_km !== null) {
+        rtImm_t.push(h.t); rtImm_r.push(tr.imm_r_km);
+        if (tr.imm_v_mps != null) { rtImm_vt.push(h.t); rtImm_v.push(tr.imm_v_mps); }
+      }
     } else {
       rtC_t.push(h.t); rtC_r.push(tr.r_km);
     }
   }));
 
-  const trajRtTraces = [
-    { type: 'scatter', mode: 'lines', name: 'AC1 True Range', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.r_km), line: { color: '#1E4D8C', width: 2.6, dash: 'dash' } },
-    { type: 'scatter', mode: 'lines', name: 'AC2 True Range', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.r_km), line: { color: '#7A4B94', width: 2.6, dash: 'dash' } },
-    { type: 'scatter', mode: 'markers', name: 'R5F Split-KNet (Unwrapped)', x: rtM_t, y: rtM_r, marker: { symbol: 'diamond', size: 7, color: '#157F5B' } },
-    { type: 'scatter', mode: 'markers', name: 'R5F IMM-CV/CA (Unwrapped)', x: rtImm_t, y: rtImm_r, marker: { symbol: 'square-open', size: 9, color: '#C48A14', line: { width: 1.6 } } },
-  ];
-  if (isEcho || rEndKm >= 50.0) {
-    trajRtTraces.unshift({ type: 'scatter', mode: 'markers', name: `${d.cfar_name} Hits`, x: cfar_t, y: cfar_r, marker: { size: 4, color: 'rgba(148,163,184,0.55)' } });
-  }
-  if (rtC_t.length) {
-    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: '1st-Trip Clutter Tracks', x: rtC_t, y: rtC_r, marker: { symbol: 'x', size: 6, color: '#C84B28' } });
-  }
-  if (tbd_t.length) {
-    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'tbd_2p1d_0 Sub-CFAR Peaks', x: tbd_t, y: tbd_r, marker: { symbol: 'star', size: 8, color: '#F6C437', line: { width: 0.8, color: '#161B22' } } });
-  }
+  const mn_t = [], mn_r = [], mn_vt = [], mn_v = [], mn_gt = [], mn_gr = [];
   if (ly.mofn && d.hist_mofn && d.hist_mofn.length) {
-    const mn_t = [], mn_r = [], mn_gt = [], mn_gr = [];
     d.hist_mofn.forEach(h => (h.targets || []).forEach(m => {
-      if (m.matched) { mn_t.push(h.t); mn_r.push(m.r_km); }
+      if (m.matched) {
+        mn_t.push(h.t); mn_r.push(m.r_km);
+        if (m.v_mps != null) { mn_vt.push(h.t); mn_v.push(m.v_mps); }
+      }
       else { mn_gt.push(h.t); mn_gr.push(m.r_km); }
     }));
-    if (mn_t.length) {
-      trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Disambiguated (True)', x: mn_t, y: mn_r, marker: { symbol: 'star', size: 9, color: '#F59E0B', line: { width: 0.9, color: '#161B22' } } });
-    }
-    if (mn_gt.length) {
-      trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Ghost', x: mn_gt, y: mn_gr, marker: { symbol: 'x', size: 7, color: '#DC2626' } });
-    }
+  }
+
+  // 4.1 Slant Range R(t) (km)
+  const trajRtTraces = [
+    { type: 'scatter', mode: 'lines', name: 'AC1 True R', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.r_km), line: { color: '#1E4D8C', width: 2.4, dash: 'dash' } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 True R', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.r_km), line: { color: '#7A4B94', width: 2.4, dash: 'dash' } },
+    { type: 'scatter', mode: 'markers', name: 'R5F Split-KNet', x: rtM_t, y: rtM_r, marker: { symbol: 'diamond', size: 6.5, color: '#157F5B' } },
+    { type: 'scatter', mode: 'markers', name: 'R5F IMM', x: rtImm_t, y: rtImm_r, marker: { symbol: 'square-open', size: 8, color: '#C48A14', line: { width: 1.5 } } },
+  ];
+  if (isEcho || rEndKm >= 50.0) {
+    trajRtTraces.unshift({ type: 'scatter', mode: 'markers', name: `${d.cfar_name} Hits`, x: cfar_t, y: cfar_r, marker: { size: 3.8, color: 'rgba(148,163,184,0.55)' } });
+  }
+  if (rtC_t.length) {
+    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'Clutter Trks', x: rtC_t, y: rtC_r, marker: { symbol: 'x', size: 5.5, color: '#C84B28' } });
+  }
+  if (tbd_t.length) {
+    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'TBD Peaks', x: tbd_t, y: tbd_r, marker: { symbol: 'star', size: 7.5, color: '#F6C437', line: { width: 0.8, color: '#161B22' } } });
+  }
+  if (mn_t.length) {
+    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Disamb.', x: mn_t, y: mn_r, marker: { symbol: 'star', size: 8.5, color: '#F59E0B', line: { width: 0.9, color: '#161B22' } } });
+  }
+  if (mn_gt.length) {
+    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Ghost', x: mn_gt, y: mn_gr, marker: { symbol: 'x', size: 6.5, color: '#DC2626' } });
   }
   Plotly.react('plotTrajRT', trajRtTraces, {
-    title: { text: `Range vs. Time (0–${survMaxKm.toFixed(0)} km): True Aircraft vs. Unwrapped R5F Tracks`, font: { size: 12.5, color: '#161B22' } },
+    title: { text: `1) Slant Range R(t) (0–${survMaxKm.toFixed(0)} km)`, font: { size: 12, color: '#161B22' } },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
-    xaxis: { title: 'Simulation Time (s)', gridcolor: '#E8E5DD' },
-    yaxis: { title: 'True Slant Range (km)', range: isEcho ? [d.rdm.r_start_km, d.rdm.r_end_km] : [0, 200], gridcolor: '#E8E5DD' },
-    margin: { l: 55, r: 14, t: 38, b: 46 },
-    legend: { orientation: 'h', y: -0.24, x: 0, font: { size: 10.5 } }
+    xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Slant Range (km)', range: isEcho ? [d.rdm.r_start_km, d.rdm.r_end_km] : [0, 200], gridcolor: '#E8E5DD' },
+    margin: { l: 52, r: 10, t: 32, b: 38 },
+    legend: { orientation: 'h', y: -0.32, x: 0, font: { size: 9.5 } }
+  }, PLOT_CFG);
+
+  // 4.2 Radial Velocity / Range-Rate v_r(t) (m/s)
+  const velTraces = [
+    { type: 'scatter', mode: 'lines', name: 'AC1 True v_r', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.v_mps), line: { color: '#1E4D8C', width: 2.4, dash: 'dash' } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 True v_r', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.v_mps), line: { color: '#7A4B94', width: 2.4, dash: 'dash' } },
+  ];
+  if (rtM_v.length) {
+    velTraces.push({ type: 'scatter', mode: 'markers', name: 'R5F Split-KNet', x: rtM_vt, y: rtM_v, marker: { symbol: 'diamond', size: 6.5, color: '#157F5B' } });
+  }
+  if (rtImm_v.length) {
+    velTraces.push({ type: 'scatter', mode: 'markers', name: 'R5F IMM', x: rtImm_vt, y: rtImm_v, marker: { symbol: 'square-open', size: 8, color: '#C48A14', line: { width: 1.5 } } });
+  }
+  if (mn_v.length) {
+    velTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Vel', x: mn_vt, y: mn_v, marker: { symbol: 'star', size: 8.5, color: '#F59E0B', line: { width: 0.9, color: '#161B22' } } });
+  }
+  const dwObj = d.dwell || {};
+  const zHalfMps = (ly.zoner && dwObj.zoner_mode && dwObj.zoner_mode !== 'off') ? Number(dwObj.zoner_half_mps || 0) : 0;
+  const velShapes = zHalfMps > 0 ? [{
+    type: 'rect', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: -zHalfMps, y1: zHalfMps,
+    fillcolor: 'rgba(200,75,40,0.11)', line: { color: '#F97316', width: 1.0, dash: 'dot' }
+  }] : [];
+  Plotly.react('plotMeasVel', velTraces, {
+    title: { text: '2) Radial Velocity / Range-Rate v_r(t) (m/s)', font: { size: 12, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Radial Vel (m/s)', gridcolor: '#E8E5DD', zerolinecolor: '#CBD5E1' },
+    shapes: velShapes,
+    margin: { l: 54, r: 10, t: 32, b: 38 },
+    legend: { orientation: 'h', y: -0.32, x: 0, font: { size: 9.5 } }
+  }, PLOT_CFG);
+
+  // 4.3 Azimuth ΔAz(t) (deg from Mechanical Boresight)
+  const hm0 = (d.hist_meas && d.hist_meas[0]) || [];
+  const hm1 = (d.hist_meas && d.hist_meas[1]) || [];
+  const azTraces = [
+    { type: 'scatter', mode: 'lines', name: 'AC1 True ΔAz', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.az_deg), line: { color: '#1E4D8C', width: 2.4 } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 True ΔAz', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.az_deg), line: { color: '#7A4B94', width: 2.4 } },
+  ];
+  if (hm0.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.52)' } });
+  if (hm1.length) azTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.az_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.52)' } });
+  Plotly.react('plotMeasAz', azTraces, {
+    title: { text: `3) Azimuth ΔAz(t) from Mech Boresight (${geo ? geo.look_az_deg.toFixed(0) : 0}°)`, font: { size: 12, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'ΔAz (deg)', gridcolor: '#E8E5DD', zeroline: false },
+    shapes: [{ type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0, y1: 0, line: { color: '#C84B28', width: 1.2, dash: 'dash' } }],
+    margin: { l: 52, r: 10, t: 32, b: 38 },
+    legend: { orientation: 'h', y: -0.32, x: 0, font: { size: 9.5 } }
+  }, PLOT_CFG);
+
+  // 4.4 Elevation El(t) (deg Above Horizon + 0.2° Phased-Array Mechanical Boresight)
+  const elTraces = [
+    {
+      type: 'scatter', mode: 'lines', name: 'AC1 True El (Hor)',
+      x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.el_hor_deg),
+      customdata: d.hist_truth[0].map(p => p.el_bore_deg),
+      line: { color: '#1E4D8C', width: 2.4 },
+      hovertemplate: 'AC1 t=%{x:.1f}s<br>El above hor: %{y:.2f}°<br>ΔEl vs mech boresight: %{customdata:+.2f}°<extra></extra>'
+    },
+    {
+      type: 'scatter', mode: 'lines', name: 'AC2 True El (Hor)',
+      x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.el_hor_deg),
+      customdata: d.hist_truth[1].map(p => p.el_bore_deg),
+      line: { color: '#7A4B94', width: 2.4 },
+      hovertemplate: 'AC2 t=%{x:.1f}s<br>El above hor: %{y:.2f}°<br>ΔEl vs mech boresight: %{customdata:+.2f}°<extra></extra>'
+    },
+  ];
+  if (hm0.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Monopulse', x: hm0.map(p => p.t), y: hm0.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(30,77,140,0.52)' } });
+  if (hm1.length) elTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Monopulse', x: hm1.map(p => p.t), y: hm1.map(p => p.el_hor_deg), marker: { size: 4.5, color: 'rgba(122,75,148,0.52)' } });
+  Plotly.react('plotMeasEl', elTraces, {
+    title: { text: `4) Elevation El(t) Above Horizon (Array Tilt ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°)`, font: { size: 12, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'El Above Horizon (deg)', gridcolor: '#E8E5DD', zeroline: false },
+    shapes: [
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.0, y1: 0.0, line: { color: '#475569', width: 1.2, dash: 'dot' } },
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: mechTilt, y1: mechTilt, line: { color: '#C84B28', width: 1.4, dash: 'dash' } }
+    ],
+    annotations: [
+      { xref: 'paper', yref: 'y', x: 0.99, y: mechTilt, xanchor: 'right', yanchor: 'bottom', text: `Mech ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°`, showarrow: false, font: { size: 9.2, color: '#C84B28' }, bgcolor: 'rgba(255,255,255,0.82)' }
+    ],
+    margin: { l: 54, r: 10, t: 32, b: 38 },
+    legend: { orientation: 'h', y: -0.32, x: 0, font: { size: 9.5 } }
+  }, PLOT_CFG);
+
+  // 4.5 Integrated Target SNR(t) (dB)
+  const snrTraces = [
+    { type: 'scatter', mode: 'lines', name: 'AC1 Link SNR', x: d.hist_truth[0].map(p => p.t), y: d.hist_truth[0].map(p => p.snr_db), line: { color: '#1E4D8C', width: 2.4 } },
+    { type: 'scatter', mode: 'lines', name: 'AC2 Link SNR', x: d.hist_truth[1].map(p => p.t), y: d.hist_truth[1].map(p => p.snr_db), line: { color: '#7A4B94', width: 2.4 } },
+  ];
+  if (hm0.length) snrTraces.push({ type: 'scatter', mode: 'markers', name: 'AC1 Meas SNR', x: hm0.map(p => p.t), y: hm0.map(p => p.snr_db), marker: { size: 4.5, color: 'rgba(30,77,140,0.48)' } });
+  if (hm1.length) snrTraces.push({ type: 'scatter', mode: 'markers', name: 'AC2 Meas SNR', x: hm1.map(p => p.t), y: hm1.map(p => p.snr_db), marker: { size: 4.5, color: 'rgba(122,75,148,0.48)' } });
+  Plotly.react('plotMeasSnr', snrTraces, {
+    title: { text: '5) Integrated Target SNR(t) (dB · Link Budget)', font: { size: 12, color: '#161B22' } },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+    xaxis: { title: 'Time (s)', gridcolor: '#E8E5DD' },
+    yaxis: { title: 'Integrated SNR (dB)', gridcolor: '#E8E5DD' },
+    shapes: [
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 13.0, y1: 13.0, line: { color: '#C84B28', width: 1.4, dash: 'dash' } }
+    ],
+    annotations: [
+      { xref: 'paper', yref: 'y', x: 0.99, y: 13.0, xanchor: 'right', yanchor: 'bottom', text: 'CFAR Det Threshold (13 dB)', showarrow: false, font: { size: 9.2, color: '#C84B28' }, bgcolor: 'rgba(255,255,255,0.82)' }
+    ],
+    margin: { l: 54, r: 10, t: 32, b: 38 },
+    legend: { orientation: 'h', y: -0.32, x: 0, font: { size: 9.5 } }
   }, PLOT_CFG);
 
   // 4. Track Table (skip DOM mutation when unchanged)
