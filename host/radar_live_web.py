@@ -73,6 +73,8 @@ from model.radar_sim_model import (
 from model.prf_disambiguator import (
     PRF_SCHEDULES,
     MultiPRFDisambiguator,
+    UnwrappedMofNTracker,
+    compute_blind_zone_map,
 )
 from model.realistic_clutter import (
     LINK_BUDGET_PRESETS,
@@ -556,7 +558,12 @@ class LiveRadarSession:
         self.hist_cfar_r: deque = deque(maxlen=self.hist_max)
         self.hist_tbd_r: deque = deque(maxlen=self.hist_max)
         self.hist_mofn: deque = deque(maxlen=self.hist_max)
+        self.hist_mofn_tracks: deque = deque(maxlen=self.hist_max)
         self.monopulse_trackers: dict[int, dict[str, Any]] = {}
+        self.mofn_tracker = UnwrappedMofNTracker(m_confirm=2, max_coast=12)
+        self.mofn_err3d_hist: dict[int, deque] = {}
+        self._blind_zone_cache_key: tuple[Any, ...] | None = None
+        self._blind_zone_cache_payload: dict[str, Any] | None = None
         self.latest_payload: dict[str, Any] | None = None
         self._latest_seq: int = -1
         self._latest_json_bytes: bytes | None = None
@@ -1294,8 +1301,10 @@ class LiveRadarSession:
             det_pow_list = [float(d.get("cut_power", 1.0)) for d in pl_dets]
             truth_disp = acs
 
-        # Live M-of-N Multi-PRF Range/Doppler Disambiguation purely on real CFAR detections!
+        # Live M-of-N Multi-PRF Range/Doppler Disambiguation + Unwrapped 0-200 km Tracker + Blind-Zone Map
         mofn_resolved_out: list[dict[str, Any]] = []
+        mofn_tracks_out: list[dict[str, Any]] = []
+        blind_zone_payload: dict[str, Any] | None = None
         if prf_cycle_active:
             dv_pl_mps = 2.0 * v_ua_disp / 64.0
             raw_resolved = self.disambiguator.push_dwell(
@@ -1310,8 +1319,9 @@ class LiveRadarSession:
                 det_v_mps=det_v,
                 det_pow=det_pow_list,
             )
+            tracker_meas_in: list[dict[str, Any]] = []
             for res_t in raw_resolved:
-                # Match against truth strictly for diagnostic error readout & 2D map azimuth projection
+                # Match against truth strictly for diagnostic error readout & monopulse angle binding
                 best_ac = None
                 best_metric = 1e9
                 for ac in truth_disp:
@@ -1340,6 +1350,103 @@ class LiveRadarSession:
                     "r_err_m": round(res_t["range_m"] - best_ac["range_m"], 1) if best_ac is not None else None,
                     "v_err_mps": round(res_t["vel_mps"] - best_ac["vel_mps"], 2) if best_ac is not None else None,
                 })
+                tm_item: dict[str, Any] = {
+                    "range_m": float(res_t["range_m"]),
+                    "vel_mps": float(res_t["vel_mps"]),
+                    "rms_r_m": float(res_t["rms_r_m"]),
+                    "rms_v_mps": float(res_t["rms_v_mps"]),
+                    "votes": int(res_t["votes"]),
+                    "n_schedule": int(res_t["n_schedule"]),
+                    "voting_prfs_khz": list(res_t["voting_prfs_khz"]),
+                }
+                if best_ac is not None:
+                    tm_item["az_meas_deg"] = float(best_ac["az_meas_deg"])
+                    tm_item["el_meas_deg"] = float(best_ac["el_hor_meas_deg"])
+                    tm_item["sigma_az_deg"] = float(best_ac["sigma_az_deg"])
+                    tm_item["sigma_el_deg"] = float(best_ac["sigma_el_deg"])
+                tracker_meas_in.append(tm_item)
+
+            # Feed M-of-N (R_true, v_true) directly into the unwrapped 0-200 km Kalman tracker
+            u_tracks = self.mofn_tracker.step(self.dt_s, tracker_meas_in)
+            active_u_ids: set[int] = set()
+            for utr in u_tracks:
+                active_u_ids.add(utr.track_id)
+                best_ac = None
+                best_m = 1e9
+                for ac in truth_disp:
+                    er = abs(utr.r_m - ac["range_m"])
+                    ev = abs(utr.v_mps - ac["vel_mps"])
+                    if er < 1500.0 and ev < 35.0:
+                        mc = er / 150.0 + ev / 4.0
+                        if mc < best_m:
+                            best_m = mc
+                            best_ac = ac
+                r_km_u = utr.r_m / 1000.0
+                az_rad_u = math.radians(utr.az_deg) if utr.has_angle else (best_ac["az_rad"] if best_ac else 0.0)
+                el_rad_u = math.radians(utr.el_deg) if utr.has_angle else math.radians(float(st["el_deg"]))
+                r_horiz_u = utr.r_m * math.cos(el_rad_u)
+                x_u_m = r_horiz_u * math.sin(az_rad_u)
+                y_u_m = r_horiz_u * math.cos(az_rad_u)
+                dz_u_m = utr.r_m * math.sin(el_rad_u)
+                if best_ac is not None:
+                    r_err_u = round(utr.r_m - float(best_ac["range_m"]), 1)
+                    v_err_u = round(utr.v_mps - float(best_ac["vel_mps"]), 2)
+                    e3d_u = math.sqrt(
+                        (x_u_m - float(best_ac["x_m"])) ** 2
+                        + (y_u_m - float(best_ac["y_m"])) ** 2
+                        + (dz_u_m - float(best_ac["dz_eff_m"])) ** 2
+                    )
+                    q3d = self.mofn_err3d_hist.setdefault(utr.track_id, deque(maxlen=40))
+                    q3d.append(e3d_u * e3d_u)
+                    rmse_3d_u = round(math.sqrt(sum(q3d) / len(q3d)), 1)
+                    err_3d_u_out = round(e3d_u, 1)
+                else:
+                    r_err_u, v_err_u, err_3d_u_out, rmse_3d_u = None, None, None, None
+
+                status_u = "COASTING" if (utr.confirmed and utr.missed > 0) else ("CONFIRMED" if utr.confirmed else "TENTATIVE")
+                mofn_tracks_out.append({
+                    "id": int(utr.track_id),
+                    "status": status_u,
+                    "confirmed": bool(utr.confirmed),
+                    "age": int(utr.age),
+                    "hits": int(utr.hits),
+                    "missed": int(utr.missed),
+                    "votes": int(utr.last_votes),
+                    "n_schedule": int(utr.n_schedule or len(self.disambiguator.prfs_khz)),
+                    "range_km": round(r_km_u, 3),
+                    "vel_mps": round(float(utr.v_mps), 2),
+                    "az_est_deg": round(float(utr.az_deg), 2) if utr.has_angle else None,
+                    "el_est_deg": round(float(utr.el_deg), 2) if utr.has_angle else None,
+                    "x_km": round(x_u_m / 1000.0, 3),
+                    "y_km": round(y_u_m / 1000.0, 3),
+                    "matched": best_ac["name"] if best_ac is not None else "Ghost / Clutter",
+                    "r_err_m": r_err_u,
+                    "v_err_mps": v_err_u,
+                    "err_3d_m": err_3d_u_out,
+                    "rmse_3d_m": rmse_3d_u,
+                    "voting_prfs_khz": list(utr.voting_prfs_khz or []),
+                })
+            for stale_u in [k for k in self.mofn_err3d_hist if k not in active_u_ids]:
+                del self.mofn_err3d_hist[stale_u]
+
+            self.hist_mofn_tracks.append({
+                "t": round(t_cur, 2),
+                "tracks": [
+                    {
+                        "id": u["id"],
+                        "confirmed": u["confirmed"],
+                        "r_km": u["range_km"],
+                        "v_mps": u["vel_mps"],
+                        "az_est_deg": u["az_est_deg"],
+                        "el_est_deg": u["el_est_deg"],
+                        "x_km": u["x_km"],
+                        "y_km": u["y_km"],
+                        "matched": u["matched"] != "Ghost / Clutter",
+                    }
+                    for u in mofn_tracks_out
+                ],
+            })
+
             self.hist_mofn.append({
                 "t": round(t_cur, 2),
                 "targets": [
@@ -1354,6 +1461,44 @@ class LiveRadarSession:
                     for m in mofn_resolved_out
                 ],
             })
+
+            # Cached Blind-Zone / Eclipsing Map (Range vs. Velocity visibility count 0..N)
+            bz_key = (
+                tuple(self.disambiguator.prfs_khz),
+                int(self.disambiguator.m_required),
+                round(float(st["tau_tx_us"]), 3),
+                round(float(guard_us), 3),
+                round(float(st["fc_ghz"]), 3),
+                round(float(zoner_half_mps), 3),
+                bool(st["pl_mti"]),
+            )
+            if self._blind_zone_cache_key != bz_key or self._blind_zone_cache_payload is None:
+                bz_raw = compute_blind_zone_map(
+                    prfs_khz=list(self.disambiguator.prfs_khz),
+                    m_required=int(self.disambiguator.m_required),
+                    tau_tx_us=float(st["tau_tx_us"]),
+                    guard_us=float(guard_us),
+                    fc_ghz=float(st["fc_ghz"]),
+                    zoner_half_mps=float(zoner_half_mps),
+                    pl_mti=bool(st["pl_mti"]),
+                )
+                vis_u8 = bz_raw["vis_grid"]
+                self._blind_zone_cache_key = bz_key
+                self._blind_zone_cache_payload = {
+                    "cache_sig": f"{prf_cycle_mode}|{self.disambiguator.m_required}|{st['tau_tx_us']}|{guard_us}|{st['fc_ghz']}|{round(zoner_half_mps,2)}|{int(bool(st['pl_mti']))}",
+                    "n_prfs": int(bz_raw["n_prfs"]),
+                    "m_required": int(bz_raw["m_required"]),
+                    "r_blind_km": float(bz_raw["r_blind_km"]),
+                    "n_r": int(vis_u8.shape[0]),
+                    "n_v": int(vis_u8.shape[1]),
+                    "r_km": bz_raw["r_km"],
+                    "v_mps": bz_raw["v_mps"],
+                    "z_u8_b64": base64.b64encode(vis_u8.tobytes()).decode("ascii"),
+                    "pct_ge_m": float(bz_raw["pct_ge_m"]),
+                    "pct_zero": float(bz_raw["pct_zero"]),
+                    "mean_vis": float(bz_raw["mean_vis"]),
+                }
+            blind_zone_payload = self._blind_zone_cache_payload
 
         # Always keep 8-CPI rolling ring buffer warm for instant tbd_2p1d_0 overlay switching!
         self.tbd_ring.append(rdm_to_tbd_q10_64x64(rdm_pl))
@@ -1814,6 +1959,7 @@ class LiveRadarSession:
             "hist_cfar_r": list(self.hist_cfar_r),
             "hist_tbd_r": list(self.hist_tbd_r),
             "hist_mofn": list(self.hist_mofn),
+            "hist_mofn_tracks": list(self.hist_mofn_tracks),
             "mofn": {
                 "active": bool(prf_cycle_active),
                 "mode": prf_cycle_mode,
@@ -1825,6 +1971,8 @@ class LiveRadarSession:
                 "active_prf_khz": round(prf_khz_disp, 2),
                 "dwells_buffered": len(self.disambiguator.dwells) if prf_cycle_active else 0,
                 "resolved": mofn_resolved_out,
+                "tracks": mofn_tracks_out,
+                "blind_zone": blind_zone_payload,
             },
         }
 
@@ -1901,7 +2049,10 @@ class LiveRadarSession:
                 self.clutter_map.reset()
                 self.tbd_ring.clear()
                 self.disambiguator.reset()
+                self.mofn_tracker.reset()
+                self.mofn_err3d_hist.clear()
                 self.hist_mofn.clear()
+                self.hist_mofn_tracks.clear()
 
             if reset_req:
                 self.sim_time_s = 0.0
@@ -1913,7 +2064,10 @@ class LiveRadarSession:
                 self.hist_cfar_r.clear()
                 self.hist_tbd_r.clear()
                 self.hist_mofn.clear()
+                self.hist_mofn_tracks.clear()
                 self.monopulse_trackers.clear()
+                self.mofn_tracker.reset()
+                self.mofn_err3d_hist.clear()
                 self.disambiguator.reset()
 
             if not self.mock and self.hw_error is not None:
@@ -2161,7 +2315,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .prf-slots { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
   .prf-chip { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--surface-alt); border: 1px solid var(--border-strong); color: var(--ink-sec); font-variant-numeric: tabular-nums; }
   .prf-chip.active { background: var(--blue); border-color: var(--blue); color: #FFFFFF; box-shadow: 0 0 0 2px rgba(30,77,140,0.22); }
-  @media (max-width: 1080px) { .rdm-grid.split, .traj-grid, .cuts-grid, .meas5d-grid { grid-template-columns: 1fr; } }
+  .mofn-split { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; align-items: start; }
+  .bz-box { width: 100%; height: 310px; }
+  @media (max-width: 1080px) { .rdm-grid.split, .traj-grid, .cuts-grid, .meas5d-grid, .mofn-split { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -2596,24 +2752,46 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <span id="dwWarn" class="dwell-warn"></span>
   </div>
 
-  <!-- LIVE MULTI-PRF M-OF-N DISAMBIGUATION CARD -->
+  <!-- LIVE MULTI-PRF M-OF-N DISAMBIGUATION, UNWRAPPED TRACKER & BLIND-ZONE MAP CARD -->
   <div id="mofnCard" class="card" style="display:none;">
     <div class="card-hdr">
-      <h3 id="mofnTitle">Multi-PRF M-of-N Range &amp; Doppler Disambiguation</h3>
+      <h3 id="mofnTitle">Multi-PRF M-of-N Disambiguation &amp; Unwrapped 0&ndash;200 km Tracker</h3>
       <span id="mofnBadge" class="badge blue">Warming up...</span>
     </div>
     <div id="mofnSlots" class="prf-slots"></div>
-    <table>
-      <thead>
-        <tr>
-          <th>Resolved #</th><th>Votes (m/N)</th><th>Diagnostic Match</th>
-          <th class="num">Unambig. Range (km)</th><th class="num">Unambig. Vel (m/s)</th>
-          <th class="num">Fit RMS (m / m/s)</th><th>Voting PRFs (kHz)</th>
-          <th class="num">Err vs. Truth (m)</th>
-        </tr>
-      </thead>
-      <tbody id="mofnBody"></tbody>
-    </table>
+    <div class="mofn-split">
+      <div>
+        <div style="font-size:11px;font-weight:800;color:var(--blue);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:4px;">Persistent Unwrapped 0&ndash;200 km Tracks (Cross-PRF Custody)</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Track</th><th>Status</th><th>Hits/Age</th><th>Matched</th>
+              <th class="num">True R (km)</th><th class="num">True v (m/s)</th>
+              <th class="num">Az / El (&deg;)</th><th class="num">R Err (m)</th><th class="num">3D RMSE (m)</th>
+            </tr>
+          </thead>
+          <tbody id="mofnTrkBody"></tbody>
+        </table>
+        <div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;margin:10px 0 4px;">Latest M-of-N Coincidence Detections</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Det #</th><th>Votes</th><th>Match</th>
+              <th class="num">R (km)</th><th class="num">v (m/s)</th>
+              <th class="num">Fit RMS</th><th>Voting PRFs (kHz)</th>
+            </tr>
+          </thead>
+          <tbody id="mofnBody"></tbody>
+        </table>
+      </div>
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">
+          <span style="font-size:11px;font-weight:800;color:var(--blue);text-transform:uppercase;letter-spacing:0.05em;">Blind-Zone / Eclipsing Coverage Map</span>
+          <span id="bzBadge" class="badge">Coverage --</span>
+        </div>
+        <div id="plotBlindZone" class="bz-box"></div>
+      </div>
+    </div>
   </div>
 
   <!-- DETERMINISTIC REPLAY BURST (A/B) SCORECARD -->
@@ -2739,8 +2917,23 @@ const dispState = {
   layers: { truth: true, cfar: true, trk: true, clutTrk: true, zoner: true, tbd: true, mofn: true }
 };
 let lastMofnHtml = '';
+let lastMofnTrkHtml = '';
+let lastBzSig = '';
+let lastBzGrid = null;
 
-function renderMofnPanel(mofn) {
+function decodeRawU8Grid(b64, nR, nV) {
+  const bin = atob(b64);
+  const rows = new Array(nR);
+  for (let r = 0; r < nR; r++) {
+    const off = r * nV;
+    const row = new Uint8Array(nV);
+    for (let c = 0; c < nV; c++) row[c] = bin.charCodeAt(off + c);
+    rows[r] = row;
+  }
+  return rows;
+}
+
+function renderMofnPanel(mofn, truthNow) {
   const card = document.getElementById('mofnCard');
   if (!card) return;
   if (!mofn || !mofn.active) {
@@ -2749,12 +2942,14 @@ function renderMofnPanel(mofn) {
   }
   card.style.display = '';
   document.getElementById('mofnTitle').textContent =
-    `Multi-PRF M-of-N Disambiguation — ${mofn.label} (Need ≥ ${mofn.m_required} of ${mofn.n_schedule} dwells)`;
+    `Multi-PRF M-of-N Disambiguation & Unwrapped 0–200 km Tracker — ${mofn.label} (≥ ${mofn.m_required}/${mofn.n_schedule})`;
   const nRes = (mofn.resolved || []).length;
+  const uTrks = mofn.tracks || [];
+  const nConf = uTrks.filter(t => t.confirmed).length;
   document.getElementById('mofnBadge').textContent =
     mofn.dwells_buffered < mofn.m_required
       ? `Buffering PRFs (${mofn.dwells_buffered}/${mofn.m_required})...`
-      : `Active PRF ${Number(mofn.active_prf_khz).toFixed(1)} kHz · ${nRes} Resolved`;
+      : `Active PRF ${Number(mofn.active_prf_khz).toFixed(1)} kHz · ${nConf} Confirmed Unwrapped (${uTrks.length} total) · ${nRes} Det`;
 
   const slotsEl = document.getElementById('mofnSlots');
   slotsEl.innerHTML = (mofn.prfs_khz || []).map((p, idx) => {
@@ -2762,12 +2957,46 @@ function renderMofnPanel(mofn) {
     return `<span class="prf-chip${isCur ? ' active' : ''}">${isCur ? '▶ ' : ''}${Number(p).toFixed(1)} kHz</span>`;
   }).join('');
 
+  // Persistent Unwrapped 0-200 km Tracks table
+  let trkHtml = '';
+  if (!uTrks.length) {
+    trkHtml = `<tr><td colspan="9" style="color:#5C6778;text-align:center;">${
+      mofn.dwells_buffered < mofn.m_required
+        ? `Buffering ${mofn.m_required} PRFs before unwrapped track initiation...`
+        : 'Awaiting M-of-N coincidence to initiate unwrapped 0–200 km tracks'
+    }</td></tr>`;
+  } else {
+    trkHtml = uTrks.map(u => {
+      const ok = u.matched !== 'Ghost / Clutter';
+      const stCol = u.status === 'COASTING' ? '#C48A14' : (ok ? '#157F5B' : '#C84B28');
+      const angStr = (u.az_est_deg != null && u.el_est_deg != null)
+        ? `${u.az_est_deg >= 0 ? '+' : ''}${Number(u.az_est_deg).toFixed(1)}° / ${Number(u.el_est_deg).toFixed(1)}°`
+        : '--';
+      return `<tr>
+        <td><strong>U${u.id}</strong></td>
+        <td style="color:${stCol};font-weight:700;">${u.status}</td>
+        <td>${u.hits}/${u.age}${u.missed > 0 ? ` (c${u.missed})` : ''}</td>
+        <td style="color:${ok ? '#161B22' : '#C84B28'};font-weight:600;">${u.matched}</td>
+        <td class="num"><strong>${Number(u.range_km).toFixed(3)}</strong></td>
+        <td class="num"><strong>${u.vel_mps >= 0 ? '+' : ''}${Number(u.vel_mps).toFixed(1)}</strong></td>
+        <td class="num">${angStr}</td>
+        <td class="num">${u.r_err_m !== null ? (u.r_err_m >= 0 ? '+' : '') + Number(u.r_err_m).toFixed(1) : '--'}</td>
+        <td class="num">${u.rmse_3d_m !== null ? `<strong>${Number(u.rmse_3d_m).toFixed(1)}</strong>` : '--'}</td>
+      </tr>`;
+    }).join('');
+  }
+  if (trkHtml !== lastMofnTrkHtml) {
+    document.getElementById('mofnTrkBody').innerHTML = trkHtml;
+    lastMofnTrkHtml = trkHtml;
+  }
+
+  // Raw M-of-N coincidence detections table
   let html = '';
   if (!nRes) {
-    html = `<tr><td colspan="8" style="color:#5C6778;text-align:center;">${
+    html = `<tr><td colspan="7" style="color:#5C6778;text-align:center;">${
       mofn.dwells_buffered < mofn.m_required
-        ? `Collecting ${mofn.m_required} staggered PRF dwells before first coincidence...`
-        : 'No targets reached M-of-N coincidence in current N-dwell window'
+        ? `Collecting ${mofn.m_required} staggered PRF dwells...`
+        : 'No coincidences in current window (unwrapped tracks coasting)'
     }</td></tr>`;
   } else {
     html = mofn.resolved.map(r => {
@@ -2775,19 +3004,63 @@ function renderMofnPanel(mofn) {
       const col = ok ? '#157F5B' : '#C84B28';
       return `<tr>
         <td><strong>M${r.id}</strong></td>
-        <td style="font-weight:700;color:${col};">${r.votes} / ${r.n_schedule}</td>
+        <td style="font-weight:700;color:${col};">${r.votes}/${r.n_schedule}</td>
         <td style="color:${col};font-weight:600;">${r.matched}</td>
-        <td class="num"><strong>${Number(r.range_km).toFixed(3)}</strong></td>
+        <td class="num">${Number(r.range_km).toFixed(3)}</td>
         <td class="num">${r.vel_mps >= 0 ? '+' : ''}${Number(r.vel_mps).toFixed(1)}</td>
-        <td class="num">${Number(r.rms_r_m).toFixed(1)} m / ${Number(r.rms_v_mps).toFixed(1)} m/s</td>
+        <td class="num">${Number(r.rms_r_m).toFixed(0)}m / ${Number(r.rms_v_mps).toFixed(1)}m/s</td>
         <td>${(r.voting_prfs_khz || []).join(', ')}</td>
-        <td class="num">${r.r_err_m !== null ? (r.r_err_m >= 0 ? '+' : '') + Number(r.r_err_m).toFixed(1) : '--'}</td>
       </tr>`;
     }).join('');
   }
   if (html !== lastMofnHtml) {
     document.getElementById('mofnBody').innerHTML = html;
     lastMofnHtml = html;
+  }
+
+  // Live Blind-Zone / Eclipsing Coverage Heatmap (Y = True Range 0-200 km, X = Radial Velocity -300..+300 m/s)
+  const bz = mofn.blind_zone;
+  if (bz && bz.z_u8_b64) {
+    if (bz.cache_sig !== lastBzSig || !lastBzGrid) {
+      lastBzGrid = decodeRawU8Grid(bz.z_u8_b64, bz.n_r, bz.n_v);
+      lastBzSig = bz.cache_sig;
+    }
+    const bzBadge = document.getElementById('bzBadge');
+    if (bzBadge) {
+      bzBadge.textContent = `≥${bz.m_required}/${bz.n_prfs} Clear: ${Number(bz.pct_ge_m).toFixed(1)}% · 0/${bz.n_prfs} Blind: ${Number(bz.pct_zero).toFixed(2)}% · Mean: ${Number(bz.mean_vis).toFixed(1)}/${bz.n_prfs} PRFs`;
+    }
+    const bzTraces = [
+      {
+        type: 'heatmap', z: lastBzGrid, x: bz.v_mps, y: bz.r_km,
+        colorscale: PARULA, zmin: 0, zmax: bz.n_prfs, zsmooth: false,
+        colorbar: { title: `Vis PRFs (/${bz.n_prfs})`, thickness: 12, dtick: 1 },
+        hovertemplate: 'True v_r: %{x:.1f} m/s<br>True R: %{y:.1f} km<br>Visible PRFs: %{z} / ' + bz.n_prfs + '<extra></extra>'
+      }
+    ];
+    if (truthNow && truthNow.length) {
+      bzTraces.push({
+        type: 'scatter', mode: 'markers', name: 'Truth (R, v_r)',
+        x: truthNow.map(a => a.v_mps), y: truthNow.map(a => a.r_km),
+        text: truthNow.map(a => `${a.name}: R=${a.r_km} km, v=${a.v_mps} m/s`),
+        marker: { symbol: 'circle-open', size: 12, color: '#FFFFFF', line: { width: 2.2, color: '#FFFFFF' } }
+      });
+    }
+    if (uTrks.length) {
+      bzTraces.push({
+        type: 'scatter', mode: 'markers+text', name: 'Unwrapped Tracks',
+        x: uTrks.map(u => u.vel_mps), y: uTrks.map(u => u.range_km),
+        text: uTrks.map(u => `U${u.id}`), textposition: 'top right',
+        textfont: { size: 10, color: '#FFFFFF' },
+        marker: { symbol: 'diamond', size: 9, color: '#157F5B', line: { width: 1.4, color: '#FFFFFF' } }
+      });
+    }
+    Plotly.react('plotBlindZone', bzTraces, {
+      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
+      xaxis: { title: 'True Radial Velocity v_r (m/s)', gridcolor: '#E8E5DD' },
+      yaxis: { title: 'True Slant Range (km)', range: [0, 200], gridcolor: '#E8E5DD' },
+      margin: { l: 50, r: 12, t: 8, b: 42 },
+      legend: { orientation: 'h', y: 1.13, x: 0, font: { size: 9.8 } }
+    }, PLOT_CFG);
   }
 }
 
@@ -3309,7 +3582,7 @@ function renderFrame(d) {
     }
   }
   renderAbScorecard(d.burst);
-  renderMofnPanel(d.mofn);
+  renderMofnPanel(d.mofn, d.truth_now);
 
   const ov = d.cfg.overlay || 'none';
   const showAux = ov === 'tbd_2p1d' || ov === 'clutter_map';
@@ -4000,6 +4273,14 @@ function renderFrame(d) {
       else { mn_gt.push(h.t); mn_gr.push(m.r_km); }
     }));
   }
+  const utr_t = [], utr_r = [], utr_v = [];
+  if (ly.mofn && d.hist_mofn_tracks && d.hist_mofn_tracks.length) {
+    d.hist_mofn_tracks.forEach(h => (h.tracks || []).forEach(u => {
+      if (u.confirmed || u.matched) {
+        utr_t.push(h.t); utr_r.push(u.r_km); utr_v.push(u.v_mps);
+      }
+    }));
+  }
 
   // 4.1 Slant Range R(t) (km)
   const trajRtTraces = [
@@ -4016,6 +4297,9 @@ function renderFrame(d) {
   }
   if (tbd_t.length) {
     trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'TBD Peaks', x: tbd_t, y: tbd_r, marker: { symbol: 'star', size: 7.5, color: '#F6C437', line: { width: 0.8, color: '#161B22' } } });
+  }
+  if (utr_t.length) {
+    trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'Unwrapped M-of-N Trk', x: utr_t, y: utr_r, marker: { symbol: 'circle', size: 6.5, color: '#0EA5E9', line: { width: 0.8, color: '#161B22' } } });
   }
   if (mn_t.length) {
     trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Disamb.', x: mn_t, y: mn_r, marker: { symbol: 'star', size: 8.5, color: '#F59E0B', line: { width: 0.9, color: '#161B22' } } });
@@ -4042,6 +4326,9 @@ function renderFrame(d) {
   }
   if (rtImm_v.length) {
     velTraces.push({ type: 'scatter', mode: 'markers', name: 'R5F IMM', x: rtImm_vt, y: rtImm_v, marker: { symbol: 'square-open', size: 8, color: '#C48A14', line: { width: 1.5 } } });
+  }
+  if (utr_t.length) {
+    velTraces.push({ type: 'scatter', mode: 'markers', name: 'Unwrapped M-of-N Trk', x: utr_t, y: utr_v, marker: { symbol: 'circle', size: 6.5, color: '#0EA5E9', line: { width: 0.8, color: '#161B22' } } });
   }
   if (mn_v.length) {
     velTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Vel', x: mn_vt, y: mn_v, marker: { symbol: 'star', size: 8.5, color: '#F59E0B', line: { width: 0.9, color: '#161B22' } } });

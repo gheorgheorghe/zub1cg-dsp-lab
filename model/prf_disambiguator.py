@@ -337,3 +337,285 @@ class MultiPRFDisambiguator:
             if len(resolved) >= 8:
                 break
         return resolved
+
+
+def compute_blind_zone_map(
+    prfs_khz: list[float],
+    m_required: int,
+    tau_tx_us: float = 10.0,
+    guard_us: float = 0.93,
+    fc_ghz: float = 16.5,
+    zoner_half_mps: float = 9.08,
+    pl_mti: bool = False,
+    r_max_km: float = 200.0,
+    v_max_mps: float = 300.0,
+    n_r: int = 160,
+    n_v: int = 151,
+) -> dict[str, Any]:
+    """Compute 2D (Range x Radial Velocity) visibility count (0..N) across an N-PRF schedule.
+
+    A cell (R, v) is visible on PRF k iff:
+      1) R >= R_blind AND (R mod R_ua_k) falls inside [R_blind, R_ua_k] (not TX-eclipsed), AND
+      2) |v_fold_k| > v_notch_k (outside DC zoner / 3-pulse MTI clutter blind speed).
+    """
+    r_km = np.linspace(0.0, float(r_max_km), int(n_r))
+    v_mps = np.linspace(-float(v_max_mps), float(v_max_mps), int(n_v))
+    r_m = r_km * 1000.0
+    n_prfs = len(prfs_khz)
+    if n_prfs == 0:
+        return {
+            "n_prfs": 0,
+            "m_required": 0,
+            "r_km": np.round(r_km, 2).tolist(),
+            "v_mps": np.round(v_mps, 1).tolist(),
+            "vis_grid": np.zeros((n_r, n_v), dtype=np.uint8),
+            "pct_ge_m": 0.0,
+            "pct_zero": 100.0,
+            "mean_vis": 0.0,
+        }
+
+    lam_m = C_MPS / max(float(fc_ghz) * 1e9, 1e6)
+    r_blind_m = 0.5 * C_MPS * (float(tau_tx_us) + float(guard_us)) * 1e-6
+    vis_count = np.zeros((n_r, n_v), dtype=np.uint8)
+
+    for prf_khz in prfs_khz:
+        prf_hz = max(float(prf_khz) * 1000.0, 100.0)
+        r_ua_m = 0.5 * C_MPS / prf_hz
+        v_ua_mps = 0.25 * lam_m * prf_hz
+        two_v_ua = 2.0 * v_ua_mps
+
+        # Range visibility: outside near-field blind zone and outside folded TX+guard eclipse
+        r_mod = np.mod(r_m, r_ua_m)
+        r_vis = (r_m >= r_blind_m) & (r_mod >= r_blind_m) & (r_mod <= r_ua_m)
+
+        # Doppler visibility: outside DC zoner notch and (if MTI on) 3-pulse MTI blind speed
+        v_notch = float(zoner_half_mps)
+        if pl_mti:
+            v_notch = max(v_notch, 0.07 * v_ua_mps)
+        v_fold = np.mod(v_mps + v_ua_mps, two_v_ua) - v_ua_mps
+        v_vis = np.abs(v_fold) > v_notch
+
+        vis_count += (r_vis[:, None] & v_vis[None, :]).astype(np.uint8)
+
+    # Evaluate coverage statistics beyond the physical TX blind range
+    eval_mask = r_m >= r_blind_m
+    eval_cells = vis_count[eval_mask, :]
+    m_req = max(1, min(int(m_required), n_prfs))
+    pct_ge_m = float(np.mean(eval_cells >= m_req) * 100.0) if eval_cells.size else 0.0
+    pct_zero = float(np.mean(eval_cells == 0) * 100.0) if eval_cells.size else 0.0
+    mean_vis = float(np.mean(eval_cells)) if eval_cells.size else 0.0
+
+    return {
+        "n_prfs": n_prfs,
+        "m_required": m_req,
+        "r_blind_km": round(r_blind_m / 1000.0, 3),
+        "r_km": np.round(r_km, 2).tolist(),
+        "v_mps": np.round(v_mps, 1).tolist(),
+        "vis_grid": vis_count,
+        "pct_ge_m": round(pct_ge_m, 2),
+        "pct_zero": round(pct_zero, 2),
+        "mean_vis": round(mean_vis, 2),
+    }
+
+
+@dataclass
+class UnwrappedTrack:
+    """Persistent unwrapped 0-200 km track fed directly by M-of-N (R_true, v_true)."""
+
+    track_id: int
+    r_m: float
+    v_mps: float
+    p_rv: np.ndarray  # 2x2 covariance for [r_m, v_mps]
+    age: int = 1
+    hits: int = 1
+    missed: int = 0
+    confirmed: bool = False
+    last_votes: int = 0
+    n_schedule: int = 0
+    voting_prfs_khz: list[float] | None = None
+    # Optional monopulse angle Kalman filter state (initialized when measurements provided)
+    az_deg: float = 0.0
+    az_rate: float = 0.0
+    p_az: np.ndarray | None = None
+    el_deg: float = 2.0
+    el_rate: float = 0.0
+    p_el: np.ndarray | None = None
+    has_angle: bool = False
+
+
+class UnwrappedMofNTracker:
+    """Unwrapped 0-200 km 2D Range/Range-Rate Kalman tracker fed by M-of-N coincidence outputs.
+
+    Persists seamlessly across staggered PRF hops and coasts through single-PRF eclipses
+    without range/Doppler fold discontinuities.
+    """
+
+    def __init__(
+        self,
+        m_confirm: int = 2,
+        max_coast: int = 12,
+        sigma_a_mps2: float = 15.0,
+        sigma_r_m: float = 45.0,
+        sigma_v_mps: float = 3.5,
+    ) -> None:
+        self.m_confirm = max(1, int(m_confirm))
+        self.max_coast = max(2, int(max_coast))
+        self.sigma_a_mps2 = float(sigma_a_mps2)
+        self.sigma_r_m = float(sigma_r_m)
+        self.sigma_v_mps = float(sigma_v_mps)
+        self._next_id = 1
+        self.tracks: list[UnwrappedTrack] = []
+
+    def reset(self) -> None:
+        self._next_id = 1
+        self.tracks.clear()
+
+    def _predict_track(self, tr: UnwrappedTrack, dt_s: float) -> None:
+        dt = max(float(dt_s), 1e-3)
+        f_mat = np.array([[1.0, dt], [0.0, 1.0]], dtype=np.float64)
+        q_a = self.sigma_a_mps2 ** 2
+        q_mat = q_a * np.array(
+            [[0.25 * dt ** 4, 0.5 * dt ** 3], [0.5 * dt ** 3, dt ** 2]],
+            dtype=np.float64,
+        )
+        tr.r_m = max(100.0, tr.r_m + tr.v_mps * dt)
+        tr.p_rv = f_mat @ tr.p_rv @ f_mat.T + q_mat
+        tr.age += 1
+
+        if tr.has_angle and tr.p_az is not None and tr.p_el is not None:
+            tr.az_deg += tr.az_rate * dt
+            tr.el_deg += tr.el_rate * dt
+            qa_az = 0.06 * np.array([[0.25 * dt ** 4, 0.5 * dt ** 3], [0.5 * dt ** 3, dt ** 2]], dtype=np.float64)
+            qa_el = 0.025 * np.array([[0.25 * dt ** 4, 0.5 * dt ** 3], [0.5 * dt ** 3, dt ** 2]], dtype=np.float64)
+            tr.p_az = f_mat @ tr.p_az @ f_mat.T + qa_az
+            tr.p_el = f_mat @ tr.p_el @ f_mat.T + qa_el
+
+    def _update_track(self, tr: UnwrappedTrack, meas: dict[str, Any]) -> None:
+        z = np.array([float(meas["range_m"]), float(meas["vel_mps"])], dtype=np.float64)
+        sr = max(self.sigma_r_m, float(meas.get("rms_r_m", 0.0)) + 15.0)
+        sv = max(self.sigma_v_mps, float(meas.get("rms_v_mps", 0.0)) + 1.2)
+        r_mat = np.diag([sr * sr, sv * sv])
+        x = np.array([tr.r_m, tr.v_mps], dtype=np.float64)
+        y = z - x
+        s_mat = tr.p_rv + r_mat
+        k_mat = tr.p_rv @ np.linalg.inv(s_mat)
+        x_new = x + k_mat @ y
+        tr.r_m = float(max(100.0, x_new[0]))
+        tr.v_mps = float(x_new[1])
+        tr.p_rv = (np.eye(2) - k_mat) @ tr.p_rv
+
+        tr.hits += 1
+        tr.missed = 0
+        if tr.hits >= self.m_confirm:
+            tr.confirmed = True
+        tr.last_votes = int(meas.get("votes", 0))
+        tr.n_schedule = int(meas.get("n_schedule", 0))
+        tr.voting_prfs_khz = list(meas.get("voting_prfs_khz", []))
+
+        # Optional monopulse angle update
+        if meas.get("az_meas_deg") is not None and meas.get("el_meas_deg") is not None:
+            z_az = float(meas["az_meas_deg"])
+            z_el = float(meas["el_meas_deg"])
+            sig_az = max(float(meas.get("sigma_az_deg", 0.35)), 0.05)
+            sig_el = max(float(meas.get("sigma_el_deg", 0.45)), 0.05)
+            if not tr.has_angle or tr.p_az is None or tr.p_el is None:
+                tr.az_deg = z_az
+                tr.az_rate = 0.0
+                tr.p_az = np.diag([sig_az * sig_az, 0.25])
+                tr.el_deg = z_el
+                tr.el_rate = 0.0
+                tr.p_el = np.diag([sig_el * sig_el, 0.10])
+                tr.has_angle = True
+            else:
+                for is_az in (True, False):
+                    p = tr.p_az if is_az else tr.p_el
+                    ang = tr.az_deg if is_az else tr.el_deg
+                    rate = tr.az_rate if is_az else tr.el_rate
+                    z_a = z_az if is_az else z_el
+                    r_v = (sig_az * sig_az) if is_az else (sig_el * sig_el)
+                    s_v = float(p[0, 0]) + r_v
+                    k0 = float(p[0, 0]) / s_v
+                    k1 = float(p[1, 0]) / s_v
+                    innov = z_a - ang
+                    ang_n = ang + k0 * innov
+                    rate_n = rate + k1 * innov
+                    p_n = np.array([
+                        [max(1e-6, (1.0 - k0) * p[0, 0]), (1.0 - k0) * p[0, 1]],
+                        [p[1, 0] - k1 * p[0, 0], max(1e-6, p[1, 1] - k1 * p[0, 1])],
+                    ], dtype=np.float64)
+                    if is_az:
+                        tr.az_deg, tr.az_rate, tr.p_az = ang_n, rate_n, p_n
+                    else:
+                        tr.el_deg, tr.el_rate, tr.p_el = ang_n, rate_n, p_n
+
+    def step(self, dt_s: float, measurements: list[dict[str, Any]]) -> list[UnwrappedTrack]:
+        """Predict existing unwrapped tracks, associate M-of-N measurements, initiate/coast/prune."""
+        for tr in self.tracks:
+            self._predict_track(tr, dt_s)
+
+        # Build candidate (cost, tr_idx, m_idx) gated association pairs
+        pairs: list[tuple[float, int, int]] = []
+        for ti, tr in enumerate(self.tracks):
+            gate_r = max(1400.0, 4.5 * math.sqrt(max(float(tr.p_rv[0, 0]), 1.0) + self.sigma_r_m ** 2))
+            gate_v = max(28.0, 4.5 * math.sqrt(max(float(tr.p_rv[1, 1]), 1.0) + self.sigma_v_mps ** 2))
+            for mi, meas in enumerate(measurements):
+                dr = abs(float(meas["range_m"]) - tr.r_m)
+                dv = abs(float(meas["vel_mps"]) - tr.v_mps)
+                if dr <= gate_r and dv <= gate_v:
+                    cost = (dr / max(gate_r, 1.0)) ** 2 + (dv / max(gate_v, 1.0)) ** 2
+                    pairs.append((cost, ti, mi))
+
+        pairs.sort(key=lambda x: x[0])
+        matched_tr: set[int] = set()
+        matched_m: set[int] = set()
+        for _, ti, mi in pairs:
+            if ti in matched_tr or mi in matched_m:
+                continue
+            self._update_track(self.tracks[ti], measurements[mi])
+            matched_tr.add(ti)
+            matched_m.add(mi)
+
+        # Coast unmatched tracks & prune expired ones
+        surviving: list[UnwrappedTrack] = []
+        for ti, tr in enumerate(self.tracks):
+            if ti not in matched_tr:
+                tr.missed += 1
+            max_miss = self.max_coast if tr.confirmed else min(3, self.max_coast)
+            if tr.missed <= max_miss:
+                surviving.append(tr)
+        self.tracks = surviving
+
+        # Initiate new tentative tracks for unassociated M-of-N measurements
+        for mi, meas in enumerate(measurements):
+            if mi in matched_m:
+                continue
+            r_m = float(meas["range_m"])
+            v_m = float(meas["vel_mps"])
+            if any(abs(tr.r_m - r_m) < 900.0 and abs(tr.v_mps - v_m) < 25.0 for tr in self.tracks):
+                continue
+            tr_new = UnwrappedTrack(
+                track_id=self._next_id,
+                r_m=r_m,
+                v_mps=v_m,
+                p_rv=np.diag([self.sigma_r_m ** 2 * 4.0, self.sigma_v_mps ** 2 * 4.0]),
+                age=1,
+                hits=1,
+                missed=0,
+                confirmed=(self.m_confirm <= 1),
+                last_votes=int(meas.get("votes", 0)),
+                n_schedule=int(meas.get("n_schedule", 0)),
+                voting_prfs_khz=list(meas.get("voting_prfs_khz", [])),
+            )
+            if meas.get("az_meas_deg") is not None and meas.get("el_meas_deg") is not None:
+                sig_az = max(float(meas.get("sigma_az_deg", 0.35)), 0.05)
+                sig_el = max(float(meas.get("sigma_el_deg", 0.45)), 0.05)
+                tr_new.az_deg = float(meas["az_meas_deg"])
+                tr_new.el_deg = float(meas["el_meas_deg"])
+                tr_new.p_az = np.diag([sig_az * sig_az, 0.25])
+                tr_new.p_el = np.diag([sig_el * sig_el, 0.10])
+                tr_new.has_angle = True
+            self._next_id += 1
+            self.tracks.append(tr_new)
+
+        self.tracks.sort(key=lambda t: (not t.confirmed, -t.hits, t.track_id))
+        return list(self.tracks)
