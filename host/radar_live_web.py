@@ -70,6 +70,10 @@ from model.radar_sim_model import (
     generate_echo_cpi_int16,
     run_rdm_pipeline_fixed,
 )
+from model.prf_disambiguator import (
+    PRF_SCHEDULES,
+    MultiPRFDisambiguator,
+)
 from model.realistic_clutter import (
     LINK_BUDGET_PRESETS,
     AdaptiveClutterMapCFAR,
@@ -124,69 +128,69 @@ def eval_simulated_aircraft(
     SNR is computed dynamically from the active radar link budget, range R(t),
     pulse duration tau_tx, slow-time pulses M, carrier wavelength, and window loss.
     """
-    period = 60.0
+    period = 180.0
     dt_fd = 0.05
     cfg = dwell_cfg or MonostaticRadarConfig(n_range=256, m_pulses=2048, prf_hz=30_000.0, tau_tx_us=10.0)
     lb = link_budget or LinkBudgetConfig()
 
     def _pos_long_in(tau: float) -> tuple[float, float]:
-        # Inbound airliner / maritime patrol corridor: 178 km -> 122 km (~ -93 m/s)
+        # Inbound commercial airliner / maritime patrol: 178 km -> 140 km (~ -212 m/s ≈ 412 kt)
         uu = (tau % period) / period
-        y = 176_500.0 - 56_000.0 * uu + 1_200.0 * math.sin(2.0 * math.pi * uu)
-        x = -22_000.0 + 40_000.0 * uu + 4_500.0 * math.sin(2.0 * math.pi * uu)
+        y = 176_500.0 - 38_000.0 * uu + 800.0 * math.sin(2.0 * math.pi * uu)
+        x = -22_000.0 + 26_000.0 * uu + 2_200.0 * math.sin(2.0 * math.pi * uu)
         return x, y
 
     def _pos_long_out(tau: float) -> tuple[float, float]:
-        # Outbound regional jet corridor: 98.7 km -> 154 km (~ +92 m/s)
+        # Outbound regional jet: 98.7 km -> 126 km (~ +155 m/s ≈ 301 kt)
         uu = (tau % period) / period
-        y = 96_600.0 + 56_000.0 * uu - 900.0 * math.sin(2.0 * math.pi * uu)
-        x = 20_000.0 - 36_000.0 * uu + 5_000.0 * math.sin(math.pi * uu)
+        y = 96_600.0 + 28_000.0 * uu - 600.0 * math.sin(2.0 * math.pi * uu)
+        x = 20_000.0 - 22_000.0 * uu + 2_400.0 * math.sin(math.pi * uu)
         return x, y
 
     def _pos_dim_1(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
-        y = 122_000.0 - 44_000.0 * uu
-        x = -14_000.0 + 26_000.0 * uu + 3_000.0 * math.sin(2.0 * math.pi * uu)
+        y = 122_000.0 - 26_000.0 * uu
+        x = -14_000.0 + 18_000.0 * uu + 1_800.0 * math.sin(2.0 * math.pi * uu)
         return x, y
 
     def _pos_dim_2(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
-        y = 66_000.0 + 36_000.0 * uu
-        x = 12_000.0 - 22_000.0 * uu + 2_400.0 * math.sin(math.pi * uu)
+        y = 66_000.0 + 11_000.0 * uu
+        x = 12_000.0 - 12_000.0 * uu + 1_400.0 * math.sin(math.pi * uu)
         return x, y
 
     def _pos_slow_hover(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
         # Slow hovering coastal UAS at 38.5 km creeping outbound at ~+5.5 m/s
-        y = 38_400.0 + 330.0 * uu
+        y = 38_400.0 + 990.0 * uu
         x = -3_200.0 + 600.0 * math.sin(2.0 * math.pi * uu)
         return x, y
 
     def _pos_high_g_fighter(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
-        # 6G weaving tactical jet: 129 km -> 84 km with rapid +/- 38 m/s radial weave (~5-6G accel)
-        y = 128_200.0 - 44_000.0 * uu + 1_100.0 * math.sin(6.0 * math.pi * uu)
-        x = -14_000.0 + 26_000.0 * uu + 6_200.0 * math.sin(4.0 * math.pi * uu)
+        # 5.5G weaving tactical fighter: ~ -185 m/s base with +/- 76 m/s longitudinal/lateral weave
+        y = 128_200.0 - 33_000.0 * uu + 110.0 * math.sin(40.0 * math.pi * uu)
+        x = -14_000.0 + 18_000.0 * uu + 320.0 * math.sin(20.0 * math.pi * uu)
         return x, y
 
     def _pos_high_g_escort(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
-        # Steady CV escort jet for IMM P(CA) contrast
-        y = 112_800.0 + 34_000.0 * uu
-        x = 16_000.0 - 20_000.0 * uu
+        # Steady CV escort jet (+175 m/s) for IMM P(CA) contrast
+        y = 112_800.0 + 31_500.0 * uu
+        x = 16_000.0 - 14_000.0 * uu
         return x, y
 
     def _pos_cross_east(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
-        # Crosses AC2 right at u=0.5 (x=0, y=114.35 km, r_fold=4.35 km visible in RX window)
+        # Crosses AC2 right at u=0.5 (t=90s, x=0, y=114.35 km) at realistic ~278 m/s airspeed
         y = 121_500.0 - 14_300.0 * uu
-        x = -38_000.0 + 76_000.0 * uu
+        x = -24_000.0 + 48_000.0 * uu
         return x, y
 
     def _pos_cross_west(tau: float) -> tuple[float, float]:
         uu = (tau % period) / period
         y = 107_200.0 + 14_300.0 * uu
-        x = 38_000.0 - 76_000.0 * uu
+        x = 24_000.0 - 48_000.0 * uu
         return x, y
 
     if scenario == "dim_subcfar":
@@ -252,7 +256,7 @@ def eval_simulated_aircraft(
 
 def compute_planned_paths(scenario: str = "nominal") -> list[dict[str, Any]]:
     """Precompute dense planned 2D trajectory curves for background plot guides."""
-    ts = np.linspace(0.0, 59.5, 120)
+    ts = np.linspace(0.0, 179.0, 120)
     acs0 = eval_simulated_aircraft(0.0, scenario)
     paths = [
         {"name": acs0[0]["name"], "x_km": [], "y_km": [], "r_km": [], "t_s": []},
@@ -303,10 +307,16 @@ class LiveRadarSession:
         init_r5f_notch = init_zoner_half_mps if init_zoner_mode != "off" else float(getattr(args, "mti_notch_mps", 0.0))
         init_lb_preset = str(getattr(args, "lb_preset", "long_range_180km"))
         lb_p = LINK_BUDGET_PRESETS.get(init_lb_preset, LINK_BUDGET_PRESETS["long_range_180km"])
+        init_prf_cycle = str(getattr(args, "prf_cycle", "off"))
+        if init_prf_cycle not in PRF_SCHEDULES:
+            init_prf_cycle = "off"
+        init_mofn_m = int(getattr(args, "mofn_m", PRF_SCHEDULES[init_prf_cycle]["default_m"] if init_prf_cycle != "off" else 3))
         self.cfg_state: dict[str, Any] = {
             "site": init_site,
             "el_deg": float(getattr(args, "el", 2.0)),
             "prf_khz": float(getattr(args, "prf_khz", 30.0)),
+            "prf_cycle_mode": init_prf_cycle,
+            "mofn_m": init_mofn_m,
             "tau_tx_us": float(getattr(args, "tau_tx_us", 10.0)),
             "lfm_bw_mhz": float(getattr(args, "lfm_bw_mhz", 10.0)),
             "fs_mhz": float(getattr(args, "fs_mhz", 67.5)),
@@ -397,6 +407,12 @@ class LiveRadarSession:
         )
         self.clutter_map = AdaptiveClutterMapCFAR(shape=(256, 64), beta=0.125, censor_mult=5.0)
         self.tbd_ring: deque[np.ndarray] = deque(maxlen=8)
+        self.disambiguator = MultiPRFDisambiguator(
+            schedule_key=init_prf_cycle if init_prf_cycle != "off" else "mprf_3of5",
+            m_required=init_mofn_m,
+        )
+        if init_prf_cycle == "off":
+            self.disambiguator.configure("off", init_mofn_m)
         self.sim_time_s = 0.0
         self.cpi_seq = 0
         self.planned_paths = compute_planned_paths(self.cfg_state["scenario"])
@@ -407,6 +423,7 @@ class LiveRadarSession:
         self.hist_tracks: deque = deque(maxlen=self.hist_max)
         self.hist_cfar_r: deque = deque(maxlen=self.hist_max)
         self.hist_tbd_r: deque = deque(maxlen=self.hist_max)
+        self.hist_mofn: deque = deque(maxlen=self.hist_max)
         self.latest_payload: dict[str, Any] | None = None
         self._latest_seq: int = -1
         self._latest_json_bytes: bytes | None = None
@@ -442,7 +459,7 @@ class LiveRadarSession:
                 changed_any = True
 
             for k in (
-                "site", "el_deg", "prf_khz", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
+                "site", "el_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
                 "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "cmap_beta", "cmap_thresh",
                 "tbd_logit_thresh", "overlay", "scenario", "map_style", "stc_agc",
@@ -467,6 +484,12 @@ class LiveRadarSession:
                         val = float(raw_v)
                         if val < 0.5 or val > 45.0:
                             val = 30.0
+                    elif k == "prf_cycle_mode":
+                        val = str(raw_v)
+                        if val not in PRF_SCHEDULES:
+                            val = "off"
+                    elif k == "mofn_m":
+                        val = max(2, min(6, int(raw_v)))
                     elif k == "tau_tx_us":
                         val = max(1.0, min(50.0, float(raw_v)))
                     elif k == "lfm_bw_mhz":
@@ -563,7 +586,7 @@ class LiveRadarSession:
                     if k in ("site", "pl_mti", "cfar_mode", "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "r5f_notch_mps"):
                         changed_hw = True
                     if k in (
-                        "site", "el_deg", "prf_khz", "tau_tx_us", "lfm_bw_mhz",
+                        "site", "el_deg", "prf_khz", "prf_cycle_mode", "tau_tx_us", "lfm_bw_mhz",
                         "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_agc",
                         "rain_mode", "enable_road_traffic", "enable_second_trip",
                         "enable_wind_turbine", "wind_mps", "mast_sway_mps",
@@ -571,6 +594,16 @@ class LiveRadarSession:
                         "scenario", "zoner_mode", "zoner_width_khz", "cmap_beta",
                     ):
                         self._reset_aux_req = True
+                    if k == "prf_cycle_mode":
+                        sched_info = PRF_SCHEDULES.get(val, PRF_SCHEDULES["off"])
+                        if val != "off" and "mofn_m" not in updates:
+                            self.cfg_state["mofn_m"] = int(sched_info["default_m"])
+                        n_s = max(len(sched_info["prfs_khz"]), 2)
+                        self.cfg_state["mofn_m"] = max(2, min(n_s, int(self.cfg_state["mofn_m"])))
+                    if k == "mofn_m":
+                        sched_info = PRF_SCHEDULES.get(self.cfg_state["prf_cycle_mode"], PRF_SCHEDULES["off"])
+                        n_s = max(len(sched_info["prfs_khz"]), 2)
+                        self.cfg_state["mofn_m"] = max(2, min(n_s, int(val)))
                     if k == "scenario":
                         self.planned_paths = compute_planned_paths(val)
                         self._reset_req = True
@@ -707,7 +740,15 @@ class LiveRadarSession:
         hw_cfar_mode = 1 if st["cfar_mode"] == 4 else (st["cfar_mode"] & 0x3)
         use_clutter_map_cfar = st["cfar_mode"] == 4
 
-        prf_khz_disp = float(st.get("prf_khz", 30.0))
+        prf_cycle_mode = str(st.get("prf_cycle_mode", "off"))
+        mofn_m = int(st.get("mofn_m", 3))
+        prf_cycle_active = (prf_cycle_mode != "off") and (not is_echo) and (prf_cycle_mode in PRF_SCHEDULES)
+        cycle_slot = 0
+        if prf_cycle_active:
+            self.disambiguator.configure(prf_cycle_mode, mofn_m)
+            prf_khz_disp, cycle_slot = self.disambiguator.next_prf_khz()
+        else:
+            prf_khz_disp = float(st.get("prf_khz", 30.0))
         tau_tx_us = float(st.get("tau_tx_us", 10.0))
         lfm_bw_hz = float(st.get("lfm_bw_mhz", 10.0)) * 1e6
         fs_hz = float(st.get("fs_mhz", 67.5)) * 1e6
@@ -881,6 +922,7 @@ class LiveRadarSession:
 
             det_v = [self.physics.doppler_bin_to_vel_mps(d["doppler_bin"], 64) for d in pl_dets]
             det_r_km = [self.physics.bin_to_range_m(d["range_bin"], 256) / 1000.0 for d in pl_dets]
+            det_pow_list = [float(d.get("cut_power", 1.0)) for d in pl_dets]
             truth_disp = [
                 {
                     "idx": 0, "name": "T0 EchoGen", "rcs_dbsm": 10.0, "snr_db": 28.0,
@@ -895,7 +937,6 @@ class LiveRadarSession:
             ]
         else:
             # Real-DEM monostatic Ku-band clutter at M = 2048 / 1024 / 512 / 64 slow-time pulses
-            prf_khz_disp = float(st.get("prf_khz", 30.0))
             prf_hz = prf_khz_disp * 1000.0
             moving_tgts = [
                 MovingTarget(name=a["name"], range_m=a["range_m"], vel_mps=a["vel_mps"], snr_db=a["snr_db"])
@@ -1089,7 +1130,68 @@ class LiveRadarSession:
                 for d in pl_dets
             ]
             det_r_km = [float(sim_pl.range_axis_m[d["range_bin"]]) / 1000.0 for d in pl_dets]
+            det_pow_list = [float(d.get("cut_power", 1.0)) for d in pl_dets]
             truth_disp = acs
+
+        # Live M-of-N Multi-PRF Range/Doppler Disambiguation purely on real CFAR detections!
+        mofn_resolved_out: list[dict[str, Any]] = []
+        if prf_cycle_active:
+            dv_pl_mps = 2.0 * v_ua_disp / 64.0
+            raw_resolved = self.disambiguator.push_dwell(
+                seq=self.cpi_seq,
+                t_s=t_cur,
+                prf_khz=prf_khz_disp,
+                r_ua_m=dwell_cfg_ref.r_ua_m,
+                v_ua_mps=v_ua_disp,
+                range_bin_m=dwell_cfg_ref.range_bin_m,
+                dv_mps=dv_pl_mps,
+                det_r_m=[r * 1000.0 for r in det_r_km],
+                det_v_mps=det_v,
+                det_pow=det_pow_list,
+            )
+            for res_t in raw_resolved:
+                # Match against truth strictly for diagnostic error readout & 2D map azimuth projection
+                best_ac = None
+                best_metric = 1e9
+                for ac in truth_disp:
+                    er = abs(res_t["range_m"] - ac["range_m"])
+                    ev = abs(res_t["vel_mps"] - ac["vel_mps"])
+                    if er < 800.0 and ev < 25.0:
+                        m_cost = er / 100.0 + ev / 3.0
+                        if m_cost < best_metric:
+                            best_metric = m_cost
+                            best_ac = ac
+                az_proj = best_ac["az_rad"] if best_ac is not None else 0.0
+                r_km_res = res_t["range_m"] / 1000.0
+                mofn_resolved_out.append({
+                    "id": int(res_t["id"]),
+                    "votes": int(res_t["votes"]),
+                    "n_window": int(res_t["n_window"]),
+                    "n_schedule": int(res_t["n_schedule"]),
+                    "range_km": round(r_km_res, 3),
+                    "vel_mps": round(float(res_t["vel_mps"]), 2),
+                    "rms_r_m": float(res_t["rms_r_m"]),
+                    "rms_v_mps": float(res_t["rms_v_mps"]),
+                    "voting_prfs_khz": res_t["voting_prfs_khz"],
+                    "x_km": round(r_km_res * math.sin(az_proj), 3),
+                    "y_km": round(r_km_res * math.cos(az_proj), 3),
+                    "matched": best_ac["name"] if best_ac is not None else "Ghost / Clutter",
+                    "r_err_m": round(res_t["range_m"] - best_ac["range_m"], 1) if best_ac is not None else None,
+                    "v_err_mps": round(res_t["vel_mps"] - best_ac["vel_mps"], 2) if best_ac is not None else None,
+                })
+            self.hist_mofn.append({
+                "t": round(t_cur, 2),
+                "targets": [
+                    {
+                        "r_km": m["range_km"],
+                        "x_km": m["x_km"],
+                        "y_km": m["y_km"],
+                        "votes": m["votes"],
+                        "matched": m["matched"] != "Ghost / Clutter",
+                    }
+                    for m in mofn_resolved_out
+                ],
+            })
 
         # Always keep 8-CPI rolling ring buffer warm for instant tbd_2p1d_0 overlay switching!
         self.tbd_ring.append(rdm_to_tbd_q10_64x64(rdm_pl))
@@ -1434,6 +1536,19 @@ class LiveRadarSession:
             "hist_tracks": list(self.hist_tracks),
             "hist_cfar_r": list(self.hist_cfar_r),
             "hist_tbd_r": list(self.hist_tbd_r),
+            "hist_mofn": list(self.hist_mofn),
+            "mofn": {
+                "active": bool(prf_cycle_active),
+                "mode": prf_cycle_mode,
+                "label": PRF_SCHEDULES.get(prf_cycle_mode, PRF_SCHEDULES["off"])["label"],
+                "m_required": int(self.disambiguator.m_required) if prf_cycle_active else 0,
+                "n_schedule": len(self.disambiguator.prfs_khz) if prf_cycle_active else 0,
+                "prfs_khz": list(self.disambiguator.prfs_khz) if prf_cycle_active else [],
+                "active_slot": int(cycle_slot),
+                "active_prf_khz": round(prf_khz_disp, 2),
+                "dwells_buffered": len(self.disambiguator.dwells) if prf_cycle_active else 0,
+                "resolved": mofn_resolved_out,
+            },
         }
 
     def _probe_hw_version(self) -> bool:
@@ -1465,9 +1580,10 @@ class LiveRadarSession:
         errs = acc["r_errs_m"]
         rmse_m = round(float(math.sqrt(sum(e * e for e in errs) / len(errs))), 1) if errs else None
         cfar_lbl = CFAR_ALL_NAMES.get(st["cfar_mode"], "CA")
+        cyc_lbl = f" · Cycle:{st['prf_cycle_mode']}(M={st['mofn_m']})" if st.get("prf_cycle_mode", "off") != "off" else ""
         dut_label = (
             f"MTI:{'ON' if st['pl_mti'] else 'OFF'} · {cfar_lbl}(α={st['cfar_alpha']},NMS:{'ON' if st['cfar_nms_en'] else 'OFF'}) · "
-            f"{st['doppler_win']} · STC:{'ON' if st['stc_agc'] else 'OFF'} · Zoner:{st['zoner_mode']}"
+            f"{st['doppler_win']} · STC:{'ON' if st['stc_agc'] else 'OFF'}{cyc_lbl}"
         )
         stim_label = f"{st['site']} {st['el_deg']}° · {st['scenario']} · rain:{st['rain_mode']}"
         return {
@@ -1507,6 +1623,8 @@ class LiveRadarSession:
             if reset_aux:
                 self.clutter_map.reset()
                 self.tbd_ring.clear()
+                self.disambiguator.reset()
+                self.hist_mofn.clear()
 
             if reset_req:
                 self.sim_time_s = 0.0
@@ -1515,6 +1633,8 @@ class LiveRadarSession:
                 self.hist_tracks.clear()
                 self.hist_cfar_r.clear()
                 self.hist_tbd_r.clear()
+                self.hist_mofn.clear()
+                self.disambiguator.reset()
 
             if not self.mock and self.hw_error is not None:
                 if self._probe_hw_version():
@@ -1755,6 +1875,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
   td.num, th.num { text-align: right; }
   .delta-good { color: var(--green); font-weight: 700; }
   .delta-bad { color: var(--orange); font-weight: 700; }
+  .prf-slots { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .prf-chip { padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--surface-alt); border: 1px solid var(--border-strong); color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+  .prf-chip.active { background: var(--blue); border-color: var(--blue); color: #FFFFFF; box-shadow: 0 0 0 2px rgba(30,77,140,0.22); }
   @media (max-width: 1080px) { .rdm-grid.split, .traj-grid, .cuts-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -1881,6 +2004,24 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <option value="30.0" selected>30.0 kHz (5.0 km)</option>
           <option value="35.0">35.0 kHz (4.3 km)</option>
           <option value="40.0">40.0 kHz (3.7 km)</option>
+        </select>
+      </div>
+      <div class="ctrl" title="Cycle staggered coprime PRFs across consecutive CPI dwells and resolve true 0-200 km range &amp; wrapped Doppler via M-of-N coincidence.">
+        <label for="selPrfCycle">PRF Cycling (M-of-N)</label>
+        <select id="selPrfCycle">
+          <option value="off" selected>OFF &mdash; Fixed Single PRF</option>
+          <option value="mprf_3of5">3-of-5 Staggered MPRF (13.7&ndash;24.1 kHz)</option>
+          <option value="mprf_3of8">3-of-8 Tactical MPRF (11.3&ndash;21.1 kHz)</option>
+          <option value="hprf_2of4">2-of-4 Fast Staggered PRF (17.3&ndash;29.3 kHz)</option>
+        </select>
+      </div>
+      <div class="ctrl" title="Minimum M dwell coincidences out of the N-PRF schedule required to declare a disambiguated target (higher M rejects ghosts, lower M tolerates more eclipsing).">
+        <label for="selMofnM">M-of-N Vote M</label>
+        <select id="selMofnM">
+          <option value="2">M = 2</option>
+          <option value="3" selected>M = 3</option>
+          <option value="4">M = 4</option>
+          <option value="5">M = 5</option>
         </select>
       </div>
       <div class="ctrl" title="T/R idle switching time between TX end and RX start (default 0.93 µs).">
@@ -2150,6 +2291,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <label class="chk-item"><input type="checkbox" id="chkClutTrk" checked /> Clutter Tracks</label>
         <label class="chk-item"><input type="checkbox" id="chkZoner" checked /> DC Zoner Band</label>
         <label class="chk-item"><input type="checkbox" id="chkTbd" checked /> TBD Peaks</label>
+        <label class="chk-item"><input type="checkbox" id="chkMofn" checked /> M-of-N Disambiguated</label>
       </div>
     </div>
   </details>
@@ -2165,6 +2307,26 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <span class="dwell-chip"><span class="dk">P95 DC Clutter</span><span id="dwCnr" class="dv">--</span></span>
     <span class="dwell-chip"><span class="dk">DC Zoner</span><span id="dwZoner" class="dv">--</span></span>
     <span id="dwWarn" class="dwell-warn"></span>
+  </div>
+
+  <!-- LIVE MULTI-PRF M-OF-N DISAMBIGUATION CARD -->
+  <div id="mofnCard" class="card" style="display:none;">
+    <div class="card-hdr">
+      <h3 id="mofnTitle">Multi-PRF M-of-N Range &amp; Doppler Disambiguation</h3>
+      <span id="mofnBadge" class="badge blue">Warming up...</span>
+    </div>
+    <div id="mofnSlots" class="prf-slots"></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Resolved #</th><th>Votes (m/N)</th><th>Diagnostic Match</th>
+          <th class="num">Unambig. Range (km)</th><th class="num">Unambig. Vel (m/s)</th>
+          <th class="num">Fit RMS (m / m/s)</th><th>Voting PRFs (kHz)</th>
+          <th class="num">Err vs. Truth (m)</th>
+        </tr>
+      </thead>
+      <tbody id="mofnBody"></tbody>
+    </table>
   </div>
 
   <!-- DETERMINISTIC REPLAY BURST (A/B) SCORECARD -->
@@ -2266,8 +2428,60 @@ const dispState = {
   cbarMode: 'auto', // 'auto' | 'locked'
   cbarMin: -4.0,
   cbarMax: 55.0,
-  layers: { truth: true, cfar: true, trk: true, clutTrk: true, zoner: true, tbd: true }
+  layers: { truth: true, cfar: true, trk: true, clutTrk: true, zoner: true, tbd: true, mofn: true }
 };
+let lastMofnHtml = '';
+
+function renderMofnPanel(mofn) {
+  const card = document.getElementById('mofnCard');
+  if (!card) return;
+  if (!mofn || !mofn.active) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = '';
+  document.getElementById('mofnTitle').textContent =
+    `Multi-PRF M-of-N Disambiguation — ${mofn.label} (Need ≥ ${mofn.m_required} of ${mofn.n_schedule} dwells)`;
+  const nRes = (mofn.resolved || []).length;
+  document.getElementById('mofnBadge').textContent =
+    mofn.dwells_buffered < mofn.m_required
+      ? `Buffering PRFs (${mofn.dwells_buffered}/${mofn.m_required})...`
+      : `Active PRF ${Number(mofn.active_prf_khz).toFixed(1)} kHz · ${nRes} Resolved`;
+
+  const slotsEl = document.getElementById('mofnSlots');
+  slotsEl.innerHTML = (mofn.prfs_khz || []).map((p, idx) => {
+    const isCur = idx === mofn.active_slot;
+    return `<span class="prf-chip${isCur ? ' active' : ''}">${isCur ? '▶ ' : ''}${Number(p).toFixed(1)} kHz</span>`;
+  }).join('');
+
+  let html = '';
+  if (!nRes) {
+    html = `<tr><td colspan="8" style="color:#5C6778;text-align:center;">${
+      mofn.dwells_buffered < mofn.m_required
+        ? `Collecting ${mofn.m_required} staggered PRF dwells before first coincidence...`
+        : 'No targets reached M-of-N coincidence in current N-dwell window'
+    }</td></tr>`;
+  } else {
+    html = mofn.resolved.map(r => {
+      const ok = r.matched !== 'Ghost / Clutter';
+      const col = ok ? '#157F5B' : '#C84B28';
+      return `<tr>
+        <td><strong>M${r.id}</strong></td>
+        <td style="font-weight:700;color:${col};">${r.votes} / ${r.n_schedule}</td>
+        <td style="color:${col};font-weight:600;">${r.matched}</td>
+        <td class="num"><strong>${Number(r.range_km).toFixed(3)}</strong></td>
+        <td class="num">${r.vel_mps >= 0 ? '+' : ''}${Number(r.vel_mps).toFixed(1)}</td>
+        <td class="num">${Number(r.rms_r_m).toFixed(1)} m / ${Number(r.rms_v_mps).toFixed(1)} m/s</td>
+        <td>${(r.voting_prfs_khz || []).join(', ')}</td>
+        <td class="num">${r.r_err_m !== null ? (r.r_err_m >= 0 ? '+' : '') + Number(r.r_err_m).toFixed(1) : '--'}</td>
+      </tr>`;
+    }).join('');
+  }
+  if (html !== lastMofnHtml) {
+    document.getElementById('mofnBody').innerHTML = html;
+    lastMofnHtml = html;
+  }
+}
 
 function velToDopAxis(vMps, lamM) {
   if (dispState.dopAxis === 'khz') {
@@ -2646,6 +2860,11 @@ function syncDropdowns(cfg) {
   document.getElementById('selModSpur').value = String(cfg.mod_spur_enable !== false);
   setSelectClosest('selKDist', cfg.k_dist_nu != null ? cfg.k_dist_nu : 0.0);
   setSelectClosest('selPrf', cfg.prf_khz != null ? cfg.prf_khz : 30.0);
+  const cycMode = String(cfg.prf_cycle_mode || 'off');
+  document.getElementById('selPrfCycle').value = cycMode;
+  document.getElementById('selMofnM').value = String(cfg.mofn_m != null ? cfg.mofn_m : 3);
+  document.getElementById('selPrf').disabled = cycMode !== 'off';
+  document.getElementById('selMofnM').disabled = cycMode === 'off';
   setSelectClosest('selTauTx', cfg.tau_tx_us != null ? cfg.tau_tx_us : 10.0);
   setSelectClosest('selBw', cfg.lfm_bw_mhz != null ? cfg.lfm_bw_mhz : 10.0);
   setSelectClosest('selFs', cfg.fs_mhz != null ? cfg.fs_mhz : 67.5);
@@ -2686,6 +2905,8 @@ document.getElementById('inpCmapThresh').onchange  = e => { const v = Number(e.t
 document.getElementById('inpTbdThresh').onchange   = e => { const v = Number(e.target.value); if (Number.isFinite(v)) postConfig({ tbd_logit_thresh: v }); };
 document.getElementById('selStc').onchange         = e => postConfig({ stc_agc: e.target.value === 'true' });
 document.getElementById('selPrf').onchange         = e => postConfig({ prf_khz: Number(e.target.value) });
+document.getElementById('selPrfCycle').onchange    = e => postConfig({ prf_cycle_mode: e.target.value });
+document.getElementById('selMofnM').onchange       = e => postConfig({ mofn_m: Number(e.target.value) });
 document.getElementById('selTauTx').onchange       = e => postConfig({ tau_tx_us: Number(e.target.value) });
 document.getElementById('selBw').onchange          = e => postConfig({ lfm_bw_mhz: Number(e.target.value) });
 document.getElementById('selFs').onchange          = e => postConfig({ fs_mhz: Number(e.target.value) });
@@ -2733,7 +2954,7 @@ document.getElementById('inpCbarMin').onchange     = e => { dispState.cbarMin = 
 document.getElementById('inpCbarMax').onchange     = e => { dispState.cbarMax = Number(e.target.value); if (dispState.cbarMode === 'locked') redrawLocal(); };
 [
   ['chkTruth', 'truth'], ['chkCfar', 'cfar'], ['chkTrk', 'trk'],
-  ['chkClutTrk', 'clutTrk'], ['chkZoner', 'zoner'], ['chkTbd', 'tbd']
+  ['chkClutTrk', 'clutTrk'], ['chkZoner', 'zoner'], ['chkTbd', 'tbd'], ['chkMofn', 'mofn']
 ].forEach(([id, key]) => {
   const el = document.getElementById(id);
   if (el) el.onchange = e => { dispState.layers[key] = e.target.checked; redrawLocal(); };
@@ -2778,6 +2999,7 @@ function renderFrame(d) {
     }
   }
   renderAbScorecard(d.burst);
+  renderMofnPanel(d.mofn);
 
   const ov = d.cfg.overlay || 'none';
   const showAux = ov === 'tbd_2p1d' || ov === 'clutter_map';
@@ -2803,8 +3025,9 @@ function renderFrame(d) {
   const dw = d.dwell || {};
   const lamM = Number(dw.wavelength_m || 0.018169);
   const winLabel = dw.doppler_win === 'blackman_harris' ? 'Blackman-Harris' : (dw.doppler_win === 'rect' ? 'Rect' : 'Taylor(-35dB,n̄=6)');
+  const cycPill = (d.mofn && d.mofn.active) ? `Cycle ${d.mofn.m_required}/${d.mofn.n_schedule} (${prfNum.toFixed(1)} kHz)` : `${prfNum < 2 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz`;
   document.getElementById('secDutPill').textContent =
-    `MTI:${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}(α=${d.cfg.cfar_alpha},NMS:${d.cfg.cfar_nms_en ? 'ON' : 'OFF'}) · ${winLabel} · M=${cohM} · ${prfNum < 2 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz`;
+    `MTI:${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}(α=${d.cfg.cfar_alpha},NMS:${d.cfg.cfar_nms_en ? 'ON' : 'OFF'}) · ${winLabel} · M=${cohM} · ${cycPill}`;
   const kLbl = Number(d.cfg.k_dist_nu) < 0 ? 'OFF' : (Number(d.cfg.k_dist_nu) === 0 ? 'Auto' : `ν=${d.cfg.k_dist_nu}`);
   document.getElementById('secStimPill').textContent =
     `${d.site_geo ? d.site_geo.short_label : d.cfg.site} ${d.cfg.el_deg.toFixed(1)}° · ${d.cfg.scenario} · Rain:${d.cfg.rain_mode} · Wind ${Number(d.cfg.wind_mps || 6.5).toFixed(1)} m/s · PN ${d.cfg.lo_pn_dbc_hz} dBc/Hz · K:${kLbl}`;
@@ -3185,6 +3408,16 @@ function renderFrame(d) {
         hovertext: trkMatched.map(t => `T${t.id} (${t.status}): True R=${t.true_range_km} km (Trip #${t.trip_num}), v=${t.vel_mps} m/s`),
         marker: { size: 11, color: colTrk }
       },
+      ...(ly.mofn && d.mofn && d.mofn.active && d.mofn.resolved && d.mofn.resolved.length ? [{
+        type: 'scattermap', mode: 'markers+text', name: `M-of-N Disambiguated (${d.mofn.m_required}/${d.mofn.n_schedule})`,
+        lat: mapPts(d.mofn.resolved.map(m => m.x_km), d.mofn.resolved.map(m => m.y_km), geo).lat,
+        lon: mapPts(d.mofn.resolved.map(m => m.x_km), d.mofn.resolved.map(m => m.y_km), geo).lon,
+        text: d.mofn.resolved.map(m => `M${m.id} (${m.votes}/${m.n_schedule})`),
+        hovertext: d.mofn.resolved.map(m => `M${m.id} [${m.votes}/${m.n_schedule}]: R=${m.range_km} km, v=${m.vel_mps} m/s (${m.matched})`),
+        textposition: 'bottom right',
+        textfont: { size: 10.5, color: isSat ? '#FDE047' : '#92400E' },
+        marker: { size: 13, color: '#F59E0B' }
+      }] : []),
       {
         type: 'scattermap', mode: 'markers+text', name: 'Radar Site',
         lat: [geo.lat], lon: [geo.lon],
@@ -3253,6 +3486,12 @@ function renderFrame(d) {
         x: trkMatched.map(t => t.x_km), y: trkMatched.map(t => t.y_km),
         marker: { symbol: 'diamond', size: 11, color: '#157F5B', line: { width: 1.5, color: '#FFFFFF' } }
       },
+      ...(ly.mofn && d.mofn && d.mofn.active && d.mofn.resolved && d.mofn.resolved.length ? [{
+        type: 'scatter', mode: 'markers+text', name: `M-of-N Disambiguated (${d.mofn.m_required}/${d.mofn.n_schedule})`,
+        x: d.mofn.resolved.map(m => m.x_km), y: d.mofn.resolved.map(m => m.y_km),
+        text: d.mofn.resolved.map(m => `M${m.id}`), textposition: 'bottom right',
+        marker: { symbol: 'star', size: 13, color: '#F59E0B', line: { width: 1.2, color: '#161B22' } }
+      }] : []),
       {
         type: 'scatter', mode: 'markers', name: 'Radar Site (0,0)',
         x: [0], y: [0], marker: { symbol: 'star', size: 12, color: '#C84B28' }
@@ -3296,6 +3535,19 @@ function renderFrame(d) {
   }
   if (tbd_t.length) {
     trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'tbd_2p1d_0 Sub-CFAR Peaks', x: tbd_t, y: tbd_r, marker: { symbol: 'star', size: 8, color: '#F6C437', line: { width: 0.8, color: '#161B22' } } });
+  }
+  if (ly.mofn && d.hist_mofn && d.hist_mofn.length) {
+    const mn_t = [], mn_r = [], mn_gt = [], mn_gr = [];
+    d.hist_mofn.forEach(h => (h.targets || []).forEach(m => {
+      if (m.matched) { mn_t.push(h.t); mn_r.push(m.r_km); }
+      else { mn_gt.push(h.t); mn_gr.push(m.r_km); }
+    }));
+    if (mn_t.length) {
+      trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Disambiguated (True)', x: mn_t, y: mn_r, marker: { symbol: 'star', size: 9, color: '#F59E0B', line: { width: 0.9, color: '#161B22' } } });
+    }
+    if (mn_gt.length) {
+      trajRtTraces.push({ type: 'scatter', mode: 'markers', name: 'M-of-N Ghost', x: mn_gt, y: mn_gr, marker: { symbol: 'x', size: 7, color: '#DC2626' } });
+    }
   }
   Plotly.react('plotTrajRT', trajRtTraces, {
     title: { text: `Range vs. Time (0–${survMaxKm.toFixed(0)} km): True Aircraft vs. Unwrapped R5F Tracks`, font: { size: 12.5, color: '#161B22' } },
@@ -3509,6 +3761,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--el", type=float, default=2.0, help="Initial antenna elevation (deg, default 2.0)")
     ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (0.75-40 kHz, default 30.0)")
+    ap.add_argument("--prf-cycle", choices=("off", "mprf_3of5", "mprf_3of8", "hprf_2of4"), default="off", help="Multi-PRF cycling schedule for M-of-N disambiguation")
+    ap.add_argument("--mofn-m", type=int, default=3, help="Required M-of-N dwell coincidences for PRF disambiguation")
     ap.add_argument("--tau-tx-us", type=float, default=10.0, help="Transmit pulse duration in us (default 10.0)")
     ap.add_argument("--lfm-bw-mhz", type=float, default=10.0, help="LFM chirp bandwidth in MHz (default 10.0)")
     ap.add_argument("--fs-mhz", type=float, default=67.5, help="Fast-time ADC sample rate in MHz (default 67.5)")

@@ -1102,6 +1102,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--el", type=float, default=2.0, help="Antenna elevation angle (deg) for --source real-dem")
     ap.add_argument("--prf-khz", type=float, default=30.0, help="Initial radar PRF in kHz (0.75-40 kHz, default 30.0)")
+    ap.add_argument("--prf-cycle", choices=("off", "mprf_3of5", "mprf_3of8", "hprf_2of4"), default="off", help="Multi-PRF cycling schedule for M-of-N disambiguation")
+    ap.add_argument("--mofn-m", type=int, default=3, help="Required M-of-N dwell coincidences for PRF disambiguation")
     ap.add_argument("--stc", action="store_true", help="Enable front-end STC/AGC for extreme grazing --source real-dem")
     ap.add_argument("--m-pulses", type=int, choices=(64, 512, 1024, 2048), default=2048, help="Slow-time pulses M for live Plotly web UI (default 2048)")
     ap.add_argument("--tau-tx-us", type=float, default=10.0, help="Transmit pulse duration in us (default 10.0)")
