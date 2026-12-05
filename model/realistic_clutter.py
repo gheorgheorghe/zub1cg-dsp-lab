@@ -125,6 +125,36 @@ LINK_BUDGET_PRESETS: dict[str, dict[str, Any]] = {
 }
 
 
+def compute_link_budget_delta_db(
+    lb: LinkBudgetConfig,
+    fc_hz: float = 16.5e9,
+    m_pulses: int = 2048,
+    window_name: str = "taylor",
+) -> float:
+    """Link-budget CNR/SNR delta (dB) relative to the calibrated long_range_180km reference.
+
+    Reference: Pt=6000 W, G_tx=34.5 dBi, G_rx=34.5 dBi, NF=3.5 dB, L_sys=4.5 dB,
+    T_sys=290 K, fc=16.5 GHz, M=2048 Taylor(SLL=-35, nbar=6).
+    """
+    ref = LINK_BUDGET_PRESETS["long_range_180km"]
+    lam_cur = C_MPS / max(float(fc_hz), 1e8)
+    lam_ref = C_MPS / 16.5e9
+    win_cur = make_slow_time_window(int(m_pulses), window_name)
+    m_eff_cur = float((np.sum(win_cur) ** 2) / max(float(np.sum(win_cur ** 2)), 1e-12))
+    win_ref = make_slow_time_window(2048, "taylor")
+    m_eff_ref = float((np.sum(win_ref) ** 2) / max(float(np.sum(win_ref ** 2)), 1e-12))
+    return float(
+        10.0 * math.log10(max(float(lb.pt_w), 1e-3) / float(ref["pt_w"]))
+        + (float(lb.g_tx_dbi) - float(ref["g_tx_dbi"]))
+        + (float(lb.g_rx_dbi) - float(ref["g_rx_dbi"]))
+        - (float(lb.nf_db) - float(ref["nf_db"]))
+        - (float(lb.loss_sys_db) - float(ref["loss_sys_db"]))
+        - 10.0 * math.log10(max(float(lb.t_sys_k), 50.0) / float(ref["t_sys_k"]))
+        + 20.0 * math.log10(lam_cur / lam_ref)
+        + 10.0 * math.log10(max(m_eff_cur, 1.0) / max(m_eff_ref, 1.0))
+    )
+
+
 def compute_target_snr_db(
     range_m: float,
     rcs_dbsm: float,
@@ -222,6 +252,8 @@ class MonostaticRadarConfig:
     # Clutter calibration constants (maps site sigma0 + radar equation to realistic CNR)
     clutter_ref_cnr_db: float = 98.5  # Peak mainlobe reference at R=2 km, sigma0=0 dB
     discrete_ref_cnr_db: float = 48.0  # Peak mainlobe reference at R=2 km, RCS=0 dBsm
+    link_budget_delta_db: float = 0.0  # Exact link-budget CNR shift (Pt, Gt, Gr, NF, L, T0, lam, M_eff)
+    atm_delta_db_per_km: float = 0.0  # Two-way atmospheric loss delta relative to 0.016 dB/km reference
     # Phase 2: Intrinsic Clutter Motion (Billingsley foliage / sea wave spread) + Mast Sway
     enable_icm_sway: bool = False
     wind_mps: float = 6.5  # Moderate breeze driving Billingsley foliage / sea-wave spread
@@ -425,6 +457,8 @@ def _site_area_cnr_at_ranges(
 
     area_cnr_db = (
         cfg.clutter_ref_cnr_db
+        + cfg.link_budget_delta_db
+        - cfg.atm_delta_db_per_km * (ranges_m / 1000.0)
         + sigma0_db
         + urban_facade_boost_db
         + g2_eff_db
@@ -468,6 +502,8 @@ def compute_site_cnr_profile(
         g2_ref_db = float(two_way_elevation_gain_db(np.array([el_deg - ref_el_deg]), cfg)[0])
         ref_cnr_db = (
             cfg.discrete_ref_cnr_db
+            + cfg.link_budget_delta_db
+            - cfg.atm_delta_db_per_km * (ref.range_m / 1000.0)
             + ref.rcs_dbsm
             + g2_ref_db
             - 40.0 * np.log10(ref.range_m / 2000.0)
@@ -668,6 +704,7 @@ def _synthesize_phase4_confusers(
             meta["active_confusers"].append(f"{meta['folded_trips_summed']} folded DEM trips ({peak_2nd_db:.1f} dB peak)")
 
     # 4B. Moving Road Traffic / Coastal Vessel (outside +/- 8 m/s MTI notch!)
+    lb_amp_scale = 10.0 ** (cfg.link_budget_delta_db / 20.0)
     if cfg.enable_road_traffic:
         if spec.surface_type == "urban":
             vehicles = [("PCH Highway Truck", 2040.0, +24.5, 22.0), ("Torrance Blvd Vehicle", 3110.0, -19.0, 20.5)]
@@ -678,7 +715,7 @@ def _synthesize_phase4_confusers(
         for v_lbl, v_r, v_vel, v_snr in vehicles:
             if cfg.r_start_m <= v_r <= cfg.r_end_m:
                 r_idx = int(np.argmin(np.abs(ranges_m - v_r)))
-                a_v = np.sqrt((10.0 ** (v_snr / 10.0)) / g_coh_d) * env_lin[r_idx]
+                a_v = np.sqrt((10.0 ** ((v_snr + cfg.link_budget_delta_db) / 10.0)) / g_coh_d) * env_lin[r_idx]
                 fd_v = -2.0 * v_vel / cfg.wavelength_m
                 out[r_idx, :] += a_v * np.exp(1j * (2.0 * np.pi * fd_v * t_m + float(rng.uniform(0, 2 * np.pi))))
                 meta["active_confusers"].append(f"{v_lbl} ({v_r/1e3:.2f} km, {v_vel:+.1f} m/s)")
@@ -701,7 +738,7 @@ def _synthesize_phase4_confusers(
             w_psd = np.exp(-0.5 * ((v_grid - v_w) / sigma_vw) ** 2)
             w_psd /= max(float(np.sum(w_psd)), 1e-12)
             peak_psd_val = float(np.max(w_psd))
-            target_peak_lin = 10.0 ** (16.5 / 10.0)
+            target_peak_lin = 10.0 ** ((16.5 + cfg.link_budget_delta_db) / 10.0)
             scale_w = np.sqrt(target_peak_lin / max(m * peak_psd_val, 1e-12))
             z_w = (rng.standard_normal((idx_w.size, m)) + 1j * rng.standard_normal((idx_w.size, m))) / np.sqrt(2.0)
             sig_w = np.fft.ifft(z_w * (m * np.sqrt(w_psd)[None, :]), axis=1) * (scale_w * r_env * env_lin[idx_w])[:, None]
@@ -721,7 +758,7 @@ def _synthesize_phase4_confusers(
         is_beach_or_ocean = spec.surface_type == "ocean"
         if is_beach_or_ocean:
             # +55 dB spike near DC (raindrop-roughened surf + wet radome/spray) + broad squall sheet
-            dc_spike_db = 90.0 if spec.key == "point_mugu_beach" else 82.0
+            dc_spike_db = (90.0 if spec.key == "point_mugu_beach" else 82.0) + cfg.link_budget_delta_db
             p_dc = np.exp(-0.5 * (v_grid / 0.85) ** 2)
             p_dc /= max(float(np.sum(p_dc)), 1e-12)
             sc_dc = np.sqrt((10.0 ** (dc_spike_db / 10.0)) / max(m * float(np.max(p_dc)), 1e-12))
@@ -730,14 +767,14 @@ def _synthesize_phase4_confusers(
 
             p_sq = np.exp(-0.5 * ((v_grid + 9.5) / 5.2) ** 2)
             p_sq /= max(float(np.sum(p_sq)), 1e-12)
-            sc_sq = np.sqrt((10.0 ** (44.0 / 10.0)) / max(m * float(np.max(p_sq)), 1e-12))
+            sc_sq = np.sqrt((10.0 ** ((44.0 + cfg.link_budget_delta_db) / 10.0)) / max(m * float(np.max(p_sq)), 1e-12))
             z_sq = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
             out += np.fft.ifft(z_sq * (m * np.sqrt(p_sq)[None, :]), axis=1) * (sc_sq * r_prof * env_lin)[:, None]
             meta["active_confusers"].append(f"Heavy coastal rain squall (+55 dB beach clutter spike)")
         else:
             p_sq = np.exp(-0.5 * ((v_grid + 14.0) / 4.8) ** 2)
             p_sq /= max(float(np.sum(p_sq)), 1e-12)
-            sc_sq = np.sqrt((10.0 ** (38.0 / 10.0)) / max(m * float(np.max(p_sq)), 1e-12))
+            sc_sq = np.sqrt((10.0 ** ((38.0 + cfg.link_budget_delta_db) / 10.0)) / max(m * float(np.max(p_sq)), 1e-12))
             z_sq = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / np.sqrt(2.0)
             out += np.fft.ifft(z_sq * (m * np.sqrt(p_sq)[None, :]), axis=1) * (sc_sq * r_prof * env_lin)[:, None]
             meta["active_confusers"].append("Heavy inland rain squall (+38 dB volume clutter)")
@@ -754,12 +791,13 @@ def _synthesize_phase4_confusers(
             blade_mask = v_grid <= 68.0
             b_psd = blade_mask.astype(np.float64)
             b_psd /= max(float(np.sum(b_psd)), 1e-12)
-            target_blade_lin = 10.0 ** (19.0 / 10.0)
+            target_blade_lin = 10.0 ** ((19.0 + cfg.link_budget_delta_db) / 10.0)
             scale_b = np.sqrt(target_blade_lin / max(m * float(np.max(b_psd)), 1e-12))
             z_b = (rng.standard_normal(m) + 1j * rng.standard_normal(m)) / np.sqrt(2.0)
             blade_sig = np.fft.ifft(z_b * (m * np.sqrt(b_psd))) * scale_b * env_lin[r_idx]
             out[r_idx, :] += blade_sig
             meta["active_confusers"].append(f"Wind-turbine blade flash ({turb_r/1e3:.2f} km, +/-68 m/s)")
+    _ = lb_amp_scale
 
     return out, meta
 

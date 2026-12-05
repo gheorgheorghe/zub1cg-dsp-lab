@@ -80,6 +80,7 @@ from model.realistic_clutter import (
     LinkBudgetConfig,
     MonostaticRadarConfig,
     MovingTarget,
+    compute_link_budget_delta_db,
     compute_max_range_km,
     compute_target_snr_db,
     rdm_to_tbd_q10_64x64,
@@ -456,6 +457,7 @@ class LiveRadarSession:
                 self.cfg_state["lb_loss_sys_db"] = float(pr["loss_sys_db"])
                 self.cfg_state["lb_atm_db_per_km"] = float(pr["atm_loss_db_per_km"])
                 self.cfg_state["lb_t_sys_k"] = float(pr["t_sys_k"])
+                self._reset_aux_req = True
                 changed_any = True
 
             for k in (
@@ -583,6 +585,8 @@ class LiveRadarSession:
                     changed_any = True
                     if k.startswith("lb_") and k != "lb_preset" and "lb_preset" not in updates:
                         self.cfg_state["lb_preset"] = "custom"
+                    if k.startswith("lb_"):
+                        self._reset_aux_req = True
                     if k in ("site", "pl_mti", "cfar_mode", "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "r5f_notch_mps"):
                         changed_hw = True
                     if k in (
@@ -788,6 +792,8 @@ class LiveRadarSession:
             atm_loss_db_per_km=float(st.get("lb_atm_db_per_km", 0.016)),
             t_sys_k=float(st.get("lb_t_sys_k", 290.0)),
         )
+        lb_delta_db = compute_link_budget_delta_db(lb, fc_hz=fc_hz, m_pulses=m_hi, window_name=doppler_win)
+        atm_delta_db_km = float(lb.atm_loss_db_per_km) - 0.016
 
         dwell_cfg_ref = MonostaticRadarConfig(
             fc_hz=fc_hz,
@@ -952,6 +958,8 @@ class LiveRadarSession:
                 fs_hz=fs_hz,
                 tau_guard_rx_us=guard_us,
                 tau_pre_tx_us=0.0,
+                link_budget_delta_db=lb_delta_db,
+                atm_delta_db_per_km=atm_delta_db_km,
                 lo_pn_10khz_dbc_hz=lo_pn_dbc_hz,
                 mod_spur_enable=mod_spur_enable,
                 enable_icm_sway=True,
@@ -1002,6 +1010,8 @@ class LiveRadarSession:
                     fs_hz=fs_hz,
                     tau_guard_rx_us=guard_us,
                     tau_pre_tx_us=0.0,
+                    link_budget_delta_db=lb_delta_db,
+                    atm_delta_db_per_km=atm_delta_db_km,
                     lo_pn_10khz_dbc_hz=lo_pn_dbc_hz,
                     mod_spur_enable=mod_spur_enable,
                     enable_icm_sway=True,
@@ -1407,6 +1417,7 @@ class LiveRadarSession:
             "atm_db_per_km": round(lb.atm_loss_db_per_km, 4),
             "t_sys_k": round(lb.t_sys_k, 1),
             "rain_atten_db_per_km": round(rain_atten_db_per_km, 3),
+            "link_delta_db": round(lb_delta_db, 1),
             "snr_180km_10dbsm": round(snr_180_10, 1),
             "max_r_10dbsm_km": round(max_r_10, 1),
             "max_r_0dbsm_km": round(max_r_0, 1),
@@ -3055,8 +3066,9 @@ function renderFrame(d) {
   const lb = d.link_budget || {};
   if (lb.snr_180km_10dbsm != null) {
     const s180 = lb.snr_180km_10dbsm >= 0 ? `+${lb.snr_180km_10dbsm.toFixed(1)}` : lb.snr_180km_10dbsm.toFixed(1);
+    const ld = lb.link_delta_db != null ? `${lb.link_delta_db >= 0 ? '+' : ''}${lb.link_delta_db.toFixed(1)} dB` : '0.0 dB';
     document.getElementById('lbSummaryPill').textContent =
-      `10 dBsm @ 180 km: ${s180} dB · R_max(10 dBsm): ${lb.max_r_10dbsm_km.toFixed(0)} km · P_t=${lb.pt_w} W · G=${lb.g_tx_dbi}/${lb.g_rx_dbi} dBi`;
+      `Link Δ: ${ld} · 10 dBsm @ 180 km: ${s180} dB · R_max(10 dBsm): ${lb.max_r_10dbsm_km.toFixed(0)} km · P_t=${lb.pt_w} W`;
     document.getElementById('lbRangeReadout').textContent =
       `10 dBsm: ${lb.max_r_10dbsm_km.toFixed(0)} km · 0 dBsm: ${lb.max_r_0dbsm_km.toFixed(0)} km · -10 dBsm: ${lb.max_r_m10dbsm_km.toFixed(0)} km`;
   }
