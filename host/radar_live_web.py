@@ -2326,14 +2326,15 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .wrap { max-width: 1780px; margin: 0 auto; padding: 0 14px 26px; }
   .hdr {
     position: sticky; top: 0; z-index: 40;
-    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: nowrap;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap;
     background: rgba(250,249,246,0.96); backdrop-filter: blur(6px);
-    border-bottom: 1px solid var(--border); padding: 9px 2px; margin-bottom: 10px;
+    border-bottom: 1px solid var(--border); padding: 8px 2px; margin-bottom: 10px;
   }
-  .hdr-left { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
-  .hdr h1 { margin: 0; font-size: 17px; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; white-space: nowrap; }
-  .hdr-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
-  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(21,127,91,0.12); color: var(--green); border: 1px solid rgba(21,127,91,0.35); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hdr-left { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+  .hdr h1 { margin: 0; font-size: 16.5px; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; white-space: nowrap; flex-shrink: 0; }
+  .hdr-actions { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; flex-shrink: 0; }
+  .hdr-actions .btn { padding: 0 9px; font-size: 11.5px; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(21,127,91,0.12); color: var(--green); border: 1px solid rgba(21,127,91,0.35); white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
   .badge.blue { background: rgba(30,77,140,0.10); color: var(--blue); border-color: rgba(30,77,140,0.30); }
   .hw-banner { display: none; padding: 9px 13px; margin-bottom: 10px; border-radius: 8px; background: rgba(200,75,40,0.10); border: 1px solid rgba(200,75,40,0.45); color: #8F2B10; font-size: 12.5px; font-weight: 600; }
   .hw-banner.show { display: block; }
@@ -2440,6 +2441,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     .cockpit-shell { grid-template-columns: minmax(0, 1fr); }
     .inspector { position: static; max-height: none; }
     .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 860px) {
     .hdr { flex-wrap: wrap; }
   }
   @media (max-width: 960px) { .rdm-grid.split, .traj-grid, .cuts-grid, .meas5d-grid, .mofn-split { grid-template-columns: 1fr; } }
@@ -3414,7 +3417,7 @@ function renderAbScorecard(burst) {
     card.style.display = '';
     badge.textContent = `Running Deterministic Burst (${burst.step}/${burst.len} CPIs)`;
   } else {
-    btnRep.textContent = 'Replay Burst (A/B)';
+    btnRep.textContent = 'Replay A/B';
   }
   const a = burst.baseline_a;
   const b = burst.latest_b;
@@ -3853,8 +3856,12 @@ function renderFrame(d) {
   const cohM = d.rdm.coherent_m || d.rdm.m_pulses;
   const prfNum = Number(d.rdm.prf_khz || 30.0);
   const prfStr = `PRF ${prfNum < 2.0 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz`;
-  document.getElementById('badgeMode').textContent = `${d.mode_label} (${d.hw_version})`;
-  document.getElementById('badgeGrid').textContent = `RDM ${d.rdm.n_range}×${cohM} · ${prfStr} · PL-MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
+  const badgeModeEl = document.getElementById('badgeMode');
+  const badgeGridEl = document.getElementById('badgeGrid');
+  badgeModeEl.textContent = `${d.mode_label} (${d.hw_version})`;
+  badgeModeEl.title = badgeModeEl.textContent;
+  badgeGridEl.textContent = `${d.rdm.n_range}×${cohM} · ${prfStr} · MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
+  badgeGridEl.title = badgeGridEl.textContent;
 
   // Update the 3 collapsible RadarHOOTL section summary pills
   const dw = d.dwell || {};
@@ -4513,7 +4520,8 @@ function renderFrame(d) {
 
   if (isChartVis('plotAzEl')) Plotly.react('plotAzEl', azElTraces, {
     title: {
-      text: `Target Az/El Above Horizon (Mech Boresight Az ${geo ? geo.look_az_deg.toFixed(0) : 0}° · Array Tilt ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}° Up)`,
+      text: `Az/El Skyplot (Az ${geo ? geo.look_az_deg.toFixed(0) : 0}° · Tilt ${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°)`,
+      x: 0.01, xanchor: 'left',
       font: { size: 12.2, color: '#161B22' }
     },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF', font: { color: '#161B22' },
@@ -4528,7 +4536,7 @@ function renderFrame(d) {
       { xref: 'paper', yref: 'y', x: 0.99, y: mechTilt, xanchor: 'right', yanchor: 'bottom', text: `Array Mech Boresight (${mechTilt >= 0 ? '+' : ''}${mechTilt.toFixed(1)}°)`, showarrow: false, font: { size: 9.8, color: '#C84B28' }, bgcolor: 'rgba(255,255,255,0.82)' },
       { xref: 'paper', yref: 'y', x: 0.01, y: 0.0, xanchor: 'left', yanchor: 'top', text: 'Local Horizon (0.0°)', showarrow: false, font: { size: 9.5, color: '#475569' }, bgcolor: 'rgba(255,255,255,0.78)' }
     ],
-    margin: { l: 54, r: 14, t: 38, b: 44 },
+    margin: { l: 54, r: 14, t: 40, b: 44 },
     legend: { orientation: 'h', y: -0.22, x: 0, font: { size: 9.6 } }
   }, PLOT_CFG);
 
