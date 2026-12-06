@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stage 1 v4 Live Vibration Rectification Error (VRE) &amp; 5g Structural Shock</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #FAF9F6; --surface: #FFFFFF; --border: #E2DFD7;
+    --ink: #161B22; --muted: #5C6778;
+    --accent: #1E4D8C; --ok: #157F5B; --warn: #C48A14; --err: #C84B28; --purple: #7A4B94;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.55;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 56px; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 22px; }
+  h1 { margin: 0 0 8px; font-size: 1.62rem; letter-spacing: -0.02em; }
+  .subtitle { color: var(--muted); margin: 0; font-size: 0.95rem; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 20px 0 26px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .kpi .label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .kpi .val { font-size: 1.42rem; font-weight: 700; margin-top: 4px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .kpi .val.ok { color: var(--ok); }
+  .kpi .val.err { color: var(--err); }
+  .kpi .note { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 22px; }
+  .card h2 { margin: 0 0 8px; font-size: 1.16rem; }
+  .card p { margin: 0 0 12px; color: #2D3643; font-size: 0.95rem; }
+  .plot { width: 100%; height: 410px; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 920px) { .two-col { grid-template-columns: 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 8px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; background: #F5F3EE; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #E7F4EE; color: #0F6045; }
+  .pill.err { background: #FDECE8; color: #9E3014; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Live Silicon Vibration Rectification Error (VRE) &amp; 5g Structural Shock Sweep</h1>
+    <p class="subtitle">
+      Multi-frequency structural vibration and half-sine shock testing on live 200 MHz triad registers,
+      measuring quadratic bias rectification across quadrature setpoint offsets and thermal mode-split mismatches.
+    </p>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">SelfCal Matched VRE</div>
+      <div class="val ok">+0.011 dph/g²</div>
+      <div class="note">5 g DC shift: +0.36 dph (SY=0%, Δf=0 Hz)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Uncal + 2 Hz Split VRE</div>
+      <div class="val err">+0.120 dph/g²</div>
+      <div class="note">5 g DC shift: +2.23 dph (10.8× higher VRE)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Thermal Split Sensitivity</div>
+      <div class="val err">+0.171 dph/g²</div>
+      <div class="note">0.5 Hz split alone raises 5 g VRE even at SY=0%</div>
+    </div>
+    <div class="kpi">
+      <div class="label">2 Hz Split × 0.15% SY Bias</div>
+      <div class="val err">+9,720 dph</div>
+      <div class="note">Exact 2·Δω_split·SY coupling (vs. ~0 dph SelfCal)</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1. Live DC Bias Rectification vs. Vibration Level (0.2 g to 5.0 g RMS)</h2>
+    <p>
+      Electrostatic spring softening shifts resonator frequency quadratically under strong structural vibration.
+      Live silicon measurements confirm that both quadrature nulling and electrostatic mode-matching are required
+      for navigation-grade vibration immunity. Matched self-calibration holds rectification near one hundredth of a
+      degree per hour per squared gravity, while uncalibrated quadrature or thermal mode splits raise rectification
+      up to fifteen times higher.
+    </p>
+    <div class="two-col">
+      <div id="plot_vre_g" class="plot"></div>
+      <div id="plot_vre_g2" class="plot"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Live 5g Half-Sine Structural Shock &amp; Mode-Split Bias Spot Check</h2>
+    <p>
+      A five-gravity half-sine pulse with decaying chassis ringdown drives a rapid common-mode frequency shift
+      tracked by the phase-locked loop. Subtracting each run's pre-shock baseline isolates the transient shock
+      response while the summary table captures the massive static bias created whenever quadrature offset and
+      thermal mode split coexist.
+    </p>
+    <div id="plot_shock" class="plot"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. Live Silicon VRE &amp; 5g Shock Summary Tables</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Hardware Configuration</th>
+          <th>SY_SETPOINT</th>
+          <th>Thermal Split</th>
+          <th>CTRL[11]</th>
+          <th>Fitted VRE (dph/g²)</th>
+          <th>5 g DC Shift</th>
+          <th>5 g AC RMS</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Stage 1 v4 SelfCal (SY=0%, Δf=0 Hz)</td><td>0.00%</td><td>0.0 Hz</td><td>ON</td><td><span class="pill">+0.011 dph/g²</span></td><td><strong>+0.36 dph</strong></td><td>554.0 dph</td></tr><tr><td>SelfCal + 0.5 Hz Thermal Split (SY=0%)</td><td>0.00%</td><td>0.5 Hz</td><td>ON</td><td><span class="pill err">+0.171 dph/g²</span></td><td><strong>+4.96 dph</strong></td><td>561.1 dph</td></tr><tr><td>Uncal Tactical DRG (SY=0.15%, Δf=0 Hz)</td><td>0.15%</td><td>0.0 Hz</td><td>OFF</td><td><span class="pill err">+0.064 dph/g²</span></td><td><strong>+1.58 dph</strong></td><td>444.1 dph</td></tr><tr><td>Uncal Tactical + 2.0 Hz Split (SY=0.15%)</td><td>0.15%</td><td>2.0 Hz</td><td>OFF</td><td><span class="pill err">+0.120 dph/g²</span></td><td><strong>+2.23 dph</strong></td><td>432.2 dph</td></tr>
+      </tbody>
+    </table>
+    <table style="margin-top: 16px;">
+      <thead>
+        <tr>
+          <th>5g Structural Shock Configuration</th>
+          <th>Pre-Shock Static Bias</th>
+          <th>Dynamic Shock Peak (Δ from Pre-Shock)</th>
+          <th>Total Integrated Angle (1.5 s)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>SelfCal (SY=0, CTRL11=1)</td><td>-2.3 dph</td><td><strong>77.7 dph</strong></td><td>-1.96 arcsec</td></tr><tr><td>SelfCal + 0.5 Hz Split</td><td>+4.4 dph</td><td><strong>138.2 dph</strong></td><td>+2.62 arcsec</td></tr><tr><td>Uncal (SY=0.15%, CTRL11=0)</td><td>+2.1 dph</td><td><strong>110.6 dph</strong></td><td>+3.19 arcsec</td></tr><tr><td>Uncal + 2.0 Hz Split</td><td>+9725.5 dph</td><td><strong>85.9 dph</strong></td><td>+14585.85 arcsec</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const D = {"fpga_version": "0x5A550104", "g_levels_rms": [0.0, 0.2, 0.5, 1.0, 2.0, 3.5, 5.0], "vib_tones_hz": [12.0, 29.0], "k_g_hz_per_g": 0.05, "k_g2_hz_per_g2": 0.008, "wall_s": 134.64, "sweeps": {"selfcal_0split": {"label": "Stage 1 v4 SelfCal (SY=0%, \u0394f=0 Hz)", "sy_setpoint_pct": 0.0, "split_hz": 0.0, "slew_freeze": true, "vre_dph_per_g2": 0.0111, "bias_shift_5g_dph": 0.358, "ac_rms_5g_dph": 553.99, "points": [{"g_rms": 0.0, "bias_ftr_dph": 0.609, "bias_ff_dph": 0.546, "ac_rms_ftr_dph": 136.35, "mean_sy_ppm": -0.01}, {"g_rms": 0.2, "bias_ftr_dph": 0.013, "bias_ff_dph": -0.348, "ac_rms_ftr_dph": 138.74, "mean_sy_ppm": 0.0}, {"g_rms": 0.5, "bias_ftr_dph": -0.583, "bias_ff_dph": -0.561, "ac_rms_ftr_dph": 140.54, "mean_sy_ppm": 0.01}, {"g_rms": 1.0, "bias_ftr_dph": 0.288, "bias_ff_dph": -0.409, "ac_rms_ftr_dph": 162.09, "mean_sy_ppm": 0.0}, {"g_rms": 2.0, "bias_ftr_dph": 1.363, "bias_ff_dph": 0.657, "ac_rms_ftr_dph": 224.12, "mean_sy_ppm": 0.01}, {"g_rms": 3.5, "bias_ftr_dph": -1.247, "bias_ff_dph": -1.457, "ac_rms_ftr_dph": 362.78, "mean_sy_ppm": -0.02}, {"g_rms": 5.0, "bias_ftr_dph": 0.967, "bias_ff_dph": 0.79, "ac_rms_ftr_dph": 553.99, "mean_sy_ppm": -0.02}], "rel_bias_dph": [0.0, -0.596, -1.192, -0.321, 0.754, -1.856, 0.358]}, "selfcal_0p5split": {"label": "SelfCal + 0.5 Hz Thermal Split (SY=0%)", "sy_setpoint_pct": 0.0, "split_hz": 0.5, "slew_freeze": true, "vre_dph_per_g2": 0.1711, "bias_shift_5g_dph": 4.957, "ac_rms_5g_dph": 561.1, "points": [{"g_rms": 0.0, "bias_ftr_dph": -0.16, "bias_ff_dph": 0.471, "ac_rms_ftr_dph": 137.47, "mean_sy_ppm": 0.0}, {"g_rms": 0.2, "bias_ftr_dph": -0.388, "bias_ff_dph": 0.094, "ac_rms_ftr_dph": 135.49, "mean_sy_ppm": 0.01}, {"g_rms": 0.5, "bias_ftr_dph": 0.418, "bias_ff_dph": 0.353, "ac_rms_ftr_dph": 144.34, "mean_sy_ppm": -0.0}, {"g_rms": 1.0, "bias_ftr_dph": 0.189, "bias_ff_dph": -0.581, "ac_rms_ftr_dph": 160.41, "mean_sy_ppm": -0.0}, {"g_rms": 2.0, "bias_ftr_dph": 0.147, "bias_ff_dph": -0.201, "ac_rms_ftr_dph": 225.42, "mean_sy_ppm": 0.02}, {"g_rms": 3.5, "bias_ftr_dph": 0.147, "bias_ff_dph": 0.428, "ac_rms_ftr_dph": 365.03, "mean_sy_ppm": 0.03}, {"g_rms": 5.0, "bias_ftr_dph": 4.797, "bias_ff_dph": 4.595, "ac_rms_ftr_dph": 561.1, "mean_sy_ppm": -0.01}], "rel_bias_dph": [0.0, -0.228, 0.578, 0.349, 0.307, 0.307, 4.957]}, "uncal_0split": {"label": "Uncal Tactical DRG (SY=0.15%, \u0394f=0 Hz)", "sy_setpoint_pct": 0.15, "split_hz": 0.0, "slew_freeze": false, "vre_dph_per_g2": 0.0637, "bias_shift_5g_dph": 1.579, "ac_rms_5g_dph": 444.15, "points": [{"g_rms": 0.0, "bias_ftr_dph": -0.873, "bias_ff_dph": -0.076, "ac_rms_ftr_dph": 137.32, "mean_sy_ppm": 0.04}, {"g_rms": 0.2, "bias_ftr_dph": 0.148, "bias_ff_dph": -0.552, "ac_rms_ftr_dph": 136.69, "mean_sy_ppm": 0.02}, {"g_rms": 0.5, "bias_ftr_dph": -0.054, "bias_ff_dph": -0.108, "ac_rms_ftr_dph": 140.6, "mean_sy_ppm": 0.03}, {"g_rms": 1.0, "bias_ftr_dph": -0.871, "bias_ff_dph": -1.126, "ac_rms_ftr_dph": 153.1, "mean_sy_ppm": 0.05}, {"g_rms": 2.0, "bias_ftr_dph": -1.112, "bias_ff_dph": -1.489, "ac_rms_ftr_dph": 195.4, "mean_sy_ppm": 0.04}, {"g_rms": 3.5, "bias_ftr_dph": 1.488, "bias_ff_dph": 1.417, "ac_rms_ftr_dph": 293.35, "mean_sy_ppm": -0.01}, {"g_rms": 5.0, "bias_ftr_dph": 0.706, "bias_ff_dph": 0.695, "ac_rms_ftr_dph": 444.15, "mean_sy_ppm": -0.02}], "rel_bias_dph": [0.0, 1.021, 0.819, 0.002, -0.239, 2.361, 1.579]}, "uncal_2p0split": {"label": "Uncal Tactical + 2.0 Hz Split (SY=0.15%)", "sy_setpoint_pct": 0.15, "split_hz": 2.0, "slew_freeze": false, "vre_dph_per_g2": 0.1197, "bias_shift_5g_dph": 2.234, "ac_rms_5g_dph": 432.17, "points": [{"g_rms": 0.0, "bias_ftr_dph": 9723.467, "bias_ff_dph": 9723.603, "ac_rms_ftr_dph": 137.23, "mean_sy_ppm": 0.02}, {"g_rms": 0.2, "bias_ftr_dph": 9721.847, "bias_ff_dph": 9721.963, "ac_rms_ftr_dph": 136.37, "mean_sy_ppm": 0.04}, {"g_rms": 0.5, "bias_ftr_dph": 9723.218, "bias_ff_dph": 9723.019, "ac_rms_ftr_dph": 141.3, "mean_sy_ppm": 0.01}, {"g_rms": 1.0, "bias_ftr_dph": 9722.497, "bias_ff_dph": 9722.645, "ac_rms_ftr_dph": 151.2, "mean_sy_ppm": 0.04}, {"g_rms": 2.0, "bias_ftr_dph": 9723.256, "bias_ff_dph": 9723.497, "ac_rms_ftr_dph": 193.49, "mean_sy_ppm": 0.02}, {"g_rms": 3.5, "bias_ftr_dph": 9724.275, "bias_ff_dph": 9723.094, "ac_rms_ftr_dph": 293.34, "mean_sy_ppm": -0.0}, {"g_rms": 5.0, "bias_ftr_dph": 9725.701, "bias_ff_dph": 9725.236, "ac_rms_ftr_dph": 432.17, "mean_sy_ppm": -0.01}], "rel_bias_dph": [0.0, -1.62, -0.249, -0.97, -0.211, 0.808, 2.234]}}, "shocks_5g": {"selfcal": {"label": "SelfCal (SY=0, CTRL11=1)", "t_s": [0.005, 0.015, 0.025, 0.035, 0.045, 0.055, 0.065, 0.075, 0.085, 0.095, 0.105, 0.115, 0.125, 0.135, 0.145, 0.155, 0.165, 0.175, 0.185, 0.195, 0.205, 0.215, 0.225, 0.235, 0.245, 0.255, 0.265, 0.275, 0.285, 0.295, 0.305, 0.315, 0.325, 0.335, 0.345, 0.355, 0.365, 0.375, 0.385, 0.395, 0.405, 0.415, 0.425, 0.435, 0.445, 0.455, 0.465, 0.475, 0.485, 0.495, 0.505, 0.515, 0.525, 0.535, 0.545, 0.555, 0.565, 0.575, 0.585, 0.595, 0.605, 0.615, 0.625, 0.635, 0.645, 0.655, 0.665, 0.675, 0.685, 0.695, 0.705, 0.715, 0.725, 0.735, 0.745, 0.755, 0.765, 0.775, 0.785, 0.795, 0.805, 0.815, 0.825, 0.835, 0.845, 0.855, 0.865, 0.875, 0.885, 0.895, 0.905, 0.915, 0.925, 0.935, 0.945, 0.955, 0.965, 0.975, 0.985, 0.995, 1.005, 1.015, 1.025, 1.035, 1.045, 1.055, 1.065, 1.075, 1.085, 1.095, 1.105, 1.115, 1.125, 1.135, 1.145, 1.155, 1.165, 1.175, 1.185, 1.195, 1.205, 1.215, 1.225, 1.235, 1.245, 1.255, 1.265, 1.275, 1.285, 1.295, 1.305, 1.315, 1.325, 1.335, 1.345, 1.355, 1.365, 1.375, 1.385, 1.395, 1.405, 1.415, 1.425, 1.435, 1.445, 1.455, 1.465, 1.475, 1.485, 1.495], "g_load": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.653, 1.913, 3.044, 3.967, 4.619, 4.957, 4.957, 4.619, 3.967, 3.044, 1.913, 0.653, 1.382, 1.321, -1.262, -1.206, 1.153, 1.101, -1.052, -1.006, 0.961, 0.918, -0.877, -0.838, 0.801, 0.766, -0.732, -0.699, 0.668, 0.638, -0.61, -0.583, 0.557, 0.532, -0.509, -0.486, 0.464, 0.444, -0.424, -0.405, 0.387, 0.37, -0.354, -0.338, 0.323, 0.308, -0.295, -0.282, 0.269, 0.257, -0.246, -0.235, 0.224, 0.214, -0.205, -0.196, 0.187, 0.179, -0.171, -0.163, 0.156, 0.149, -0.142, -0.136, 0.13, 0.124, -0.119, -0.113, 0.108, 0.104, -0.099, -0.095, 0.09, 0.086, -0.083, -0.079, 0.075, 0.072, -0.069, -0.066, 0.063, 0.06, -0.057, -0.055, 0.052, 0.05, -0.048, -0.046, 0.044, 0.042, -0.04, -0.038, 0.036, 0.035, -0.033, -0.032, 0.03, 0.029, -0.028, -0.026, 0.025, 0.024, -0.023, -0.022, 0.021, 0.02, -0.019, -0.018, 0.018, 0.017, -0.016, -0.015, 0.015, 0.014, -0.013, -0.013, 0.012, 0.012, -0.011, -0.011], "rate_dph": [-22.9, -31.38, 25.75, -28.86, 18.69, 37.38, -34.93, -1.3, 44.05, -11.19, 9.27, -18.34, -8.66, 14.46, 23.44, 1.27, -37.94, -43.05, -2.57, -2.31, -6.45, 40.56, -12.19, -33.15, 22.32, -19.43, -8.27, -28.93, -45.24, 57.14, -38.49, 2.49, 11.41, 75.34, 4.61, -39.22, 50.87, -5.48, 17.94, -17.78, -49.94, -34.39, -54.98, 20.91, 66.79, -56.7, -47.12, 55.12, 73.75, -66.63, -26.25, 44.23, 2.04, -32.19, -56.02, 56.39, 27.44, -44.45, -51.6, 32.53, 33.7, -17.35, -62.52, 50.68, 16.5, -22.35, -13.79, 13.58, 46.09, -67.51, -23.66, -12.7, 14.76, 17.39, -43.11, 39.91, 15.92, -0.87, -47.79, 3.97, 37.56, -49.31, 0.39, 31.54, -4.5, -12.77, -7.37, 19.8, 27.18, -30.23, -20.06, -3.24, 35.32, 5.15, -8.79, 41.68, -75.14, 26.31, 12.89, 41.96, -2.22, -22.16, 24.9, 13.18, -18.44, -12.6, 1.0, -10.01, -4.83, 51.4, 10.15, -8.48, 13.87, 40.75, -9.18, -31.18, -21.04, 25.09, 26.3, -12.35, -41.52, 5.96, -8.31, 42.94, -36.27, 25.42, -13.61, 20.41, -22.28, 15.26, -10.79, -27.23, 62.21, 10.26, -38.53, 63.63, -40.17, -40.22, -6.56, -10.33, -13.83, 7.7, 0.15, -25.8, -5.65, 52.77, 15.42, -8.82, -9.15, -40.5], "peak_spike_dph": 75.34, "net_angle_kick_arcsec": -1.9622}, "selfcal_split": {"label": "SelfCal + 0.5 Hz Split", "t_s": [0.005, 0.015, 0.025, 0.035, 0.045, 0.055, 0.065, 0.075, 0.085, 0.095, 0.105, 0.115, 0.125, 0.135, 0.145, 0.155, 0.165, 0.175, 0.185, 0.195, 0.205, 0.215, 0.225, 0.235, 0.245, 0.255, 0.265, 0.275, 0.285, 0.295, 0.305, 0.315, 0.325, 0.335, 0.345, 0.355, 0.365, 0.375, 0.385, 0.395, 0.405, 0.415, 0.425, 0.435, 0.445, 0.455, 0.465, 0.475, 0.485, 0.495, 0.505, 0.515, 0.525, 0.535, 0.545, 0.555, 0.565, 0.575, 0.585, 0.595, 0.605, 0.615, 0.625, 0.635, 0.645, 0.655, 0.665, 0.675, 0.685, 0.695, 0.705, 0.715, 0.725, 0.735, 0.745, 0.755, 0.765, 0.775, 0.785, 0.795, 0.805, 0.815, 0.825, 0.835, 0.845, 0.855, 0.865, 0.875, 0.885, 0.895, 0.905, 0.915, 0.925, 0.935, 0.945, 0.955, 0.965, 0.975, 0.985, 0.995, 1.005, 1.015, 1.025, 1.035, 1.045, 1.055, 1.065, 1.075, 1.085, 1.095, 1.105, 1.115, 1.125, 1.135, 1.145, 1.155, 1.165, 1.175, 1.185, 1.195, 1.205, 1.215, 1.225, 1.235, 1.245, 1.255, 1.265, 1.275, 1.285, 1.295, 1.305, 1.315, 1.325, 1.335, 1.345, 1.355, 1.365, 1.375, 1.385, 1.395, 1.405, 1.415, 1.425, 1.435, 1.445, 1.455, 1.465, 1.475, 1.485, 1.495], "g_load": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.653, 1.913, 3.044, 3.967, 4.619, 4.957, 4.957, 4.619, 3.967, 3.044, 1.913, 0.653, 1.382, 1.321, -1.262, -1.206, 1.153, 1.101, -1.052, -1.006, 0.961, 0.918, -0.877, -0.838, 0.801, 0.766, -0.732, -0.699, 0.668, 0.638, -0.61, -0.583, 0.557, 0.532, -0.509, -0.486, 0.464, 0.444, -0.424, -0.405, 0.387, 0.37, -0.354, -0.338, 0.323, 0.308, -0.295, -0.282, 0.269, 0.257, -0.246, -0.235, 0.224, 0.214, -0.205, -0.196, 0.187, 0.179, -0.171, -0.163, 0.156, 0.149, -0.142, -0.136, 0.13, 0.124, -0.119, -0.113, 0.108, 0.104, -0.099, -0.095, 0.09, 0.086, -0.083, -0.079, 0.075, 0.072, -0.069, -0.066, 0.063, 0.06, -0.057, -0.055, 0.052, 0.05, -0.048, -0.046, 0.044, 0.042, -0.04, -0.038, 0.036, 0.035, -0.033, -0.032, 0.03, 0.029, -0.028, -0.026, 0.025, 0.024, -0.023, -0.022, 0.021, 0.02, -0.019, -0.018, 0.018, 0.017, -0.016, -0.015, 0.015, 0.014, -0.013, -0.013, 0.012, 0.012, -0.011, -0.011], "rate_dph": [29.5, -29.77, 42.72, -28.22, 23.55, 34.93, 24.72, -47.37, -9.31, 28.34, 0.2, -14.01, -1.92, -2.02, 39.09, 19.67, -8.09, 15.39, -3.86, -13.85, 0.2, 17.68, 5.83, -4.09, -8.63, 20.86, 11.3, 1.57, -13.39, -17.69, -71.82, 44.92, -16.3, 34.29, 13.11, 25.82, 57.8, -43.15, -18.35, 7.88, -49.34, 37.48, -53.36, 44.85, 54.85, -71.55, -72.18, 142.59, 20.79, -28.42, -38.79, 75.24, 38.58, -28.73, -30.97, 58.59, 23.0, -88.44, 44.34, 63.28, 1.23, -52.28, -18.87, 35.13, -13.56, -37.05, -3.02, 40.74, 19.0, -14.36, -16.38, 27.33, -36.09, -19.57, -35.79, 38.92, 23.22, -31.24, 18.36, 7.39, 25.56, -32.3, -23.6, 28.75, -36.97, 2.94, 29.56, -41.54, 50.03, -14.97, 2.49, 16.31, -19.91, -4.78, -21.34, 18.96, 26.1, -8.79, -0.13, -67.53, 41.12, 5.09, 18.63, 14.29, -3.74, 3.43, 32.08, -42.89, -2.95, 2.14, -29.34, -0.83, 61.1, 5.66, 15.02, -4.4, 37.24, -12.69, -28.49, -11.57, 26.43, 13.76, 2.96, -36.28, -18.0, 1.06, 0.61, -28.26, 19.93, 10.51, 21.7, -32.82, 22.11, -26.08, -6.23, 50.35, -12.54, -25.14, 28.99, -16.48, -15.06, -13.79, -1.19, -6.77, 25.79, -48.4, 13.17, 34.62, 41.08, -14.09], "peak_spike_dph": 142.59, "net_angle_kick_arcsec": 2.6217}, "uncal": {"label": "Uncal (SY=0.15%, CTRL11=0)", "t_s": [0.005, 0.015, 0.025, 0.035, 0.045, 0.055, 0.065, 0.075, 0.085, 0.095, 0.105, 0.115, 0.125, 0.135, 0.145, 0.155, 0.165, 0.175, 0.185, 0.195, 0.205, 0.215, 0.225, 0.235, 0.245, 0.255, 0.265, 0.275, 0.285, 0.295, 0.305, 0.315, 0.325, 0.335, 0.345, 0.355, 0.365, 0.375, 0.385, 0.395, 0.405, 0.415, 0.425, 0.435, 0.445, 0.455, 0.465, 0.475, 0.485, 0.495, 0.505, 0.515, 0.525, 0.535, 0.545, 0.555, 0.565, 0.575, 0.585, 0.595, 0.605, 0.615, 0.625, 0.635, 0.645, 0.655, 0.665, 0.675, 0.685, 0.695, 0.705, 0.715, 0.725, 0.735, 0.745, 0.755, 0.765, 0.775, 0.785, 0.795, 0.805, 0.815, 0.825, 0.835, 0.845, 0.855, 0.865, 0.875, 0.885, 0.895, 0.905, 0.915, 0.925, 0.935, 0.945, 0.955, 0.965, 0.975, 0.985, 0.995, 1.005, 1.015, 1.025, 1.035, 1.045, 1.055, 1.065, 1.075, 1.085, 1.095, 1.105, 1.115, 1.125, 1.135, 1.145, 1.155, 1.165, 1.175, 1.185, 1.195, 1.205, 1.215, 1.225, 1.235, 1.245, 1.255, 1.265, 1.275, 1.285, 1.295, 1.305, 1.315, 1.325, 1.335, 1.345, 1.355, 1.365, 1.375, 1.385, 1.395, 1.405, 1.415, 1.425, 1.435, 1.445, 1.455, 1.465, 1.475, 1.485, 1.495], "g_load": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.653, 1.913, 3.044, 3.967, 4.619, 4.957, 4.957, 4.619, 3.967, 3.044, 1.913, 0.653, 1.382, 1.321, -1.262, -1.206, 1.153, 1.101, -1.052, -1.006, 0.961, 0.918, -0.877, -0.838, 0.801, 0.766, -0.732, -0.699, 0.668, 0.638, -0.61, -0.583, 0.557, 0.532, -0.509, -0.486, 0.464, 0.444, -0.424, -0.405, 0.387, 0.37, -0.354, -0.338, 0.323, 0.308, -0.295, -0.282, 0.269, 0.257, -0.246, -0.235, 0.224, 0.214, -0.205, -0.196, 0.187, 0.179, -0.171, -0.163, 0.156, 0.149, -0.142, -0.136, 0.13, 0.124, -0.119, -0.113, 0.108, 0.104, -0.099, -0.095, 0.09, 0.086, -0.083, -0.079, 0.075, 0.072, -0.069, -0.066, 0.063, 0.06, -0.057, -0.055, 0.052, 0.05, -0.048, -0.046, 0.044, 0.042, -0.04, -0.038, 0.036, 0.035, -0.033, -0.032, 0.03, 0.029, -0.028, -0.026, 0.025, 0.024, -0.023, -0.022, 0.021, 0.02, -0.019, -0.018, 0.018, 0.017, -0.016, -0.015, 0.015, 0.014, -0.013, -0.013, 0.012, 0.012, -0.011, -0.011], "rate_dph": [20.13, -30.22, 43.37, -46.96, 36.44, 28.5, 27.31, -54.66, -13.13, 26.41, -19.09, 27.85, -18.92, -26.92, 27.13, 28.89, 6.5, 29.69, -12.09, -16.02, -5.96, 6.97, -2.89, 15.94, -25.85, -9.59, 30.38, 34.31, -21.1, -22.75, -31.76, 13.19, 2.36, 41.3, 13.68, 11.35, 35.44, -38.4, -70.64, 10.73, -32.51, 3.69, -35.29, 22.05, 31.9, -55.45, -46.31, 112.7, 36.08, -48.39, -21.21, 61.18, 21.93, -46.91, -24.14, 47.74, 16.7, -92.25, 58.98, 33.84, 0.46, -28.62, -0.03, 27.33, 11.46, -28.63, 24.01, 33.1, -26.97, -7.1, 17.22, 26.53, -44.16, -21.02, -0.01, 36.22, -5.4, 40.89, -6.65, 31.61, -13.92, -40.38, 31.23, -41.22, 22.51, 33.46, -64.96, -0.47, 12.41, 32.84, 4.12, 20.43, -4.89, 8.09, 17.01, 9.55, -16.79, -30.73, 39.23, 11.91, 2.62, -4.65, 20.27, 18.59, 2.27, -16.77, 19.08, -17.6, -8.95, -0.43, -5.73, -45.12, 48.34, -0.4, 36.67, -43.77, 28.13, -6.85, -4.89, -35.4, 21.82, -9.8, 6.67, 3.25, 17.3, 3.47, 0.53, 18.47, 16.82, -0.49, -7.81, -9.41, 48.79, -23.86, 23.47, 11.3, -19.77, -18.26, 19.52, -11.43, 41.77, 19.74, -3.93, 8.47, -27.98, 39.35, -11.59, -37.77, -36.37, 46.01], "peak_spike_dph": 112.7, "net_angle_kick_arcsec": 3.186}, "uncal_split": {"label": "Uncal + 2.0 Hz Split", "t_s": [0.005, 0.015, 0.025, 0.035, 0.045, 0.055, 0.065, 0.075, 0.085, 0.095, 0.105, 0.115, 0.125, 0.135, 0.145, 0.155, 0.165, 0.175, 0.185, 0.195, 0.205, 0.215, 0.225, 0.235, 0.245, 0.255, 0.265, 0.275, 0.285, 0.295, 0.305, 0.315, 0.325, 0.335, 0.345, 0.355, 0.365, 0.375, 0.385, 0.395, 0.405, 0.415, 0.425, 0.435, 0.445, 0.455, 0.465, 0.475, 0.485, 0.495, 0.505, 0.515, 0.525, 0.535, 0.545, 0.555, 0.565, 0.575, 0.585, 0.595, 0.605, 0.615, 0.625, 0.635, 0.645, 0.655, 0.665, 0.675, 0.685, 0.695, 0.705, 0.715, 0.725, 0.735, 0.745, 0.755, 0.765, 0.775, 0.785, 0.795, 0.805, 0.815, 0.825, 0.835, 0.845, 0.855, 0.865, 0.875, 0.885, 0.895, 0.905, 0.915, 0.925, 0.935, 0.945, 0.955, 0.965, 0.975, 0.985, 0.995, 1.005, 1.015, 1.025, 1.035, 1.045, 1.055, 1.065, 1.075, 1.085, 1.095, 1.105, 1.115, 1.125, 1.135, 1.145, 1.155, 1.165, 1.175, 1.185, 1.195, 1.205, 1.215, 1.225, 1.235, 1.245, 1.255, 1.265, 1.275, 1.285, 1.295, 1.305, 1.315, 1.325, 1.335, 1.345, 1.355, 1.365, 1.375, 1.385, 1.395, 1.405, 1.415, 1.425, 1.435, 1.445, 1.455, 1.465, 1.475, 1.485, 1.495], "g_load": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.653, 1.913, 3.044, 3.967, 4.619, 4.957, 4.957, 4.619, 3.967, 3.044, 1.913, 0.653, 1.382, 1.321, -1.262, -1.206, 1.153, 1.101, -1.052, -1.006, 0.961, 0.918, -0.877, -0.838, 0.801, 0.766, -0.732, -0.699, 0.668, 0.638, -0.61, -0.583, 0.557, 0.532, -0.509, -0.486, 0.464, 0.444, -0.424, -0.405, 0.387, 0.37, -0.354, -0.338, 0.323, 0.308, -0.295, -0.282, 0.269, 0.257, -0.246, -0.235, 0.224, 0.214, -0.205, -0.196, 0.187, 0.179, -0.171, -0.163, 0.156, 0.149, -0.142, -0.136, 0.13, 0.124, -0.119, -0.113, 0.108, 0.104, -0.099, -0.095, 0.09, 0.086, -0.083, -0.079, 0.075, 0.072, -0.069, -0.066, 0.063, 0.06, -0.057, -0.055, 0.052, 0.05, -0.048, -0.046, 0.044, 0.042, -0.04, -0.038, 0.036, 0.035, -0.033, -0.032, 0.03, 0.029, -0.028, -0.026, 0.025, 0.024, -0.023, -0.022, 0.021, 0.02, -0.019, -0.018, 0.018, 0.017, -0.016, -0.015, 0.015, 0.014, -0.013, -0.013, 0.012, 0.012, -0.011, -0.011], "rate_dph": [9750.77, 9692.2, 9747.88, 9710.37, 9739.51, 9748.39, 9733.93, 9673.97, 9733.56, 9751.8, 9701.53, 9757.08, 9686.7, 9689.41, 9770.46, 9738.35, 9734.71, 9734.78, 9716.13, 9677.5, 9738.19, 9717.55, 9725.58, 9753.53, 9714.24, 9704.88, 9754.43, 9792.8, 9670.47, 9683.64, 9740.97, 9692.6, 9772.96, 9754.49, 9734.83, 9731.0, 9754.27, 9705.59, 9647.39, 9736.02, 9691.69, 9733.28, 9689.95, 9734.98, 9782.45, 9681.18, 9686.79, 9811.47, 9786.83, 9657.48, 9709.18, 9771.95, 9770.58, 9668.63, 9708.26, 9743.88, 9762.08, 9703.03, 9656.42, 9794.57, 9761.7, 9690.52, 9690.31, 9750.57, 9709.55, 9701.65, 9692.11, 9764.15, 9744.9, 9717.49, 9720.23, 9729.32, 9772.85, 9690.62, 9684.36, 9722.52, 9746.08, 9735.65, 9713.31, 9782.84, 9704.71, 9759.71, 9685.81, 9731.15, 9741.24, 9723.95, 9676.16, 9737.42, 9782.12, 9673.12, 9719.76, 9726.03, 9747.12, 9713.98, 9691.78, 9741.89, 9746.58, 9705.18, 9735.71, 9759.64, 9697.79, 9705.51, 9746.15, 9734.31, 9728.1, 9725.8, 9725.06, 9717.74, 9725.77, 9689.52, 9714.02, 9711.65, 9702.42, 9724.49, 9751.41, 9725.95, 9737.39, 9718.08, 9731.64, 9687.11, 9704.07, 9747.89, 9746.21, 9742.48, 9703.29, 9694.11, 9699.64, 9764.55, 9675.39, 9724.99, 9707.58, 9770.71, 9715.7, 9699.97, 9744.53, 9696.5, 9715.94, 9768.21, 9709.28, 9703.38, 9753.58, 9704.55, 9706.1, 9709.11, 9716.47, 9711.48, 9738.95, 9686.17, 9711.71, 9729.16], "peak_spike_dph": 9811.47, "net_angle_kick_arcsec": 14585.8456}}};
+
+const BASE = {
+  paper_bgcolor: '#FFFFFF',
+  plot_bgcolor: '#FFFFFF',
+  font: { color: '#161B22', family: '-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif', size: 12 },
+  margin: { l: 64, r: 24, t: 28, b: 48 },
+  legend: { orientation: 'h', y: 1.15, x: 0 },
+  xaxis: { gridcolor: '#E8E5DD', linecolor: '#C9C4B8', zeroline: false },
+  yaxis: { gridcolor: '#E8E5DD', linecolor: '#C9C4B8', zeroline: false }
+};
+const CFG = { responsive: true, displaylogo: false };
+
+
+const g = D.g_levels_rms;
+const g2 = g.map(v => v * v);
+const sw = D.sweeps;
+
+function vreTraces(xArr) {
+  return [
+    { x: xArr, y: sw.selfcal_0split.rel_bias_dph, name: 'SelfCal (SY=0%, Δf=0 Hz)', mode: 'lines+markers', line: { color: '#157F5B', width: 3.0 }, marker: { size: 8 } },
+    { x: xArr, y: sw.selfcal_0p5split.rel_bias_dph, name: 'SelfCal + 0.5 Hz Split', mode: 'lines+markers', line: { color: '#1E4D8C', width: 2.6, dash: 'dash' }, marker: { size: 7 } },
+    { x: xArr, y: sw.uncal_0split.rel_bias_dph, name: 'Uncal Tactical (SY=0.15%)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.8 }, marker: { size: 8 } },
+    { x: xArr, y: sw.uncal_2p0split.rel_bias_dph, name: 'Uncal + 2.0 Hz Split', mode: 'lines+markers', line: { color: '#C48A14', width: 2.5, dash: 'dot' }, marker: { size: 7 } }
+  ];
+}
+
+Plotly.newPlot('plot_vre_g', vreTraces(g), {
+  ...BASE,
+  title: { text: 'Rectified DC Bias vs. RMS Vibration (g)', font: { size: 13 } },
+  xaxis: { ...BASE.xaxis, title: 'Structural Vibration Level (g RMS)' },
+  yaxis: { ...BASE.yaxis, title: 'DC Bias Shift (deg/hr)' }
+}, CFG);
+
+Plotly.newPlot('plot_vre_g2', vreTraces(g2), {
+  ...BASE,
+  title: { text: 'Quadratic Scaling Check (Bias vs. g²)', font: { size: 13 } },
+  xaxis: { ...BASE.xaxis, title: 'Squared Vibration Level (g²)' },
+  yaxis: { ...BASE.yaxis, title: 'DC Bias Shift (deg/hr)' }
+}, CFG);
+
+const sh = D.shocks_5g;
+function relShock(arr) {
+  const m = arr.slice(0, 25).reduce((a, b) => a + b, 0) / 25.0;
+  return arr.map(v => v - m);
+}
+Plotly.newPlot('plot_shock', [
+  { x: sh.uncal.t_s, y: relShock(sh.uncal.rate_dph), name: 'Uncal (SY=0.15%, CTRL[11]=0)', mode: 'lines', line: { color: '#C84B28', width: 2.3 } },
+  { x: sh.uncal_split.t_s, y: relShock(sh.uncal_split.rate_dph), name: 'Uncal + 2.0 Hz Split (Δ from +9,720 dph)', mode: 'lines', line: { color: '#C48A14', width: 2.1, dash: 'dot' } },
+  { x: sh.selfcal_split.t_s, y: relShock(sh.selfcal_split.rate_dph), name: 'SelfCal + 0.5 Hz Split', mode: 'lines', line: { color: '#1E4D8C', width: 2.1 } },
+  { x: sh.selfcal.t_s, y: relShock(sh.selfcal.rate_dph), name: 'SelfCal (SY=0%, CTRL[11]=1)', mode: 'lines', line: { color: '#157F5B', width: 2.6 } }
+], {
+  ...BASE,
+  xaxis: { ...BASE.xaxis, title: 'Elapsed Time (s) — 5g Half-Sine Shock at 0.30–0.42 s' },
+  yaxis: { ...BASE.yaxis, title: 'Dynamic Rate Perturbation Δω (deg/hr)' }
+}, CFG);
+</script>
+</body>
+</html>
