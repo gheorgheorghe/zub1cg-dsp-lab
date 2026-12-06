@@ -26,7 +26,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     line-height: 1.56; font-size: 15.6px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 14px 68px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 22px 68px; }
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   a.back:hover { text-decoration: underline; }
 
@@ -53,10 +53,8 @@
     background: var(--card); border: 1px solid var(--border);
     border-radius: 16px; padding: 18px 16px; margin-bottom: 16px;
   }
-  h2 {
-    margin: 0 0 11px; font-size: 19.5px; color: #161B22;
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  }
+  h2 { margin: 0 0 12px; font-size: 19.5px; line-height: 1.38; color: #161B22; display: block; }
+  h2 .badge { vertical-align: 2px; margin-right: 8px; }
   h3 { margin: 14px 0 6px; font-size: 16px; color: #161B22; }
   p { margin: 7px 0; color: #161B22; }
 
@@ -105,7 +103,7 @@
   .eq.blue { border-left-color: var(--blue); color: #1E4D8C; }
   .eq.green { border-left-color: var(--green); color: #0F5132; }
 
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin: 10px 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin: 10px 0; }
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; margin: 10px 0; }
   @media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
 
@@ -131,7 +129,7 @@
     font-size: 13.4px; color: #0F5132;
   }
 
-  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 12px 0; }
   .fig svg { width: 100%; height: auto; display: block; border-radius: 8px; }
   .cap { font-size: 12.3px; color: var(--muted); margin-top: 8px; text-align: center; }
 
@@ -182,6 +180,7 @@
   .ms-meta { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px; color: var(--green); font-weight: 700; }
 
   .footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 22px; }
+  .grid2 > div[id^="plt"], .grid2 > div[id^="plot"] { border: 1px solid var(--border, #ECEAE3); border-radius: 10px; padding: 4px 6px; }
 </style>
 </head>
 <body>
@@ -522,8 +521,8 @@
     </div>
 
     <div class="grid2">
-      <div class="fig"><div id="pltNoise" style="width:100%;height:280px;"></div></div>
-      <div class="fig"><div id="pltVac" style="width:100%;height:280px;"></div></div>
+      <div class="fig"><div id="pltNoise" style="width:100%;height:440px;"></div></div>
+      <div class="fig"><div id="pltVac" style="width:100%;height:440px;"></div></div>
     </div>
     <div class="cap">Left: Live ARW noise budget decomposition (Brownian vs. Pickoff AFE vs. 24-bit <code>AD4030-24</code> ADC vs. Forcer DAC) &mdash; watch DAC noise dominate if you omit the 20 dB attenuator! Right: Net loaded <code>Q(P)</code> vs. cavity pressure showing the SAES NEG getter operating band.</div>
   </section>
@@ -679,8 +678,8 @@
     <p>Below is a reconciled bottom-up financial model separating <strong>direct hardware engineering and test-equipment capital</strong> from <strong>low-volume three-axis unit cost</strong>. Component prices are checked against distributor list pricing and foundry shuttle quotes.</p>
 
     <div class="grid2">
-      <div class="fig"><div id="pltNre" style="width:100%;height:310px;"></div></div>
-      <div class="fig"><div id="pltBom" style="width:100%;height:310px;"></div></div>
+      <div class="fig"><div id="pltNre" style="width:100%;height:440px;"></div></div>
+      <div class="fig"><div id="pltBom" style="width:100%;height:440px;"></div></div>
     </div>
     <div class="cap">Left: Direct Hardware NRE &amp; Lab CapEx (excluding payroll) across Paths A1, A2, B, and C. Right: 3-Axis IMU Unit COGS vs. annual production volume &mdash; Path C's <code>$2.15M&ndash;$2.4M</code> incremental ASIC NRE reaches pure COGS break-even at <strong>~4,200 3-axis IMUs</strong>.</div>
 
@@ -834,8 +833,8 @@
     </div>
 
     <div class="grid2">
-      <div class="fig"><div id="pltBurn" style="width:100%;height:300px;"></div></div>
-      <div class="fig"><div id="pltTeam" style="width:100%;height:300px;"></div></div>
+      <div class="fig"><div id="pltBurn" style="width:100%;height:440px;"></div></div>
+      <div class="fig"><div id="pltTeam" style="width:100%;height:440px;"></div></div>
     </div>
     <div class="cap">Left: Phase-by-phase and cumulative cash burn (US burdened ~$215k&ndash;$225k/eng/yr + lab OpEx + direct fab/CapEx). Right: Minimum viable specialist headcount ramp across Milestones 1&ndash;3.</div>
 
@@ -989,8 +988,8 @@ function updateExplorer() {
   // Plot 1: ARW Noise Decomposition Bar Chart
   const darkLayout = {
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-    font: { color: '#364152', size: 11 },
-    margin: { l: 50, r: 14, t: 34, b: 40 },
+    font: { color: '#364152', size: 11.5 },
+    margin: { l: 62, r: 24, t: 60, b: 96 },
   };
   Plotly.react('pltNoise', [{
     x: ['Brownian', 'AFE Pickoff', '24b ADC', 'Forcer DAC', 'Total RSS'],
@@ -1002,7 +1001,7 @@ function updateExplorer() {
     textfont: { size: 10.5, color: '#161B22' }
   }], {
     ...darkLayout,
-    title: { text: 'ARW Noise Budget (°/√hr)', font: { size: 13, color: '#161B22' } },
+    title: { text: 'ARW Noise Budget (°/√hr)', font: { size: 13, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     yaxis: { title: '°/√hr', gridcolor: '#E8E5DD', rangemode: 'tozero' },
     xaxis: { gridcolor: '#E8E5DD' },
     showlegend: false
@@ -1023,7 +1022,7 @@ function updateExplorer() {
     { x: [P], y: [Q_net], name: 'Operating Point', mode: 'markers', marker: { color: '#B45309', size: 11, line: { color: '#FAF9F6', width: 2 } } }
   ], {
     ...darkLayout,
-    title: { text: 'Resonator Q vs. Vacuum Pressure', font: { size: 13, color: '#161B22' } },
+    title: { text: 'Resonator Q vs. Vacuum Pressure', font: { size: 13, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     xaxis: { type: 'log', title: 'Pressure (Torr)', gridcolor: '#E8E5DD', range: [-6, -1] },
     yaxis: { type: 'log', title: 'Quality Factor Q', gridcolor: '#E8E5DD', range: [3, 7] },
     shapes: [{
@@ -1058,7 +1057,7 @@ function renderCostPlots() {
   ], {
     ...dark,
     barmode: 'stack',
-    title: { text: 'Direct Hardware NRE & Lab CapEx ($k, Excl. Payroll)', font: { size: 12.8, color: '#161B22' } },
+    title: { text: 'Direct Hardware NRE & Lab CapEx ($k, Excl. Payroll)', font: { size: 13.5, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     yaxis: { title: '$k USD', gridcolor: '#E8E5DD' },
     legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
   }, { responsive: true, displayModeBar: false });
@@ -1075,7 +1074,7 @@ function renderCostPlots() {
     { name: 'Path C (MEMS + HV ASIC)', x: vols, y: cogsC, mode: 'lines+markers', line: { color: '#7A4B94', width: 2.8 } }
   ], {
     ...dark,
-    title: { text: '3-Axis IMU Unit COGS vs. Volume (USD)', font: { size: 12.8, color: '#161B22' } },
+    title: { text: '3-Axis IMU Unit COGS vs. Volume (USD)', font: { size: 13.5, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     xaxis: { type: 'log', title: 'Annual Volume (3-Axis IMUs)', gridcolor: '#E8E5DD' },
     yaxis: { title: 'Unit COGS ($ USD)', gridcolor: '#E8E5DD' },
     shapes: [{
@@ -1177,7 +1176,7 @@ function renderPlan(key, btn) {
   Plotly.react('pltTeam', traces, {
     ...dark,
     barmode: 'stack',
-    title: { text: 'Minimum Viable Team Ramp (FTE Headcount)', font: { size: 12.4, color: '#161B22' } },
+    title: { text: 'Minimum Viable Team Ramp (FTE Headcount)', font: { size: 13.5, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     yaxis: { title: 'FTE Engineers', gridcolor: '#E8E5DD', dtick: 2 },
     legend: { orientation: 'h', y: -0.28, font: { size: 10 } }
   }, { responsive: true, displayModeBar: false });

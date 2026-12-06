@@ -26,7 +26,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     line-height: 1.56; font-size: 15.2px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 18px 14px 64px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 22px 64px; }
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 20px;
@@ -37,7 +37,8 @@
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5vw, 31px); line-height: 1.15; }
   header p { margin: 0; color: #364152; font-size: 14.6px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 18.5px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 12px; font-size: 18.5px; line-height: 1.38; color: #161B22; display: block; }
+  h2 .badge { vertical-align: 2px; margin-right: 8px; }
   h3 { margin: 12px 0 6px; font-size: 15px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
@@ -92,9 +93,9 @@
     border-radius: 10px; padding: 10px 13px; margin: 10px 0;
     font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.8px; color: #1E4D8C; overflow-x: auto; line-height: 1.65;
   }
-  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 10px 0; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 10px 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
 
   .tbl-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 12.8px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
@@ -133,6 +134,7 @@
   .gcard { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13px; color: #364152; }
   .gcard strong { color: #161B22; }
   .ctrl-label { font-size: 11.4px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); align-self: center; margin-right: 4px; }
+  .grid2 > div[id^="plt"], .grid2 > div[id^="plot"] { border: 1px solid var(--border, #ECEAE3); border-radius: 10px; padding: 4px 6px; }
 </style>
 </head>
 <body>
@@ -308,10 +310,10 @@
     <h2><span class="badge amber">Live Diagnostics</span> Quadratic Convergence, Voltage Paths, Dual-Mode Spectrum &amp; Method Comparison</h2>
     <div class="fig">
       <div class="grid2">
-        <div id="pltConv" style="width:100%;height:290px;"></div>
-        <div id="pltVolts" style="width:100%;height:290px;"></div>
-        <div id="pltSpec" style="width:100%;height:290px;"></div>
-        <div id="pltCompare" style="width:100%;height:290px;"></div>
+        <div id="pltConv" style="width:100%;height:440px;"></div>
+        <div id="pltVolts" style="width:100%;height:440px;"></div>
+        <div id="pltSpec" style="width:100%;height:440px;"></div>
+        <div id="pltCompare" style="width:100%;height:440px;"></div>
       </div>
     </div>
   </section>
@@ -362,10 +364,10 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltForceF1F2" style="width:100%;height:330px;"></div>
-        <div id="pltForceCost1D" style="width:100%;height:330px;"></div>
-        <div id="pltForce4DSlice2D" style="width:100%;height:380px;cursor:crosshair;" title="Click any point to jump the live bench voltages there"></div>
-        <div id="pltForceF1F2Surf3D" style="width:100%;height:380px;"></div>
+        <div id="pltForceF1F2" style="width:100%;height:440px;"></div>
+        <div id="pltForceCost1D" style="width:100%;height:440px;"></div>
+        <div id="pltForce4DSlice2D" style="width:100%;height:460px;cursor:crosshair;" title="Click any point to jump the live bench voltages there"></div>
+        <div id="pltForceF1F2Surf3D" style="width:100%;height:460px;"></div>
       </div>
     </div>
   </section>
@@ -394,18 +396,18 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltBtBxContour" style="width:100%;height:380px;"></div>
-        <div id="pltBtBx3D" style="width:100%;height:380px;"></div>
+        <div id="pltBtBxContour" style="width:100%;height:460px;"></div>
+        <div id="pltBtBx3D" style="width:100%;height:460px;"></div>
       </div>
     </div>
 
     <h3>All 4 Example Runs Side-by-Side in <code>BT / BX</code> Cost Space</h3>
     <div class="fig">
       <div class="mini-grid4">
-        <div id="pltMiniRun1" style="width:100%;height:270px;"></div>
-        <div id="pltMiniRun2" style="width:100%;height:270px;"></div>
-        <div id="pltMiniRun3" style="width:100%;height:270px;"></div>
-        <div id="pltMiniRun4" style="width:100%;height:270px;"></div>
+        <div id="pltMiniRun1" style="width:100%;height:440px;"></div>
+        <div id="pltMiniRun2" style="width:100%;height:440px;"></div>
+        <div id="pltMiniRun3" style="width:100%;height:440px;"></div>
+        <div id="pltMiniRun4" style="width:100%;height:440px;"></div>
       </div>
     </div>
 
@@ -829,16 +831,48 @@ function applyTempStep() {
 // ============================================================================
 // 4. Interactive Plotly Charts (Convergence, Voltages, Dual-Mode Spectrum, Method Trade)
 // ============================================================================
-const lay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, font: { size: 12.2, color: '#161B22' } },
-  paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-  font: { color: '#364152', size: 10.5 },
-  margin: { l: 54, r: 16, t: 36, b: 40 },
-  xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-  yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-  legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
-  hovermode: 'x unified',
-}, extra || {});
+const lay = (title, xt, yt, extra) => {
+  const ex = extra || {};
+  const is3d = !!(ex.scene || ex.polar);
+  const normAxis = (defTitle, ov) => {
+    const o = Object.assign({}, ov || {});
+    const tVal = o.title !== undefined ? o.title : defTitle;
+    const titleObj = typeof tVal === 'string' ? { text: tVal, standoff: 10 } : tVal;
+    return Object.assign({ gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', automargin: true }, o, { title: titleObj });
+  };
+  const hasLegend = ex.showlegend !== false && !is3d;
+  const mIn = ex.margin || {};
+  const margin = is3d
+    ? Object.assign({ l: 16, r: 16, t: 58, b: 16 }, mIn)
+    : Object.assign({ l: 64, r: ex.yaxis2 ? 68 : 24, t: 62, b: hasLegend ? 110 : 54 }, mIn, {
+        t: Math.max(60, mIn.t || 0),
+        b: hasLegend ? Math.max(106, mIn.b || 0) : Math.max(52, mIn.b || 0),
+        r: ex.yaxis2 ? Math.max(66, mIn.r || 0) : (mIn.r || 24),
+      });
+  const legBase = {
+    orientation: 'h', x: 0, xanchor: 'left', y: -0.22, yanchor: 'top',
+    bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#E2DFD7', borderwidth: 1, font: { size: 10.4 },
+  };
+  const layObj = {
+    title: { text: title, font: { size: 13.5, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 11.5 },
+    margin,
+    xaxis: normAxis(xt, ex.xaxis),
+    yaxis: normAxis(yt, ex.yaxis),
+    legend: is3d ? Object.assign({ bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#E2DFD7', borderwidth: 1, font: { size: 10.2 } }, ex.legend || {}) : legBase,
+    hovermode: 'x unified',
+  };
+  for (const k of Object.keys(ex)) {
+    if (k !== 'margin' && k !== 'xaxis' && k !== 'yaxis' && k !== 'legend' && k !== 'title') {
+      layObj[k] = ex[k];
+    }
+  }
+  if (ex.yaxis2) {
+    layObj.yaxis2 = Object.assign({ automargin: true }, ex.yaxis2);
+  }
+  return layObj;
+};
 const cfg = { responsive: true, displaylogo: false };
 
 function renderComparisonPlot() {
@@ -1284,13 +1318,13 @@ function renderForce4DSection() {
       hovertemplate: `4D Optimum V* projection<br>(${sx.toFixed(1)} V, ${sy.toFixed(1)} V)<extra></extra>`,
     },
   ], {
-    title: { text: `I. 2D Parula Slice of 4D Cost ||r(V)||₂ in ${pm.short} (Click to Probe)`, font: { size: 11.8, color: '#161B22' } },
+    title: { text: `I. 2D Parula Slice of 4D Cost ||r(V)||₂ in ${pm.short} (Click to Probe)`, font: { size: 13.0, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.93, yanchor: 'top' },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-    font: { color: '#364152', size: 10.2 },
-    margin: { l: 54, r: 68, t: 38, b: 46 },
-    xaxis: { title: pm.xLbl, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-    yaxis: { title: pm.yLbl, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', scaleanchor: 'x', scaleratio: 1 },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 }, x: 0.01, y: 0.99 },
+    font: { color: '#364152', size: 11.2 },
+    margin: { l: 64, r: 74, t: 62, b: 56 },
+    xaxis: { title: { text: pm.xLbl, standoff: 10 }, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', automargin: true },
+    yaxis: { title: { text: pm.yLbl, standoff: 8 }, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', scaleanchor: 'x', scaleratio: 1, automargin: true },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.8 }, x: 0.01, y: 0.99 },
     hovermode: 'closest',
   }, cfg).then(() => {
     const sliceDiv = document.getElementById('pltForce4DSlice2D');
@@ -1355,11 +1389,11 @@ function renderForce4DSection() {
       marker: { size: 5.5, color: '#FFFFFF', line: { color: '#161B22', width: 1.5 } },
     },
   ], {
-    title: { text: `J. 3D Eigenmode Sheets f₁ & f₂ in ${pm.short} (Indigo = Mode Match)`, font: { size: 11.8, color: '#161B22' } },
+    title: { text: `J. 3D Eigenmode Sheets f₁ & f₂ in ${pm.short} (Indigo = Mode Match)`, font: { size: 13.0, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.93, yanchor: 'top' },
     paper_bgcolor: '#FFFFFF',
-    font: { color: '#364152', size: 10 },
-    margin: { l: 8, r: 8, t: 36, b: 10 },
-    legend: { bgcolor: 'rgba(255,255,255,0.90)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 }, x: 0.01, y: 0.99 },
+    font: { color: '#364152', size: 11.0 },
+    margin: { l: 12, r: 12, t: 60, b: 14 },
+    legend: { bgcolor: 'rgba(255,255,255,0.90)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.6 }, x: 0.01, y: 0.98 },
     scene: {
       bgcolor: '#FAF9F6',
       xaxis: { title: pm.xLbl.split(' ')[0] + ' (V)', range: [-20, 20], gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },
@@ -1817,15 +1851,16 @@ function renderBtBxSection() {
   Plotly.react('pltBtBxContour', d.traces2D, {
     title: {
       text: `E. ${btBxLogScale ? 'Log₁₀(Δf)' : 'Linear Δf'} Cost Contours in BT / BX Space (${runObj.shortName})`,
-      font: { size: 12.2, color: '#161B22' },
+      font: { size: 13.0, color: '#161B22' },
+      x: 0.02, xanchor: 'left', y: 0.93, yanchor: 'top',
     },
     paper_bgcolor: '#FFFFFF',
     plot_bgcolor: '#FFFFFF',
-    font: { color: '#364152', size: 10.5 },
-    margin: { l: 54, r: 74, t: 38, b: 46 },
-    xaxis: { title: 'V_BT = (BT1 − BT2) / 2  (V)', range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-    yaxis: { title: 'V_BX = (BX1 − BX2) / 2  (V)', range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', scaleanchor: 'x', scaleratio: 1 },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 }, x: 0.01, y: 0.99 },
+    font: { color: '#364152', size: 11.2 },
+    margin: { l: 64, r: 78, t: 62, b: 56 },
+    xaxis: { title: { text: 'V_BT = (BT1 − BT2) / 2  (V)', standoff: 10 }, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', automargin: true },
+    yaxis: { title: { text: 'V_BX = (BX1 − BX2) / 2  (V)', standoff: 8 }, range: [-20, 20], gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', scaleanchor: 'x', scaleratio: 1, automargin: true },
+    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.8 }, x: 0.01, y: 0.99 },
     hovermode: 'closest',
   }, cfg);
 
@@ -1872,12 +1907,13 @@ function renderBtBxSection() {
   ], {
     title: {
       text: `F. 3D Cost Funnel ${btBxLogScale ? 'log₁₀(Δf)' : 'Δf (Hz)'} vs. (V_BT, V_BX)`,
-      font: { size: 12.2, color: '#161B22' },
+      font: { size: 13.0, color: '#161B22' },
+      x: 0.02, xanchor: 'left', y: 0.93, yanchor: 'top',
     },
     paper_bgcolor: '#FFFFFF',
-    font: { color: '#364152', size: 10 },
-    margin: { l: 8, r: 8, t: 36, b: 10 },
-    legend: { bgcolor: 'rgba(255,255,255,0.90)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 }, x: 0.01, y: 0.99 },
+    font: { color: '#364152', size: 11.0 },
+    margin: { l: 12, r: 12, t: 60, b: 14 },
+    legend: { bgcolor: 'rgba(255,255,255,0.90)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.6 }, x: 0.01, y: 0.98 },
     scene: {
       bgcolor: '#FAF9F6',
       xaxis: { title: 'V_BT (V)', range: [-20, 20], gridcolor: '#E2DFD7', backgroundcolor: '#FFFFFF' },

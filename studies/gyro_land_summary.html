@@ -25,7 +25,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     line-height: 1.55; font-size: 16px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 860px; margin: 0 auto; padding: 18px 14px 56px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 22px 56px; }
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
@@ -36,7 +36,8 @@
   h1 { margin: 0 0 8px; font-size: clamp(23px, 6vw, 33px); line-height: 1.14; }
   header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 12px; font-size: 19px; line-height: 1.38; color: #161B22; display: block; }
+  h2 .badge { vertical-align: 2px; margin-right: 8px; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(52,211,153,0.16); color: var(--green); border: 1px solid rgba(52,211,153,0.38);
@@ -50,7 +51,7 @@
   .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
   .kpi .val { font-size: 20px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
   .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
-  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 12px 0; }
   .fig svg, .fig img { width: 100%; height: auto; display: block; border-radius: 8px; }
   .cap { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
   .timeline { list-style: none; padding: 0; margin: 8px 0 0; }
@@ -72,8 +73,8 @@
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
   code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
   .ok { color: var(--green); font-weight: 700; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
-  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin: 10px 0; }
+  @media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
   .study-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
   a.study-row {
     display: flex; align-items: center; gap: 13px; text-decoration: none; color: inherit;
@@ -97,6 +98,7 @@
   a.linkcard:hover { border-color: var(--blue); }
   a.linkcard .t { font-size: 14.5px; font-weight: 700; color: #161B22; margin-bottom: 3px; }
   a.linkcard .d { font-size: 12.5px; color: var(--muted); }
+  .grid2 > div[id^="plt"], .grid2 > div[id^="plot"] { border: 1px solid var(--border, #ECEAE3); border-radius: 10px; padding: 4px 6px; }
 </style>
 </head>
 <body>
@@ -477,27 +479,27 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltStepA" style="width:100%;height:260px;"></div>
-        <div id="pltStepB" style="width:100%;height:260px;"></div>
-        <div id="pltStepC" style="width:100%;height:260px;"></div>
-        <div id="pltStepD" style="width:100%;height:260px;"></div>
+        <div id="pltStepA" style="width:100%;height:440px;"></div>
+        <div id="pltStepB" style="width:100%;height:440px;"></div>
+        <div id="pltStepC" style="width:100%;height:440px;"></div>
+        <div id="pltStepD" style="width:100%;height:440px;"></div>
       </div>
       <div class="plt-fallback" style="display:none;"><img src="hw_step_silicon.png" alt="Live 12-panel closed-loop step response" /></div>
       <div class="cap"><strong>Live Hardware Step Telemetry:</strong> 100.0 °/s step at <code>t = 200 ms</code> on ZUBoard 1CG (<code>0.10%</code> steady-state error, ~10&times; smaller transient angle error via Feedforward rate/angle).</div>
     </div>
 
     <div class="fig">
-      <div id="pltAdevV2" style="width:100%;height:330px;"></div>
+      <div id="pltAdevV2" style="width:100%;height:440px;"></div>
       <div class="plt-fallback" style="display:none;"><img src="hw_adev_30s_v2.png" alt="Live 30 s ADEV Stage 1 v2" /></div>
       <div class="cap"><strong>Stage 1 v2 30 s Live ADEV:</strong> Pure fixed-point floor drops to <code>0.0274 °/hr</code> (green), 10&times; below the DRG thermal ARW line! <em>Note:</em> This 30 s capture (<code>&tau;<sub>max</sub> &approx; 10 s</code>) intentionally set <code>rrw_step_amp = 0</code> to expose the pure quantization floor &mdash; seeing the classic <code>+1/2</code> RRW right-wall turn-up requires enabling RRW and capturing <strong>1&ndash;3 hours</strong> of gyro time (<code>&tau; &ge; 500&ndash;3,000 s</code>).</div>
     </div>
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltTempA" style="width:100%;height:270px;"></div>
-        <div id="pltTempB" style="width:100%;height:270px;"></div>
+        <div id="pltTempA" style="width:100%;height:440px;"></div>
+        <div id="pltTempB" style="width:100%;height:440px;"></div>
       </div>
-      <div id="pltTempC" style="width:100%;height:240px;margin-top:8px;"></div>
+      <div id="pltTempC" style="width:100%;height:440px;margin-top:8px;"></div>
       <div class="plt-fallback" style="display:none;"><img src="hw_temp_ramp_live.png" alt="Live +30 C thermal ramp self-thermometry" /></div>
       <div class="cap"><strong>Live +30 °C Thermal Ramp:</strong> 40-bit NCO PLL tracks <code>&minus;9.90 Hz</code> Silicon TCF drift to <strong>0.006 °C RMS</strong> while FTR holds <code>50.08 °/s</code> flat. <em>Real-world caveat:</em> Hardware gyros also experience <strong>thermal stress hysteresis</strong> (die-attach / AuSn solder creep across thermal cycles) where <code>b<sub>up</sub>(T) &ne; b<sub>down</sub>(T)</code>, so subtracting a single-valued <code>b(T)</code> curve alone cannot erase hysteresis &mdash; requiring stress-decoupled anchors, Mode Reversal, or a micro-oven.</div>
     </div>
@@ -505,10 +507,10 @@
     <div class="fig">
       <div style="font-size:13px;font-weight:700;color:#157F5B;margin:2px 4px 8px;">Stage 1 v3 Live Silicon FPGA Demo Suite (<code>0x5A550103</code> · Turbo <code>TICK_DIV = 58</code>)</div>
       <div class="grid2">
-        <div id="pltV3Ring" style="width:100%;height:290px;"></div>
-        <div id="pltV3MR" style="width:100%;height:290px;"></div>
+        <div id="pltV3Ring" style="width:100%;height:440px;"></div>
+        <div id="pltV3MR" style="width:100%;height:440px;"></div>
       </div>
-      <div id="pltV3Tumble" style="width:100%;height:260px;margin-top:8px;"></div>
+      <div id="pltV3Tumble" style="width:100%;height:440px;margin-top:8px;"></div>
       <div class="plt-fallback" style="display:none;"><img src="fpga_v3_demos_live.png" alt="Live Stage 1 v3 Silicon Demos: Ringdown Q-Fit, Hardware Mode-Reversal, and +/-1g Tumble" /></div>
       <div class="cap"><strong>Stage 1 v3 Live Silicon Suite (<code>0x5A550103</code>, Turbo <code>TICK_DIV=58</code>):</strong> (1) Free ringdown recovers <strong>Q = 100,003 (+0.00%, R&sup2; = 0.99996)</strong>; (2) Hardware Mode-Reversal (<code>CTRL[9]</code>) chops <code>+0.50 °/s</code> anisodamping bias down to <strong>49.993 °/s</strong> (81&times; reduction); (3) <code>&plusmn;1 g</code> tumble exposes live <code>2&Delta;&omega;(g)&middot;SY</code> coupling when <code>SY_SETPOINT &ne; 0</code>.</div>
     </div>
@@ -516,10 +518,10 @@
     <div class="fig">
       <div style="font-size:13px;font-weight:700;color:#7A4B94;margin:2px 4px 8px;">Stage 1 v4 Live Silicon SelfCal, Slew-Freeze &amp; 3-Slope ADEV Suite (<code>0x5A550104</code> · <code>WNS = +1.563 ns</code> · Turbo <code>TICK_DIV = 58</code>)</div>
       <div class="grid2">
-        <div id="pltV4Temp" style="width:100%;height:285px;"></div>
-        <div id="pltV4Clq" style="width:100%;height:285px;"></div>
+        <div id="pltV4Temp" style="width:100%;height:440px;"></div>
+        <div id="pltV4Clq" style="width:100%;height:440px;"></div>
       </div>
-      <div id="pltV4Adev" style="width:100%;height:310px;margin-top:8px;"></div>
+      <div id="pltV4Adev" style="width:100%;height:440px;margin-top:8px;"></div>
       <div class="cap"><strong>Stage 1 v4 Live XCZU1CG Silicon Capture (<code>fpga_v4_selfcal_demos.json</code>, <code>mock: false</code>):</strong> (1) Hardware <code>DRIVE_PHI_TEMPCO</code> (<code>0xB0/0xB4</code>) crushes `+30 °C` thermal phase-drift span <strong>72.5&times;</strong> (<code>0.4134 &rarr; 0.0057 dps</code>); (2) Hardware Schmitt-trigger Slew-Aware <code>CLQ</code> Freeze (<code>CTRL[11]</code>) drops violent rate-kick <code>CLQ</code> jump from <code>0.5252 &rarr; 0.0000</code> (<code>STATUS=0x0001001F</code>), and Hardware Mode-Reversal cuts <code>CLQ</code> ripple <strong>59.1&times;</strong> vs. FTR-setpoint sine dither; (3) Live 120 s Turbo 3-slope ADEV soak with on-chip 52-bit RRW + 4-lane PRNG hits its BI floor at <strong><code>79.88 dph @ &tau; = 1.53 s</code></strong> and climbs <strong><code>3.10&times;</code></strong> along the <code>+1/2</code> RRW right wall to <strong><code>247.78 dph @ &tau; = 30.0 s</code></strong>!</div>
     </div>
   </section>
@@ -617,16 +619,48 @@
     return;
   }
 
-  const baseLay = (title, xt, yt, extra) => Object.assign({
-    title: { text: title, font: { size: 12.5, color: '#161B22' } },
+  const baseLay = (title, xt, yt, extra) => {
+  const ex = extra || {};
+  const is3d = !!(ex.scene || ex.polar);
+  const normAxis = (defTitle, ov) => {
+    const o = Object.assign({}, ov || {});
+    const tVal = o.title !== undefined ? o.title : defTitle;
+    const titleObj = typeof tVal === 'string' ? { text: tVal, standoff: 10 } : tVal;
+    return Object.assign({ gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', automargin: true }, o, { title: titleObj });
+  };
+  const hasLegend = ex.showlegend !== false && !is3d;
+  const mIn = ex.margin || {};
+  const margin = is3d
+    ? Object.assign({ l: 16, r: 16, t: 58, b: 16 }, mIn)
+    : Object.assign({ l: 64, r: ex.yaxis2 ? 68 : 24, t: 62, b: hasLegend ? 110 : 54 }, mIn, {
+        t: Math.max(60, mIn.t || 0),
+        b: hasLegend ? Math.max(106, mIn.b || 0) : Math.max(52, mIn.b || 0),
+        r: ex.yaxis2 ? Math.max(66, mIn.r || 0) : (mIn.r || 24),
+      });
+  const legBase = {
+    orientation: 'h', x: 0, xanchor: 'left', y: -0.22, yanchor: 'top',
+    bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#E2DFD7', borderwidth: 1, font: { size: 10.4 },
+  };
+  const layObj = {
+    title: { text: title, font: { size: 13.5, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-    font: { color: '#364152', size: 10.5 },
-    margin: { l: 54, r: 16, t: 36, b: 40 },
-    xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-    yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.5 } },
+    font: { color: '#364152', size: 11.5 },
+    margin,
+    xaxis: normAxis(xt, ex.xaxis),
+    yaxis: normAxis(yt, ex.yaxis),
+    legend: is3d ? Object.assign({ bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#E2DFD7', borderwidth: 1, font: { size: 10.2 } }, ex.legend || {}) : legBase,
     hovermode: 'x unified',
-  }, extra || {});
+  };
+  for (const k of Object.keys(ex)) {
+    if (k !== 'margin' && k !== 'xaxis' && k !== 'yaxis' && k !== 'legend' && k !== 'title') {
+      layObj[k] = ex[k];
+    }
+  }
+  if (ex.yaxis2) {
+    layObj.yaxis2 = Object.assign({ automargin: true }, ex.yaxis2);
+  }
+  return layObj;
+};
   const cfg = { responsive: true, displaylogo: false };
 
   // Deterministic PRNG for clean realistic silicon ripple

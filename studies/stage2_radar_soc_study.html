@@ -53,7 +53,7 @@
     font-size: 15px;
     -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 18px 64px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 18px 64px; }
   .topbar {
     display: flex; justify-content: space-between; align-items: center;
     margin-bottom: 14px; gap: 12px; flex-wrap: wrap;
@@ -87,10 +87,8 @@
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 16px; padding: 18px 20px; margin-bottom: 18px;
   }
-  h2 {
-    margin: 0 0 10px; font-size: 18.5px; color: var(--ink);
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  }
+  h2 { margin: 0 0 12px; font-size: 18.5px; line-height: 1.38; color: var(--ink); display: block; }
+  h2 .badge { vertical-align: 2px; margin-right: 8px; }
   h3 { margin: 14px 0 8px; font-size: 15px; color: var(--ink); }
   p { margin: 0 0 10px; color: var(--ink-secondary); }
   code {
@@ -122,7 +120,7 @@
     font-family: "SFMono-Regular", Menlo, Consolas, monospace;
   }
   .stat .sub { font-size: 12px; color: var(--ink-muted); margin-top: 4px; line-height: 1.38; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .grid2 > * { min-width: 0; }
   @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
   .plot-box {
@@ -360,12 +358,12 @@
 
     <h3>2C. Range &amp; Velocity Residuals vs. Time, Live Cortex-R5F Latency, and Track-ID Custody Timeline</h3>
     <div class="grid2">
-      <div class="plot-box"><div id="plotErrRange" style="height:310px;"></div></div>
-      <div class="plot-box"><div id="plotErrVel" style="height:310px;"></div></div>
+      <div class="plot-box"><div id="plotErrRange" style="height:395px;"></div></div>
+      <div class="plot-box"><div id="plotErrVel" style="height:395px;"></div></div>
     </div>
     <div class="grid2">
-      <div class="plot-box"><div id="plotCustody" style="height:300px;"></div></div>
-      <div class="plot-box"><div id="plotSqnr" style="height:300px;"></div></div>
+      <div class="plot-box"><div id="plotCustody" style="height:395px;"></div></div>
+      <div class="plot-box"><div id="plotSqnr" style="height:395px;"></div></div>
     </div>
   </section>
 
@@ -375,8 +373,8 @@
       <span class="badge ok">silicon-firmware-build</span>
     </h2>
     <div class="grid2">
-      <div class="plot-box"><div id="plotUtilTotal" style="height:360px;"></div></div>
-      <div class="plot-box"><div id="plotUtilHier" style="height:360px;"></div></div>
+      <div class="plot-box"><div id="plotUtilTotal" style="height:395px;"></div></div>
+      <div class="plot-box"><div id="plotUtilHier" style="height:395px;"></div></div>
     </div>
 
     <div class="table-wrap">

@@ -86,7 +86,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     line-height: 1.58; font-size: 15px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 18px 16px 68px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 18px 16px 68px; }
   .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   a.back { color: var(--accent); text-decoration: none; font-size: 14px; font-weight: 600; }
   a.back:hover { text-decoration: underline; }
@@ -105,7 +105,8 @@
   header p { margin: 0; color: var(--ink-secondary); font-size: 14.5px; }
 
   section { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(22,27,34,0.03); }
-  h2 { margin: 0 0 10px; font-size: 18.5px; color: var(--ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 12px; font-size: 18.5px; line-height: 1.38; color: var(--ink); display: block; }
+  h2 .badge { vertical-align: 2px; margin-right: 8px; }
   h3 { margin: 14px 0 6px; font-size: 15.2px; color: var(--ink); }
   p { color: var(--ink-secondary); margin: 0 0 10px; }
   .badge {
@@ -143,8 +144,8 @@
   .callout.red { background: var(--callout-err-bg); border-left-color: var(--err); color: var(--callout-err-ink); }
 
   .fig { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px; padding: 11px; margin: 12px 0; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
-  @media (max-width: 780px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
   .cap { font-size: 12.2px; color: var(--ink-muted); margin-top: 8px; text-align: center; }
 
   .plot-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px; }
@@ -208,6 +209,7 @@
   .warn { color: var(--warn); font-weight: 700; }
   .err { color: var(--err); font-weight: 700; }
   .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  .grid2 > div[id^="plt"], .grid2 > div[id^="plot"] { border: 1px solid var(--border, #ECEAE3); border-radius: 10px; padding: 4px 6px; }
 </style>
 </head>
 <body>
@@ -362,7 +364,7 @@
               <button class="ptab" data-v="res" onclick="setGnView('res')">Modal Residuals</button>
             </div>
           </div>
-          <div id="pltA" style="width:100%;height:315px;"></div>
+          <div id="pltA" style="width:100%;height:440px;"></div>
         </div>
 
         <div class="plot-card">
@@ -373,7 +375,7 @@
               <button class="ptab" data-t="split" onclick="setTempView('split')">GN Mode-Split Lock</button>
             </div>
           </div>
-          <div id="pltB" style="width:100%;height:315px;"></div>
+          <div id="pltB" style="width:100%;height:440px;"></div>
         </div>
 
         <div class="plot-card">
@@ -384,7 +386,7 @@
               <button class="ptab" data-c="cycles" onclick="setTobView('cycles')">Cycle Spread &amp; &phi; Lock</button>
             </div>
           </div>
-          <div id="pltC" style="width:100%;height:310px;"></div>
+          <div id="pltC" style="width:100%;height:440px;"></div>
         </div>
 
         <div class="plot-card">
@@ -392,7 +394,7 @@
             <span class="plot-lbl">Panel D · 1000 &deg;/s&sup2; Slew Rate Ramp</span>
             <span style="font-size:11px;color:var(--ink-muted);">Double-click chart to unzoom full 0&ndash;0.48 s</span>
           </div>
-          <div id="pltD" style="width:100%;height:310px;"></div>
+          <div id="pltD" style="width:100%;height:440px;"></div>
         </div>
 
         <div class="plot-card">
@@ -403,7 +405,7 @@
               <button class="ptab" data-e="dither" onclick="setDynView('dither')">Adaptive Dither Taper</button>
             </div>
           </div>
-          <div id="pltE" style="width:100%;height:315px;"></div>
+          <div id="pltE" style="width:100%;height:440px;"></div>
         </div>
 
         <div class="plot-card">
@@ -411,7 +413,7 @@
             <span class="plot-lbl">Panel F · 120 s Idealized HIL ADEV Bathtub</span>
             <span style="font-size:11px;color:var(--ok);font-weight:700;">8.0&times; drop @ &tau;=30 s</span>
           </div>
-          <div id="pltF" style="width:100%;height:315px;"></div>
+          <div id="pltF" style="width:100%;height:440px;"></div>
         </div>
       </div>
       <div class="cap">All 6 idealized HIL benchmark panels rendered interactively in Plotly.js directly from compiled C HIL testbench output (<code>studies/r5f_selfcal_gn_bench.json</code>) — zoom, pan, hover tooltips, and click legend entries to toggle traces.</div>
@@ -546,28 +548,28 @@
               <button class="ptab" data-m="c99" onclick="setRsTimeMode('c99')">Verified C99 (Scen 6)</button>
             </div>
           </div>
-          <div id="pltRS_time" style="width:100%;height:310px;"></div>
+          <div id="pltRS_time" style="width:100%;height:440px;"></div>
         </div>
         <div class="plot-card">
           <div class="plot-bar">
             <span class="plot-lbl">RS-2 · Rate Power Spectral Density (0.5&ndash;100 Hz)</span>
             <span style="font-size:11px;color:var(--ink-muted);">4096-pt Hann FFT @ 1 kHz</span>
           </div>
-          <div id="pltRS_psd" style="width:100%;height:310px;"></div>
+          <div id="pltRS_psd" style="width:100%;height:440px;"></div>
         </div>
         <div class="plot-card">
           <div class="plot-bar">
             <span class="plot-lbl">RS-3 · Overlapping ADEV &sigma;(&tau;) — Mid-&tau; Bump Diagnosis</span>
             <span style="font-size:11px;color:var(--ok);font-weight:700;" id="lblAdevWiener">Wiener &tau;*=30 s</span>
           </div>
-          <div id="pltRS_adev" style="width:100%;height:320px;"></div>
+          <div id="pltRS_adev" style="width:100%;height:440px;"></div>
         </div>
         <div class="plot-card">
           <div class="plot-bar">
             <span class="plot-lbl">RS-4 · Dynamic 20 &deg;/s Step Response (Bandwidth vs Lag)</span>
             <span style="font-size:11px;color:var(--ink-muted);">1.0 s LPF = 500 ms lag · Fix 4A = 0 ms</span>
           </div>
-          <div id="pltRS_step" style="width:100%;height:320px;"></div>
+          <div id="pltRS_step" style="width:100%;height:440px;"></div>
         </div>
       </div>
       <div class="cap">Live client-side replica of the Cortex-R5F <code>drg_selfcal_gn.c</code> pipeline (exact LMS update, DC blocker, slew-blanked step freeze, windowed FFT PSD, and 240 s overlapping ADEV) with one-click overlay of compiled C99 Scenario 6 HIL measurements.</div>
@@ -759,17 +761,41 @@ function toggleTheme() {
 
 const lay = (title, xt, yt, extra) => {
   const p = pal();
-  return Object.assign({
-    title: { text: title, font: { size: 12.2, color: p.ink } },
+  const ex = extra || {};
+  const normAxis = (defTitle, ov) => {
+    const o = Object.assign({}, ov || {});
+    const tVal = o.title !== undefined ? o.title : defTitle;
+    const titleObj = typeof tVal === 'string' ? { text: tVal, standoff: 10 } : tVal;
+    return Object.assign({ gridcolor: p.grid, zerolinecolor: p.zero, automargin: true }, o, { title: titleObj });
+  };
+  const hasLegend = ex.showlegend !== false;
+  const mIn = ex.margin || {};
+  const margin = Object.assign({ l: 64, r: ex.yaxis2 ? 68 : 24, t: 62, b: hasLegend ? 110 : 54 }, mIn, {
+    t: Math.max(60, mIn.t || 0),
+    b: hasLegend ? Math.max(106, mIn.b || 0) : Math.max(52, mIn.b || 0),
+    r: ex.yaxis2 ? Math.max(66, mIn.r || 0) : (mIn.r || 24),
+  });
+  const layObj = {
+    title: { text: title, font: { size: 13.5, color: p.ink }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     paper_bgcolor: p.paper, plot_bgcolor: p.plot,
-    font: { color: p.ink, size: 10.6 },
-    margin: { l: 58, r: 22, t: 36, b: 42 },
-    xaxis: { title: xt, gridcolor: p.grid, zerolinecolor: p.zero },
-    yaxis: { title: yt, gridcolor: p.grid, zerolinecolor: p.zero },
-    legend: { bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 9.2, color: p.ink } },
-    hoverlabel: { bgcolor: p.hoverBg, bordercolor: p.hoverBd, font: { color: p.ink, size: 10.5 } },
+    font: { color: p.ink, size: 11.5 },
+    margin,
+    xaxis: normAxis(xt, ex.xaxis),
+    yaxis: normAxis(yt, ex.yaxis),
+    legend: {
+      orientation: 'h', x: 0, xanchor: 'left', y: -0.22, yanchor: 'top',
+      bgcolor: p.legBg, bordercolor: p.legBd, borderwidth: 1, font: { size: 10.3, color: p.ink },
+    },
+    hoverlabel: { bgcolor: p.hoverBg, bordercolor: p.hoverBd, font: { color: p.ink, size: 11 } },
     hovermode: 'x unified',
-  }, extra || {});
+  };
+  for (const k of Object.keys(ex)) {
+    if (k !== 'margin' && k !== 'xaxis' && k !== 'yaxis' && k !== 'legend' && k !== 'title') {
+      layObj[k] = ex[k];
+    }
+  }
+  if (ex.yaxis2) layObj.yaxis2 = Object.assign({ automargin: true }, ex.yaxis2);
+  return layObj;
 };
 const cfg = { responsive: true, displaylogo: false };
 

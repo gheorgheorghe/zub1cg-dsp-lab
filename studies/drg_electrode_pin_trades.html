@@ -25,7 +25,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     line-height: 1.56; font-size: 16px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 900px; margin: 0 auto; padding: 18px 14px 56px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 22px 56px; }
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
     padding: 20px 18px;
@@ -36,7 +36,8 @@
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.6vw, 32px); line-height: 1.15; }
   header p { margin: 0; color: #364152; font-size: 15px; }
   section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h2 { margin: 0 0 12px; font-size: 19px; line-height: 1.38; color: #161B22; display: block; }
+  h2 .badge { vertical-align: 2px; margin-right: 8px; }
   h3 { margin: 0 0 6px; font-size: 16px; color: #161B22; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
@@ -59,8 +60,8 @@
   }
   .eq.amber { border-left-color: var(--amber); color: #92400E; }
   .eq.red { border-left-color: var(--red); color: #991B1B; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
   .box { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 13px; }
   .box p { margin: 6px 0 0; font-size: 14px; color: #364152; }
   .gotcha {
@@ -118,6 +119,7 @@
   td code { font-size: 12.5px; }
   .legend-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 6px; font-size: 12px; color: #364152; }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .grid2 > div[id^="plt"], .grid2 > div[id^="plot"] { border: 1px solid var(--border, #ECEAE3); border-radius: 10px; padding: 4px 6px; }
 </style>
 </head>
 <body>
@@ -236,10 +238,10 @@
     <h2><span class="badge green">Part 2 · Interactive Plotly</span> Quantitative 4-Panel Trade Analysis</h2>
     <p>These four panels simulate our calibrated <code>11 kHz</code> silicon DRG baseline at <code>Q = 100k</code> with a <code>0.0157 °/&radic;hr</code> Brownian floor. The model uses a two-milligram effective mass, two-micron gaps, and a fifteen-volt bias. Hover any trace to inspect exact numbers, or drag to zoom.</p>
     <div class="grid2" style="margin-bottom:12px;">
-      <div class="cbox"><div id="pltElA" style="width:100%;height:285px;"></div></div>
-      <div class="cbox"><div id="pltElB" style="width:100%;height:285px;"></div></div>
-      <div class="cbox"><div id="pltElC" style="width:100%;height:285px;"></div></div>
-      <div class="cbox"><div id="pltElD" style="width:100%;height:285px;"></div></div>
+      <div class="cbox"><div id="pltElA" style="width:100%;height:440px;"></div></div>
+      <div class="cbox"><div id="pltElB" style="width:100%;height:440px;"></div></div>
+      <div class="cbox"><div id="pltElC" style="width:100%;height:440px;"></div></div>
+      <div class="cbox"><div id="pltElD" style="width:100%;height:440px;"></div></div>
     </div>
     <div id="pltElFallback" class="plot" style="display:none;">
       <img src="electrode_allocation_trades.png" alt="4-panel quantitative trade study of MEMS DRG electrode count and sense vs drive allocation" />
@@ -730,9 +732,12 @@ function buildElectrodePlotly() {
   }
   const darkBase = {
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-    font: { color: '#161B22', size: 11 },
-    margin: { l: 48, r: 14, t: 36, b: 40 },
-    legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.0 } }
+    font: { color: '#161B22', size: 11.5 },
+    margin: { l: 64, r: 24, t: 62, b: 108 },
+    legend: {
+      orientation: 'h', x: 0, xanchor: 'left', y: -0.22, yanchor: 'top',
+      bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#E2DFD7', borderwidth: 1, font: { size: 10.4 },
+    },
   };
   const cfg = { responsive: true, displaylogo: false };
   const pSi = { f0: 11000, Q: 100000, df: 0.50 };
@@ -747,11 +752,10 @@ function buildElectrodePlotly() {
     { x: nsA, y: resA.map(m => +m.arwDac.toFixed(4)), name: 'DAC Forcer (∝ N_D)', line: { color: '#B45309', width: 2 } },
     { x: nsA, y: resA.map(m => +m.arwTot.toFixed(4)), name: 'Total RSS ARW', line: { color: '#157F5B', width: 2.7 } }
   ], {
-    ...darkBase, title: { text: 'A. 16-Electrode Budget: Sense vs. Drive', font: { size: 12.2 } },
+    ...darkBase, title: { text: 'A. 16-Electrode Budget: Sense vs. Drive', font: { size: 13.5 }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     xaxis: { title: 'Sense Electrodes N_S (N_D = 16−N_S)', gridcolor: '#E8E5DD' },
     yaxis: { title: 'ARW (°/√hr)', range: [0, 0.068], gridcolor: '#E8E5DD' },
     shapes: [{ type: 'rect', x0: 14, x1: 15.2, y0: 0, y1: 0.068, fillcolor: 'rgba(248,113,113,0.16)', line: { width: 0 } }],
-    legend: { x: 0.35, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel B: Scaling contact points (C_pad wall vs On-die vs Parallel)
@@ -763,10 +767,9 @@ function buildElectrodePlotly() {
     { x: nsB, y: c2vCurve('c2v_die'), name: 'On-Die Combined → 1 Pad', line: { color: '#1E4D8C', width: 2.4 } },
     { x: nsB, y: c2vCurve('c2v_par'), name: 'Parallel Amps + DSP (∝ 1/√N_S)', line: { color: '#7A4B94', width: 2.2 } }
   ], {
-    ...darkBase, title: { text: 'B. Scaling Contact Points & C_pad Wall', font: { size: 12.2 } },
+    ...darkBase, title: { text: 'B. Scaling Contact Points & C_pad Wall', font: { size: 13.5 }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     xaxis: { title: 'Active Sense Sectors N_S', gridcolor: '#E8E5DD' },
     yaxis: { title: 'Elec ARW (°/√hr, log)', type: 'log', range: [-2.8, -0.9], gridcolor: '#E8E5DD' },
-    legend: { x: 0.30, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel C: Drive/Forcer voltage vs N_D
@@ -783,11 +786,10 @@ function buildElectrodePlotly() {
     { x: ndC, y: vSs100, name: 'Steady Si (Q=100k)', line: { color: '#1E4D8C', width: 2.1 } },
     { x: ndC, y: vSs800, name: 'Steady Quartz (Q=800k)', line: { color: '#157F5B', dash: 'dashdot', width: 2.0 } }
   ], {
-    ...darkBase, title: { text: 'C. Required Drive Voltage vs. N_D', font: { size: 12.2 } },
+    ...darkBase, title: { text: 'C. Required Drive Voltage vs. N_D', font: { size: 13.5 }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     xaxis: { title: 'Drive/Forcer Electrodes N_D', gridcolor: '#E8E5DD' },
     yaxis: { title: 'Peak AC Voltage (Vpk, log)', type: 'log', range: [-4, 0.9], gridcolor: '#E8E5DD' },
     shapes: [{ type: 'line', x0: 1, x1: 12, y0: 3.0, y1: 3.0, line: { color: '#C84B28', dash: 'dash', width: 1.6 } }],
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 
   // Panel D: System ADEV comparing architectures
@@ -799,10 +801,9 @@ function buildElectrodePlotly() {
     { x: tau, y: adev(0.017, 0.14, 0.75), name: 'Sym 75/25 (No MR)', line: { color: '#1E4D8C', width: 2.2 } },
     { x: tau, y: adev(0.017, 0.042, 0.22), name: 'Sym 75/25 + Mode Rev!', line: { color: '#157F5B', width: 2.7 } }
   ], {
-    ...darkBase, title: { text: 'D. System ADEV: Sym 75/25 Wins', font: { size: 12.2 } },
+    ...darkBase, title: { text: 'D. System ADEV: Sym 75/25 Wins', font: { size: 13.5 }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
     xaxis: { title: 'τ (s, log)', type: 'log', gridcolor: '#E8E5DD' },
     yaxis: { title: 'σ(τ) (°/hr, log)', type: 'log', range: [-2.2, 1.3], gridcolor: '#E8E5DD' },
-    legend: { x: 0.02, y: 0.03, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 8.8 } }
   }, cfg);
 }
 buildElectrodePlotly();
