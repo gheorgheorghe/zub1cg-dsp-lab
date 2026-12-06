@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stage 1 v4 Live Silicon Earth-Rate Gyrocompassing (True North-Finding)</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #FAF9F6; --surface: #FFFFFF; --border: #E2DFD7;
+    --ink: #161B22; --muted: #5C6778;
+    --accent: #1E4D8C; --ok: #157F5B; --warn: #C48A14; --err: #C84B28; --purple: #7A4B94;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.55;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 56px; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 22px; }
+  h1 { margin: 0 0 8px; font-size: 1.62rem; letter-spacing: -0.02em; }
+  .subtitle { color: var(--muted); margin: 0; font-size: 0.95rem; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 20px 0 26px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .kpi .label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .kpi .val { font-size: 1.42rem; font-weight: 700; margin-top: 4px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .kpi .val.ok { color: var(--ok); }
+  .kpi .val.err { color: var(--err); }
+  .kpi .note { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 22px; }
+  .card h2 { margin: 0 0 8px; font-size: 1.16rem; }
+  .card p { margin: 0 0 12px; color: #2D3643; font-size: 0.95rem; }
+  .plot { width: 100%; height: 410px; }
+  .plot-tall { width: 100%; height: 470px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.89rem; margin-top: 8px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; background: #F5F3EE; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #E7F4EE; color: #0F6045; }
+  .pill.err { background: #FDECE8; color: #9E3014; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 920px) { .two-col { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Live ZUBoard 1CG Earth-Rate Gyrocompassing (True North-Finding)</h1>
+    <p class="subtitle">
+      Three-axis hardware-in-the-loop north-finding on the 200 MHz triad bitstream, comparing static alignment,
+      two-position indexing, and hardware double-carrier notch gating against true Earth rotation.
+    </p>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">Static 180 s RMS Heading Error</div>
+      <div class="val ok">0.573°</div>
+      <div class="note">10.01 mrad across 4 azimuths</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Maytag 0°/180° RMS Error</div>
+      <div class="val ok">0.085°</div>
+      <div class="note">1.49 mrad · cancels residual bias</div>
+    </div>
+    <div class="kpi">
+      <div class="label">CTRL[10] = 0 Alias Failure</div>
+      <div class="val err">50.78°</div>
+      <div class="note">22 kHz beat ruins 1 kHz osr=1 north-finding</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Recovered Earth Rate &amp; Latitude</div>
+      <div class="val">15.15 dph</div>
+      <div class="note">33.67° N vs. 34.05° N truth</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1. Live Silicon Compass Rose &amp; Horizontal Earth-Rate Vector</h2>
+    <p>
+      Earth rotation projects a horizontal component onto the body north and east axes while the vertical
+      axis measures local latitude. With the hardware comb notch enabled, all four live azimuths lock directly
+      onto their injected true headings while disabling the notch pulls the heading vector tens of degrees off north.
+    </p>
+    <div id="plot_polar" class="plot-tall"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Heading Accuracy vs. Alignment Dwell Time</h2>
+    <p>
+      As integration time grows, white angle random walk averages down along the theoretical Cramér-Rao slope.
+      Two-position indexing flips the sensor by half a turn to cancel fixed horizontal bias, keeping the heading
+      error tracking the random-walk floor across the full alignment window.
+    </p>
+    <div id="plot_conv" class="plot"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. Live Silicon Spot Check at 37° Azimuth: Hardware Notch ON vs. OFF</h2>
+    <p>
+      Sampling at one kilohertz avoids wideband lock-in noise folding but lands on an exact submultiple of
+      the double-carrier ripple. Turning off the hardware comb notch injects a slow common-mode offset into
+      both horizontal channels that corrupts north-finding, whereas enabling the notch keeps both channels
+      centered cleanly on the injected Earth rate.
+    </p>
+    <div id="plot_ab" class="plot"></div>
+  </div>
+
+  <div class="card">
+    <h2>4. Full Live-Silicon Gyrocompassing Summary</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>True Azimuth</th>
+          <th>Static Est.</th>
+          <th>Static Error (180 s)</th>
+          <th>Maytag Est.</th>
+          <th>Maytag Error (90+90 s)</th>
+          <th>Recovered Horiz. Bias</th>
+          <th>Est. Latitude</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>0.0°</td><td>0.38°</td><td><strong>+0.381°</strong> (+6.64 mrad)</td><td>359.89°</td><td><span class="pill">-0.115° (-2.00 mrad)</span></td><td>[+0.249, -0.137] dph</td><td>33.31° N</td></tr><tr><td>37.0°</td><td>36.83°</td><td><strong>-0.174°</strong> (-3.04 mrad)</td><td>36.97°</td><td><span class="pill">-0.026° (-0.46 mrad)</span></td><td>[+0.172, -0.058] dph</td><td>32.95° N</td></tr><tr><td>125.0°</td><td>124.07°</td><td><strong>-0.925°</strong> (-16.15 mrad)</td><td>125.11°</td><td><span class="pill">+0.107° (+1.87 mrad)</span></td><td>[-0.006, -0.077] dph</td><td>33.72° N</td></tr><tr><td>248.0°</td><td>248.53°</td><td><strong>+0.533°</strong> (+9.31 mrad)</td><td>248.06°</td><td><span class="pill">+0.062° (+1.08 mrad)</span></td><td>[+0.221, +0.171] dph</td><td>34.70° N</td></tr><tr><td>37.0° (CTRL[10]=0)</td><td>87.78°</td><td><span class="pill err">+50.78° (+886 mrad)</span></td><td>—</td><td>Aliased -9.8 dph wave</td><td>mean=[+0.67, -17.12] dph</td><td>Invalid</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const D = {"fpga_version": "0x5A550104", "fs_hw_hz": 1000.0, "latitude_deg": 34.05, "omega_earth_dph": 15.041067, "omega_horiz_dph": 12.4623, "omega_vert_dph": -8.4217, "dwell_s": 180.0, "static_rms_err_deg": 0.5734, "static_rms_err_mrad": 10.008, "maytag_rms_err_deg": 0.0854, "maytag_rms_err_mrad": 1.491, "crlb_times_s": [10, 20, 30, 45, 60, 90, 120, 150, 180], "crlb_err_deg": [2.0354, 1.4393, 1.1751, 0.9595, 0.831, 0.6785, 0.5876, 0.5255, 0.4798], "static_runs": [{"true_az_deg": 0.0, "est_az_deg": 0.3807, "hdg_err_deg": 0.3807, "hdg_err_mrad": 6.644, "est_lat_deg": 33.312, "est_omega_earth_dph": 15.019, "meas_mean_dph": [12.551, -0.0834, -8.2484], "true_dph": [12.4623, -0.0, -8.4217], "eval_times_s": [10, 20, 30, 45, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [0.7898, -0.2455, -0.5137, 0.228, -0.0243, 0.5062, 0.1192, 0.2043, 0.3807], "t_10s": [5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115, 125, 135, 145, 155, 165, 175], "wx_10s_dph": [12.537, 11.974, 12.614, 13.354, 12.387, 12.396, 13.154, 12.664, 12.823, 11.953, 12.959, 12.456, 12.147, 12.09, 12.394, 12.634, 12.799, 12.582], "wy_10s_dph": [-0.173, 0.278, 0.228, -0.608, -0.191, 0.498, -0.477, 0.056, -0.618, 0.211, 0.797, -0.316, 0.094, 0.318, -0.767, -0.04, -0.006, -0.786], "wall_s": 29.94}, {"true_az_deg": 37.0, "est_az_deg": 36.8259, "hdg_err_deg": -0.1741, "hdg_err_mrad": -3.039, "est_lat_deg": 32.948, "est_omega_earth_dph": 15.2705, "meas_mean_dph": [10.2574, -7.6808, -8.3054], "true_dph": [9.9528, -7.5, -8.4217], "eval_times_s": [10, 20, 30, 45, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [-2.2138, -1.9341, -2.1764, -0.8785, -0.7609, -0.2842, -0.3626, -0.0869, -0.1741], "t_10s": [5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115, 125, 135, 145, 155, 165, 175], "wx_10s_dph": [10.16, 10.098, 10.754, 9.938, 10.345, 9.9, 10.068, 10.077, 9.872, 10.607, 10.321, 10.877, 10.329, 10.009, 10.372, 10.31, 10.247, 10.35], "wy_10s_dph": [-7.058, -7.162, -7.354, -8.146, -7.431, -7.703, -7.861, -7.652, -7.661, -8.03, -7.551, -7.878, -7.735, -7.918, -8.339, -7.422, -7.872, -7.483], "wall_s": 60.24}, {"true_az_deg": 125.0, "est_az_deg": 124.0749, "hdg_err_deg": -0.9251, "hdg_err_mrad": -16.146, "est_lat_deg": 33.716, "est_omega_earth_dph": 15.0785, "meas_mean_dph": [-7.0271, -10.3889, -8.3696], "true_dph": [-7.1481, -10.2085, -8.4217], "eval_times_s": [10, 20, 30, 45, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [1.9786, 2.072, 1.6948, 0.8868, 0.4005, -0.0704, -0.3566, -0.7296, -0.9251], "t_10s": [5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115, 125, 135, 145, 155, 165, 175], "wx_10s_dph": [-7.892, -8.103, -7.274, -7.24, -6.42, -6.607, -7.785, -6.751, -6.994, -6.718, -6.891, -6.819, -6.545, -7.288, -6.761, -7.059, -6.633, -6.707], "wy_10s_dph": [-10.481, -10.689, -10.052, -9.92, -10.06, -10.057, -10.844, -10.893, -10.17, -10.688, -9.468, -10.408, -10.98, -10.315, -10.667, -10.392, -10.811, -10.103], "wall_s": 60.2}, {"true_az_deg": 248.0, "est_az_deg": 248.5332, "hdg_err_deg": 0.5332, "hdg_err_mrad": 9.306, "est_lat_deg": 34.701, "est_omega_earth_dph": 15.2396, "meas_mean_dph": [-4.5852, 11.6599, -8.6757], "true_dph": [-4.6684, 11.5548, -8.4217], "eval_times_s": [10, 20, 30, 45, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [-0.6008, 0.2239, 0.0632, 0.0631, 0.9828, 1.2901, 0.9687, 0.5808, 0.5332], "t_10s": [5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115, 125, 135, 145, 155, 165, 175], "wx_10s_dph": [-4.579, -4.167, -4.903, -5.041, -4.535, -3.572, -3.867, -4.532, -4.712, -4.978, -4.928, -4.009, -5.345, -4.885, -4.553, -4.501, -4.944, -4.483], "wy_10s_dph": [11.0, 10.892, 11.996, 12.118, 12.159, 11.578, 11.85, 11.949, 12.013, 11.943, 11.396, 11.089, 11.651, 12.226, 11.027, 11.541, 11.461, 11.99], "wall_s": 45.05}], "maytag_runs": [{"true_az_deg": 0.0, "est_az_deg": 359.8852, "hdg_err_deg": -0.1148, "hdg_err_mrad": -2.004, "est_horiz_bias_dph": [0.249, -0.1367], "eval_times_s": [20, 40, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [0.1419, 0.216, -0.062, -0.0175, -0.3642, -0.1821, -0.1148], "wall_s": 15.01}, {"true_az_deg": 37.0, "est_az_deg": 36.9735, "hdg_err_deg": -0.0265, "hdg_err_mrad": -0.463, "est_horiz_bias_dph": [0.1715, -0.0579], "eval_times_s": [20, 40, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [0.0892, -0.4998, -0.7416, 0.4457, 0.2139, -0.0114, -0.0265], "wall_s": 15.02}, {"true_az_deg": 125.0, "est_az_deg": 125.107, "hdg_err_deg": 0.107, "hdg_err_mrad": 1.867, "est_horiz_bias_dph": [-0.0065, -0.0773], "eval_times_s": [20, 40, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [1.0657, 1.0972, 1.1682, 0.2489, 0.2125, 0.4653, 0.107], "wall_s": 15.01}, {"true_az_deg": 248.0, "est_az_deg": 248.0621, "hdg_err_deg": 0.0621, "hdg_err_mrad": 1.083, "est_horiz_bias_dph": [0.221, 0.1706], "eval_times_s": [20, 40, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [0.3851, -0.0172, -0.5937, -0.6771, -0.3196, -0.0742, 0.0621], "wall_s": 15.02}], "ctrl10_off_ab": {"true_az_deg": 37.0, "est_az_deg": 87.7757, "hdg_err_deg": 50.7757, "hdg_err_mrad": 886.2, "meas_mean_dph": [0.665, -17.117, -17.759], "eval_times_s": [10, 20, 30, 45, 60, 90, 120, 150, 180], "hdg_err_vs_t_deg": [51.4255, 52.0584, 51.9403, 52.1769, 52.1035, 51.8582, 51.2908, 51.047, 50.7757], "t_10s": [5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115, 125, 135, 145, 155, 165, 175], "wx_10s_dph": [0.464, 0.1, 0.389, 0.191, 0.129, 0.32, 0.148, 1.044, 0.314, 1.098, 0.659, 1.324, 0.828, 0.835, 0.922, 1.043, 1.13, 1.03], "wy_10s_dph": [-16.887, -17.468, -17.175, -16.647, -16.606, -17.004, -18.447, -17.571, -17.648, -17.505, -16.986, -17.147, -16.55, -16.634, -16.739, -16.761, -17.076, -17.251]}};
+
+const BASE = {
+  paper_bgcolor: '#FFFFFF',
+  plot_bgcolor: '#FFFFFF',
+  font: { color: '#161B22', family: '-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif', size: 12 },
+  margin: { l: 64, r: 24, t: 28, b: 48 },
+  legend: { orientation: 'h', y: 1.13, x: 0 },
+  xaxis: { gridcolor: '#E8E5DD', linecolor: '#C9C4B8', zeroline: false },
+  yaxis: { gridcolor: '#E8E5DD', linecolor: '#C9C4B8', zeroline: false }
+};
+const CFG = { responsive: true, displaylogo: false };
+
+
+// 1. Polar Compass Rose
+const trueAz = D.static_runs.map(r => r.true_az_deg);
+const staticAz = D.static_runs.map(r => r.est_az_deg);
+const maytagAz = D.maytag_runs.map(r => r.est_az_deg);
+const trueR = trueAz.map(() => D.omega_horiz_dph);
+const staticR = D.static_runs.map(r => Math.hypot(r.meas_mean_dph[0], r.meas_mean_dph[1]));
+const maytagR = maytagAz.map(() => D.omega_horiz_dph);
+const abR = Math.hypot(D.ctrl10_off_ab.meas_mean_dph[0], D.ctrl10_off_ab.meas_mean_dph[1]);
+
+Plotly.newPlot('plot_polar', [
+  { type: 'scatterpolar', r: trueR, theta: trueAz, mode: 'markers', name: 'Injected True Azimuth',
+     marker: { color: '#161B22', size: 13, symbol: 'circle-open', line: { width: 2.5 } } },
+  { type: 'scatterpolar', r: staticR, theta: staticAz, mode: 'markers', name: 'Live Static 180 s (CTRL[10]=1)',
+     marker: { color: '#1E4D8C', size: 10, symbol: 'circle' } },
+  { type: 'scatterpolar', r: maytagR, theta: maytagAz, mode: 'markers', name: 'Live Maytag 0°/180° (CTRL[10]=1)',
+     marker: { color: '#157F5B', size: 10, symbol: 'diamond' } },
+  { type: 'scatterpolar', r: [0, abR], theta: [0, D.ctrl10_off_ab.est_az_deg], mode: 'lines+markers',
+     name: 'Live CTRL[10]=0 Failure (True 37°)', line: { color: '#C84B28', width: 2.8, dash: 'dash' },
+     marker: { color: '#C84B28', size: 11, symbol: 'x' } }
+], {
+  paper_bgcolor: '#FFFFFF',
+  font: BASE.font,
+  margin: { l: 40, r: 40, t: 48, b: 40 },
+  legend: { orientation: 'h', y: 1.12, x: 0 },
+  polar: {
+    bgcolor: '#FFFFFF',
+    angularaxis: { direction: 'clockwise', rotation: 90, gridcolor: '#E8E5DD', linecolor: '#C9C4B8' },
+    radialaxis: { title: 'Horizontal Rate (dph)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8', rangemode: 'tozero' }
+  }
+}, CFG);
+
+// 2. Convergence vs Alignment Time
+const staticRmsT = D.crlb_times_s.map((_, j) => Math.sqrt(
+  D.static_runs.reduce((acc, r) => acc + r.hdg_err_vs_t_deg[j] ** 2, 0) / D.static_runs.length
+));
+const mtTimes = D.maytag_runs[0].eval_times_s;
+const maytagRmsT = mtTimes.map((_, j) => Math.sqrt(
+  D.maytag_runs.reduce((acc, r) => acc + r.hdg_err_vs_t_deg[j] ** 2, 0) / D.maytag_runs.length
+));
+const abAbsT = D.ctrl10_off_ab.hdg_err_vs_t_deg.map(v => Math.abs(v));
+
+Plotly.newPlot('plot_conv', [
+  { x: D.crlb_times_s, y: abAbsT, name: 'Live CTRL[10]=0 (1 kHz Alias)', mode: 'lines+markers',
+     line: { color: '#C84B28', width: 2.5 }, marker: { size: 7 } },
+  { x: D.crlb_times_s, y: staticRmsT, name: 'Live Static Dwell RMS (CTRL[10]=1)', mode: 'lines+markers',
+     line: { color: '#1E4D8C', width: 2.8 }, marker: { size: 7 } },
+  { x: mtTimes, y: maytagRmsT, name: 'Live Maytag 0°/180° RMS (CTRL[10]=1)', mode: 'lines+markers',
+     line: { color: '#157F5B', width: 3.0 }, marker: { size: 8, symbol: 'diamond' } },
+  { x: D.crlb_times_s, y: D.crlb_err_deg, name: 'Theoretical ARW Cramér-Rao Bound', mode: 'lines',
+     line: { color: '#7A4B94', width: 1.8, dash: 'dash' } }
+], {
+  ...BASE,
+  xaxis: { ...BASE.xaxis, type: 'log', title: 'Total Alignment Dwell Time (s)' },
+  yaxis: { ...BASE.yaxis, type: 'log', title: 'Heading Error RMS (deg)' }
+}, CFG);
+
+// 3. Spot check 37 deg horizontal rates
+const run37 = D.static_runs.find(r => r.true_az_deg === 37.0);
+Plotly.newPlot('plot_ab', [
+  { x: run37.t_10s, y: run37.wx_10s_dph, name: 'ω_x (CTRL[10]=1)', mode: 'lines+markers', line: { color: '#1E4D8C', width: 2.4 } },
+  { x: run37.t_10s, y: run37.wy_10s_dph, name: 'ω_y (CTRL[10]=1)', mode: 'lines+markers', line: { color: '#157F5B', width: 2.4 } },
+  { x: D.ctrl10_off_ab.t_10s, y: D.ctrl10_off_ab.wx_10s_dph, name: 'ω_x (CTRL[10]=0, Aliased)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.2, dash: 'dot' } },
+  { x: D.ctrl10_off_ab.t_10s, y: D.ctrl10_off_ab.wy_10s_dph, name: 'ω_y (CTRL[10]=0, Aliased)', mode: 'lines+markers', line: { color: '#C48A14', width: 2.2, dash: 'dot' } }
+], {
+  ...BASE,
+  xaxis: { ...BASE.xaxis, title: 'Dwell Time (s)' },
+  yaxis: { ...BASE.yaxis, title: '10-Second Mean Rate (deg/hr)' },
+  shapes: [
+    { type: 'line', x0: 0, x1: 180, y0: run37.true_dph[0], y1: run37.true_dph[0], line: { color: '#1E4D8C', width: 1.2, dash: 'dash' } },
+    { type: 'line', x0: 0, x1: 180, y0: run37.true_dph[1], y1: run37.true_dph[1], line: { color: '#157F5B', width: 1.2, dash: 'dash' } }
+  ]
+}, CFG);
+</script>
+</body>
+</html>
