@@ -25,18 +25,19 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
     line-height: 1.56; font-size: 15.6px; -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 940px; margin: 0 auto; padding: 18px 14px 64px; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 22px 72px; }
   a.back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 12px; }
   header {
-    padding: 20px 18px;
+    padding: 22px 24px;
     background: linear-gradient(135deg, #EFF6FF 0%, #EFF6FF 52%, #ECFDF5 100%);
-    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 16px;
+    border: 1px solid #B8CCE4; border-radius: 18px; margin-bottom: 18px;
   }
   .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--green); margin-bottom: 6px; }
   h1 { margin: 0 0 8px; font-size: clamp(22px, 5.5vw, 32px); line-height: 1.15; }
   header p { margin: 0; color: #364152; font-size: 14.8px; }
-  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 10px; font-size: 19px; color: #161B22; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; margin-bottom: 20px; }
+  h2 { margin: 0 0 12px; font-size: 19.5px; line-height: 1.38; color: #161B22; display: block; }
+  h2 .badge { vertical-align: 2px; margin-right: 8px; }
   .badge {
     display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
     background: rgba(56,189,248,0.16); color: var(--blue); border: 1px solid rgba(56,189,248,0.38);
@@ -47,17 +48,18 @@
   .badge.purple { background: rgba(192,132,252,0.16); color: var(--purple); border-color: rgba(192,132,252,0.38); }
   code { background: rgba(56,189,248,0.12); color: #1E4D8C; padding: 1px 5px; border-radius: 5px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.88em; }
 
-  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0 4px; }
-  @media (max-width: 720px) { .kpis { grid-template-columns: 1fr 1fr; } }
-  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 11px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0 6px; }
+  @media (max-width: 780px) { .kpis { grid-template-columns: 1fr 1fr; } }
+  .kpi { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
   .kpi .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
   .kpi .val { font-size: 18px; font-weight: 800; margin-top: 4px; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
   .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
 
-  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 12px; padding: 10px; margin: 12px 0; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
-  .cap { font-size: 12.4px; color: var(--muted); margin-top: 8px; text-align: center; }
+  .fig { background: #FFFFFF; border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin: 14px 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
+  .plot-slot { width: 100%; height: 450px; border: 1px solid #ECEAE3; border-radius: 10px; padding: 4px 6px; background: #FFFFFF; }
+  .cap { font-size: 13px; color: var(--muted); margin-top: 12px; text-align: center; line-height: 1.5; }
 
   .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
   .mbtn {
@@ -330,8 +332,8 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltP1Turnon" style="width:100%;height:310px;"></div>
-        <div id="pltP1Sweep" style="width:100%;height:310px;"></div>
+        <div id="pltP1Turnon" class="plot-slot"></div>
+        <div id="pltP1Sweep" class="plot-slot"></div>
       </div>
       <div class="cap"><strong>Left:</strong> 5 consecutive 540 s turn-ons showing the <code>&plusmn;3.5 dps</code> SelfCal dither envelope and per-turn-on mean bias bars (compare Slides 2&ndash;3). <strong>Right:</strong> <code>DITHER_DEMOD_PHASE</code> sweep V-curve collapsing TOB STDEV by <strong>91%</strong> below the <code>0.16 dph</code> target.</div>
     </div>
@@ -348,10 +350,10 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltP2Bt" style="width:100%;height:285px;"></div>
-        <div id="pltP2Temp" style="width:100%;height:285px;"></div>
-        <div id="pltP2Bias" style="width:100%;height:295px;"></div>
-        <div id="pltP2Ucurve" style="width:100%;height:295px;"></div>
+        <div id="pltP2Bt" class="plot-slot"></div>
+        <div id="pltP2Temp" class="plot-slot"></div>
+        <div id="pltP2Bias" class="plot-slot"></div>
+        <div id="pltP2Ucurve" class="plot-slot"></div>
       </div>
       <div class="cap"><strong>A:</strong> 300 K electrostatic <code>BT-Sweep</code> (<code>0.01973 deg/Hz</code>) replicates a full thermal chamber sweep (<code>0.02025 deg/Hz</code>) within <strong>2.58%</strong>! <strong>B:</strong> Stepped <code>290 &harr; 320 K</code> profile &amp; <code>PLLFreqAdj</code>. <strong>C:</strong> <code>DRIVE_PHI_TEMPCO</code> cuts <code>dBias/dT</code> 88&times; (<code>0.477 &rarr; 0.0054 dph/K</code>), and Mode Reversal wipes out residual thermal stress hysteresis. <strong>D:</strong> Scheduling <code>DITHER_DEMOD_PHASE(PLLFreqAdj)</code> flattens Slide 4's <code>290 K / 315 K</code> U-curve below <code>0.07 dph</code> everywhere!</div>
     </div>
@@ -378,10 +380,10 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltP3Rate" style="width:100%;height:295px;"></div>
-        <div id="pltP3Clq" style="width:100%;height:295px;"></div>
-        <div id="pltP3ScBias" style="width:100%;height:285px;"></div>
-        <div id="pltP3DR" style="width:100%;height:285px;"></div>
+        <div id="pltP3Rate" class="plot-slot"></div>
+        <div id="pltP3Clq" class="plot-slot"></div>
+        <div id="pltP3ScBias" class="plot-slot"></div>
+        <div id="pltP3DR" class="plot-slot"></div>
       </div>
       <div class="cap"><strong>A:</strong> <code>FFWD Rate (SineSubtracted)</code> &mdash; Slew-Aware CLQ Freeze + <code>&Delta;&omega;&middot;SX</code> MIMO Decoupling eliminates the <code>&minus;2.9 dps</code> undershoot and slashes <code>1000 &deg;/s&sup2;</code> slope error <code>6&times;</code>. <strong>B:</strong> Dynamic <code>CLQCORR</code> spike drops <strong>18&times;</strong> (<code>0.1056 &rarr; 0.0058</code>). <strong>C:</strong> <em>Completed Slide 8&ndash;10 SelfCal-ON Test:</em> unblanked maneuvers poison the SelfCal bias estimate by <code>11.5&ndash;17.6 dph</code>; slew-blanking holds it at <code>&lt; 0.04 dph</code>! <strong>D:</strong> Synchronous dither cancellation + rate-adaptive dither extends linear dynamic range from <code>~145 dps</code> to <code>&gt; 300 dps</code>.</div>
     </div>
@@ -404,10 +406,10 @@
 
     <div class="fig">
       <div class="grid2">
-        <div id="pltP4Bias" style="width:100%;height:285px;"></div>
-        <div id="pltP4Phase" style="width:100%;height:285px;"></div>
-        <div id="pltP4Clq" style="width:100%;height:275px;"></div>
-        <div id="pltP4Sf" style="width:100%;height:275px;"></div>
+        <div id="pltP4Bias" class="plot-slot"></div>
+        <div id="pltP4Phase" class="plot-slot"></div>
+        <div id="pltP4Clq" class="plot-slot"></div>
+        <div id="pltP4Sf" class="plot-slot"></div>
       </div>
       <div class="cap"><strong>A:</strong> Direct zero-rate bias cancellation under <code>+18 dph</code> anisodamping + drifting thermal stress hysteresis (Precession averages <code>sin(4&theta;)</code> to exact zero without indirect <code>dQ</code> calibration!). <strong>B:</strong> Demod phase-drift immunity (<code>&plusmn;4&deg;</code> kills FTR-dither TOB, whereas Precession stays flat at <code>~0.02 dph</code>!). <strong>C:</strong> Idle <code>CLQCORR</code> ripple drops <strong>8&times;</strong> because Precession doesn't pump <code>SX<sub>ref</sub></code> into <code>&Delta;&omega;&middot;SX &rarr; SY</code>. <strong>D:</strong> <em>Precession's real catch:</em> uncalibrated X/Y electrode gain mismatch creates a <code>4&theta;</code> scale-factor ripple at <code>100 dps</code> &mdash; trim <code>Drive_Q_Ratio</code> / pickoff gain to <code>&le; 0.02%</code> to wipe it out!</div>
     </div>
@@ -502,16 +504,32 @@ let SIM = null;
 let curP1 = 'baseline';
 let curAlpha = '1000';
 
-const baseLay = (title, xt, yt, extra) => Object.assign({
-  title: { text: title, font: { size: 12.2, color: '#161B22' } },
-  paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-  font: { color: '#364152', size: 10.5 },
-  margin: { l: 54, r: 16, t: 36, b: 40 },
-  xaxis: { title: xt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-  yaxis: { title: yt, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8' },
-  legend: { bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9.2 } },
-  hovermode: 'x unified',
-}, extra || {});
+const baseLay = (title, xt, yt, extra) => {
+  const ex = extra || {};
+  const lay = {
+    title: { text: title, font: { size: 13.5, color: '#161B22' }, x: 0.02, xanchor: 'left', y: 0.92, yanchor: 'top' },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#364152', size: 11.5 },
+    margin: Object.assign({ l: 64, r: 24, t: 62, b: 112 }, ex.margin || {}),
+    xaxis: Object.assign({ title: { text: xt, standoff: 10 }, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', automargin: true }, ex.xaxis || {}),
+    yaxis: Object.assign({ title: { text: yt, standoff: 8 }, gridcolor: '#E8E5DD', zerolinecolor: '#C9C4B8', automargin: true }, ex.yaxis || {}),
+    legend: Object.assign({
+      orientation: 'h',
+      x: 0, xanchor: 'left',
+      y: -0.22, yanchor: 'top',
+      bgcolor: 'rgba(255,255,255,0.92)',
+      bordercolor: '#E2DFD7', borderwidth: 1,
+      font: { size: 10.4 },
+    }, ex.legend || {}),
+    hovermode: 'x unified',
+  };
+  for (const k of Object.keys(ex)) {
+    if (k !== 'margin' && k !== 'xaxis' && k !== 'yaxis' && k !== 'legend') {
+      lay[k] = ex[k];
+    }
+  }
+  return lay;
+};
 const cfg = { responsive: true, displaylogo: false };
 
 function setP1Mode(mode) {
@@ -567,10 +585,10 @@ function renderP1() {
   const pad = Math.max(0.25, (avgMax - avgMin) * 0.35);
   Plotly.react('pltP1Turnon', traces, baseLay(
     titles[curP1] + ' · STDEV = ' + d.stdev_dph.toFixed(4) + ' dph',
-    'Time (s)', 'Instant FFWD Rate (dps)', {
-      yaxis: { title: 'FFWD Rate (dps)', range: [-5.5, 5.5], gridcolor: '#E8E5DD' },
-      yaxis2: { title: 'Turn-On Avg (dph)', overlaying: 'y', side: 'right', range: [avgMin - pad, avgMax + pad], showgrid: false, color: '#161B22' },
-      margin: { l: 50, r: 58, t: 38, b: 40 },
+    'Time (s)', 'FFWD Rate (dps)', {
+      yaxis: { title: { text: 'FFWD Rate (dps)', standoff: 8 }, range: [-5.5, 5.5] },
+      yaxis2: { title: { text: 'Turn-On Avg (dph)', standoff: 10 }, overlaying: 'y', side: 'right', range: [avgMin - pad, avgMax + pad], showgrid: false, color: '#161B22', automargin: true },
+      margin: { l: 62, r: 68, t: 62, b: 56 },
     }
   ), cfg);
   updateDemodMarker();
@@ -586,8 +604,7 @@ function renderP1Sweep(phUser, stUser) {
     { x: [phUser], y: [stUser], name: 'Slider (' + phUser.toFixed(2) + '°)', mode: 'markers', marker: { size: 10, color: '#C84B28', line: { color: '#161B22', width: 1.5 } } },
   ], baseLay('TOB STDEV vs. DITHER_DEMOD_PHASE (91% Reduction)', 'DITHER_DEMOD_PHASE (deg)', 'Turn-On Bias STDEV (dph)', {
     shapes: [{ type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.16, y1: 0.16, line: { color: '#157F5B', width: 1.5, dash: 'dash' } }],
-    annotations: [{ xref: 'paper', yref: 'y', x: 0.03, y: 0.175, text: '0.16 dph Target', showarrow: false, font: { color: '#157F5B', size: 10 } }],
-    legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(255,255,255,0.92)', bordercolor: '#C9C4B8', borderwidth: 1, font: { size: 9 } },
+    annotations: [{ xref: 'paper', yref: 'y', x: 0.03, y: 0.175, text: '0.16 dph Target', showarrow: false, font: { color: '#157F5B', size: 11 } }],
   }), cfg);
 }
 
@@ -606,8 +623,8 @@ function renderP2() {
     { x: p2.t_s, y: p2.temp_k, name: 'TEC Temperature (K)', line: { color: '#B45309', width: 2.2 } },
     { x: p2.t_s, y: p2.df_pll_hz, name: 'PLLFreqAdj (Hz)', yaxis: 'y2', line: { color: '#7A4B94', width: 2.0, dash: 'dot' } },
   ], baseLay('B. Stepped 290 ↔ 320 K Thermal Profile', 'Time (s)', 'Temperature (K)', {
-    yaxis2: { title: 'PLLFreqAdj (Hz)', overlaying: 'y', side: 'right', showgrid: false, color: '#7A4B94' },
-    margin: { l: 52, r: 54, t: 36, b: 40 },
+    yaxis2: { title: { text: 'PLLFreqAdj (Hz)', standoff: 10 }, overlaying: 'y', side: 'right', showgrid: false, color: '#7A4B94', automargin: true },
+    margin: { l: 64, r: 68, t: 62, b: 102 },
   }), cfg);
 
   // 2C: Bias over 290-320 K (No Corr vs OL DRIVE_PHI_TEMPCO vs +Mode Reversal)
@@ -615,7 +632,9 @@ function renderP2() {
     { x: p2.t_s, y: p2.bias_no_corr_dph, name: 'No DRIVE_PHI Corr (' + p2.dbdt_no_corr_dph_per_k + ' dph/K)', line: { color: '#C84B28', width: 1.6 } },
     { x: p2.t_s, y: p2.bias_ol_corr_dph, name: 'OL DRIVE_PHI_TEMPCO (' + p2.dbdt_ol_corr_dph_per_k + ' dph/K · 88×!)', line: { color: '#1E4D8C', width: 2.1 } },
     { x: p2.t_s, y: p2.bias_mr_corr_dph, name: '+ Mode Reversal (' + p2.dbdt_mr_corr_dph_per_k + ' dph/K · kills hysteresis!)', line: { color: '#157F5B', width: 2.2 } },
-  ], baseLay('C. Bias Error Across 290–320 K Sweep (dBias/dT + Transients)', 'Time (s)', 'Bias Error (dph)'), cfg);
+  ], baseLay('C. Bias Error Across 290–320 K Sweep (dBias/dT + Transients)', 'Time (s)', 'Bias Error (dph)', {
+    margin: { b: 122 },
+  }), cfg);
 
   // 2D: Slide 4 U-Curve vs Scheduled Demod Phase
   Plotly.newPlot('pltP2Ucurve', [
@@ -623,7 +642,7 @@ function renderP2() {
     { x: p2.temps_u_k, y: p2.tob_sched_dph, name: 'Fix 2C: Scheduled Phase(PLLFreqAdj) (<0.07 dph!)', mode: 'lines+markers', marker: { size: 7, symbol: 'square' }, line: { color: '#157F5B', width: 2.5 } },
   ], baseLay('D. Flattening Slide 4 TOB U-Curve Across 290–320 K', 'Temperature (K)', 'Turn-On Bias STDEV (dph)', {
     shapes: [{ type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.16, y1: 0.16, line: { color: '#B45309', width: 1.5, dash: 'dash' } }],
-    annotations: [{ xref: 'paper', yref: 'y', x: 0.5, y: 0.18, text: '0.16 dph Target', showarrow: false, font: { color: '#B45309', size: 10 } }],
+    annotations: [{ xref: 'paper', yref: 'y', x: 0.5, y: 0.185, text: '0.16 dph Target', showarrow: false, font: { color: '#B45309', size: 11 } }],
   }), cfg);
 }
 
@@ -644,14 +663,15 @@ function renderP3() {
     { x: bo.t_s, y: bo.ffwd_rate_dps, name: 'Base OFF (err ' + bo.slope_err_pct + '%, min ' + bo.undershoot_dps + ')', line: { color: '#C84B28', width: 2.0 } },
     { x: fx.t_s, y: fx.ffwd_rate_dps, name: 'Fixed ON (err ' + fx.slope_err_pct + '%, min ' + fx.undershoot_dps + ')', line: { color: '#157F5B', width: 2.4 } },
   ], baseLay('A. FFWD Rate (SineSubtracted) @ ' + curAlpha + ' °/s²', 'Time (s)', 'Rate (dps)', {
-    xaxis: xRng ? { title: 'Time (s)', range: xRng, gridcolor: '#E8E5DD' } : { title: 'Time (s)', gridcolor: '#E8E5DD' },
+    xaxis: xRng ? { range: xRng } : {},
+    margin: { b: 120 },
   }), cfg);
 
   Plotly.react('pltP3Clq', [
     { x: bo.t_s, y: bo.clq_corr, name: 'Baseline CLQCORR (peak ' + bo.clq_peak.toFixed(4) + ')', line: { color: '#C84B28', width: 2.1 } },
     { x: fx.t_s, y: fx.clq_corr, name: 'Fix 3A: Slew-Freeze + Δω·SX FF (peak ' + fx.clq_peak.toFixed(4) + ')', line: { color: '#157F5B', width: 2.4 } },
   ], baseLay('B. Dynamic CLQCORR Spike (18× Smaller @ 1000 °/s²!)', 'Time (s)', 'CLQCORR', {
-    xaxis: xRng ? { title: 'Time (s)', range: xRng, gridcolor: '#E8E5DD' } : { title: 'Time (s)', gridcolor: '#E8E5DD' },
+    xaxis: xRng ? { range: xRng } : {},
   }), cfg);
 
   Plotly.react('pltP3ScBias', [
@@ -663,8 +683,9 @@ function renderP3() {
     { x: p3.dr_rates_dps, y: p3.dr_err_base_pct, name: 'Baseline SelfCal ON (clips ~145 dps)', line: { color: '#C84B28', width: 2.2 } },
     { x: p3.dr_rates_dps, y: p3.dr_err_fixed_pct, name: 'Fix 3C: Sync Dither FF + Adaptive Dither (>300 dps!)', line: { color: '#157F5B', width: 2.5 } },
   ], baseLay('D. Linear Dynamic Range (Scale-Factor Error vs. Rate)', 'Input Rate (dps)', 'Linearity Error (%)', {
-    yaxis: { title: 'Linearity Error (%)', range: [0, 8], gridcolor: '#E8E5DD' },
+    yaxis: { range: [0, 8] },
     shapes: [{ type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.5, y1: 0.5, line: { color: '#B45309', width: 1.3, dash: 'dash' } }],
+    annotations: [{ xref: 'paper', yref: 'y', x: 0.03, y: 0.85, text: '0.5% Linearity Spec', showarrow: false, font: { color: '#B45309', size: 11 } }],
   }), cfg);
 }
 
@@ -673,11 +694,12 @@ function renderP4() {
   const p4 = SIM.pillar4;
 
   Plotly.newPlot('pltP4Bias', [
-    { x: p4.t_b, y: p4.prec_raw_dph, name: 'Precession Raw (±18 dph @ 4θ)', line: { color: 'rgba(192,132,252,0.38)', width: 1.3 } },
-    { x: p4.t_b, y: p4.dither_resid_dph, name: 'FTR-Setpoint Dither (RMS ' + p4.summary.dither_resid_rms_dph + ' dph @ 2.9° err)', line: { color: '#C84B28', width: 2.0 } },
+    { x: p4.t_b, y: p4.prec_raw_dph, name: 'Precession Raw (±18 dph @ 4θ)', line: { color: 'rgba(192,132,252,0.45)', width: 1.4 } },
+    { x: p4.t_b, y: p4.dither_resid_dph, name: 'FTR-Setpoint Dither (RMS ' + p4.summary.dither_resid_rms_dph + ' dph @ 2.9° err)', line: { color: '#C84B28', width: 2.1 } },
     { x: p4.t_b, y: p4.prec_clean_dph, name: 'Precession Cancelled (RMS ' + p4.summary.prec_resid_rms_dph + ' dph!)', line: { color: '#157F5B', width: 2.5 } },
   ], baseLay('A. Zero-Rate Bias & Hysteresis Rejection', 'Time (s)', 'Rate Bias Error (dph)', {
-    yaxis: { title: 'Bias Error (dph)', range: [-2.5, 2.5], gridcolor: '#E8E5DD' },
+    yaxis: { title: { text: 'Bias Error (dph)', standoff: 8 }, range: [-2.5, 2.5] },
+    margin: { b: 122 },
   }), cfg);
 
   Plotly.newPlot('pltP4Phase', [
@@ -685,11 +707,12 @@ function renderP4() {
     { x: p4.phase_errs_deg, y: p4.tob_prec_vs_phi, name: 'Continuous Precession (phase-immune!)', line: { color: '#157F5B', width: 2.6 } },
   ], baseLay('B. TOB Sensitivity to Demod Phase Drift (±4°)', 'Demod Phase Error (deg)', 'TOB STDEV (dph)', {
     shapes: [{ type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: 0.16, y1: 0.16, line: { color: '#B45309', width: 1.4, dash: 'dash' } }],
+    annotations: [{ xref: 'paper', yref: 'y', x: 0.03, y: 0.19, text: '0.16 dph Target', showarrow: false, font: { color: '#B45309', size: 11 } }],
   }), cfg);
 
   Plotly.newPlot('pltP4Clq', [
-    { x: p4.t_b, y: p4.dither_clq_ripple, name: 'FTR-Setpoint Dither CLQCORR (RMS ' + p4.summary.dither_clq_rms + ')', line: { color: '#B45309', width: 1.9 } },
-    { x: p4.t_b, y: p4.prec_clq_ripple, name: 'Precession CLQCORR (RMS ' + p4.summary.prec_clq_rms + ' · 8× quieter!)', line: { color: '#1E4D8C', width: 2.2 } },
+    { x: p4.t_b, y: p4.dither_clq_ripple, name: 'FTR-Setpoint Dither CLQCORR (RMS ' + p4.summary.dither_clq_rms + ')', line: { color: '#B45309', width: 2.0 } },
+    { x: p4.t_b, y: p4.prec_clq_ripple, name: 'Precession CLQCORR (RMS ' + p4.summary.prec_clq_rms + ' · 8× quieter!)', line: { color: '#1E4D8C', width: 2.3 } },
   ], baseLay('C. Idle CLQCORR Disturbance (SX_ref → Δω·SX Leak)', 'Time (s)', 'CLQCORR'), cfg);
 
   renderP4Sf();
@@ -706,8 +729,10 @@ function renderP4Sf() {
   Plotly.react('pltP4Sf', [
     { x: p4.t_sf, y: yDyn, name: 'Precession w/ ' + epsPct.toFixed(2) + '% X/Y Gain Mismatch', line: { color: '#B45309', width: 2.3 } },
     { x: p4.t_sf, y: p4.sf_prec_trimmed, name: 'Precession Trimmed (0.02% X/Y mismatch)', line: { color: '#157F5B', width: 2.2 } },
-    { x: p4.t_sf, y: p4.sf_dither_sub, name: 'FTR-Setpoint Dither (fixed axis, no 4θ SF)', line: { color: '#1E4D8C', width: 1.8, dash: 'dot' } },
-  ], baseLay('D. Precession Catch: 4θ SF Ripple @ 100 dps', 'Time (s)', 'Measured Rate (dps)'), cfg);
+    { x: p4.t_sf, y: p4.sf_dither_sub, name: 'FTR-Setpoint Dither (fixed axis, no 4θ SF)', line: { color: '#1E4D8C', width: 1.9, dash: 'dot' } },
+  ], baseLay('D. Precession Catch: 4θ SF Ripple @ 100 dps', 'Time (s)', 'Measured Rate (dps)', {
+    margin: { b: 122 },
+  }), cfg);
 }
 
 fetch('selfcal_sim_data.json')
