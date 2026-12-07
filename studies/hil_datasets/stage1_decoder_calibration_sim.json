@@ -1,0 +1,67 @@
+{
+  "sf_old_err_ppm": 471.1,
+  "sf_cal_err_ppm": -0.01,
+  "max_abs_coning_dph": 1.931,
+  "cases": [
+    {
+      "freq_hz": 10.0,
+      "amp_dps": 15.0,
+      "old_gain_db": 0.213,
+      "cal_gain_db": 0.003,
+      "old_bortz_dph": -5.61,
+      "cal_bortz_dph": -0.029,
+      "truth_bortz_floor_dph": 0.037,
+      "net_sensor_coning_err_dph": -0.066
+    },
+    {
+      "freq_hz": 20.0,
+      "amp_dps": 22.0,
+      "old_gain_db": 0.639,
+      "cal_gain_db": 0.003,
+      "old_bortz_dph": -19.007,
+      "cal_bortz_dph": 0.067,
+      "truth_bortz_floor_dph": 0.158,
+      "net_sensor_coning_err_dph": -0.091
+    },
+    {
+      "freq_hz": 30.0,
+      "amp_dps": 28.0,
+      "old_gain_db": 0.721,
+      "cal_gain_db": 0.001,
+      "old_bortz_dph": -23.146,
+      "cal_bortz_dph": 0.358,
+      "truth_bortz_floor_dph": 0.383,
+      "net_sensor_coning_err_dph": -0.025
+    },
+    {
+      "freq_hz": 40.0,
+      "amp_dps": 35.0,
+      "old_gain_db": 0.691,
+      "cal_gain_db": -0.003,
+      "old_bortz_dph": -25.462,
+      "cal_bortz_dph": 0.909,
+      "truth_bortz_floor_dph": 0.799,
+      "net_sensor_coning_err_dph": 0.111
+    },
+    {
+      "freq_hz": 60.0,
+      "amp_dps": 45.0,
+      "old_gain_db": 0.513,
+      "cal_gain_db": -0.018,
+      "old_bortz_dph": -18.917,
+      "cal_bortz_dph": 2.664,
+      "truth_bortz_floor_dph": 1.983,
+      "net_sensor_coning_err_dph": 0.681
+    },
+    {
+      "freq_hz": 80.0,
+      "amp_dps": 55.0,
+      "old_gain_db": 0.237,
+      "cal_gain_db": -0.045,
+      "old_bortz_dph": -6.395,
+      "cal_bortz_dph": 5.888,
+      "truth_bortz_floor_dph": 3.958,
+      "net_sensor_coning_err_dph": 1.931
+    }
+  ]
+}

@@ -87,8 +87,19 @@ CA_COAST_LL = np.array([
 ], dtype=np.float64)
 
 
-def set_turbo_decim(client: ZUBoardClient, decim: int, lpf_shift: int, tick_div: int = 58) -> None:
-    val = ((tick_div & 0xFF) << 24) | ((lpf_shift & 0xF) << 16) | (decim & 0xFFFF)
+def set_turbo_decim(
+    client: ZUBoardClient,
+    decim: int,
+    lpf_shift: int,
+    tick_div: int = 58,
+    boxcar_log2: int = 0,
+) -> None:
+    val = (
+        ((tick_div & 0xFF) << 24)
+        | ((boxcar_log2 & 0xF) << 20)
+        | ((lpf_shift & 0xF) << 16)
+        | (decim & 0xFFFF)
+    )
     client.reg_write(0x04, val)
 
 

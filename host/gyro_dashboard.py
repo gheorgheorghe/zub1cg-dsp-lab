@@ -185,8 +185,29 @@ def capture_telemetry_frames(client: ZUBoardClient, n_frames: int) -> np.ndarray
     return np.frombuffer(raw[: n_words * 4], dtype="<i4").reshape(n_frames, 8)
 
 
-def decode_hw_frames(raw: np.ndarray, params: GyroParams, decim_hz: float, omega_true: np.ndarray) -> SimResult:
-    """Convert raw 8-word FPGA telemetry frames into physical SimResult with FF Rate & Angle."""
+# Exact fixed-point scale-factor calibration for Stage 1 BRAM+Taylor NCO (32760/32768)^2
+# plus 1 MHz trapezoidal plant discretization (+471.10 ppm measured across +-500 dps on XCZU1CG).
+HW_SF_CAL_DEFAULT = 1.0 / 1.0004711
+
+
+def decode_hw_frames(
+    raw: np.ndarray,
+    params: GyroParams,
+    decim_hz: float,
+    omega_true: np.ndarray,
+    *,
+    lpf_shift: int = 8,
+    sf_cal: float = HW_SF_CAL_DEFAULT,
+    match_lpf_ff: bool = True,
+) -> SimResult:
+    """Convert raw 8-word FPGA telemetry frames into physical SimResult with FF Rate & Angle.
+
+    When ``match_lpf_ff=True`` (default), matches ``sv_lockin``'s 3-stage cascaded IIR LPF
+    (tau = 2^lpf_shift / 1 MHz) onto ``ftr_aligned`` via an exact moment-matched causal FIR,
+    uses a 4th-order central difference for ``dsx/dt``, and applies a unity-DC-gain 3-tap
+    zero-phase magnitude compensator (1 + 1.5*(w*tau)^2), eliminating the +0.75 dB 30-50 Hz
+    peaking and cutting 10-80 Hz coning drift to < 3 dph.
+    """
     n = raw.shape[0]
     dt = 1.0 / decim_hz
     t_s = np.arange(n) * dt
@@ -208,12 +229,53 @@ def decode_hw_frames(raw: np.ndarray, params: GyroParams, decim_hz: float, omega
     clq_aligned = ftr_adj * sd + clq_adj * cd
     sx_aligned = sx * cd - sy * sd
 
-    scale_dps = RAD2DEG / (2.0 * params.angular_gain * amp)
+    scale_dps = sf_cal * RAD2DEG / (2.0 * params.angular_gain * amp)
     gamma_y = params.w0 / params.q_y
-    dsx_dt = np.gradient(sx_aligned, dt)
 
     omega_ftr = ftr_aligned * scale_dps
-    omega_ff = (ftr_aligned - gamma_y * sx_aligned - 2.0 * dsx_dt) * scale_dps
+
+    if match_lpf_ff and n >= 5 and decim_hz >= 200.0:
+        tau = float(1 << lpf_shift) / HIL_FS_HZ
+        mu = 3.0 * tau / dt
+        var = 3.0 * (tau / dt) ** 2
+        if mu <= 1.25:
+            # Exact 3-tap causal moment-matched FIR for 3-stage Erlang-3 LPF (unity DC gain, non-negative)
+            w2 = max(0.0, 0.5 * (mu * mu + var - mu))
+            w1 = max(0.0, mu - 2.0 * w2)
+            w0 = 1.0 - w1 - w2
+            ftr_lpf = ftr_aligned.copy()
+            ftr_lpf[1] = w0 * ftr_aligned[1] + (1.0 - w0) * ftr_aligned[0]
+            ftr_lpf[2:] = w0 * ftr_aligned[2:] + w1 * ftr_aligned[1:-1] + w2 * ftr_aligned[:-2]
+        else:
+            # High readout rate (dt < ~2.4*tau): cascade 3 exact exponential 1st-order stages
+            alpha = 1.0 - math.exp(-dt / max(tau, 1e-9))
+            ftr_lpf = ftr_aligned.copy()
+            for _ in range(3):
+                out_s = np.empty_like(ftr_lpf)
+                acc = ftr_lpf[0]
+                for i in range(n):
+                    acc += alpha * (ftr_lpf[i] - acc)
+                    out_s[i] = acc
+                ftr_lpf = out_s
+
+        # 4th-order central difference eliminates 2nd-order sinc roll-off up to 100+ Hz
+        dsx_dt = np.gradient(sx_aligned, dt)
+        dsx_dt[2:-2] = (
+            -sx_aligned[4:] + 8.0 * sx_aligned[3:-1] - 8.0 * sx_aligned[1:-3] + sx_aligned[:-4]
+        ) / (12.0 * dt)
+
+        w_lpf_dps = (ftr_lpf - gamma_y * sx_aligned - 2.0 * dsx_dt) * scale_dps
+
+        # Unity-DC-gain zero-phase 3-tap LPF magnitude restore: |H_lpf(w)|^-1 ~= 1 + 1.5*(w*tau)^2
+        if (tau / dt) <= 0.5:
+            c_mag = 1.5 * (tau / dt) ** 2
+            omega_ff = w_lpf_dps.copy()
+            omega_ff[1:-1] = (1.0 + 2.0 * c_mag) * w_lpf_dps[1:-1] - c_mag * (w_lpf_dps[:-2] + w_lpf_dps[2:])
+        else:
+            omega_ff = w_lpf_dps
+    else:
+        dsx_dt = np.gradient(sx_aligned, dt)
+        omega_ff = (ftr_aligned - gamma_y * sx_aligned - 2.0 * dsx_dt) * scale_dps
 
     ang_true = np.cumsum(omega_true) * dt
     ang_ftr = np.cumsum(omega_ftr) * dt
