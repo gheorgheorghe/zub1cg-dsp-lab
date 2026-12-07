@@ -77,6 +77,7 @@ class ZUBoardTransport:
         self.timeout = float(timeout)
         self.mock = mock
         self.rdm_capture_retries = 0
+        self.udp_retries = 0
         self._mock_regs: dict[int, int] = {
             REG_CTRL: 0x01,
             REG_FREQ_WORD: round(16_000.0 / PL_CLK_HZ * (2**32)),
@@ -106,7 +107,7 @@ class ZUBoardTransport:
         return (int(slot) & 0x000F0000) | (int(offset) & 0x0000FFFC)
 
     def _recv_expected(self, expected_rsp: int, bufsize: int = 2048, max_skip: int = 64) -> bytes:
-        """Receive UDP datagram matching `expected_rsp`, discarding late stray DMA chunks."""
+        """Receive UDP datagram matching `expected_rsp`, discarding late stray packets."""
         assert self.sock is not None
         for _ in range(max_skip):
             data, _ = self.sock.recvfrom(bufsize)
@@ -114,26 +115,55 @@ class ZUBoardTransport:
                 (rsp,) = struct.unpack("<I", data[:4])
                 if rsp == expected_rsp:
                     return data
-                if rsp in (RSP_DMA_CAP, RSP_DMA_STREAM):
-                    continue  # discard late duplicate/stray DMA chunk from prior capture
+                if rsp in (RSP_REG_READ, RSP_REG_WRITE, RSP_DMA_CAP, RSP_DMA_TX_LOAD, RSP_DMA_STREAM):
+                    continue  # discard late duplicate/stray response from prior op
                 return data
         raise TimeoutError(
             f"Did not receive expected UDP response 0x{expected_rsp:02x} after skipping {max_skip} packets"
         )
 
-    def reg_read(self, offset: int, *, slot: int | None = None) -> int:
+    def _drain_rx(self) -> None:
+        """Discard any late/stray UDP datagrams queued on the socket."""
+        if self.sock is None:
+            return
+        old_t = self.sock.gettimeout()
+        self.sock.settimeout(0.02)
+        try:
+            while True:
+                self.sock.recvfrom(2048)
+        except (TimeoutError, socket.timeout):
+            pass
+        finally:
+            self.sock.settimeout(old_t)
+
+    def reg_read(self, offset: int, *, slot: int | None = None, retries: int = 3) -> int:
         """Read 32-bit PL AXI-Lite register (default: primary DSP slot; pass `slot=PL_SLOT_*` for aux slots)."""
         addr = self._encode_reg_offset(offset, slot)
         if self.mock:
             return self._mock_regs.get(addr, 0)
         assert self.sock is not None
-        self.sock.sendto(struct.pack("<II", CMD_REG_READ, addr), (self.host, self.port))
-        data = self._recv_expected(RSP_REG_READ, bufsize=2048)
-        rsp, val = struct.unpack("<II", data[:8])
-        assert rsp == RSP_REG_READ, f"Unexpected REG_READ response: 0x{rsp:02x}"
-        return val
+        pkt = struct.pack("<II", CMD_REG_READ, addr)
+        op_timeout = min(self.timeout, 1.0)
+        n_tries = max(1, int(retries))
+        for attempt in range(n_tries):
+            old_t = self.sock.gettimeout()
+            try:
+                self.sock.settimeout(op_timeout)
+                self.sock.sendto(pkt, (self.host, self.port))
+                data = self._recv_expected(RSP_REG_READ, bufsize=2048)
+                rsp, val = struct.unpack("<II", data[:8])
+                assert rsp == RSP_REG_READ, f"Unexpected REG_READ response: 0x{rsp:02x}"
+                return val
+            except (TimeoutError, socket.timeout):
+                if attempt + 1 >= n_tries:
+                    raise
+                self.udp_retries += 1
+                self._drain_rx()
+            finally:
+                self.sock.settimeout(old_t)
+        raise RuntimeError("unreachable")
 
-    def reg_write(self, offset: int, value: int, *, slot: int | None = None) -> int:
+    def reg_write(self, offset: int, value: int, *, slot: int | None = None, retries: int = 3) -> int:
         """Write 32-bit PL AXI-Lite register and return readback value."""
         addr = self._encode_reg_offset(offset, slot)
         val_u32 = int(value) & 0xFFFFFFFF
@@ -141,11 +171,26 @@ class ZUBoardTransport:
             self._mock_regs[addr] = val_u32
             return val_u32
         assert self.sock is not None
-        self.sock.sendto(struct.pack("<III", CMD_REG_WRITE, addr, val_u32), (self.host, self.port))
-        data = self._recv_expected(RSP_REG_WRITE, bufsize=2048)
-        rsp, val = struct.unpack("<II", data[:8])
-        assert rsp == RSP_REG_WRITE, f"Unexpected REG_WRITE response: 0x{rsp:02x}"
-        return val
+        pkt = struct.pack("<III", CMD_REG_WRITE, addr, val_u32)
+        op_timeout = min(self.timeout, 1.0)
+        n_tries = max(1, int(retries))
+        for attempt in range(n_tries):
+            old_t = self.sock.gettimeout()
+            try:
+                self.sock.settimeout(op_timeout)
+                self.sock.sendto(pkt, (self.host, self.port))
+                data = self._recv_expected(RSP_REG_WRITE, bufsize=2048)
+                rsp, val = struct.unpack("<II", data[:8])
+                assert rsp == RSP_REG_WRITE, f"Unexpected REG_WRITE response: 0x{rsp:02x}"
+                return val
+            except (TimeoutError, socket.timeout):
+                if attempt + 1 >= n_tries:
+                    raise
+                self.udp_retries += 1
+                self._drain_rx()
+            finally:
+                self.sock.settimeout(old_t)
+        raise RuntimeError("unreachable")
 
     def set_nco_freq(self, freq_hz: float, clk_hz: float = PL_CLK_HZ) -> int:
         ftw = round((freq_hz / clk_hz) * (2**32)) & 0xFFFFFFFF
@@ -174,23 +219,32 @@ class ZUBoardTransport:
         words = np.frombuffer(raw[: n_samples * 4], dtype="<i2").reshape(-1, 2)
         return words[:, 0].astype(np.float64) + 1j * words[:, 1].astype(np.float64)
 
-    def capture_words(self, n_words: int) -> np.ndarray:
+    def capture_words(self, n_words: int, *, retries: int = 3) -> np.ndarray:
         """Capture `n_words` signed 32-bit telemetry words from AXI-DMA S2MM (8- or 24-word frames)."""
         if self.mock:
             return np.zeros(n_words, dtype=np.int32)
 
         assert self.sock is not None
-        self.sock.sendto(struct.pack("<II", CMD_DMA_CAP, n_words), (self.host, self.port))
         expected_pkts = math.ceil(n_words / SAMPLES_PER_PKT)
-        chunks: dict[int, bytes] = {}
-        for _ in range(expected_pkts):
-            data, _ = self.sock.recvfrom(2048)
-            rsp, seq = struct.unpack("<II", data[:8])
-            assert rsp == RSP_DMA_CAP, f"Unexpected DMA_CAP response: 0x{rsp:02x}"
-            chunks[seq] = data[8:]
-
-        raw = b"".join(chunks[i] for i in range(expected_pkts))
-        return np.frombuffer(raw[: n_words * 4], dtype="<i4").copy()
+        n_tries = max(1, int(retries))
+        for attempt in range(n_tries):
+            self.sock.sendto(struct.pack("<II", CMD_DMA_CAP, n_words), (self.host, self.port))
+            chunks: dict[int, bytes] = {}
+            try:
+                while len(chunks) < expected_pkts:
+                    data = self._recv_expected(RSP_DMA_CAP, bufsize=2048)
+                    rsp, seq = struct.unpack("<II", data[:8])
+                    assert rsp == RSP_DMA_CAP, f"Unexpected DMA_CAP response: 0x{rsp:02x}"
+                    if seq < expected_pkts:
+                        chunks[seq] = data[8:]
+                raw = b"".join(chunks[i] for i in range(expected_pkts))
+                return np.frombuffer(raw[: n_words * 4], dtype="<i4").copy()
+            except (TimeoutError, socket.timeout):
+                if attempt + 1 >= n_tries:
+                    raise
+                self.udp_retries += 1
+                self._drain_rx()
+        raise RuntimeError("unreachable")
 
     def capture_u32_with_resend(self, n_words: int, max_retries: int = 3) -> np.ndarray:
         """Capture `n_words` uint32 words via `CMD_DMA_CAP` with lossless `CMD_DMA_RESEND` recovery."""
@@ -239,7 +293,7 @@ class ZUBoardTransport:
         raw = b"".join(chunks[i] for i in range(expected_pkts))
         return np.frombuffer(raw[: n_words * 4], dtype="<u4").copy()
 
-    def dma_tx_load(self, words: np.ndarray) -> int:
+    def dma_tx_load(self, words: np.ndarray, *, retries: int = 4) -> int:
         """Upload `uint32`/`int32` MM2S stimulus words into ZUBoard DDR4 `dma_tx_buf`."""
         arr = np.asarray(words, dtype="<u4").ravel()
         if self.mock:
@@ -248,15 +302,28 @@ class ZUBoardTransport:
         assert self.sock is not None
         total = int(arr.size)
         offset = 0
+        op_timeout = min(self.timeout, 1.5)
+        n_tries = max(1, int(retries))
         while offset < total:
             chunk = arr[offset : offset + SAMPLES_PER_PKT]
-            hdr = struct.pack("<III", CMD_DMA_TX_LOAD, offset, int(chunk.size))
-            self.sock.sendto(hdr + chunk.tobytes(), (self.host, self.port))
-            while True:
-                data, _ = self.sock.recvfrom(2048)
-                rsp, next_off = struct.unpack("<II", data[:8])
-                if rsp == RSP_DMA_TX_LOAD:
-                    break
+            pkt = struct.pack("<III", CMD_DMA_TX_LOAD, offset, int(chunk.size)) + chunk.tobytes()
+            next_off = offset
+            for attempt in range(n_tries):
+                old_t = self.sock.gettimeout()
+                try:
+                    self.sock.settimeout(op_timeout)
+                    self.sock.sendto(pkt, (self.host, self.port))
+                    data = self._recv_expected(RSP_DMA_TX_LOAD, bufsize=2048)
+                    rsp, next_off = struct.unpack("<II", data[:8])
+                    if rsp == RSP_DMA_TX_LOAD:
+                        break
+                except (TimeoutError, socket.timeout):
+                    if attempt + 1 >= n_tries:
+                        raise
+                    self.udp_retries += 1
+                    self._drain_rx()
+                finally:
+                    self.sock.settimeout(old_t)
             offset = next_off
         return offset
 
@@ -273,23 +340,19 @@ class ZUBoardTransport:
             self.sock.sendto(struct.pack("<III", CMD_DMA_STREAM, n_tx, rx_words), (self.host, self.port))
             chunks: dict[int, bytes] = {}
             try:
-                for _ in range(expected_pkts):
-                    data, _ = self.sock.recvfrom(2048)
+                while len(chunks) < expected_pkts:
+                    data = self._recv_expected(RSP_DMA_STREAM, bufsize=2048)
                     rsp, seq = struct.unpack("<II", data[:8])
                     assert rsp == RSP_DMA_STREAM, f"Unexpected DMA_STREAM response: 0x{rsp:02x}"
-                    chunks[seq] = data[8:]
+                    if seq < expected_pkts:
+                        chunks[seq] = data[8:]
                 raw = b"".join(chunks[i] for i in range(expected_pkts))
                 return np.frombuffer(raw[: rx_words * 4], dtype="<i4").copy()
-            except socket.timeout:
+            except (TimeoutError, socket.timeout):
                 if attempt == 2:
                     raise
-                self.sock.settimeout(0.05)
-                try:
-                    while True:
-                        self.sock.recvfrom(2048)
-                except socket.timeout:
-                    pass
-                self.sock.settimeout(self.timeout)
+                self.udp_retries += 1
+                self._drain_rx()
         raise RuntimeError("unreachable")
 
     # -------------------------------------------------------------------------

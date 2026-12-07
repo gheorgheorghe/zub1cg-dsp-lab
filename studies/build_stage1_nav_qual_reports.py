@@ -538,6 +538,8 @@ def build_60min_bathtub_report() -> Path | None:
     if not src.is_file():
         return None
     d = json.loads(src.read_text())
+    bx_src = DATA_DIR / "stage1_60min_bathtub_box13_live.json"
+    bx = json.loads(bx_src.read_text()) if bx_src.is_file() else None
     fit = d["ieee952_fit"]
     taus = d["taus_s"]
     rms = d["adev_rms_ff_dph"]
@@ -548,6 +550,10 @@ def build_60min_bathtub_report() -> Path | None:
     for t_sel in pick:
         if t_sel in taus:
             j = taus.index(t_sel)
+            bx_cell = "—"
+            if bx is not None and t_sel in bx["taus_s"]:
+                jb = bx["taus_s"].index(t_sel)
+                bx_cell = f"<strong>{bx['adev_rms_ftr_dph'][jb]:.3f} dph</strong>"
             rows_html.append(
                 f"<tr>"
                 f"<td>{t_sel:.1f} s</td>"
@@ -555,9 +561,28 @@ def build_60min_bathtub_report() -> Path | None:
                 f"<td>{ax_y[j]:.3f}</td>"
                 f"<td>{ax_z[j]:.3f}</td>"
                 f"<td><strong>{rms[j]:.3f} dph</strong></td>"
+                f"<td>{bx_cell}</td>"
                 f"<td>{fit['fit_curve_dph'][j]:.3f} dph</td>"
                 f"</tr>"
             )
+
+    bx_kpi_html = (
+        f"""
+    <div class="kpi">
+      <div class="label">100 Hz Boxcar (N=8192) Min</div>
+      <div class="val ok">{bx['min_adev_dph']:.3f} dph</div>
+      <div class="note">@ τ = {bx['min_tau_s']:.0f} s · {bx['udp_mb']:.1f} MB UDP (10× cut)</div>
+    </div>"""
+        if bx is not None
+        else ""
+    )
+    bx_meta_rows = (
+        f"""
+        <tr><td>100 Hz Boxcar (N=8192) Wall / Speedup</td><td>{bx['wall_s']:.1f} s ({bx['realtime_factor']:.2f}× real time)</td><td>{bx['udp_mb']:.2f} MB UDP (10× cut) · {bx['host_decode_s']:.2f} s decode · {bx['udp_retries']} UDP retry</td></tr>
+        <tr><td>100 Hz Boxcar 1-Hour Min / @1,200 s</td><td>{bx['min_adev_dph']:.4f} dph @ {bx['min_tau_s']:.0f} s ({bx['adev_rms_ftr_dph'][-1]:.4f} dph @ 1,200 s)</td><td>Full BI/RRW parity (0 extra DSPs, mean dy ~3e-8)</td></tr>"""
+        if bx is not None
+        else ""
+    )
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -598,7 +623,7 @@ def build_60min_bathtub_report() -> Path | None:
       <div class="label">Fitted RRW (K)</div>
       <div class="val">{fit['rrw_deg_hr15']:.3f} °/hr¹·⁵</div>
       <div class="note">52-bit hardware RRW accumulator (+1/2 slope)</div>
-    </div>
+    </div>{bx_kpi_html}
   </div>
 
   <div class="card">
@@ -636,7 +661,7 @@ def build_60min_bathtub_report() -> Path | None:
         </tr>
       </thead>
       <tbody>
-        <tr><td>Wall Time / Speedup</td><td>{d['wall_s']:.1f} s ({d['realtime_factor']:.2f}× real time)</td><td>3,600 s continuous @ 1 kHz (osr=1)</td></tr>
+        <tr><td>1 kHz Wall Time / Speedup</td><td>{d['wall_s']:.1f} s ({d['realtime_factor']:.2f}× real time)</td><td>3,600 s continuous @ 1 kHz (345.6 MB UDP)</td></tr>{bx_meta_rows}
         <tr><td>1-Hour Mean Bias [X, Y, Z]</td><td>[{d['mean_bias_dph'][0]:+.3f}, {d['mean_bias_dph'][1]:+.3f}, {d['mean_bias_dph'][2]:+.3f}] dph</td><td>[+0.080, -0.060, +0.050] dph programmed</td></tr>
         <tr><td>30 s Cross-Axis Correlation (XY, XZ, YZ)</td><td>({d['corr_30s']['xy']:+.3f}, {d['corr_30s']['xz']:+.3f}, {d['corr_30s']['yz']:+.3f})</td><td>~0.0 (uncorrelated axes)</td></tr>
         <tr><td>Sustained 1-Hour mean(dy)</td><td>[{d['mean_dy'][0]:.2e}, {d['mean_dy'][1]:.2e}, {d['mean_dy'][2]:.2e}]</td><td>&lt; 1e-7 (CTRL[10] notch active)</td></tr>
@@ -649,7 +674,8 @@ def build_60min_bathtub_report() -> Path | None:
           <th>Axis X (dph)</th>
           <th>Axis Y (dph)</th>
           <th>Axis Z (dph)</th>
-          <th>3-Axis RMS (dph)</th>
+          <th>1 kHz RMS (dph)</th>
+          <th>100 Hz Boxcar N=8192</th>
           <th>IEEE 952 Fit (dph)</th>
         </tr>
       </thead>
@@ -662,23 +688,31 @@ def build_60min_bathtub_report() -> Path | None:
 
 <script>
 const D = {json.dumps(d)};
+const BX = {json.dumps(bx)};
 {JS_BASE}
 
 const taus = D.taus_s;
 const arwLine = taus.map(t => (D.ieee952_fit.arw_deg_rt_hr * 60.0) / Math.sqrt(t));
 const rrwLine = taus.map(t => (D.ieee952_fit.rrw_deg_hr15 / 60.0) * Math.sqrt(t / 3.0));
 
-Plotly.newPlot('plot_bathtub', [
-  {{ x: taus, y: D.adev_axes_ff_dph[0], name: 'Live Axis X', mode: 'lines', line: {{ color: 'rgba(30,77,140,0.40)', width: 1.6 }} }},
-  {{ x: taus, y: D.adev_axes_ff_dph[1], name: 'Live Axis Y', mode: 'lines', line: {{ color: 'rgba(21,127,91,0.40)', width: 1.6 }} }},
-  {{ x: taus, y: D.adev_axes_ff_dph[2], name: 'Live Axis Z', mode: 'lines', line: {{ color: 'rgba(196,138,20,0.40)', width: 1.6 }} }},
-  {{ x: taus, y: D.adev_rms_ff_dph, name: 'Live 3-Axis RMS OADEV (CTRL[10]=1)', mode: 'lines+markers',
-     line: {{ color: '#1E4D8C', width: 3.2 }}, marker: {{ size: 7 }} }},
+const btTraces = [
+  {{ x: taus, y: D.adev_axes_ff_dph[0], name: 'Live Axis X (1 kHz)', mode: 'lines', line: {{ color: 'rgba(30,77,140,0.35)', width: 1.5 }} }},
+  {{ x: taus, y: D.adev_axes_ff_dph[1], name: 'Live Axis Y (1 kHz)', mode: 'lines', line: {{ color: 'rgba(21,127,91,0.35)', width: 1.5 }} }},
+  {{ x: taus, y: D.adev_axes_ff_dph[2], name: 'Live Axis Z (1 kHz)', mode: 'lines', line: {{ color: 'rgba(196,138,20,0.35)', width: 1.5 }} }},
+  {{ x: taus, y: D.adev_rms_ff_dph, name: '1 kHz 3-Axis RMS (345.6 MB)', mode: 'lines+markers',
+     line: {{ color: '#1E4D8C', width: 3.0 }}, marker: {{ size: 6 }} }},
   {{ x: taus, y: D.ieee952_fit.fit_curve_dph, name: 'IEEE Std 952 3-Term Fit', mode: 'lines',
      line: {{ color: '#C84B28', width: 2.2, dash: 'dash' }} }},
   {{ x: taus, y: arwLine, name: 'ARW (-1/2 slope)', mode: 'lines', line: {{ color: '#7A4B94', width: 1.3, dash: 'dot' }} }},
   {{ x: taus, y: rrwLine, name: 'RRW (+1/2 slope)', mode: 'lines', line: {{ color: '#5C6778', width: 1.3, dash: 'dot' }} }}
-], {{
+];
+if (BX) {{
+  btTraces.splice(4, 0, {{
+    x: BX.taus_s, y: BX.adev_rms_ftr_dph, name: '100 Hz Boxcar N=8192 (34.6 MB · 10× less UDP)',
+    mode: 'lines+markers', line: {{ color: '#157F5B', width: 3.2 }}, marker: {{ size: 7, symbol: 'diamond' }}
+  }});
+}}
+Plotly.newPlot('plot_bathtub', btTraces, {{
   ...BASE,
   xaxis: {{ ...BASE.xaxis, type: 'log', title: 'Cluster Time τ (s)' }},
   yaxis: {{ ...BASE.yaxis, type: 'log', title: 'Overlapping Allan Deviation (deg/hr)' }},

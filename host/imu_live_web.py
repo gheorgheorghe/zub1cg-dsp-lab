@@ -15,6 +15,7 @@ Interactive live hardware & navigation controls (top bar):
   - PL Tempco     : Hardware DRIVE_PHI_FREQCO (0xB0/0xB4) ON / OFF
   - PL SlewFreeze : Hardware CTRL[11] Schmitt CLQ Slew-Freeze ON / OFF
   - PL 2f0 Notch  : Hardware CTRL[10] Zero-DSP 22 kHz Comb Notch ON / OFF
+ - PL Boxcar     : Hardware REG_DECIM[23:20] Zero-DSP Pre-Decimation Boxcar (OFF / 512 / 2048 / 8192)
   - TCN Comp      : Causal Thermal-Hysteresis Feedforward (PLL self-thermometry) ON / OFF
   - Nav Filter    : Adaptive AI-IMU ESKF | Fixed-Cov ESKF | Pure Strapdown INS
   - Time Warp     : 1x Real-Time | 3x | 6x Turbo (PL TICK_DIV=32)
@@ -236,6 +237,7 @@ class StreamingMockTriad:
         slew_freeze_en: bool,
         tcn_en: bool,
         notch_2f0_en: bool = True,
+        boxcar_log2: int = 13,
     ) -> dict[str, np.ndarray]:
         n = len(w_cmd_dps)
         sub = max(10, int(round(1000.0 / fs_hz)))
@@ -250,7 +252,9 @@ class StreamingMockTriad:
         sy_sp = float(tier_cfg["sy_setpoint_frac"])
         g_sens = float(tier_cfg["g_sens_hz_per_g"])
         sx_thresh = 1200.0 / float(1 << 22)
-        arw_std = float(tier_cfg["arw_dps_sqrt_hz"]) * math.sqrt(fs_hz)
+        # Model wideband noise folding at 100 Hz when hardware pre-decimation boxcar is disabled
+        box_fold = 1.0 if boxcar_log2 >= 13 else (1.8 if boxcar_log2 >= 11 else (3.5 if boxcar_log2 >= 9 else 6.1))
+        arw_std = float(tier_cfg["arw_dps_sqrt_hz"]) * math.sqrt(fs_hz) * box_fold
         rrw_step_std = float(tier_cfg["rrw_dps_sqrt_s"]) * math.sqrt(dt)
 
         df_t_hz = self.p.df_per_c_hz * (temp_c - 25.0)
@@ -562,6 +566,7 @@ class LiveIMUServerState:
             "tempco": True,
             "slew_freeze": True,
             "notch_2f0": True,
+            "boxcar_log2": 13,
             "tcn_comp": True,
             "filter_mode": args.filter_mode,
             "time_warp": SCENARIO_META[args.scenario]["default_warp"],
@@ -662,6 +667,14 @@ class LiveIMUServerState:
         self._truth_cache[key] = tr
         return tr
 
+    @staticmethod
+    def _clamp_boxcar_log2(boxcar_log2: int, decim: int) -> int:
+        k = int(boxcar_log2)
+        if k <= 0 or decim <= 1:
+            return 0
+        max_k = min(14, int(math.floor(math.log2(decim))))
+        return min(k, max_k)
+
     def _program_live_triad(
         self,
         tier_cfg: dict[str, Any],
@@ -670,6 +683,7 @@ class LiveIMUServerState:
         slew_freeze_en: bool,
         fs_out_hz: float,
         notch_2f0_en: bool = True,
+        boxcar_log2: int = 13,
     ) -> None:
         """Configure live 200 MHz XCZU1CG 3-Axis Lockstep Triad cleanly."""
         self._osr = max(1, int(round(100.0 / fs_out_hz))) if fs_out_hz < 100.0 else 1
@@ -679,6 +693,7 @@ class LiveIMUServerState:
         c = self.client
         p = self.p
         decim = int(round(HIL_FS_HZ / self._fs_hw))
+        eff_box = self._clamp_boxcar_log2(boxcar_log2, decim)
         ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if notch_2f0_en else 0)
 
         program_cvg_preset(c, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
@@ -701,10 +716,11 @@ class LiveIMUServerState:
             c.reg_write(addr_lo, lo)
             c.reg_write(addr_lo + 4, hi)
         c.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
-        set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=self.turbo_div)
+        set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=self.turbo_div, boxcar_log2=eff_box)
 
         self._write_live_tier_regs(
-            tier_cfg, tempco_en, slew_freeze_en, w0_dps=w0_dps, init_mode=True, notch_2f0_en=notch_2f0_en
+            tier_cfg, tempco_en, slew_freeze_en, w0_dps=w0_dps, init_mode=True,
+            notch_2f0_en=notch_2f0_en, boxcar_log2=eff_box,
         )
 
         c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
@@ -727,18 +743,22 @@ class LiveIMUServerState:
         w0_dps: np.ndarray | None = None,
         init_mode: bool = False,
         notch_2f0_en: bool = True,
+        boxcar_log2: int = 13,
     ) -> None:
-        """Update PL tier, tempco, slew-freeze, and CTRL[10] 2f0 notch registers cleanly on live silicon."""
+        """Update PL tier, tempco, slew-freeze, CTRL[10] notch, and REG_DECIM[23:20] boxcar live on silicon."""
         if self.mock or self.client is None:
             return
         c = self.client
         p = self.p
+        decim = int(round(HIL_FS_HZ / self._fs_hw))
+        eff_box = self._clamp_boxcar_log2(boxcar_log2, decim)
         ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if notch_2f0_en else 0)
         k_deg_per_hz = 0.020
         k_phi_reg = int(round((k_deg_per_hz * DEG2RAD * (1 << 22)) * (1 << 22) / ((2**40) / HIL_FS_HZ)))
 
         if not init_mode:
             c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
+            set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=self.turbo_div, boxcar_log2=eff_box)
 
         c.reg_write(REG_NOISE_AMP, ((tier_cfg["adc_noise"] & 0xFFFF) << 16) | (tier_cfg["force_noise"] & 0xFFFF))
         c.reg_write(REG_RRW_STEP, tier_cfg["rrw_step"] & 0xFFFF)
@@ -819,6 +839,11 @@ class LiveIMUServerState:
                         self.cfg[bk] = val
                         if bk in ("tempco", "slew_freeze", "notch_2f0"):
                             hw_needed = True
+            if "boxcar_log2" in updates:
+                bk_val = int(updates["boxcar_log2"])
+                if bk_val in (0, 9, 11, 13) and bk_val != self.cfg["boxcar_log2"]:
+                    self.cfg["boxcar_log2"] = bk_val
+                    hw_needed = True
             if "filter_mode" in updates and updates["filter_mode"] in FILTER_LABELS:
                 self.cfg["filter_mode"] = updates["filter_mode"]
             if "time_warp" in updates:
@@ -945,11 +970,13 @@ class LiveIMUServerState:
         if need_hw_reinit:
             if self.idx == 0:
                 self._program_live_triad(
-                    tier_cfg, w_cmd_dps[0], cfg["tempco"], cfg["slew_freeze"], fs_hz, notch_2f0_en=cfg["notch_2f0"]
+                    tier_cfg, w_cmd_dps[0], cfg["tempco"], cfg["slew_freeze"], fs_hz,
+                    notch_2f0_en=cfg["notch_2f0"], boxcar_log2=cfg["boxcar_log2"],
                 )
             else:
                 self._write_live_tier_regs(
-                    tier_cfg, cfg["tempco"], cfg["slew_freeze"], init_mode=False, notch_2f0_en=cfg["notch_2f0"]
+                    tier_cfg, cfg["tempco"], cfg["slew_freeze"], init_mode=False,
+                    notch_2f0_en=cfg["notch_2f0"], boxcar_log2=cfg["boxcar_log2"],
                 )
 
         # ------------------------------------------------------------------
@@ -967,6 +994,7 @@ class LiveIMUServerState:
                 cfg["slew_freeze"],
                 cfg["tcn_comp"],
                 notch_2f0_en=cfg["notch_2f0"],
+                boxcar_log2=cfg["boxcar_log2"],
             )
             w_meas_dps = hw_res["w_dps"]
             # Subtract the injected angular kick from truth comparison only if it was pure vibration disturbance?

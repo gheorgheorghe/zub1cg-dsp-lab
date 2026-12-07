@@ -118,6 +118,7 @@
       <span id="pillGnss" class="pill">GNSS —</span>
       <span id="pillSlew" class="pill">CLQ Slew —</span>
       <span id="pillNotch" class="pill live">CTRL[10] 2f0 Notch —</span>
+      <span id="pillBoxcar" class="pill live">REG_DECIM[23:20] Boxcar —</span>
     </div>
     <div style="font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted);">
       Mission <b id="lblTime" style="color:var(--ink)">0.0 s</b> / <span id="lblDur">0.0 s</span>
@@ -163,6 +164,15 @@
       <select id="selNotch">
         <option value="true">ON (22 kHz Comb)</option>
         <option value="false">OFF (Raw Alias)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>PL REG_DECIM[23:20] Boxcar</label>
+      <select id="selBoxcar">
+        <option value="13">N=8192 (8.19 ms · 0 DSP)</option>
+        <option value="11">N=2048 (2.05 ms)</option>
+        <option value="9">N=512 (0.51 ms)</option>
+        <option value="0">OFF (Point-Sample)</option>
       </select>
     </div>
     <div class="ctrl-group">
@@ -276,6 +286,7 @@ document.getElementById('selTier').addEventListener('change', e => postCfg({ tie
 document.getElementById('selTempco').addEventListener('change', e => postCfg({ tempco: e.target.value === 'true' }));
 document.getElementById('selSlew').addEventListener('change', e => postCfg({ slew_freeze: e.target.value === 'true' }));
 document.getElementById('selNotch').addEventListener('change', e => postCfg({ notch_2f0: e.target.value === 'true' }));
+document.getElementById('selBoxcar').addEventListener('change', e => postCfg({ boxcar_log2: parseInt(e.target.value, 10) }));
 document.getElementById('selTcn').addEventListener('change', e => postCfg({ tcn_comp: e.target.value === 'true' }));
 document.getElementById('selFilter').addEventListener('change', e => postCfg({ filter_mode: e.target.value }));
 document.getElementById('selWarp').addEventListener('change', e => postCfg({ time_warp: parseInt(e.target.value, 10) }));
@@ -295,6 +306,7 @@ function syncDropdowns(cfg) {
   document.getElementById('selTempco').value = String(cfg.tempco);
   document.getElementById('selSlew').value = String(cfg.slew_freeze);
   document.getElementById('selNotch').value = String(cfg.notch_2f0);
+  document.getElementById('selBoxcar').value = String(cfg.boxcar_log2 ?? 13);
   document.getElementById('selTcn').value = String(cfg.tcn_comp);
   document.getElementById('selFilter').value = cfg.filter_mode;
   document.getElementById('selWarp').value = String(cfg.time_warp);
@@ -329,6 +341,11 @@ function renderState(d) {
   const pn = document.getElementById('pillNotch');
   pn.textContent = d.cfg.notch_2f0 ? 'CTRL[10] 2f0 NOTCH ON' : 'CTRL[10] NOTCH OFF';
   pn.className = 'pill ' + (d.cfg.notch_2f0 ? 'live' : 'warn');
+
+  const pb = document.getElementById('pillBoxcar');
+  const bk = Number(d.cfg.boxcar_log2 ?? 0);
+  pb.textContent = bk > 0 ? ('BOXCAR N=' + (1 << bk) + ' (0 DSP)') : 'BOXCAR OFF (RAW)';
+  pb.className = 'pill ' + (bk > 0 ? 'live' : 'warn');
 
   document.getElementById('lblTime').textContent = d.t_s.toFixed(1) + ' s';
   document.getElementById('lblDur').textContent = d.duration_s.toFixed(0) + ' s';

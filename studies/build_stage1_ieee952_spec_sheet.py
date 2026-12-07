@@ -20,6 +20,8 @@ def build_spec_sheet() -> Path:
     con = json.loads((DATA_DIR / "stage1_coning_10_80hz_live.json").read_text())
     vre = json.loads((DATA_DIR / "stage1_vre_shock_live.json").read_text())
     bt = json.loads((DATA_DIR / "stage1_60min_bathtub_live.json").read_text())
+    bt100_path = DATA_DIR / "stage1_60min_bathtub_box13_live.json"
+    bt100 = json.loads(bt100_path.read_text()) if bt100_path.is_file() else None
     bx_path = DATA_DIR / "stage1_boxcar_and_cal_live.json"
     bx = json.loads(bx_path.read_text()) if bx_path.is_file() else None
 
@@ -55,8 +57,11 @@ def build_spec_sheet() -> Path:
             f"(±{max_flat_db:.3f} dB flatness, 10–80 Hz)"
         )
         box_cell = (
-            f"<strong>{box_1s:.2f} dph</strong> @ 1 s · <strong>{box_100s:.3f} dph</strong> @ 100 s "
-            f"({box_gain:.1f}× vs raw, 10× less UDP)"
+            f"<strong>{bt100['min_adev_dph']:.3f} dph</strong> min @ {bt100['min_tau_s']:.0f} s "
+            f"(60-min, {bt100['udp_mb']:.1f} MB UDP · {bt100['realtime_factor']:.1f}× RT)"
+            if bt100 is not None
+            else f"<strong>{box_1s:.2f} dph</strong> @ 1 s · <strong>{box_100s:.3f} dph</strong> @ 100 s "
+                 f"({box_gain:.1f}× vs raw, 10× less UDP)"
         )
         viv_badge = f"XCZU1CG · {viv['pl_clk_mhz']} MHz PL (WNS +{viv['wns_ns']:.3f} ns, WHS +{viv['whs_ns']:.3f} ns)"
         res_badge = f"{viv['dsp48e2']} / 216 DSP48E2 (+0 DSP) · {viv['bram_tiles']:.1f} / 108 BRAM · {viv['clb_luts']/37440*100:.1f}% LUT"
@@ -121,6 +126,8 @@ def build_spec_sheet() -> Path:
         "bt_taus": bt["taus_s"],
         "bt_rms": bt["adev_rms_ftr_dph"],
         "bt_fit": fit["fit_curve_dph"],
+        "bt100_taus": bt100["taus_s"] if bt100 is not None else None,
+        "bt100_rms": bt100["adev_rms_ftr_dph"] if bt100 is not None else None,
         "sf_rates": sf["rates_dps"],
         "sf_resid": sf["resid_ppm_fs"],
         "boxcar": bx["boxcar_parity"] if bx is not None else None,
@@ -233,9 +240,9 @@ def build_spec_sheet() -> Path:
       <div class="note">60-min OADEV min: {bt['min_adev_dph']:.3f} dph</div>
     </div>
     <div class="kpi">
-      <div class="label">100 Hz Boxcar (N=8192)</div>
-      <div class="val">{box_100s:.3f} dph</div>
-      <div class="note">@ 100 s vs. {ref_100s:.3f} dph 1 kHz (10× less UDP)</div>
+      <div class="label">100 Hz Boxcar 60-Min</div>
+      <div class="val">{bt100['min_adev_dph'] if bt100 is not None else box_100s:.3f} dph</div>
+      <div class="note">{f"@ {bt100['min_tau_s']:.0f} s · {bt100['udp_mb']:.1f} MB (10× less UDP)" if bt100 is not None else f"@ 100 s vs. {ref_100s:.3f} dph 1 kHz (10× less UDP)"}</div>
     </div>
     <div class="kpi">
       <div class="label">North-Finding (Maytag)</div>
@@ -332,10 +339,17 @@ Plotly.newPlot('plot_radar', [
   }}
 }}, CFG);
 
-Plotly.newPlot('plot_bt', [
-  {{ x: D.bt_taus, y: D.bt_rms, name: 'Live 60-Min 3-Axis RMS', mode: 'lines+markers', line: {{ color: '#1E4D8C', width: 3.0 }}, marker: {{ size: 6 }} }},
-  {{ x: D.bt_taus, y: D.bt_fit, name: 'IEEE Std 952 3-Term Fit', mode: 'lines', line: {{ color: '#C84B28', width: 2.2, dash: 'dash' }} }}
-], {{
+const btSpecTraces = [
+  {{ x: D.bt_taus, y: D.bt_rms, name: 'Live 60-Min 1 kHz (345.6 MB)', mode: 'lines+markers', line: {{ color: '#1E4D8C', width: 2.8 }}, marker: {{ size: 6 }} }},
+  {{ x: D.bt_taus, y: D.bt_fit, name: 'IEEE Std 952 3-Term Fit', mode: 'lines', line: {{ color: '#C84B28', width: 2.0, dash: 'dash' }} }}
+];
+if (D.bt100_taus) {{
+  btSpecTraces.splice(1, 0, {{
+    x: D.bt100_taus, y: D.bt100_rms, name: 'Live 60-Min 100 Hz Boxcar (34.6 MB)', mode: 'lines+markers',
+    line: {{ color: '#157F5B', width: 3.0 }}, marker: {{ size: 6, symbol: 'diamond' }}
+  }});
+}}
+Plotly.newPlot('plot_bt', btSpecTraces, {{
   paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
   font: {{ color: '#161B22', family: '-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif', size: 12 }},
   margin: {{ l: 62, r: 20, t: 32, b: 48 }},

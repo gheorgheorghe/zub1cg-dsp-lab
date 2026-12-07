@@ -905,10 +905,186 @@ def run_60min_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
     return result
 
 
+def run_60min_boxcar100_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
+    print("\n=== SUITE 5B: TRUE 60-MINUTE (3,600 s) LIVE 100 Hz HARDWARE BOXCAR (N=8192) SOAK ===")
+    p = PRESETS["drg_11khz_q100k"]
+    cfg = TIERS["stage1_v4_selfcal"]
+    dur_s = 3600.0
+    fs_hw = 100.0
+    decim = 10000
+    boxcar_log2 = 13  # N = 8,192 ticks (8.192 ms zero-DSP pre-decimation boxcar)
+    chunk = 250       # 2.5 s gyro time per DMA burst -> 1,440 chunks (10x fewer than 1 kHz!)
+    n_total = int(round(dur_s * fs_hw))  # 360,000 frames
+    n_chunks = n_total // chunk
+
+    ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | CTRL_NOTCH_2F0
+    program_cvg_preset(c, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
+    c.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
+    c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
+
+    dt = 1.0 / HIL_FS_HZ
+    w0 = p.w0
+    k_xy = 2.0 * p.angular_gain * (p.quad_equiv_dps * DEG2RAD)
+    for addr_lo, val, frac in [
+        (0x54, math.cos(w0 * dt), 34),
+        (0x5C, math.sin(w0 * dt), 34),
+        (0x64, math.cos(w0 * dt), 34),
+        (0x6C, math.sin(w0 * dt), 34),
+        (0x74, 0.5 * (w0 / p.q_x) * dt, SMALL_COEFF_FRAC),
+        (0x7C, 0.5 * (w0 / p.q_y) * dt, SMALL_COEFF_FRAC),
+        (0x84, 0.5 * k_xy * dt, SMALL_COEFF_FRAC),
+    ]:
+        lo, hi = _to_s36(val, frac)
+        c.reg_write(addr_lo, lo)
+        c.reg_write(addr_lo + 4, hi)
+    c.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
+    set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=32, boxcar_log2=boxcar_log2)
+
+    c.reg_write(REG_NOISE_AMP, ((cfg["adc_noise"] & 0xFFFF) << 16) | (cfg["force_noise"] & 0xFFFF))
+    c.reg_write(REG_RRW_STEP, cfg["rrw_step"] & 0xFFFF)
+    c.reg_write(REG_SY_SETPOINT, 0)
+    c.reg_write(REG_SLEW_SX_THRESH, 8000)
+    c.reg_write(REG_CLQ_DECOUPLE_K, 0)
+    c.reg_write(REG_DRIVE_PHI_BASE, int(cfg.get("drive_phi_base_lsb", -1)) & 0xFFFFFF)
+    c.reg_write(REG_DRIVE_PHI_FREQCO, 0)
+
+    for ax in range(3):
+        c.reg_write(0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en)
+        c.reg_write(REG_NOISE_SEED, (0xA5A5_1337 + ax * 0x1021 + 952 * 0x7F1 + int(abs(cfg["bias_dph"][ax]) * 17)) & 0xFFFFFFFF)
+        bias_dps = cfg["bias_dph"][ax] / 3600.0
+        lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
+        c.reg_write(0x8C, lo_gxy)
+        c.reg_write(0x90, hi_gxy)
+        c.reg_write(0x94, 0)
+        c.reg_write(0x98, 0)
+
+    c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
+    ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en
+    ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | CTRL_CLQ_SLEW_FREEZE
+    c.reg_write(0x00, ctrl_triad_base)
+    time.sleep(0.25)
+    _ = c.capture_words(16 * 24)
+    c.reg_write(0x00, ctrl_triad_stream)
+    tx_zero = np.zeros(chunk * 3, dtype="<u4")
+    _ = c.dma_stream(tx_zero[: 32 * 3], 32 * 24)
+
+    w_ftr_100hz = np.zeros((n_total, 3), dtype=np.float64)
+    dy_sum = np.zeros(3, dtype=np.float64)
+    zero_chunk = np.zeros(chunk, dtype=np.float64)
+    t_host_decode_s = 0.0
+
+    t0 = time.perf_counter()
+    for ci in range(n_chunks):
+        rx_c = c.dma_stream(tx_zero, chunk * 24).reshape(chunk, 3, 8)
+        td0 = time.perf_counter()
+        for ax in range(3):
+            res = decode_hw_frames(rx_c[:, ax, :], p, decim_hz=fs_hw, omega_true=zero_chunk)
+            dy_sum[ax] += float(res.dy.sum())
+            w_ftr_100hz[ci * chunk : (ci + 1) * chunk, ax] = res.omega_ftr_dps
+        t_host_decode_s += time.perf_counter() - td0
+        if (ci + 1) % 240 == 0:
+            el = time.perf_counter() - t0
+            print(
+                f"    progress: {(ci + 1) / n_chunks * 100:5.1f}% "
+                f"({(ci + 1) * 2.5:6.0f} s gyro | {el:5.1f} s wall | retries={c.udp_retries})"
+            )
+    wall_s = time.perf_counter() - t0
+    c.reg_write(0x00, 0x20)  # leave PL cleanly paused
+
+    taus_short = [0.1, 0.2]
+    taus_long = [
+        0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0,
+        50.0, 60.0, 100.0, 150.0, 200.0, 300.0, 450.0, 600.0, 900.0, 1200.0,
+    ]
+    taus = taus_short + taus_long
+    w_ftr_20hz = w_ftr_100hz.reshape(72000, 5, 3).mean(axis=1)
+    adev_axes_ftr = [
+        oadev_dph(w_ftr_100hz[:6000, ax], fs_hw, taus_short) + oadev_dph(w_ftr_20hz[:, ax], 20.0, taus_long)
+        for ax in range(3)
+    ]
+    adev_rms_ftr = [math.sqrt(sum(adev_axes_ftr[ax][j] ** 2 for ax in range(3)) / 3.0) for j in range(len(taus))]
+
+    tau_arr = np.array([t for t in taus if t >= 1.0], dtype=np.float64)
+    sig2_arr = np.array([adev_rms_ftr[j] ** 2 for j, t in enumerate(taus) if t >= 1.0], dtype=np.float64)
+    A = np.column_stack([1.0 / tau_arr, np.ones_like(tau_arr), tau_arr])
+    W = 1.0 / np.maximum(sig2_arr, 1e-6)
+    from scipy.optimize import nnls
+    coeffs, _ = nnls(A * W[:, None], sig2_arr * W)
+    c_N, c_B, c_K = [float(v) for v in coeffs]
+    arw_deg_rt_hr = math.sqrt(max(c_N, 0.0)) / 60.0
+    bi_dph = math.sqrt(max(c_B, 0.0)) / 0.664
+    rrw_deg_hr15 = math.sqrt(max(3.0 * c_K, 0.0)) * 60.0
+    fit_curve_dph = [round(math.sqrt(max(c_N / t + c_B + c_K * t, 0.0)), 4) for t in taus]
+
+    idx_min = int(np.argmin(adev_rms_ftr))
+    min_adev = adev_rms_ftr[idx_min]
+    min_tau = taus[idx_min]
+
+    b30 = w_ftr_20hz.reshape(120, 600, 3).mean(axis=1) * 3600.0
+    r_xy = float(np.corrcoef(b30[:, 0], b30[:, 1])[0, 1])
+    r_xz = float(np.corrcoef(b30[:, 0], b30[:, 2])[0, 1])
+    r_yz = float(np.corrcoef(b30[:, 1], b30[:, 2])[0, 1])
+    means_dph = [float(w_ftr_20hz[:, ax].mean() * 3600.0) for ax in range(3)]
+    dy_means = [float(dy_sum[ax] / n_total) for ax in range(3)]
+    udp_mb = round((n_total * 24 * 4) / 1e6, 2)
+
+    print(
+        f"  [60-MIN 100 Hz BOXCAR=13 COMPLETE] {wall_s:.1f}s wall ({dur_s/wall_s:.2f}x RT) | "
+        f"UDP={udp_mb:.2f} MB (10x cut) | host_decode={t_host_decode_s:.2f}s | retries={c.udp_retries}"
+    )
+    print(
+        f"  [OADEV] min={min_adev:.4f} dph @ tau={min_tau:.0f}s | @1s={adev_rms_ftr[taus.index(1.0)]:.3f} | "
+        f"@100s={adev_rms_ftr[taus.index(100.0)]:.4f} | @600s={adev_rms_ftr[taus.index(600.0)]:.4f} | "
+        f"@1200s={adev_rms_ftr[-1]:.4f} dph"
+    )
+    print(
+        f"  [IEEE 952 FIT] ARW={arw_deg_rt_hr:.4f} deg/rt-hr | BI={bi_dph:.4f} dph | "
+        f"RRW={rrw_deg_hr15:.3f} deg/hr^1.5 | means={[round(v, 3) for v in means_dph]} dph | "
+        f"r=({r_xy:+.3f}, {r_xz:+.3f}, {r_yz:+.3f})"
+    )
+
+    result = {
+        "fpga_version": "0x5A550104",
+        "duration_s": dur_s,
+        "fs_hw_hz": fs_hw,
+        "boxcar_log2": boxcar_log2,
+        "boxcar_n": 1 << boxcar_log2,
+        "n_frames": n_total,
+        "udp_mb": udp_mb,
+        "host_decode_s": round(t_host_decode_s, 3),
+        "udp_retries": int(c.udp_retries),
+        "wall_s": round(wall_s, 2),
+        "realtime_factor": round(dur_s / wall_s, 2),
+        "taus_s": taus,
+        "adev_rms_ftr_dph": [round(v, 4) for v in adev_rms_ftr],
+        "adev_axes_ftr_dph": [[round(v, 4) for v in ax_list] for ax_list in adev_axes_ftr],
+        "min_adev_dph": round(min_adev, 4),
+        "min_tau_s": min_tau,
+        "ieee952_fit": {
+            "arw_deg_rt_hr": round(arw_deg_rt_hr, 4),
+            "bi_dph": round(bi_dph, 4),
+            "rrw_deg_hr15": round(rrw_deg_hr15, 4),
+            "fit_curve_dph": fit_curve_dph,
+        },
+        "mean_bias_dph": [round(v, 4) for v in means_dph],
+        "true_bias_dph": cfg["bias_dph"],
+        "mean_dy": [float(f"{v:.3e}") for v in dy_means],
+        "corr_30s": {"xy": round(r_xy, 3), "xz": round(r_xz, 3), "yz": round(r_yz, 3)},
+        "t_30s_min": [round((15.0 + 30.0 * i) / 60.0, 2) for i in range(120)],
+        "wx_30s_dph": [round(float(v), 3) for v in b30[:, 0]],
+        "wy_30s_dph": [round(float(v), 3) for v in b30[:, 1]],
+        "wz_30s_dph": [round(float(v), 3) for v in b30[:, 2]],
+    }
+    out_path = OUT_DIR / "stage1_60min_bathtub_box13_live.json"
+    out_path.write_text(json.dumps(result, indent=2))
+    print(f"Saved Suite 5B -> {out_path}")
+    return result
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="192.168.1.10")
-    ap.add_argument("--suite", default="all", choices=["gyrocompass", "dynamics", "soak60", "all"])
+    ap.add_argument("--suite", default="all", choices=["gyrocompass", "dynamics", "soak60", "soak60_box13", "all"])
     args = ap.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -921,6 +1097,8 @@ def main() -> None:
         run_dynamics_and_coning_suite(c)
     if args.suite in ("soak60", "all"):
         run_60min_soak_suite(c)
+    if args.suite == "soak60_box13":
+        run_60min_boxcar100_soak_suite(c)
 
 
 if __name__ == "__main__":
