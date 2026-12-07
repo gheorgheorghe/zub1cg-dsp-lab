@@ -1,0 +1,264 @@
+{
+  "fpga_version": "0x5A550104",
+  "vivado_signoff": {
+    "pl_clk_mhz": 200,
+    "wns_ns": 0.124,
+    "whs_ns": 0.01,
+    "clb_luts": 28991,
+    "clb_regs": 22358,
+    "dsp48e2": 174,
+    "bram_tiles": 4.5
+  },
+  "boxcar_parity": {
+    "100hz_raw": {
+      "label": "100 Hz Point-Sampled (boxcar=0)",
+      "fs_hw_hz": 100.0,
+      "boxcar_log2": 0,
+      "boxcar_n": 1,
+      "dur_s": 300.0,
+      "wall_s": 48.01,
+      "n_frames": 30000,
+      "udp_mb": 2.88,
+      "taus_s": [
+        0.2,
+        0.5,
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        15.0,
+        30.0,
+        60.0,
+        100.0
+      ],
+      "adev_rms_dph": [
+        28.8611,
+        18.2351,
+        12.7621,
+        9.1932,
+        5.9441,
+        4.0781,
+        3.2477,
+        2.3996,
+        1.4291,
+        0.9459
+      ],
+      "mean_bias_dph": [
+        -0.617,
+        0.362,
+        -0.605
+      ],
+      "mean_dy": [
+        4.955e-08,
+        4.044e-08,
+        4.965e-08
+      ]
+    },
+    "100hz_box13": {
+      "label": "100 Hz Hardware Boxcar (N=8192, 10x less UDP)",
+      "fs_hw_hz": 100.0,
+      "boxcar_log2": 13,
+      "boxcar_n": 8192,
+      "dur_s": 300.0,
+      "wall_s": 48.01,
+      "n_frames": 30000,
+      "udp_mb": 2.88,
+      "taus_s": [
+        0.2,
+        0.5,
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        15.0,
+        30.0,
+        60.0,
+        100.0
+      ],
+      "adev_rms_dph": [
+        5.5976,
+        3.1055,
+        2.0672,
+        1.4272,
+        0.9197,
+        0.6749,
+        0.5549,
+        0.3812,
+        0.1971,
+        0.1357
+      ],
+      "mean_bias_dph": [
+        0.209,
+        -0.233,
+        0.167
+      ],
+      "mean_dy": [
+        3.126e-08,
+        3.064e-08,
+        3.094e-08
+      ]
+    },
+    "1000hz_ref": {
+      "label": "1 kHz Reference (boxcar=0)",
+      "fs_hw_hz": 1000.0,
+      "boxcar_log2": 0,
+      "boxcar_n": 1,
+      "dur_s": 300.0,
+      "wall_s": 66.19,
+      "n_frames": 300000,
+      "udp_mb": 28.8,
+      "taus_s": [
+        0.2,
+        0.5,
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        15.0,
+        30.0,
+        60.0,
+        100.0
+      ],
+      "adev_rms_dph": [
+        4.6741,
+        2.4893,
+        1.6589,
+        1.1349,
+        0.7,
+        0.4368,
+        0.3408,
+        0.1992,
+        0.1679,
+        0.1312
+      ],
+      "mean_bias_dph": [
+        0.229,
+        -0.045,
+        0.228
+      ],
+      "mean_dy": [
+        4.772e-08,
+        4.524e-08,
+        4.814e-08
+      ]
+    }
+  },
+  "sf_live": {
+    "rates_dps": [
+      -500.0,
+      -250.0,
+      -100.0,
+      -20.0,
+      0.0,
+      20.0,
+      100.0,
+      250.0,
+      500.0
+    ],
+    "old_meas_dps": [
+      -500.23614,
+      -250.117659,
+      -100.0475,
+      -20.008578,
+      -0.001209,
+      20.009166,
+      100.046514,
+      250.117128,
+      500.235149
+    ],
+    "cal_meas_dps": [
+      -500.00059,
+      -249.999884,
+      -100.00039,
+      -19.999156,
+      -0.001208,
+      19.999744,
+      99.999405,
+      249.999353,
+      499.999599
+    ],
+    "old_slope_err_ppm": 470.89,
+    "cal_slope_err_ppm": -0.21,
+    "max_nl_ppm_fs": 2.37
+  },
+  "coning_live": [
+    {
+      "freq_hz": 10.0,
+      "amp_dps": 15.0,
+      "old_gain_db": 0.209,
+      "cal_gain_db": -0.001,
+      "zoh_corr_gain_db": 0.001,
+      "mm2s_zoh_db": -0.001,
+      "old_bortz_dph": -5.081,
+      "cal_bortz_dph": 0.434,
+      "cal_bortz_zoh_corr_dph": 0.397,
+      "truth_1khz_floor_dph": 0.037,
+      "net_sensor_bortz_dph": 0.361
+    },
+    {
+      "freq_hz": 20.0,
+      "amp_dps": 22.0,
+      "old_gain_db": 0.627,
+      "cal_gain_db": -0.01,
+      "zoh_corr_gain_db": -0.004,
+      "mm2s_zoh_db": -0.006,
+      "old_bortz_dph": -19.845,
+      "cal_bortz_dph": -1.125,
+      "cal_bortz_zoh_corr_dph": -1.285,
+      "truth_1khz_floor_dph": 0.158,
+      "net_sensor_bortz_dph": -1.442
+    },
+    {
+      "freq_hz": 30.0,
+      "amp_dps": 28.0,
+      "old_gain_db": 0.701,
+      "cal_gain_db": -0.02,
+      "zoh_corr_gain_db": -0.007,
+      "mm2s_zoh_db": -0.013,
+      "old_bortz_dph": -22.352,
+      "cal_bortz_dph": 1.305,
+      "cal_bortz_zoh_corr_dph": 0.921,
+      "truth_1khz_floor_dph": 0.383,
+      "net_sensor_bortz_dph": 0.538
+    },
+    {
+      "freq_hz": 40.0,
+      "amp_dps": 35.0,
+      "old_gain_db": 0.659,
+      "cal_gain_db": -0.035,
+      "zoh_corr_gain_db": -0.012,
+      "mm2s_zoh_db": -0.023,
+      "old_bortz_dph": -24.625,
+      "cal_bortz_dph": 1.586,
+      "cal_bortz_zoh_corr_dph": 0.787,
+      "truth_1khz_floor_dph": 0.799,
+      "net_sensor_bortz_dph": -0.012
+    },
+    {
+      "freq_hz": 60.0,
+      "amp_dps": 45.0,
+      "old_gain_db": 0.454,
+      "cal_gain_db": -0.077,
+      "zoh_corr_gain_db": -0.025,
+      "mm2s_zoh_db": -0.051,
+      "old_bortz_dph": -15.46,
+      "cal_bortz_dph": 5.78,
+      "cal_bortz_zoh_corr_dph": 3.831,
+      "truth_1khz_floor_dph": 1.983,
+      "net_sensor_bortz_dph": 1.848
+    },
+    {
+      "freq_hz": 80.0,
+      "amp_dps": 55.0,
+      "old_gain_db": 0.137,
+      "cal_gain_db": -0.146,
+      "zoh_corr_gain_db": -0.054,
+      "mm2s_zoh_db": -0.092,
+      "old_bortz_dph": -1.886,
+      "cal_bortz_dph": 10.008,
+      "cal_bortz_zoh_corr_dph": 6.19,
+      "truth_1khz_floor_dph": 3.958,
+      "net_sensor_bortz_dph": 2.233
+    }
+  ]
+}

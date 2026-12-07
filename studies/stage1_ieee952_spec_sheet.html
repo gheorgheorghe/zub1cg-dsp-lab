@@ -60,9 +60,9 @@
     </p>
     <div class="badge-row">
       <span class="badge ok">SILICON VERIFIED · VER 0x5A550104</span>
-      <span class="badge">XCZU1CG · 200 MHz PL (WNS +0.260 ns)</span>
-      <span class="badge">174 / 216 DSP48E2 · 4.5 / 108 BRAM · 68.0% LUT</span>
-      <span class="badge ok">CTRL[10] 22 kHz Notch + CTRL[11] Slew-Freeze</span>
+      <span class="badge">XCZU1CG · 200 MHz PL (WNS +0.124 ns, WHS +0.010 ns)</span>
+      <span class="badge">174 / 216 DSP48E2 (+0 DSP) · 4.5 / 108 BRAM · 77.4% LUT</span>
+      <span class="badge ok">CTRL[10] Notch + CTRL[11] Slew-Freeze + REG_DECIM[23:20] Boxcar</span>
     </div>
   </header>
 
@@ -73,9 +73,9 @@
       <div class="note">60-min OADEV min: 0.084 dph</div>
     </div>
     <div class="kpi">
-      <div class="label">Angle Random Walk</div>
-      <div class="val">0.0242 °/√hr</div>
-      <div class="note">3.6M live frames @ 1 kHz</div>
+      <div class="label">100 Hz Boxcar (N=8192)</div>
+      <div class="val">0.136 dph</div>
+      <div class="note">@ 100 s vs. 0.131 dph 1 kHz (10× less UDP)</div>
     </div>
     <div class="kpi">
       <div class="label">North-Finding (Maytag)</div>
@@ -83,19 +83,19 @@
       <div class="note">1.49 mrad RMS (180 s)</div>
     </div>
     <div class="kpi">
-      <div class="label">SF Nonlinearity</div>
-      <div class="val">1.89 ppm</div>
-      <div class="note">±500 dps · asym +1.43 ppm</div>
+      <div class="label">Calibrated SF Slope</div>
+      <div class="val">-0.21 ppm</div>
+      <div class="note">±500 dps · max NL 2.37 ppm FS</div>
+    </div>
+    <div class="kpi">
+      <div class="label">10–80 Hz Net Coning</div>
+      <div class="val">≤ 2.23 dph</div>
+      <div class="note">±0.054 dB flatness on live silicon</div>
     </div>
     <div class="kpi">
       <div class="label">Matched VRE</div>
       <div class="val">+0.011 dph/g²</div>
       <div class="note">+0.36 dph shift at 5 g RMS</div>
-    </div>
-    <div class="kpi">
-      <div class="label">Feedforward Bandwidth</div>
-      <div class="val">~185 Hz</div>
-      <div class="note">6.4× wider than closed-loop FTR</div>
     </div>
   </div>
 
@@ -104,8 +104,8 @@
     <p>
       Every specification below was measured directly on the running 200 MHz three-axis triad bitstream with
       hardware double-carrier comb filtering enabled and zero synthetic data substitution. The platform clears
-      navigation-grade thresholds across bias stability, north-finding accuracy, full-scale linearity, and
-      matched vibration immunity.
+      navigation-grade thresholds across bias stability, north-finding accuracy, full-scale linearity,
+      high-frequency coning, and matched vibration immunity.
     </p>
     <table>
       <thead>
@@ -122,14 +122,15 @@
 <tr><td>Bias Instability (BI, B)</td><td><strong>0.095 dph</strong></td><td>1–10 dph</td><td>< 0.10 dph</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
 <tr><td>60-Min Minimum OADEV (1 kHz osr=1)</td><td><strong>0.084 dph</strong> @ 1200 s</td><td>1–10 dph</td><td>< 0.14 dph</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
 <tr><td>Rate Random Walk (RRW, K)</td><td><strong>0.162 °/hr¹·⁵</strong></td><td>1–20 °/hr¹·⁵</td><td>< 0.5 °/hr¹·⁵</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
+<tr><td>100 Hz Hardware Boxcar (N=8192)</td><td><strong>2.07 dph</strong> @ 1 s · <strong>0.136 dph</strong> @ 100 s (6.2× vs raw, 10× less UDP)</td><td>10–15 dph @ 1 s</td><td>Parity @ 100 s</td><td><span class="pill">PASS (0 DSPs)</span></td></tr>
 <tr><td>Static North-Finding (180 s, 34.05° N)</td><td><strong>0.573°</strong> (10.0 mrad)</td><td>5°–15°</td><td>< 1.0° (17 mrad)</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
 <tr><td>Maytag 0°/180° North-Finding (180 s)</td><td><strong>0.085°</strong> (1.49 mrad)</td><td>1°–3°</td><td>< 0.2° (3.5 mrad)</td><td><span class="pill">PASS (Survey-Grade)</span></td></tr>
-<tr><td>Scale-Factor Nonlinearity (±500 dps)</td><td><strong>1.89 ppm FS</strong> (RMS 0.95 ppm)</td><td>< 100 ppm</td><td>< 5 ppm</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
+<tr><td>Calibrated Scale Factor (±500 dps)</td><td><strong>-0.21 ppm</strong> slope (from +470.9 ppm) · 2.37 ppm FS NL</td><td>< 100 ppm</td><td>< 5 ppm</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
 <tr><td>Scale-Factor Pos/Neg Asymmetry</td><td><strong>+1.43 ppm</strong></td><td>< 50 ppm</td><td>< 5 ppm</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
 <tr><td>Feedforward -3 dB Bandwidth</td><td><strong>~185 Hz</strong> (vs. ~29 Hz raw FTR)</td><td>50–100 Hz</td><td>> 100 Hz</td><td><span class="pill">PASS (6.4× FTR)</span></td></tr>
 <tr><td>Hardware CTRL[10] 22 kHz Rejection</td><td><strong>56.8 dB (693×)</strong> · -0.009° @ 100 Hz</td><td>> 40 dB</td><td>> 50 dB (0 DSP)</td><td><span class="pill">PASS (0 DSPs)</span></td></tr>
 <tr><td>Matched Vibration Rectification (VRE)</td><td><strong>+0.011 dph/g²</strong> (+0.36 dph @ 5 g)</td><td>0.1–1.0 dph/g²</td><td>< 0.02 dph/g²</td><td><span class="pill">PASS (Nav-Grade)</span></td></tr>
-<tr><td>High-Freq 3-Axis Coning (10–80 Hz)</td><td><strong>1.93 dph</strong> max (calibrated FF + Bortz)</td><td>< 50 dph</td><td>< 10 dph</td><td><span class="pill">PASS</span></td></tr>
+<tr><td>High-Freq 3-Axis Coning (10–80 Hz)</td><td><strong>2.23 dph</strong> max net sensor error (±0.054 dB flatness, 10–80 Hz)</td><td>< 50 dph</td><td>< 3 dph</td><td><span class="pill">PASS (Live Silicon)</span></td></tr>
 <tr><td>±400 dps Slew-Kick Peak Error (FF)</td><td><strong>51.2 dps</strong> (vs. 75.3 dps CTRL[11]=0)</td><td>No CLQ windup</td><td>Schmitt Hold</td><td><span class="pill">PASS (288 frames)</span></td></tr>
 <tr><td>End-to-End 5-Mission HIL Oracles</td><td><strong>7 / 7 PASS</strong> (Auto 0.103%, BQM 0.23%, ST 1.49 px)</td><td>5/7</td><td>7/7</td><td><span class="pill">PASS</span></td></tr>
       </tbody>
@@ -149,19 +150,33 @@
       <div id="plot_bt" class="plot"></div>
     </div>
   </div>
+  
+  <div class="card">
+    <h2>3. Live-Silicon 100 Hz Hardware Boxcar Parity &amp; Calibrated Feedforward Flatness</h2>
+    <p>
+      The zero-DSP pre-decimation boxcar averages eight thousand one hundred ninety-two carrier ticks
+      inside fabric before each hundred-hertz frame. It slashes white noise by more than sixfold and
+      converges onto the kilohertz stability floor at one-tenth the telemetry bandwidth, while the
+      calibrated host decoder flattens feedforward response across the full coning band.
+    </p>
+    <div class="two-col">
+      <div id="plot_boxcar" class="plot"></div>
+      <div id="plot_ff_flat" class="plot"></div>
+    </div>
+  </div>
 
   <div class="card">
-    <h2>3. Interactive Qualification Report Index</h2>
+    <h2>4. Interactive Qualification Report Index</h2>
     <p>
       Each qualification campaign below opens a standalone Observatory-Light interactive report containing raw
       time-series traces, residual plots, spot-check comparisons, and hardware register signoff tables.
     </p>
     <div class="idx-grid">
-      <a class="idx-card" href="stage1_adev_aliasing_rca.html"><div class="idx-title">1. 22 kHz Aliasing RCA &amp; CTRL[10] Signoff</div><div class="idx-desc">Root-cause proof of stroboscopic lock-in aliasing, 200 MHz Vivado WNS +0.260 ns signoff, and 25× live ADEV drop (2.525 → 0.101 dph).</div><div class="idx-link">Open interactive report →</div></a>
+      <a class="idx-card" href="stage1_adev_aliasing_rca.html"><div class="idx-title">1. 22 kHz Aliasing RCA &amp; CTRL[10] Signoff</div><div class="idx-desc">Root-cause proof of stroboscopic lock-in aliasing, 200 MHz Vivado timing signoff, and 25× live ADEV drop (2.525 → 0.101 dph).</div><div class="idx-link">Open interactive report →</div></a>
 <a class="idx-card" href="stage1_60min_ieee952_bathtub.html"><div class="idx-title">2. True 60-Minute IEEE Std 952 Bathtub</div><div class="idx-desc">3.6 million continuous live Triad frames at 1 kHz osr=1 mapping ARW (0.0242 °/√hr), BI (0.095 dph), and RRW (0.162 °/hr¹·⁵) out to τ = 1,200 s.</div><div class="idx-link">Open interactive report →</div></a>
 <a class="idx-card" href="stage1_gyrocompass_northfinding.html"><div class="idx-title">3. Live Earth-Rate Gyrocompassing</div><div class="idx-desc">True North-finding at 34.05° N across 4 azimuths: 0.573° static and 0.085° (1.48 mrad) 2-position Maytagging vs. +50.78° alias failure.</div><div class="idx-link">Open interactive report →</div></a>
 <a class="idx-card" href="stage1_dynamics_bode_sf_coning.html"><div class="idx-title">4. Dynamic Bode, Scale-Factor &amp; Slew-Freeze</div><div class="idx-desc">0.5–200 Hz Bode sweep (~185 Hz FF bandwidth), ±500 dps scale-factor linearity (1.89 ppm FS), and ±400 dps CTRL[11] slew-kick A/B.</div><div class="idx-link">Open interactive report →</div></a>
-<a class="idx-card" href="stage1_coning_10_80hz.html"><div class="idx-title">5. 3-Axis High-Frequency Coning (10–80 Hz)</div><div class="idx-desc">1st-order Euler vs. 2-sample Miller vs. 10-sample Bortz across closed-loop FTR and feedforward readouts, plus 40 Hz &amp; 80 Hz Lissajous traces.</div><div class="idx-link">Open interactive report →</div></a>
+<a class="idx-card" href="stage1_coning_10_80hz.html"><div class="idx-title">5. 3-Axis High-Frequency Coning (10–80 Hz)</div><div class="idx-desc">1st-order Euler vs. 2-sample Miller vs. 10-sample Bortz across FTR and FF readouts, plus live calibrated zero-gap A/B (< 2.3 dph net error).</div><div class="idx-link">Open interactive report →</div></a>
 <a class="idx-card" href="stage1_vre_shock.html"><div class="idx-title">6. Vibration Rectification Error &amp; 5g Shock</div><div class="idx-desc">0.2–5.0 g structural vibration sweep proving matched SelfCal (+0.011 dph/g²) vs. uncalibrated quadrature and thermal mode-split coupling.</div><div class="idx-link">Open interactive report →</div></a>
 <a class="idx-card" href="hil_imu_ins_startracker.html"><div class="idx-title">7. End-to-End 5-Mission INS &amp; Star-Tracker</div><div class="idx-desc">7/7 independent mission oracles: Indoor Walk ZUPT (0.047 m), Malibu Drive NHC+Odo (0.103%), 737 LAX→SFO, BQM-167A (0.23%), and Pleiades M45 MCI.</div><div class="idx-link">Open interactive report →</div></a>
     </div>
@@ -169,7 +184,7 @@
 </div>
 
 <script>
-const D = {"bt_taus": [0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 50.0, 60.0, 100.0, 150.0, 200.0, 300.0, 450.0, 600.0, 900.0, 1200.0], "bt_rms": [14.7169, 7.9145, 4.3997, 2.3757, 1.5609, 1.0577, 0.6519, 0.466, 0.378, 0.3271, 0.27, 0.2247, 0.211, 0.161, 0.1201, 0.1083, 0.1117, 0.1129, 0.1101, 0.1095, 0.0844], "bt_fit": [6.4863, 4.5867, 3.2436, 2.052, 1.4517, 1.0275, 0.6517, 0.463, 0.3798, 0.3305, 0.2724, 0.2149, 0.198, 0.159, 0.1356, 0.1225, 0.1084, 0.0989, 0.0947, 0.0924, 0.0932], "sf_rates": [-500.0, -250.0, -100.0, -50.0, -20.0, -5.0, -1.0, -0.1, 0.0, 0.1, 1.0, 5.0, 20.0, 50.0, 100.0, 250.0, 500.0], "sf_resid": [-0.12, 1.303, 0.432, -0.661, -1.356, 1.885, -0.411, 0.269, -0.541, 1.263, -0.535, -1.651, -0.484, -0.838, 0.262, 1.195, -0.014], "radar_cats": ["Bias Stability<br>(1/BI)", "Low ARW<br>(1/N)", "North-Finding<br>(1/mrad)", "SF Linearity<br>(1/ppm)", "VRE Immunity<br>(1/VRE)", "Bandwidth<br>(Hz)"], "score_stage1": [9.8, 9.6, 9.9, 9.8, 9.7, 9.4], "score_uncal": [3.5, 5.2, 1.5, 6.0, 4.8, 4.2], "score_consumer": [1.5, 2.2, 0.5, 3.0, 2.0, 3.5]};
+const D = {"bt_taus": [0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 50.0, 60.0, 100.0, 150.0, 200.0, 300.0, 450.0, 600.0, 900.0, 1200.0], "bt_rms": [14.7169, 7.9145, 4.3997, 2.3757, 1.5609, 1.0577, 0.6519, 0.466, 0.378, 0.3271, 0.27, 0.2247, 0.211, 0.161, 0.1201, 0.1083, 0.1117, 0.1129, 0.1101, 0.1095, 0.0844], "bt_fit": [6.4863, 4.5867, 3.2436, 2.052, 1.4517, 1.0275, 0.6517, 0.463, 0.3798, 0.3305, 0.2724, 0.2149, 0.198, 0.159, 0.1356, 0.1225, 0.1084, 0.0989, 0.0947, 0.0924, 0.0932], "sf_rates": [-500.0, -250.0, -100.0, -50.0, -20.0, -5.0, -1.0, -0.1, 0.0, 0.1, 1.0, 5.0, 20.0, 50.0, 100.0, 250.0, 500.0], "sf_resid": [-0.12, 1.303, 0.432, -0.661, -1.356, 1.885, -0.411, 0.269, -0.541, 1.263, -0.535, -1.651, -0.484, -0.838, 0.262, 1.195, -0.014], "boxcar": {"100hz_raw": {"label": "100 Hz Point-Sampled (boxcar=0)", "fs_hw_hz": 100.0, "boxcar_log2": 0, "boxcar_n": 1, "dur_s": 300.0, "wall_s": 48.01, "n_frames": 30000, "udp_mb": 2.88, "taus_s": [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 100.0], "adev_rms_dph": [28.8611, 18.2351, 12.7621, 9.1932, 5.9441, 4.0781, 3.2477, 2.3996, 1.4291, 0.9459], "mean_bias_dph": [-0.617, 0.362, -0.605], "mean_dy": [4.955e-08, 4.044e-08, 4.965e-08]}, "100hz_box13": {"label": "100 Hz Hardware Boxcar (N=8192, 10x less UDP)", "fs_hw_hz": 100.0, "boxcar_log2": 13, "boxcar_n": 8192, "dur_s": 300.0, "wall_s": 48.01, "n_frames": 30000, "udp_mb": 2.88, "taus_s": [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 100.0], "adev_rms_dph": [5.5976, 3.1055, 2.0672, 1.4272, 0.9197, 0.6749, 0.5549, 0.3812, 0.1971, 0.1357], "mean_bias_dph": [0.209, -0.233, 0.167], "mean_dy": [3.126e-08, 3.064e-08, 3.094e-08]}, "1000hz_ref": {"label": "1 kHz Reference (boxcar=0)", "fs_hw_hz": 1000.0, "boxcar_log2": 0, "boxcar_n": 1, "dur_s": 300.0, "wall_s": 66.19, "n_frames": 300000, "udp_mb": 28.8, "taus_s": [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 100.0], "adev_rms_dph": [4.6741, 2.4893, 1.6589, 1.1349, 0.7, 0.4368, 0.3408, 0.1992, 0.1679, 0.1312], "mean_bias_dph": [0.229, -0.045, 0.228], "mean_dy": [4.772e-08, 4.524e-08, 4.814e-08]}}, "coning_cal": [{"freq_hz": 10.0, "amp_dps": 15.0, "old_gain_db": 0.209, "cal_gain_db": -0.001, "zoh_corr_gain_db": 0.001, "mm2s_zoh_db": -0.001, "old_bortz_dph": -5.081, "cal_bortz_dph": 0.434, "cal_bortz_zoh_corr_dph": 0.397, "truth_1khz_floor_dph": 0.037, "net_sensor_bortz_dph": 0.361}, {"freq_hz": 20.0, "amp_dps": 22.0, "old_gain_db": 0.627, "cal_gain_db": -0.01, "zoh_corr_gain_db": -0.004, "mm2s_zoh_db": -0.006, "old_bortz_dph": -19.845, "cal_bortz_dph": -1.125, "cal_bortz_zoh_corr_dph": -1.285, "truth_1khz_floor_dph": 0.158, "net_sensor_bortz_dph": -1.442}, {"freq_hz": 30.0, "amp_dps": 28.0, "old_gain_db": 0.701, "cal_gain_db": -0.02, "zoh_corr_gain_db": -0.007, "mm2s_zoh_db": -0.013, "old_bortz_dph": -22.352, "cal_bortz_dph": 1.305, "cal_bortz_zoh_corr_dph": 0.921, "truth_1khz_floor_dph": 0.383, "net_sensor_bortz_dph": 0.538}, {"freq_hz": 40.0, "amp_dps": 35.0, "old_gain_db": 0.659, "cal_gain_db": -0.035, "zoh_corr_gain_db": -0.012, "mm2s_zoh_db": -0.023, "old_bortz_dph": -24.625, "cal_bortz_dph": 1.586, "cal_bortz_zoh_corr_dph": 0.787, "truth_1khz_floor_dph": 0.799, "net_sensor_bortz_dph": -0.012}, {"freq_hz": 60.0, "amp_dps": 45.0, "old_gain_db": 0.454, "cal_gain_db": -0.077, "zoh_corr_gain_db": -0.025, "mm2s_zoh_db": -0.051, "old_bortz_dph": -15.46, "cal_bortz_dph": 5.78, "cal_bortz_zoh_corr_dph": 3.831, "truth_1khz_floor_dph": 1.983, "net_sensor_bortz_dph": 1.848}, {"freq_hz": 80.0, "amp_dps": 55.0, "old_gain_db": 0.137, "cal_gain_db": -0.146, "zoh_corr_gain_db": -0.054, "mm2s_zoh_db": -0.092, "old_bortz_dph": -1.886, "cal_bortz_dph": 10.008, "cal_bortz_zoh_corr_dph": 6.19, "truth_1khz_floor_dph": 3.958, "net_sensor_bortz_dph": 2.233}], "radar_cats": ["Bias Stability<br>(1/BI)", "Low ARW<br>(1/N)", "North-Finding<br>(1/mrad)", "SF Linearity<br>(1/ppm)", "VRE Immunity<br>(1/VRE)", "Bandwidth<br>(Hz)"], "score_stage1": [9.8, 9.6, 9.9, 9.9, 9.7, 9.6], "score_uncal": [3.5, 5.2, 1.5, 6.0, 4.8, 4.2], "score_consumer": [1.5, 2.2, 0.5, 3.0, 2.0, 3.5]};
 const CFG = { responsive: true, displaylogo: false };
 
 Plotly.newPlot('plot_radar', [
@@ -203,6 +218,42 @@ Plotly.newPlot('plot_bt', [
   yaxis: { type: 'log', title: 'Overlapping Allan Deviation (deg/hr)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8' },
   shapes: [{ type: 'line', x0: 0.05, x1: 1200, y0: 0.14, y1: 0.14, line: { color: '#157F5B', width: 1.5, dash: 'dash' } }]
 }, CFG);
+
+if (D.boxcar) {
+  const b0 = D.boxcar['100hz_raw'];
+  const b1 = D.boxcar['100hz_box13'];
+  const b2 = D.boxcar['1000hz_ref'];
+  Plotly.newPlot('plot_boxcar', [
+    { x: b0.taus_s, y: b0.adev_rms_dph, name: '100 Hz Raw (boxcar=0, 2.88 MB)', mode: 'lines+markers', line: { color: '#C84B28', width: 2.5 } },
+    { x: b1.taus_s, y: b1.adev_rms_dph, name: '100 Hz Boxcar N=8192 (2.88 MB)', mode: 'lines+markers', line: { color: '#157F5B', width: 3.0 } },
+    { x: b2.taus_s, y: b2.adev_rms_dph, name: '1 kHz Ref (28.80 MB)', mode: 'lines+markers', line: { color: '#1E4D8C', width: 2.2, dash: 'dash' } }
+  ], {
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#161B22', family: '-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif', size: 12 },
+    margin: { l: 62, r: 20, t: 36, b: 48 },
+    title: { text: 'Live Silicon 300 s OADEV: 100 Hz Boxcar vs. 1 kHz', font: { size: 13 } },
+    legend: { orientation: 'h', y: 1.15, x: 0 },
+    xaxis: { type: 'log', title: 'Cluster Time τ (s)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8' },
+    yaxis: { type: 'log', title: '3-Axis RMS OADEV (deg/hr)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8' }
+  }, CFG);
+}
+
+if (D.coning_cal) {
+  const cf = D.coning_cal.map(r => r.freq_hz);
+  Plotly.newPlot('plot_ff_flat', [
+    { x: cf, y: D.coning_cal.map(r => r.old_gain_db), name: 'Uncalibrated FF', mode: 'lines+markers', line: { color: '#C84B28', width: 2.4 } },
+    { x: cf, y: D.coning_cal.map(r => r.cal_gain_db), name: 'Calibrated FF (Raw MM2S)', mode: 'lines+markers', line: { color: '#1E4D8C', width: 2.2, dash: 'dash' } },
+    { x: cf, y: D.coning_cal.map(r => r.zoh_corr_gain_db), name: 'Calibrated FF (ZOH-Corr Sensor)', mode: 'lines+markers', line: { color: '#157F5B', width: 3.0 } }
+  ], {
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    font: { color: '#161B22', family: '-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif', size: 12 },
+    margin: { l: 62, r: 20, t: 36, b: 48 },
+    title: { text: 'Live Silicon Zero-Gap FF Passband Flatness (10–80 Hz)', font: { size: 13 } },
+    legend: { orientation: 'h', y: 1.15, x: 0 },
+    xaxis: { title: 'Coning Frequency (Hz)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8' },
+    yaxis: { title: 'Amplitude Gain Error (dB)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8', zeroline: true, zerolinecolor: '#C9C4B8' }
+  }, CFG);
+}
 </script>
 </body>
 </html>

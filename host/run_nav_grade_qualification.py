@@ -90,6 +90,7 @@ def program_and_stream_triad(
     notch_2f0: bool = True,
     slew_freeze: bool = True,
     turbo_div: int = 32,
+    boxcar_log2: int = 0,
     slew_thresh: int = 8000,
     bias_override_dph: list[float] | None = None,
     noise_scale: float = 1.0,
@@ -127,7 +128,7 @@ def program_and_stream_triad(
         c.reg_write(addr_lo, lo)
         c.reg_write(addr_lo + 4, hi)
     c.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
-    set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=turbo_div)
+    set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=turbo_div, boxcar_log2=boxcar_log2)
 
     adc_n = int(round(cfg["adc_noise"] * noise_scale)) & 0xFFFF
     frc_n = int(round(cfg["force_noise"] * noise_scale)) & 0xFFFF

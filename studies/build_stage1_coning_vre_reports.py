@@ -66,13 +66,81 @@ def build_coning_report() -> Path | None:
     if not src.is_file():
         return None
     d = json.loads(src.read_text())
+    bc_path = DATA_DIR / "stage1_boxcar_and_cal_live.json"
+    cal_live: list[dict] = []
+    cal_by_f: dict[float, dict] = {}
+    if bc_path.is_file():
+        bc_data = json.loads(bc_path.read_text())
+        cal_live = bc_data.get("coning_live", [])
+        cal_by_f = {float(r["freq_hz"]): r for r in cal_live}
+    cal_rows_html = [
+        f"<tr>"
+        f"<td>{r['freq_hz']:.0f} Hz</td>"
+        f"<td>{r['amp_dps']:.0f} dps</td>"
+        f"<td>{r['old_gain_db']:+.3f} dB</td>"
+        f"<td>{r['cal_gain_db']:+.3f} dB</td>"
+        f"<td><strong>{r['zoh_corr_gain_db']:+.3f} dB</strong></td>"
+        f"<td>{r['old_bortz_dph']:+.2f} dph</td>"
+        f"<td>{r['cal_bortz_dph']:+.2f} dph</td>"
+        f"<td>{r['cal_bortz_zoh_corr_dph']:+.2f} dph</td>"
+        f"<td>{r['truth_1khz_floor_dph']:+.2f} dph</td>"
+        f"<td><span class=\"pill\">{r['net_sensor_bortz_dph']:+.2f} dph</span></td>"
+        f"</tr>"
+        for r in cal_live
+    ]
+    cal_section_html = (
+        f"""
+  <div class="card">
+    <h2>5. Live-Silicon Calibrated Feedforward Decoder A/B (Zero-Gap DDR4 Burst)</h2>
+    <p>
+      To verify the calibrated host decoder on live silicon without inter-chunk phase discontinuities,
+      each frequency was streamed as one contiguous hardware burst. Matching the lock-in filter delay
+      and restoring passband magnitude eliminates the mid-band peaking and holds net sensor coning
+      error below three degrees per hour across the entire sweep.
+    </p>
+    <div class="two-col">
+      <div id="plot_cal_gain" class="plot"></div>
+      <div id="plot_cal_bortz" class="plot"></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Freq</th>
+          <th>Amp</th>
+          <th>Uncal Gain</th>
+          <th>Cal Gain (MM2S)</th>
+          <th>Cal Gain (ZOH-Corr)</th>
+          <th>Uncal Bortz</th>
+          <th>Cal Bortz (MM2S)</th>
+          <th>Cal Bortz (ZOH-Corr)</th>
+          <th>1 kHz Truth Floor</th>
+          <th>Net Sensor Error</th>
+        </tr>
+      </thead>
+      <tbody>
+        {''.join(cal_rows_html)}
+      </tbody>
+    </table>
+  </div>
+"""
+        if cal_live
+        else ""
+    )
     c10 = [r for r in d["cases"] if r["freq_hz"] == 10.0][0]
     c60 = [r for r in d["cases"] if r["freq_hz"] == 60.0][0]
     c80 = [r for r in d["cases"] if r["freq_hz"] == 80.0][0]
 
     rows_html = []
+    cal_bortz_series = []
     for r in d["cases"]:
         dr = r["drifts_dph"]
+        cal_r = cal_by_f.get(float(r["freq_hz"]))
+        cal_cell = (
+            f"<span class=\"pill\">{cal_r['cal_bortz_dph']:+.2f} dph</span>"
+            if cal_r is not None
+            else "—"
+        )
+        cal_bortz_series.append(abs(cal_r["cal_bortz_dph"]) if cal_r is not None else None)
         rows_html.append(
             f"<tr>"
             f"<td>{r['freq_hz']:.0f} Hz</td>"
@@ -82,9 +150,11 @@ def build_coning_report() -> Path | None:
             f"<td>{dr['ff_euler']:+.1f} dph</td>"
             f"<td>{dr['ftr_miller']:+.1f} dph</td>"
             f"<td><strong>{dr['ff_miller']:+.2f} dph</strong></td>"
-            f"<td><span class=\"pill\">{dr['ff_bortz']:+.2f} dph</span></td>"
+            f"<td>{dr['ff_bortz']:+.2f} dph</td>"
+            f"<td>{cal_cell}</td>"
             f"</tr>"
         )
+    d["cal_bortz_abs_dph"] = cal_bortz_series
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -179,6 +249,7 @@ def build_coning_report() -> Path | None:
           <th>FTR + 2-Sample Miller</th>
           <th>FF + 2-Sample Miller</th>
           <th>FF + 10-Sample Bortz</th>
+          <th>Calibrated FF + Bortz</th>
         </tr>
       </thead>
       <tbody>
@@ -186,19 +257,25 @@ def build_coning_report() -> Path | None:
       </tbody>
     </table>
   </div>
+  {cal_section_html}
 </div>
 
 <script>
 const D = {json.dumps(d)};
+const CAL = {json.dumps(cal_live)};
 {JS_BASE}
 
 const freqs = D.cases.map(r => r.freq_hz + ' Hz');
-Plotly.newPlot('plot_sweep', [
+const sweepTraces = [
   {{ x: freqs, y: D.cases.map(r => Math.abs(r.drifts_dph.ff_euler)), name: 'FF + 1st-Order Euler', type: 'bar', marker: {{ color: '#C84B28' }} }},
   {{ x: freqs, y: D.cases.map(r => Math.abs(r.drifts_dph.ftr_miller)), name: 'Raw FTR + 2-Sample Miller', type: 'bar', marker: {{ color: '#C48A14' }} }},
   {{ x: freqs, y: D.cases.map(r => Math.abs(r.drifts_dph.ff_miller)), name: 'FF + 2-Sample Miller', type: 'bar', marker: {{ color: '#1E4D8C' }} }},
-  {{ x: freqs, y: D.cases.map(r => Math.abs(r.drifts_dph.ff_bortz)), name: 'FF + 10-Sample Bortz', type: 'bar', marker: {{ color: '#157F5B' }} }}
-], {{
+  {{ x: freqs, y: D.cases.map(r => Math.abs(r.drifts_dph.ff_bortz)), name: 'Uncalibrated FF + Bortz', type: 'bar', marker: {{ color: '#7A4B94' }} }}
+];
+if (D.cal_bortz_abs_dph && D.cal_bortz_abs_dph.some(v => v !== null)) {{
+  sweepTraces.push({{ x: freqs, y: D.cal_bortz_abs_dph, name: 'Calibrated FF + Bortz (Live)', type: 'bar', marker: {{ color: '#157F5B' }} }});
+}}
+Plotly.newPlot('plot_sweep', sweepTraces, {{
   ...BASE,
   barmode: 'group',
   xaxis: {{ ...BASE.xaxis, title: 'Coning Vibration Frequency' }},
@@ -235,6 +312,32 @@ function plotTs(divId, sp, label) {{
 }}
 plotTs('plot_ts40', D.spot_40hz, '40 Hz Spot Check: Yaw Error vs. Time');
 plotTs('plot_ts80', D.spot_80hz, '80 Hz Spot Check: Yaw Error vs. Time');
+
+if (CAL && CAL.length > 0) {{
+  const cf = CAL.map(r => r.freq_hz);
+  Plotly.newPlot('plot_cal_gain', [
+    {{ x: cf, y: CAL.map(r => r.old_gain_db), name: 'Uncalibrated FF', mode: 'lines+markers', line: {{ color: '#C84B28', width: 2.5 }} }},
+    {{ x: cf, y: CAL.map(r => r.cal_gain_db), name: 'Calibrated FF (Raw MM2S)', mode: 'lines+markers', line: {{ color: '#1E4D8C', width: 2.5, dash: 'dash' }} }},
+    {{ x: cf, y: CAL.map(r => r.zoh_corr_gain_db), name: 'Calibrated FF (ZOH-Corrected)', mode: 'lines+markers', line: {{ color: '#157F5B', width: 3.0 }} }}
+  ], {{
+    ...BASE,
+    title: {{ text: 'Live Silicon Feedforward Passband Flatness', font: {{ size: 13 }} }},
+    xaxis: {{ ...BASE.xaxis, title: 'Coning Frequency (Hz)' }},
+    yaxis: {{ ...BASE.yaxis, title: 'Amplitude Gain Error (dB)', zeroline: true, zerolinecolor: '#C9C4B8' }}
+  }}, CFG);
+
+  Plotly.newPlot('plot_cal_bortz', [
+    {{ x: cf.map(v => v + ' Hz'), y: CAL.map(r => Math.abs(r.old_bortz_dph)), name: 'Uncalibrated FF + Bortz', type: 'bar', marker: {{ color: '#C84B28' }} }},
+    {{ x: cf.map(v => v + ' Hz'), y: CAL.map(r => Math.abs(r.cal_bortz_dph)), name: 'Calibrated FF (Raw MM2S)', type: 'bar', marker: {{ color: '#1E4D8C' }} }},
+    {{ x: cf.map(v => v + ' Hz'), y: CAL.map(r => Math.abs(r.net_sensor_bortz_dph)), name: 'Net Sensor Error (ZOH - 1k Floor)', type: 'bar', marker: {{ color: '#157F5B' }} }}
+  ], {{
+    ...BASE,
+    barmode: 'group',
+    title: {{ text: 'Live Silicon 10-Sample Bortz Drift (Zero-Gap Burst)', font: {{ size: 13 }} }},
+    xaxis: {{ ...BASE.xaxis, title: 'Coning Frequency' }},
+    yaxis: {{ ...BASE.yaxis, title: 'Absolute Z-Axis Drift Error (deg/hr)' }}
+  }}, CFG);
+}}
 </script>
 </body>
 </html>
