@@ -192,47 +192,92 @@
       </div>
     </div>
 
-    <svg class="pipe-svg" viewBox="0 0 980 128" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Stage 2 Radar RTL Pipeline Diagram">
+    <svg class="pipe-svg" viewBox="0 0 980 186" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Stage 2 Radar Physics vs Simulated Hardware vs FPGA Silicon Pipeline Diagram">
       <defs>
         <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#1E4D8C" />
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#157F5B" />
+        </marker>
+        <marker id="arr-sim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#C84B28" />
         </marker>
       </defs>
+      <!-- Legend Bar -->
+      <rect x="8" y="4" width="12" height="12" rx="3" fill="#FAF6FC" stroke="#7A4B94" stroke-width="1.4"/>
+      <text x="25" y="14" font-size="10.5" font-weight="700" fill="#5B2C78">Simulated Physics (Host)</text>
+      <rect x="176" y="4" width="12" height="12" rx="3" fill="#FEF8F5" stroke="#C84B28" stroke-width="1.4"/>
+      <text x="193" y="14" font-size="10.5" font-weight="700" fill="#9A3412">Simulated Hardware (Echo Synth / Bit-Exact Ref)</text>
+      <rect x="466" y="4" width="12" height="12" rx="3" fill="#EDF9F4" stroke="#157F5B" stroke-width="1.5"/>
+      <text x="483" y="14" font-size="10.5" font-weight="700" fill="#0F6447">FPGA PL Silicon (XCZU1CG, II=1 R2SDF)</text>
+      <rect x="738" y="4" width="12" height="12" rx="3" fill="#EFF5FC" stroke="#1E4D8C" stroke-width="1.5"/>
+      <text x="755" y="14" font-size="10.5" font-weight="700" fill="#1E4D8C">PS Silicon (Cortex-R5F / A53)</text>
+
+      <!-- Group 1: Simulated Physics + Simulated Hardware -->
+      <rect x="8" y="24" width="160" height="134" rx="9" fill="#FAF6FC" stroke="#7A4B94" stroke-width="1.4" stroke-dasharray="4,3"/>
+      <text x="88" y="40" text-anchor="middle" font-size="10" font-weight="800" fill="#5B2C78">SIMULATED PHYSICS</text>
+      <rect x="16" y="47" width="144" height="44" rx="6" fill="#FFFFFF" stroke="#7A4B94" stroke-width="1.2"/>
+      <text x="88" y="64" text-anchor="middle" font-size="10.5" font-weight="700" fill="#161B22">Ku-Band Targets &amp; Clutter</text>
+      <text x="88" y="80" text-anchor="middle" font-size="9.5" fill="#5C6778">radar_physics.py · DEM</text>
+
+      <rect x="16" y="99" width="144" height="50" rx="6" fill="#FEF8F5" stroke="#C84B28" stroke-width="1.3"/>
+      <text x="88" y="115" text-anchor="middle" font-size="10.5" font-weight="700" fill="#9A3412">Sim HW: Baseband I/Q</text>
+      <text x="88" y="129" text-anchor="middle" font-size="9.5" font-family="monospace" fill="#161B22">sv_radar_echo_gen</text>
+      <text x="88" y="142" text-anchor="middle" font-size="9" fill="#5C6778">Dechirped Q1.15 + AWGN</text>
+
+      <line x1="168" y1="124" x2="188" y2="124" stroke="#C84B28" stroke-width="2" marker-end="url(#arr-sim)"/>
+
+      <!-- Group 2: Live FPGA PL Silicon -->
+      <rect x="192" y="24" width="626" height="134" rx="9" fill="#F2FBF7" stroke="#157F5B" stroke-width="1.6"/>
+      <text x="505" y="40" text-anchor="middle" font-size="10" font-weight="800" fill="#0F6447">LIVE FPGA PL SILICON (sv_radar_rdm_cfar_top.sv · STREAMING II=1)</text>
+
       <!-- Stage 1 -->
-      <rect x="8" y="16" width="166" height="86" rx="10" fill="#EFF5FC" stroke="#1E4D8C" stroke-width="1.6"/>
-      <text x="91" y="38" text-anchor="middle" font-size="12" font-weight="700" fill="#1E4D8C">1. Range FFT</text>
-      <text x="91" y="55" text-anchor="middle" font-size="11" font-family="monospace" fill="#161B22">sv_fft_radix2</text>
-      <text x="91" y="72" text-anchor="middle" font-size="10.5" fill="#5C6778">N=64..1024 · Q1.15+2g</text>
-      <text x="91" y="88" text-anchor="middle" font-size="10.5" fill="#157F5B">4 DSP · 0.5–1 BRAM36</text>
-      <line x1="174" y1="59" x2="202" y2="59" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arr)"/>
+      <rect x="202" y="49" width="136" height="98" rx="8" fill="#FFFFFF" stroke="#157F5B" stroke-width="1.4"/>
+      <text x="270" y="68" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F6447">1. Range FFT</text>
+      <text x="270" y="84" text-anchor="middle" font-size="10.5" font-family="monospace" fill="#161B22">sv_fft_radix2</text>
+      <text x="270" y="100" text-anchor="middle" font-size="9.8" fill="#5C6778">R2SDF N=256 + Hann</text>
+      <text x="270" y="116" text-anchor="middle" font-size="9.5" fill="#157F5B">3-DSP Gauss · BRAM18</text>
+      <text x="270" y="132" text-anchor="middle" font-size="9.5" fill="#5C6778">Dechirp compression</text>
+      <line x1="338" y1="98" x2="356" y2="98" stroke="#157F5B" stroke-width="2" marker-end="url(#arr)"/>
+
       <!-- Stage 2 -->
-      <rect x="206" y="16" width="174" height="86" rx="10" fill="#F2F0EA" stroke="#5C6778" stroke-width="1.6"/>
-      <text x="293" y="38" text-anchor="middle" font-size="12" font-weight="700" fill="#161B22">2. BRAM Corner-Turn</text>
-      <text x="293" y="55" text-anchor="middle" font-size="11" font-family="monospace" fill="#161B22">sv_bram_corner_turn</text>
-      <text x="293" y="72" text-anchor="middle" font-size="10.5" fill="#5C6778">Row (p,r) &rarr; Col (r,p)</text>
-      <text x="293" y="88" text-anchor="middle" font-size="10.5" fill="#157F5B">0 DSP · 2–58 BRAM36</text>
-      <line x1="380" y1="59" x2="408" y2="59" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arr)"/>
+      <rect x="360" y="49" width="144" height="98" rx="8" fill="#FFFFFF" stroke="#157F5B" stroke-width="1.4"/>
+      <text x="432" y="68" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F6447">2. Corner-Turn + MTI</text>
+      <text x="432" y="84" text-anchor="middle" font-size="10" font-family="monospace" fill="#161B22">sv_bram_corner_turn</text>
+      <text x="432" y="100" text-anchor="middle" font-size="9.8" fill="#5C6778">Ping-Pong (p,r)&rarr;(r,p)</text>
+      <text x="432" y="116" text-anchor="middle" font-size="9.5" fill="#157F5B">+ 3-Pulse MTI (0 DSP)</text>
+      <text x="432" y="132" text-anchor="middle" font-size="9.5" fill="#5C6778">29 BRAM36 @ 256&times;64</text>
+      <line x1="504" y1="98" x2="522" y2="98" stroke="#157F5B" stroke-width="2" marker-end="url(#arr)"/>
+
       <!-- Stage 3 -->
-      <rect x="412" y="16" width="166" height="86" rx="10" fill="#EFF5FC" stroke="#1E4D8C" stroke-width="1.6"/>
-      <text x="495" y="38" text-anchor="middle" font-size="12" font-weight="700" fill="#1E4D8C">3. Doppler FFT</text>
-      <text x="495" y="55" text-anchor="middle" font-size="11" font-family="monospace" fill="#161B22">sv_fft_radix2</text>
-      <text x="495" y="72" text-anchor="middle" font-size="10.5" fill="#5C6778">M=32..256 + Hann ROM</text>
-      <text x="495" y="88" text-anchor="middle" font-size="10.5" fill="#157F5B">4 DSP · 0.5–1 BRAM36</text>
-      <line x1="578" y1="59" x2="606" y2="59" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arr)"/>
+      <rect x="526" y="49" width="132" height="98" rx="8" fill="#FFFFFF" stroke="#157F5B" stroke-width="1.4"/>
+      <text x="592" y="68" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F6447">3. Doppler FFT</text>
+      <text x="592" y="84" text-anchor="middle" font-size="10.5" font-family="monospace" fill="#161B22">sv_fft_radix2</text>
+      <text x="592" y="100" text-anchor="middle" font-size="9.8" fill="#5C6778">R2SDF M=64 + Hann</text>
+      <text x="592" y="116" text-anchor="middle" font-size="9.5" fill="#157F5B">II=1 · 1 samp/cycle</text>
+      <text x="592" y="132" text-anchor="middle" font-size="9.5" fill="#5C6778">+ Mag&sup2; (I&sup2;+Q&sup2; u32)</text>
+      <line x1="658" y1="98" x2="676" y2="98" stroke="#157F5B" stroke-width="2" marker-end="url(#arr)"/>
+
       <!-- Stage 4 -->
-      <rect x="610" y="16" width="128" height="86" rx="10" fill="#FDF3EE" stroke="#C84B28" stroke-width="1.6"/>
-      <text x="674" y="38" text-anchor="middle" font-size="12" font-weight="700" fill="#C84B28">4. Mag&sup2; Power</text>
-      <text x="674" y="55" text-anchor="middle" font-size="11" font-family="monospace" fill="#161B22">I&sup2; + Q&sup2; (u32)</text>
-      <text x="674" y="72" text-anchor="middle" font-size="10.5" fill="#5C6778">Overflow-free 32b</text>
-      <text x="674" y="88" text-anchor="middle" font-size="10.5" fill="#157F5B">2 DSP · 0 BRAM</text>
-      <line x1="738" y1="59" x2="766" y2="59" stroke="#1E4D8C" stroke-width="2" marker-end="url(#arr)"/>
-      <!-- Stage 5 -->
-      <rect x="770" y="16" width="202" height="86" rx="10" fill="#EDF9F4" stroke="#157F5B" stroke-width="1.6"/>
-      <text x="871" y="38" text-anchor="middle" font-size="12" font-weight="700" fill="#157F5B">5. 2D CA-CFAR + 3&times;3 NMS</text>
-      <text x="871" y="55" text-anchor="middle" font-size="11" font-family="monospace" fill="#161B22">sv_ca_cfar_2d</text>
-      <text x="871" y="72" text-anchor="middle" font-size="10.5" fill="#5C6778">9-col line buf · wrap Doppler</text>
-      <text x="871" y="88" text-anchor="middle" font-size="10.5" fill="#157F5B">3 DSP &rarr; INT8 Neural Tracker</text>
-      <text x="490" y="120" text-anchor="middle" font-size="11" fill="#5C6778">Top-level wrapper: sv_radar_rdm_cfar_top.sv · AXI4-Stream I/Q input · RDM DMA tap · Detection output stream</text>
+      <rect x="680" y="49" width="128" height="98" rx="8" fill="#FFFFFF" stroke="#157F5B" stroke-width="1.4"/>
+      <text x="744" y="68" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0F6447">4. 2D CFAR + NMS</text>
+      <text x="744" y="84" text-anchor="middle" font-size="10.5" font-family="monospace" fill="#161B22">sv_ca_cfar_2d</text>
+      <text x="744" y="100" text-anchor="middle" font-size="9.8" fill="#5C6778">CA/GO/SO/OS-MED</text>
+      <text x="744" y="116" text-anchor="middle" font-size="9.5" fill="#157F5B">9-col BRAM line buf</text>
+      <text x="744" y="132" text-anchor="middle" font-size="9.5" fill="#5C6778">&rarr; sv_sync_fifo</text>
+
+      <!-- Arrow PL -> PS -->
+      <line x1="818" y1="98" x2="836" y2="98" stroke="#157F5B" stroke-width="2" marker-end="url(#arr)"/>
+
+      <!-- Group 3: Live PS Silicon -->
+      <rect x="840" y="24" width="132" height="134" rx="9" fill="#EFF5FC" stroke="#1E4D8C" stroke-width="1.6"/>
+      <text x="906" y="40" text-anchor="middle" font-size="10" font-weight="800" fill="#1E4D8C">LIVE PS SILICON</text>
+      <rect x="848" y="49" width="116" height="98" rx="8" fill="#FFFFFF" stroke="#1E4D8C" stroke-width="1.3"/>
+      <text x="906" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#1E4D8C">R5F + A53</text>
+      <text x="906" y="84" text-anchor="middle" font-size="9.5" fill="#5C6778">Hungarian GNN</text>
+      <text x="906" y="99" text-anchor="middle" font-size="9.5" fill="#5C6778">Split-KalmanNet</text>
+      <text x="906" y="114" text-anchor="middle" font-size="9.5" fill="#5C6778">IMM-CV/CA + TBD</text>
+      <text x="906" y="132" text-anchor="middle" font-size="9.2" fill="#1E4D8C">DDR4 IPC &rarr; UDP</text>
+
+      <text x="490" y="176" text-anchor="middle" font-size="10.5" fill="#5C6778">Sum-beam RDM on PL (single channel); 4-subarray DPCA/STAP modeled offline in model/moving_platform.py</text>
     </svg>
   </section>
 

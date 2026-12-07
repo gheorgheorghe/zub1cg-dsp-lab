@@ -63,6 +63,7 @@ if {$project_sel eq "stage0"} {
     set slot_module "stage2_bd_wrap"
     set rtl_files [list \
         "$repo_root/rtl/common/sv_axil_slave_if.sv" \
+        "$repo_root/rtl/common/sv_sync_fifo.sv" \
         "$repo_root/rtl/radar_rf/sv_fft_radix2.sv" \
         "$repo_root/rtl/radar_rf/sv_bram_corner_turn.sv" \
         "$repo_root/rtl/radar_rf/sv_ca_cfar_2d.sv" \

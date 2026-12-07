@@ -193,7 +193,10 @@ def _source_fingerprint() -> str:
     for p in (
         SW_COMMON_DIR / "radar_track_mailbox.h",
         SW_R5F_SRC_DIR / "radar_tracker_core.h",
+        SW_R5F_SRC_DIR / "radar_tracker_internal.h",
         SW_R5F_SRC_DIR / "radar_tracker_core.c",
+        SW_R5F_SRC_DIR / "radar_imm_filter.c",
+        SW_R5F_SRC_DIR / "radar_gnn_assoc.c",
         SW_R5F_SRC_DIR / "zu1cg_split_kalmannet.h",
         SW_R5F_SRC_DIR / "zu1cg_split_kalmannet.c",
     ):
@@ -230,6 +233,8 @@ def load_r5f_tracker_lib() -> ctypes.CDLL:
                 f"-I{SW_R5F_SRC_DIR}",
                 str(shim_c),
                 str(SW_R5F_SRC_DIR / "radar_tracker_core.c"),
+                str(SW_R5F_SRC_DIR / "radar_imm_filter.c"),
+                str(SW_R5F_SRC_DIR / "radar_gnn_assoc.c"),
                 str(SW_R5F_SRC_DIR / "zu1cg_split_kalmannet.c"),
                 "-o",
                 str(tmp_so),

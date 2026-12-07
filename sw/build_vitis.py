@@ -247,7 +247,10 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
             r5f_files = [
                 "main.c",
                 "radar_tracker_core.h",
+                "radar_tracker_internal.h",
                 "radar_tracker_core.c",
+                "radar_imm_filter.c",
+                "radar_gnn_assoc.c",
                 "zu1cg_split_kalmannet.h",
                 "zu1cg_split_kalmannet_weights.h",
                 "zu1cg_split_kalmannet.c",

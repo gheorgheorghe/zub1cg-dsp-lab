@@ -130,10 +130,8 @@ module radar_rf_axis_wrap #(
     localparam logic [31:0] DEFAULT_SEED  = 32'hACE1_BEEF;
     localparam int          R_W           = $clog2(N_RANGE);
     localparam int          D_W           = $clog2(M_PULSES);
-    localparam int          RDM_FIFO_AW   = $clog2(RDM_FIFO_DEPTH);
     localparam int          DET_FIFO_AW   = $clog2(DET_FIFO_DEPTH);
     localparam int          SP_FIFO_DEPTH = 64;
-    localparam int          SP_FIFO_AW    = $clog2(SP_FIFO_DEPTH);
 
     initial begin
         if (N_TARGETS != 4) begin
@@ -476,159 +474,93 @@ module radar_rf_axis_wrap #(
     // 4. 64-Entry AXI4-Lite CFAR Detection FIFO Mailbox (Always Active)
     //    Non-destructive peek at 0x90/0x94/0x98 + explicit W1P pop at 0x9C.
     // ------------------------------------------------------------------------
-    (* ram_style = "distributed" *) logic [95:0] det_fifo_mem [0:DET_FIFO_DEPTH-1];
-    logic [DET_FIFO_AW:0] det_wr_ptr;
-    logic [DET_FIFO_AW:0] det_rd_ptr;
     logic [DET_FIFO_AW:0] det_fifo_count;
     logic                 det_fifo_empty;
     logic                 det_fifo_full;
     logic                 det_fifo_overflow;
+    logic                 det_fifo_wr_ready;
+    logic                 det_fifo_rd_valid;
+    logic [95:0]          det_head_entry;
+    logic [31:0]          det_head_meta;
+    logic [31:0]          det_head_pow;
+    logic [31:0]          det_head_noise;
 
-    assign det_fifo_empty = (det_fifo_count == '0);
-    assign det_fifo_full  = (det_fifo_count == (DET_FIFO_AW+1)'(DET_FIFO_DEPTH));
+    sv_sync_fifo #(
+        .WIDTH                  (96),
+        .DEPTH                  (DET_FIFO_DEPTH),
+        .USE_BRAM               (1'b0),
+        .ALLOW_FULL_PUSH_ON_POP (1'b1)
+    ) u_det_fifo (
+        .clk      (aclk),
+        .rst_n    (core_rst_n),
+        .sr_clear (det_clear_pulse),
+        .wr_valid (det_pass),
+        .wr_data  ({det_meta_cur, det_cut_power, det_noise_est}),
+        .wr_ready (det_fifo_wr_ready),
+        .rd_valid (det_fifo_rd_valid),
+        .rd_data  (det_head_entry),
+        .rd_ready (det_pop_pulse),
+        .empty    (det_fifo_empty),
+        .full     (det_fifo_full),
+        .overflow (det_fifo_overflow),
+        .count    (det_fifo_count)
+    );
 
-    logic det_do_pop;
-    logic det_do_push;
-    assign det_do_pop  = det_pop_pulse && !det_fifo_empty;
-    assign det_do_push = det_pass && (!det_fifo_full || det_do_pop);
-
-    always_ff @(posedge aclk) begin
-        if (!core_rst_n || det_clear_pulse) begin
-            det_wr_ptr        <= '0;
-            det_rd_ptr        <= '0;
-            det_fifo_count    <= '0;
-            det_fifo_overflow <= 1'b0;
-        end else begin
-            if (det_do_push) begin
-                det_fifo_mem[det_wr_ptr[DET_FIFO_AW-1:0]] <= {det_meta_cur, det_cut_power, det_noise_est};
-                det_wr_ptr <= det_wr_ptr + (DET_FIFO_AW+1)'(1);
-            end else if (det_pass && det_fifo_full) begin
-                det_fifo_overflow <= 1'b1;
-            end
-
-            if (det_do_pop) begin
-                det_rd_ptr <= det_rd_ptr + (DET_FIFO_AW+1)'(1);
-            end
-
-            case ({det_do_push, det_do_pop})
-                2'b10:   det_fifo_count <= det_fifo_count + (DET_FIFO_AW+1)'(1);
-                2'b01:   det_fifo_count <= det_fifo_count - (DET_FIFO_AW+1)'(1);
-                default: det_fifo_count <= det_fifo_count;
-            endcase
-        end
-    end
-
-    logic [95:0] det_head_entry;
-    logic [31:0] det_head_meta;
-    logic [31:0] det_head_pow;
-    logic [31:0] det_head_noise;
-
-    assign det_head_entry = det_fifo_empty ? 96'd0 : det_fifo_mem[det_rd_ptr[DET_FIFO_AW-1:0]];
     assign det_head_meta  = det_head_entry[95:64];
     assign det_head_pow   = det_head_entry[63:32];
     assign det_head_noise = det_head_entry[31:0];
 
     // ------------------------------------------------------------------------
     // 5. DMA S2MM Output Plane A: Full RDM Power Frame (dma_out_mode == 0)
-    //    2048-deep SDP BRAM FWFT FIFO (2x RAMB36E2) with 2-stage output reg
-    //    for zero-bubble II=1 throughput and strict AXI4-Stream hold-stability.
+    //    2048-deep SDP BRAM FWFT FIFO (2x RAMB36E2, zero-bubble II=1).
     // ------------------------------------------------------------------------
-    logic rdm_is_last;
+    logic        rdm_is_last;
+    logic        rdm_s2_valid;
+    logic [32:0] rdm_s2_data;
+    logic        rdm_tx_ovf;
+    logic        rdm_fifo_wr_ready, rdm_fifo_empty, rdm_fifo_full;
+    logic [$clog2(RDM_FIFO_DEPTH):0] rdm_fifo_count;
+
     assign rdm_is_last = (rdm_range_bin == R_W'(N_RANGE - 1)) &&
                          (rdm_doppler_bin == D_W'(M_PULSES - 1));
 
-    (* ram_style = "block" *) logic [32:0] rdm_fifo_mem [0:RDM_FIFO_DEPTH-1];
-    logic [RDM_FIFO_AW:0] rdm_wr_ptr;
-    logic [RDM_FIFO_AW:0] rdm_rd_ptr;
-    logic                 rdm_ram_empty;
-    logic                 rdm_ram_full;
-    logic                 rdm_push_req;
-    logic                 rdm_fifo_we;
-
-    assign rdm_ram_empty = (rdm_wr_ptr == rdm_rd_ptr);
-    assign rdm_ram_full  = (rdm_wr_ptr[RDM_FIFO_AW] != rdm_rd_ptr[RDM_FIFO_AW]) &&
-                           (rdm_wr_ptr[RDM_FIFO_AW-1:0] == rdm_rd_ptr[RDM_FIFO_AW-1:0]);
-    assign rdm_push_req  = rdm_valid && !reg_dma_out_mode;
-    assign rdm_fifo_we   = rdm_push_req && !rdm_ram_full;
-
-    // 2-stage BRAM FWFT output pipeline (s1 = BRAM dout, s2 = m_axis output reg)
-    logic        rdm_s1_valid;
-    logic [32:0] rdm_s1_data;
-    logic        rdm_s2_valid;
-    logic [32:0] rdm_s2_data;
-
-    logic rdm_out_ready;
-    logic rdm_s2_ready;
-    logic rdm_s1_ready;
-    logic rdm_ram_re;
-
-    assign rdm_out_ready = !reg_dma_out_mode && m_axis_tready;
-    assign rdm_s2_ready  = !rdm_s2_valid || rdm_out_ready;
-    assign rdm_s1_ready  = !rdm_s1_valid || rdm_s2_ready;
-    assign rdm_ram_re    = !rdm_ram_empty && rdm_s1_ready;
-
-    // Reset-free SDP BRAM process (Vivado 2024.2 RAMB36E2 inference)
-    always_ff @(posedge aclk) begin
-        if (rdm_fifo_we) begin
-            rdm_fifo_mem[rdm_wr_ptr[RDM_FIFO_AW-1:0]] <= {rdm_is_last, rdm_power};
-        end
-        if (rdm_ram_re) begin
-            rdm_s1_data <= rdm_fifo_mem[rdm_rd_ptr[RDM_FIFO_AW-1:0]];
-        end
-    end
-
-    logic rdm_tx_ovf;
-    always_ff @(posedge aclk) begin
-        if (!core_rst_n) begin
-            rdm_wr_ptr   <= '0;
-            rdm_rd_ptr   <= '0;
-            rdm_s1_valid <= 1'b0;
-            rdm_s2_valid <= 1'b0;
-            rdm_s2_data  <= 33'd0;
-            rdm_tx_ovf   <= 1'b0;
-        end else begin
-            if (rdm_fifo_we) begin
-                rdm_wr_ptr <= rdm_wr_ptr + (RDM_FIFO_AW+1)'(1);
-            end else if (rdm_push_req && rdm_ram_full) begin
-                rdm_tx_ovf <= 1'b1;
-            end
-
-            if (rdm_ram_re) begin
-                rdm_rd_ptr   <= rdm_rd_ptr + (RDM_FIFO_AW+1)'(1);
-                rdm_s1_valid <= 1'b1;
-            end else if (rdm_s2_ready) begin
-                rdm_s1_valid <= 1'b0;
-            end
-
-            if (rdm_s2_ready) begin
-                rdm_s2_valid <= rdm_s1_valid;
-                if (rdm_s1_valid) begin
-                    rdm_s2_data <= rdm_s1_data;
-                end
-            end
-        end
-    end
+    sv_sync_fifo #(
+        .WIDTH    (33),
+        .DEPTH    (RDM_FIFO_DEPTH),
+        .USE_BRAM (1'b1)
+    ) u_rdm_fifo (
+        .clk      (aclk),
+        .rst_n    (core_rst_n),
+        .sr_clear (1'b0),
+        .wr_valid (rdm_valid && !reg_dma_out_mode),
+        .wr_data  ({rdm_is_last, rdm_power}),
+        .wr_ready (rdm_fifo_wr_ready),
+        .rd_valid (rdm_s2_valid),
+        .rd_data  (rdm_s2_data),
+        .rd_ready (!reg_dma_out_mode && m_axis_tready),
+        .empty    (rdm_fifo_empty),
+        .full     (rdm_fifo_full),
+        .overflow (rdm_tx_ovf),
+        .count    (rdm_fifo_count)
+    );
 
     // ------------------------------------------------------------------------
     // 6. DMA S2MM Output Plane B: Sparse CFAR Packet Stream (dma_out_mode == 1)
     //    1-detection lookahead tags `tlast` onto the exact final detection of
     //    each CPI, or emits sentinel [32'hFFFF_FFFF, 32'h0000_0000] if 0 dets.
     // ------------------------------------------------------------------------
-    (* ram_style = "distributed" *) logic [64:0] sp_fifo_mem [0:SP_FIFO_DEPTH-1];
-    logic [SP_FIFO_AW:0] sp_wr_ptr;
-    logic [SP_FIFO_AW:0] sp_rd_ptr;
-    logic                sp_fifo_empty;
-    logic                sp_fifo_full;
-    logic                sp_tx_ovf;
-
-    assign sp_fifo_empty = (sp_wr_ptr == sp_rd_ptr);
-    assign sp_fifo_full  = (sp_wr_ptr[SP_FIFO_AW] != sp_rd_ptr[SP_FIFO_AW]) &&
-                           (sp_wr_ptr[SP_FIFO_AW-1:0] == sp_rd_ptr[SP_FIFO_AW-1:0]);
-
-    // 1-detection lookahead holding register
     logic        sp_hold_valid;
     logic [31:0] sp_hold_meta;
     logic [31:0] sp_hold_pow;
+
+    logic        sp_wr_valid;
+    logic [64:0] sp_wr_data;
+    logic        sp_wr_ready;
+    logic        sp_rd_valid;
+    logic [64:0] sp_head;
+    logic        sp_rd_ready;
+    logic        sp_fifo_empty, sp_fifo_full, sp_tx_ovf;
+    logic [$clog2(SP_FIFO_DEPTH):0] sp_fifo_count;
 
     // Registered 2-word serializer -> m_axis
     logic        sp_out_valid;
@@ -637,18 +569,38 @@ module radar_rf_axis_wrap #(
     logic        sp_phase;      // 0 = pop next entry & send word0; 1 = send stashed word1
     logic [31:0] sp_pend_pow;
     logic        sp_pend_last;
-
     logic        sp_out_ready;
-    assign sp_out_ready = reg_dma_out_mode && m_axis_tready;
 
-    logic [64:0] sp_head;
-    assign sp_head = sp_fifo_mem[sp_rd_ptr[SP_FIFO_AW-1:0]];
+    assign sp_out_ready = reg_dma_out_mode && m_axis_tready;
+    assign sp_wr_valid  = reg_dma_out_mode && (rdm_cpi_done || (det_pass && sp_hold_valid));
+    assign sp_wr_data   = rdm_cpi_done
+                          ? (sp_hold_valid ? {1'b1, sp_hold_meta, sp_hold_pow}
+                                           : {1'b1, 32'hFFFF_FFFF, 32'h0000_0000})
+                          : {1'b0, sp_hold_meta, sp_hold_pow};
+    assign sp_rd_ready  = (!sp_out_valid || sp_out_ready) && !sp_phase;
+
+    sv_sync_fifo #(
+        .WIDTH    (65),
+        .DEPTH    (SP_FIFO_DEPTH),
+        .USE_BRAM (1'b0)
+    ) u_sp_fifo (
+        .clk      (aclk),
+        .rst_n    (core_rst_n),
+        .sr_clear (1'b0),
+        .wr_valid (sp_wr_valid),
+        .wr_data  (sp_wr_data),
+        .wr_ready (sp_wr_ready),
+        .rd_valid (sp_rd_valid),
+        .rd_data  (sp_head),
+        .rd_ready (sp_rd_ready),
+        .empty    (sp_fifo_empty),
+        .full     (sp_fifo_full),
+        .overflow (sp_tx_ovf),
+        .count    (sp_fifo_count)
+    );
 
     always_ff @(posedge aclk) begin
         if (!core_rst_n) begin
-            sp_wr_ptr     <= '0;
-            sp_rd_ptr     <= '0;
-            sp_tx_ovf     <= 1'b0;
             sp_hold_valid <= 1'b0;
             sp_hold_meta  <= 32'd0;
             sp_hold_pow   <= 32'd0;
@@ -659,31 +611,11 @@ module radar_rf_axis_wrap #(
             sp_pend_pow   <= 32'd0;
             sp_pend_last  <= 1'b0;
         end else begin
-            // Write side: lookahead capture + CPI-end flush/sentinel
+            // Lookahead holding register
             if (reg_dma_out_mode) begin
                 if (rdm_cpi_done) begin
-                    if (!sp_fifo_full) begin
-                        if (sp_hold_valid) begin
-                            sp_fifo_mem[sp_wr_ptr[SP_FIFO_AW-1:0]] <= {1'b1, sp_hold_meta, sp_hold_pow};
-                        end else begin
-                            // 0-detection CPI sentinel: word0=0xFFFF_FFFF, word1=0x0000_0000 (tlast=1)
-                            sp_fifo_mem[sp_wr_ptr[SP_FIFO_AW-1:0]] <= {1'b1, 32'hFFFF_FFFF, 32'h0000_0000};
-                        end
-                        sp_wr_ptr <= sp_wr_ptr + (SP_FIFO_AW+1)'(1);
-                    end else begin
-                        sp_tx_ovf <= 1'b1;
-                    end
-                    // Note: det_pass is guaranteed 0 on rdm_cpi_done (1 cycle after last det_valid)
                     sp_hold_valid <= 1'b0;
                 end else if (det_pass) begin
-                    if (sp_hold_valid) begin
-                        if (!sp_fifo_full) begin
-                            sp_fifo_mem[sp_wr_ptr[SP_FIFO_AW-1:0]] <= {1'b0, sp_hold_meta, sp_hold_pow};
-                            sp_wr_ptr <= sp_wr_ptr + (SP_FIFO_AW+1)'(1);
-                        end else begin
-                            sp_tx_ovf <= 1'b1;
-                        end
-                    end
                     sp_hold_valid <= 1'b1;
                     sp_hold_meta  <= det_meta_cur;
                     sp_hold_pow   <= det_cut_power;
@@ -692,21 +624,20 @@ module radar_rf_axis_wrap #(
                 sp_hold_valid <= 1'b0;
             end
 
-            // Read side: 2-word serializer with registered AXI4-Stream outputs
+            // 2-word serializer with registered AXI4-Stream outputs
             if (!sp_out_valid || sp_out_ready) begin
                 if (sp_phase) begin
                     sp_out_valid <= 1'b1;
                     sp_out_data  <= sp_pend_pow;
                     sp_out_last  <= sp_pend_last;
                     sp_phase     <= 1'b0;
-                end else if (!sp_fifo_empty) begin
+                end else if (sp_rd_valid) begin
                     sp_out_valid <= 1'b1;
                     sp_out_data  <= sp_head[63:32];
                     sp_out_last  <= 1'b0;
                     sp_pend_pow  <= sp_head[31:0];
                     sp_pend_last <= sp_head[64];
                     sp_phase     <= 1'b1;
-                    sp_rd_ptr    <= sp_rd_ptr + (SP_FIFO_AW+1)'(1);
                 end else begin
                     sp_out_valid <= 1'b0;
                     sp_out_last  <= 1'b0;
@@ -800,7 +731,17 @@ module radar_rf_axis_wrap #(
         echo_cpi_done,
         rdm_i,
         rdm_q,
-        rdm_det_count_raw
+        rdm_det_count_raw,
+        det_fifo_wr_ready,
+        det_fifo_rd_valid,
+        rdm_fifo_wr_ready,
+        rdm_fifo_empty,
+        rdm_fifo_full,
+        rdm_fifo_count,
+        sp_wr_ready,
+        sp_fifo_empty,
+        sp_fifo_full,
+        sp_fifo_count
     };
 
 endmodule

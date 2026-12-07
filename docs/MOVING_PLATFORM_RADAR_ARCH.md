@@ -10,6 +10,61 @@ This document specifies the unified moving-platform radar + IMU physics architec
 
 ---
 
+## 0. Signal Chain Breakout: Simulated Physics vs. Simulated Hardware vs. Live FPGA Silicon
+
+```mermaid
+flowchart LR
+    subgraph PHYS["1. Simulated Physics (Host Python)"]
+        direction TB
+        P1["3D ECI/ECEF Kinematics & 4/3-Earth LOS<br/>(moving_platform.py / eval_simulated_aircraft)"]
+        P2["Ku-Band 2x2 Array Pattern & Scan Loss<br/>(cos^1.3 theta, monopulse noise, 4-subarray DPCA/STAP)"]
+        P3["SRTM DEM Terrain Clutter & Grazing<br/>(realistic_clutter.py / clutter_sites.py)"]
+    end
+
+    subgraph SIMHW["2. Simulated Hardware / Digital Twin"]
+        direction TB
+        H1["Baseband Q1.15 I/Q Synth<br/>(sv_radar_echo_gen or MM2S DMA)"]
+        H2["Offline Digital Twin (--mock)<br/>(radar_dsp_fixed.py + C99 r5f_tracker_bridge.py)"]
+    end
+
+    subgraph PL["3. Live FPGA PL Silicon (XCZU1CG, 150/200 MHz, II=1)"]
+        direction LR
+        F1["Range Hann + R2SDF FFT<br/>(sv_fft_radix2, N=256)"]
+        F2["Ping-Pong BRAM Corner-Turn<br/>+ 3-Pulse MTI (0 DSP)"]
+        F3["Doppler Hann + R2SDF FFT<br/>(sv_fft_radix2, M=64)"]
+        F4["Mag^2 + 2D CFAR + 3x3 NMS<br/>(sv_ca_cfar_2d + sv_sync_fifo)"]
+        F5["Co-Hosted HLS Neural TBD<br/>(tbd_2p1d_0 INT8 on HP1)"]
+        F1 --> F2 --> F3 --> F4
+    end
+
+    subgraph PS["4. Live PS Real-Time Silicon (R5F + A53)"]
+        direction TB
+        S1["Cortex-R5F (500 MHz)<br/>CFAR Cluster -> Hungarian GNN -> Split-KalmanNet + IMM-CV/CA"]
+        S2["Shared DDR4 Seqlock IPC (0x3FE0_0000)<br/>-> Cortex-A53 lwIP UDP Bridge (:5000)"]
+        S1 --> S2
+    end
+
+    P1 --> H1
+    P2 --> H1
+    P3 --> H1
+    H1 -- "Q1.15 I/Q" --> F1
+    F4 -- "AXI-Lite FIFO" --> S1
+    F4 -- "HP0 RDM DMA" --> S2
+    F5 -- "TBD Logits" --> S1
+
+    classDef physStyle fill:#FAF6FC,stroke:#7A4B94,color:#5B2C78,stroke-width:1.5px
+    classDef simHwStyle fill:#FEF8F5,stroke:#C84B28,color:#9A3412,stroke-width:1.5px
+    classDef plStyle fill:#EDF9F4,stroke:#157F5B,color:#0F6447,stroke-width:1.6px
+    classDef psStyle fill:#EFF5FC,stroke:#1E4D8C,color:#1E4D8C,stroke-width:1.6px
+
+    class P1,P2,P3 physStyle
+    class H1,H2 simHwStyle
+    class F1,F2,F3,F4,F5 plStyle
+    class S1,S2 psStyle
+```
+
+---
+
 ## 1. Non-Negotiable Physics & Precision Invariants
 
 ### 1.1 Epoch-Aware `float64` ECI ↔ ECEF Truth Engine

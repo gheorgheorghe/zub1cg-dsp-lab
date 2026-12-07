@@ -51,6 +51,7 @@ board-files:
 
 lint:
 	verilator --lint-only -Wall --sv --top-module sv_axil_slave_if rtl/common/sv_axil_slave_if.sv
+	verilator --lint-only -Wall --sv --top-module sv_sync_fifo rtl/common/sv_sync_fifo.sv
 	verilator --lint-only -Wall --sv --top-module axil_regfile \
 		rtl/common/sv_axil_slave_if.sv rtl/common/axil_regfile.sv
 	verilator --lint-only -Wall --sv --top-module sv_imu_spi_master \
@@ -78,6 +79,7 @@ lint:
 		rtl/radar_rf/sv_radar_echo_gen.sv
 	verilator --lint-only -Wall --sv --top-module radar_rf_axis_wrap \
 		rtl/common/sv_axil_slave_if.sv \
+		rtl/common/sv_sync_fifo.sv \
 		rtl/radar_rf/sv_radar_echo_gen.sv \
 		rtl/radar_rf/sv_fft_radix2.sv \
 		rtl/radar_rf/sv_bram_corner_turn.sv \
@@ -86,6 +88,7 @@ lint:
 		rtl/radar_rf/radar_rf_axis_wrap.sv
 	verilator --lint-only -Wall --sv --top-module stage2_bd_wrap \
 		rtl/common/sv_axil_slave_if.sv \
+		rtl/common/sv_sync_fifo.sv \
 		rtl/radar_rf/sv_radar_echo_gen.sv \
 		rtl/radar_rf/sv_fft_radix2.sv \
 		rtl/radar_rf/sv_bram_corner_turn.sv \

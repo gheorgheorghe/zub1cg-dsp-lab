@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZUBoard 1CG Live IMU &amp; INS Cockpit (Stage 1 v4)</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #FAF9F6;
+      --surface: #FFFFFF;
+      --ink: #161B22;
+      --muted: #5C6778;
+      --border: #E5E2D9;
+      --accent: #1E4D8C;
+      --coral: #C84B28;
+      --green: #157F5B;
+      --amber: #C48A14;
+      --purple: #7A4B94;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px 18px 22px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      font-size: 13.5px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+    }
+    .title-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .pill {
+      font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+      border: 1px solid var(--border); background: #F3F2ED; color: var(--ink);
+    }
+    .pill.live { background: #E7F5EF; border-color: #A7DEC7; color: #0F5C41; }
+    .pill.mock { background: #FDF4E3; border-color: #EED19A; color: #8A5C00; }
+    .pill.warn { background: #FDECE8; border-color: #F2B5A7; color: #9E3014; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+    }
+    .ctrl-group { display: flex; flex-direction: column; gap: 3px; }
+    .ctrl-group label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    select, button {
+      font-family: inherit; font-size: 12.5px; border-radius: 7px;
+      border: 1px solid #D4D0C5; background: #FFFFFF; color: var(--ink);
+      padding: 5px 9px; cursor: pointer;
+    }
+    select:focus, button:focus { outline: 2px solid #1E4D8C44; border-color: var(--accent); }
+    .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; align-items: center; }
+    button.fault { border-color: #E3A799; background: #FFF6F4; color: #9E3014; font-weight: 600; }
+    button.fault:hover { background: #FDEAE5; }
+    button.primary { border-color: #1E4D8C; background: #1E4D8C; color: #FFFFFF; font-weight: 600; }
+    button.primary:hover { background: #163B6C; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(135px, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 1050px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 11px;
+    }
+    .kpi .k-lbl { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+    .kpi .k-val { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi .k-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; font-variant-numeric: tabular-nums; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 1050px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .right-col { display: flex; flex-direction: column; gap: 10px; }
+    .plot-main { width: 100%; height: 590px; }
+    .plot-sub  { width: 100%; height: 290px; }
+    .status-strip {
+      display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted);
+      margin-top: 8px; padding: 0 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="title-wrap">
+      <div class="title">ZUBoard 1CG Live IMU &amp; INS Cockpit</div>
+      <span id="pillMode" class="pill">Connecting…</span>
+      <span id="pillVer" class="pill">VER —</span>
+      <span id="pillGnss" class="pill">GNSS —</span>
+      <span id="pillSlew" class="pill">CLQ Slew —</span>
+      <span id="pillNotch" class="pill live">CTRL[10] 2f0 Notch —</span>
+    </div>
+    <div style="font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted);">
+      Mission <b id="lblTime" style="color:var(--ink)">0.0 s</b> / <span id="lblDur">0.0 s</span>
+      (<span id="lblPct">0%</span>) · Loop <b id="lblMs" style="color:var(--ink)">—</b> ms
+      (HW <span id="lblHwMs">—</span> ms)
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl-group">
+      <label>Scenario</label>
+      <select id="selScenario">
+        <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
+        <option value="bqm">High-G BQM-167A Flight (7G)</option>
+        <option value="walk">Multi-Floor Walk (ZUPT)</option>
+        <option value="startracker">Space Star-Tracker (M45)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>Sensor Tier (PL Regs)</label>
+      <select id="selTier">
+        <option value="stage1_v4_selfcal">Stage 1 v4 SelfCal DRG</option>
+        <option value="tactical_uncal_130">Uncal Tactical (130 dph)</option>
+        <option value="consumer_mems">Consumer MEMS (450 dph)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>PL DRIVE_PHI_TEMPCO</label>
+      <select id="selTempco">
+        <option value="true">ON (0xB4 Active)</option>
+        <option value="false">OFF (Raw Lag)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>PL CTRL[11] SlewFreeze</label>
+      <select id="selSlew">
+        <option value="true">ON (Schmitt + FF)</option>
+        <option value="false">OFF (Raw FTR)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>PL CTRL[10] 2f0 Notch</label>
+      <select id="selNotch">
+        <option value="true">ON (22 kHz Comb)</option>
+        <option value="false">OFF (Raw Alias)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>TCN Thermal Comp</label>
+      <select id="selTcn">
+        <option value="true">ON (PLL Feedforward)</option>
+        <option value="false">OFF (Raw Hysteresis)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>Nav Filter</label>
+      <select id="selFilter">
+        <option value="eskf_ai">Adaptive AI-IMU ESKF</option>
+        <option value="eskf_fixed">Fixed-Cov ESKF</option>
+        <option value="strapdown">Pure Strapdown INS</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
+      <label>Time Warp</label>
+      <select id="selWarp">
+        <option value="1">1× Real-Time</option>
+        <option value="3">3× Turbo</option>
+        <option value="6">6× PL Turbo</option>
+      </select>
+    </div>
+    <div class="btn-row">
+      <button class="fault" id="btnThermal">+30 °C Thermal Shock</button>
+      <button class="fault" id="btnVib">Inject Shock / Vib</button>
+      <button class="fault" id="btnJam">Jam GNSS (30 s)</button>
+      <button id="btnPause">Pause</button>
+      <button class="primary" id="btnReset">Reset</button>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi">
+      <div class="k-lbl">3D Position Error</div>
+      <div class="k-val" id="kPos" style="color:var(--accent)">—</div>
+      <div class="k-sub" id="kPosSub">Ghost — · 3σ —</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">Heading / 3D Attitude</div>
+      <div class="k-val" id="kHdg" style="color:var(--green)">—</div>
+      <div class="k-sub" id="kHdgSub">3D Att — · Ghost —</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">PL Gyro Rate RMS</div>
+      <div class="k-val" id="kRate">—</div>
+      <div class="k-sub" id="kRateSub">3-Axis Lockstep Triad</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">Die Temp / PLL Δf</div>
+      <div class="k-val" id="kTemp">—</div>
+      <div class="k-sub" id="kTempSub">TCN Comp —</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">PL CLQ Quadrature</div>
+      <div class="k-val" id="kClq">—</div>
+      <div class="k-sub" id="kClqSub">STATUS —</div>
+    </div>
+    <div class="kpi">
+      <div class="k-lbl">ESKF Adaptive Q / R</div>
+      <div class="k-val" id="kQr">—</div>
+      <div class="k-sub" id="kQrSub">3D NEES —</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div id="plotMap" class="plot-main"></div>
+    </div>
+    <div class="right-col">
+      <div class="card">
+        <div id="plotPl" class="plot-sub"></div>
+      </div>
+      <div class="card">
+        <div id="plotErr" class="plot-sub"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="status-strip" id="statusStrip">
+    Observatory Light · Live 3-Axis Lockstep MEMS DRG Triad (XCZU1CG PL) + 15-State SO(3) Navigation Cockpit
+  </div>
+
+<script>
+const C = {
+  blue: '#1E4D8C',
+  coral: '#C84B28',
+  green: '#157F5B',
+  amber: '#C48A14',
+  purple: '#7A4B94',
+  muted: '#5C6778',
+  grid: '#E8E5DD',
+  ink: '#161B22'
+};
+
+let cfgSynced = false;
+let pausedLocal = false;
+
+async function postCfg(body) {
+  await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+}
+
+document.getElementById('selScenario').addEventListener('change', e => postCfg({ scenario: e.target.value }));
+document.getElementById('selTier').addEventListener('change', e => postCfg({ tier: e.target.value }));
+document.getElementById('selTempco').addEventListener('change', e => postCfg({ tempco: e.target.value === 'true' }));
+document.getElementById('selSlew').addEventListener('change', e => postCfg({ slew_freeze: e.target.value === 'true' }));
+document.getElementById('selNotch').addEventListener('change', e => postCfg({ notch_2f0: e.target.value === 'true' }));
+document.getElementById('selTcn').addEventListener('change', e => postCfg({ tcn_comp: e.target.value === 'true' }));
+document.getElementById('selFilter').addEventListener('change', e => postCfg({ filter_mode: e.target.value }));
+document.getElementById('selWarp').addEventListener('change', e => postCfg({ time_warp: parseInt(e.target.value, 10) }));
+document.getElementById('btnThermal').addEventListener('click', () => postCfg({ action: 'thermal_shock' }));
+document.getElementById('btnVib').addEventListener('click', () => postCfg({ action: 'vib_burst' }));
+document.getElementById('btnJam').addEventListener('click', () => postCfg({ action: 'jam_gnss' }));
+document.getElementById('btnReset').addEventListener('click', () => postCfg({ action: 'reset' }));
+document.getElementById('btnPause').addEventListener('click', () => {
+  pausedLocal = !pausedLocal;
+  document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
+  postCfg({ paused: pausedLocal });
+});
+
+function syncDropdowns(cfg) {
+  document.getElementById('selScenario').value = cfg.scenario;
+  document.getElementById('selTier').value = cfg.tier;
+  document.getElementById('selTempco').value = String(cfg.tempco);
+  document.getElementById('selSlew').value = String(cfg.slew_freeze);
+  document.getElementById('selNotch').value = String(cfg.notch_2f0);
+  document.getElementById('selTcn').value = String(cfg.tcn_comp);
+  document.getElementById('selFilter').value = cfg.filter_mode;
+  document.getElementById('selWarp').value = String(cfg.time_warp);
+  pausedLocal = !!cfg.paused;
+  document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
+}
+
+function renderState(d) {
+  if (!d || d.error) {
+    if (d && d.error) {
+      document.getElementById('pillMode').textContent = 'ERR: ' + d.error;
+      document.getElementById('pillMode').className = 'pill warn';
+    }
+    return;
+  }
+  syncDropdowns(d.cfg);
+
+  const isMock = d.mode_label.startsWith('MOCK');
+  const pm = document.getElementById('pillMode');
+  pm.textContent = d.mode_label;
+  pm.className = 'pill ' + (isMock ? 'mock' : 'live');
+  document.getElementById('pillVer').textContent = 'VER ' + d.hw_version;
+
+  const pg = document.getElementById('pillGnss');
+  pg.textContent = d.kpi.gnss_denied ? 'GNSS DENIED' : 'GNSS LOCKED';
+  pg.className = 'pill ' + (d.kpi.gnss_denied ? 'warn' : 'live');
+
+  const ps = document.getElementById('pillSlew');
+  ps.textContent = d.kpi.slew_hold ? 'STATUS[4] SLEW HOLD' : 'CLQ TRACKING';
+  ps.className = 'pill ' + (d.kpi.slew_hold ? 'mock' : '');
+
+  const pn = document.getElementById('pillNotch');
+  pn.textContent = d.cfg.notch_2f0 ? 'CTRL[10] 2f0 NOTCH ON' : 'CTRL[10] NOTCH OFF';
+  pn.className = 'pill ' + (d.cfg.notch_2f0 ? 'live' : 'warn');
+
+  document.getElementById('lblTime').textContent = d.t_s.toFixed(1) + ' s';
+  document.getElementById('lblDur').textContent = d.duration_s.toFixed(0) + ' s';
+  document.getElementById('lblPct').textContent = d.progress_pct.toFixed(0) + '%';
+  document.getElementById('lblMs').textContent = d.frame_ms.toFixed(1);
+  document.getElementById('lblHwMs').textContent = d.hw_ms.toFixed(1);
+
+  // KPIs
+  if (d.cfg.scenario === 'startracker' && d.startracker) {
+    document.getElementById('kPos').textContent = d.startracker.fwhm_fpga_px.toFixed(2) + ' px';
+    document.getElementById('kPosSub').textContent = 'Ghost PSF: ' + d.startracker.fwhm_ghost_px.toFixed(2) + ' px';
+  } else {
+    document.getElementById('kPos').textContent = d.kpi.pos_err_m.toFixed(2) + ' m';
+    document.getElementById('kPosSub').textContent = 'Ghost ' + d.kpi.ghost_err_m.toFixed(1) + ' m · 3σ ' + d.kpi.sig3_m.toFixed(1) + ' m';
+  }
+  document.getElementById('kHdg').textContent = d.kpi.hdg_err_deg.toFixed(2) + '°';
+  document.getElementById('kHdgSub').textContent = '3D Att ' + d.kpi.att_err_deg.toFixed(2) + '° · Ghost ' + d.kpi.ghost_att_deg.toFixed(2) + '°';
+  document.getElementById('kRate').textContent = d.kpi.rate_rms_dps.toFixed(4) + ' dps';
+  document.getElementById('kRateSub').textContent = d.tier_label;
+  document.getElementById('kTemp').textContent = d.kpi.temp_c.toFixed(1) + ' °C';
+  document.getElementById('kTempSub').textContent = 'PLL ' + d.kpi.pll_df_hz.toFixed(2) + ' Hz · TCN ' + d.kpi.tcn_mdph.toFixed(0) + ' mdph';
+  document.getElementById('kClq').textContent = d.kpi.clq_peak.toFixed(4);
+  document.getElementById('kClqSub').textContent = 'STATUS ' + d.status_hex;
+  document.getElementById('kQr').textContent = d.kpi.q_mult.toFixed(1) + '× / ' + d.kpi.r_mult.toFixed(1) + '×';
+  document.getElementById('kQrSub').textContent = d.kpi.vib_active ? 'VIB/SHOCK ACTIVE!' : ('3D NEES ' + d.kpi.nees_3d.toFixed(1));
+
+  // Plot 1: Trajectory Map OR Star-Tracker 2D Pleiades Patch
+  const trk = d.hist_track;
+  const plotCfg = { responsive: true, displaylogo: false };
+  if (d.cfg.scenario === 'startracker' && d.startracker) {
+    const st = d.startracker;
+    const traces = [];
+    // Plot blurred Consumer MEMS ghost trails around each Pleiades star
+    const gx = [], gy = [], fx = [], fy = [];
+    for (const s of st.stars) {
+      for (let i = 0; i < st.ghost_dx.length; i++) {
+        gx.push(s.x + st.ghost_dx[i]);
+        gy.push(s.y + st.ghost_dy[i]);
+      }
+      gx.push(null); gy.push(null);
+      for (let i = 0; i < st.fpga_dx.length; i++) {
+        fx.push(s.x + st.fpga_dx[i]);
+        fy.push(s.y + st.fpga_dy[i]);
+      }
+      fx.push(null); fy.push(null);
+    }
+    traces.push({ x: gx, y: gy, mode: 'lines', name: 'Consumer MEMS Smear (' + st.fwhm_ghost_px + ' px)', line: { color: C.coral, width: 2.2 } });
+    traces.push({ x: fx, y: fy, mode: 'lines', name: 'Live FPGA Track (' + st.fwhm_fpga_px + ' px)', line: { color: C.blue, width: 2.8 } });
+    traces.push({
+      x: st.stars.map(s => s.x), y: st.stars.map(s => s.y),
+      text: st.stars.map(s => s.name), textposition: 'top center',
+      mode: 'markers+text', name: 'True M45 Star Centroids',
+      marker: { size: st.stars.map(s => 5 + 8 * s.mag), color: C.green, symbol: 'star' },
+      textfont: { size: 11, color: C.ink }
+    });
+    Plotly.react('plotMap', traces, {
+      title: { text: 'Live 64-Frame Star-Tracker Exposure (Pleiades M45 · 52 arcsec/px)', font: { size: 14, color: C.ink }, x: 0.02 },
+      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+      margin: { l: 50, r: 20, t: 44, b: 46 },
+      xaxis: { title: 'Detector X (px)', range: [5, 58], gridcolor: C.grid },
+      yaxis: { title: 'Detector Y (px)', range: [12, 58], scaleanchor: 'x', gridcolor: C.grid },
+      legend: { orientation: 'h', y: -0.11 }
+    }, plotCfg);
+  } else {
+    const u = d.plan.unit;
+    const traces = [];
+    if (d.plan.coast_x) {
+      traces.push({
+        x: d.plan.coast_x, y: d.plan.coast_y, mode: 'lines', name: 'CA Coastline',
+        line: { color: '#C8C3B4', width: 1.5, dash: 'dot' }, hoverinfo: 'skip'
+      });
+    }
+    traces.push({
+      x: d.plan.x, y: d.plan.y, mode: 'lines', name: 'Planned Route',
+      line: { color: '#D3D7DF', width: 2, dash: 'dash' }
+    });
+    traces.push({
+      x: trk.map(p => p.gx), y: trk.map(p => p.gy), mode: 'lines',
+      name: 'Uncompensated Consumer MEMS (Ghost)',
+      line: { color: C.coral, width: 1.8, dash: 'dot' }
+    });
+    traces.push({
+      x: trk.map(p => p.tx), y: trk.map(p => p.ty), mode: 'lines',
+      name: 'Ground Truth',
+      line: { color: C.green, width: 2.5 }
+    });
+    traces.push({
+      x: trk.map(p => p.ex), y: trk.map(p => p.ey), mode: 'lines',
+      name: 'Live FPGA + ' + d.filter_label.split(' ')[0],
+      line: { color: C.blue, width: 3.0 }
+    });
+    if (trk.length > 0) {
+      const cur = trk[trk.length - 1];
+      traces.push({
+        x: [cur.tx], y: [cur.ty], mode: 'markers', name: 'Truth Now',
+        marker: { color: C.green, size: 10, symbol: 'diamond' }, showlegend: false
+      });
+      traces.push({
+        x: [cur.ex], y: [cur.ey], mode: 'markers', name: 'Est Now',
+        marker: { color: C.blue, size: 10, symbol: 'circle', line: { color: '#FFFFFF', width: 2 } }, showlegend: false
+      });
+    }
+    Plotly.react('plotMap', traces, {
+      title: { text: d.scenario_meta.label, font: { size: 14, color: C.ink }, x: 0.02 },
+      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+      margin: { l: 54, r: 20, t: 44, b: 48 },
+      xaxis: { title: 'East (' + u + ')', gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
+      yaxis: { title: 'North (' + u + ')', scaleanchor: 'x', gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
+      legend: { orientation: 'h', y: -0.12, font: { size: 11.5 } }
+    }, plotCfg);
+  }
+
+  // Plot 2: Live PL Resonator Gyro Residual & CLQ Quadrature
+  const pl = d.hist_pl;
+  const tPl = pl.map(p => p.t);
+  Plotly.react('plotPl', [
+    { x: tPl, y: pl.map(p => p.wx_err), mode: 'lines', name: 'ωx Err (dps)', line: { color: C.blue, width: 1.7 } },
+    { x: tPl, y: pl.map(p => p.wy_err), mode: 'lines', name: 'ωy Err (dps)', line: { color: C.green, width: 1.5 } },
+    { x: tPl, y: pl.map(p => p.wz_err), mode: 'lines', name: 'ωz Err (dps)', line: { color: C.coral, width: 1.9 } },
+    { x: tPl, y: pl.map(p => p.clq_peak), mode: 'lines', name: '|CLQ| Peak', yaxis: 'y2', line: { color: C.purple, width: 1.7, dash: 'dot' } }
+  ], {
+    title: { text: 'Live PL 3-Axis Gyro Residual & CLQ Quadrature Loop', font: { size: 13, color: C.ink }, x: 0.02 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    margin: { l: 50, r: 50, t: 36, b: 36 },
+    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
+    yaxis: { title: 'Rate Residual (dps)', gridcolor: C.grid },
+    yaxis2: { title: '|CLQ|', overlaying: 'y', side: 'right', showgrid: false, font: { color: C.purple } },
+    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.99, xanchor: 'right', font: { size: 10.5 } }
+  }, plotCfg);
+
+  // Plot 3: Navigation Drift & 3-Sigma Covariance Bound
+  const er = d.hist_err;
+  const tEr = er.map(p => p.t);
+  Plotly.react('plotErr', [
+    { x: tEr, y: er.map(p => p.pos_err_m), mode: 'lines', name: 'Live FPGA Pos Err (m)', line: { color: C.blue, width: 2.3 } },
+    { x: tEr, y: er.map(p => p.sig3_m), mode: 'lines', name: 'ESKF 3σ Bound (m)', line: { color: C.amber, width: 1.6, dash: 'dash' } },
+    { x: tEr, y: er.map(p => p.ghost_err_m), mode: 'lines', name: 'Uncomp Ghost Err (m)', line: { color: C.coral, width: 1.6, dash: 'dot' } },
+    { x: tEr, y: er.map(p => p.att_err_deg), mode: 'lines', name: '3D Att Err (°)', yaxis: 'y2', line: { color: C.green, width: 1.6 } }
+  ], {
+    title: { text: 'Navigation Error, 3σ Uncertainty & 3D Attitude Drift', font: { size: 13, color: C.ink }, x: 0.02 },
+    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    margin: { l: 50, r: 50, t: 36, b: 38 },
+    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
+    yaxis: { title: '3D Pos Error (m)', gridcolor: C.grid },
+    yaxis2: { title: '3D Att Err (°)', overlaying: 'y', side: 'right', showgrid: false },
+    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.99, xanchor: 'right', font: { size: 10.5 } }
+  }, plotCfg);
+
+  document.getElementById('statusStrip').textContent =
+    'Aiding: ' + d.scenario_meta.aiding_label +
+    ' · Filter: ' + d.filter_label +
+    ' · Tier: ' + d.tier_label +
+    ' · PL Tempco: ' + (d.cfg.tempco ? 'ON' : 'OFF') +
+    ' · PL CLQ Slew-Freeze: ' + (d.cfg.slew_freeze ? 'ON' : 'OFF') +
+    ' · TCN Comp: ' + (d.cfg.tcn_comp ? 'ON' : 'OFF');
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    if (r.ok) {
+      const d = await r.json();
+      renderState(d);
+    }
+  } catch (e) {}
+  setTimeout(poll, 120);
+}
+poll();
+</script>
+</body>
+</html>
