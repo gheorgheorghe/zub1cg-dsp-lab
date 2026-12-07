@@ -22,6 +22,7 @@ if {$project_sel eq "stage0"} {
     set slot_module "stage0_bd_wrap"
     set rtl_files [list \
         "$repo_root/rtl/common/sv_nco_cordic.sv" \
+        "$repo_root/rtl/common/sv_axil_slave_if.sv" \
         "$repo_root/rtl/common/axil_regfile.sv" \
         "$repo_root/rtl/common/stage0_dsp_slot.sv" \
         "$repo_root/rtl/common/stage0_bd_wrap.v" \
@@ -30,6 +31,7 @@ if {$project_sel eq "stage0"} {
     set proj_name   "zub1cg_stage1_mems"
     set slot_module "stage1_bd_wrap"
     set rtl_files [list \
+        "$repo_root/rtl/common/sv_axil_slave_if.sv" \
         "$repo_root/rtl/common/sv_nco_cordic.sv" \
         "$repo_root/rtl/common/sv_lockin.sv" \
         "$repo_root/rtl/common/sv_pi_ctrl.sv" \
@@ -48,6 +50,7 @@ if {$project_sel eq "stage0"} {
     }
     set slot_module "stage2_bd_wrap"
     set rtl_files [list \
+        "$repo_root/rtl/common/sv_axil_slave_if.sv" \
         "$repo_root/rtl/radar_rf/sv_fft_radix2.sv" \
         "$repo_root/rtl/radar_rf/sv_bram_corner_turn.sv" \
         "$repo_root/rtl/radar_rf/sv_ca_cfar_2d.sv" \

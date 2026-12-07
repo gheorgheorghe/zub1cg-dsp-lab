@@ -148,7 +148,7 @@ module radar_rf_axis_wrap #(
     end
 
     // ------------------------------------------------------------------------
-    // 1. AXI4-Lite Register Storage & Independent AW/W Handshake
+    // 1. AXI4-Lite Register Storage via Reusable sv_axil_slave_if
     // ------------------------------------------------------------------------
     logic [31:0] reg_ctrl;
     logic [31:0] reg_cfar_cfg;
@@ -169,28 +169,48 @@ module radar_rf_axis_wrap #(
     logic seed_wr_pulse;
     logic det_pop_pulse;
 
-    logic        aw_latched, w_latched;
-    logic [7:0]  aw_addr_reg;
-    logic [31:0] w_data_reg;
-    logic [3:0]  w_strb_reg;
+    logic        bus_wr_en;
+    logic [7:0]  bus_wr_addr;
+    logic [31:0] bus_wr_data;
+    logic [3:0]  bus_wr_strb;
+    logic        bus_rd_en;
+    logic [7:0]  bus_rd_addr;
+    logic [31:0] bus_rd_data;
 
-    assign s_axi_awready = !aw_latched && !s_axi_bvalid;
-    assign s_axi_wready  = !w_latched  && !s_axi_bvalid;
-    assign s_axi_bresp   = 2'b00; // OKAY
+    sv_axil_slave_if #(
+        .ADDR_W  (8),
+        .PIPE_WR (1'b0)
+    ) u_axil_if (
+        .aclk          (aclk),
+        .aresetn       (aresetn),
+        .s_axi_awaddr  (s_axi_awaddr),
+        .s_axi_awvalid (s_axi_awvalid),
+        .s_axi_awready (s_axi_awready),
+        .s_axi_wdata   (s_axi_wdata),
+        .s_axi_wstrb   (s_axi_wstrb),
+        .s_axi_wvalid  (s_axi_wvalid),
+        .s_axi_wready  (s_axi_wready),
+        .s_axi_bresp   (s_axi_bresp),
+        .s_axi_bvalid  (s_axi_bvalid),
+        .s_axi_bready  (s_axi_bready),
+        .s_axi_araddr  (s_axi_araddr),
+        .s_axi_arvalid (s_axi_arvalid),
+        .s_axi_arready (s_axi_arready),
+        .s_axi_rdata   (s_axi_rdata),
+        .s_axi_rresp   (s_axi_rresp),
+        .s_axi_rvalid  (s_axi_rvalid),
+        .s_axi_rready  (s_axi_rready),
+        .wr_en         (bus_wr_en),
+        .wr_addr       (bus_wr_addr),
+        .wr_data       (bus_wr_data),
+        .wr_strb       (bus_wr_strb),
+        .rd_en         (bus_rd_en),
+        .rd_addr       (bus_rd_addr),
+        .rd_data       (bus_rd_data)
+    );
 
-    logic wr_fire;
-    assign wr_fire = (aw_latched || (s_axi_awvalid && s_axi_awready)) &&
-                     (w_latched  || (s_axi_wvalid  && s_axi_wready));
-
-    logic [7:0]  wr_addr_eff;
-    logic [31:0] wr_data_eff;
-    logic [3:0]  wr_strb_eff;
-    logic [5:0]  wr_idx;
-
-    assign wr_addr_eff = aw_latched ? aw_addr_reg : s_axi_awaddr;
-    assign wr_data_eff = w_latched  ? w_data_reg  : s_axi_wdata;
-    assign wr_strb_eff = w_latched  ? w_strb_reg  : s_axi_wstrb;
-    assign wr_idx      = wr_addr_eff[7:2];
+    logic [5:0] wr_idx;
+    assign wr_idx = bus_wr_addr[7:2];
 
     function automatic logic [31:0] apply_wstrb(
         input logic [31:0] old_v,
@@ -209,17 +229,10 @@ module radar_rf_axis_wrap #(
 
     // Immediate combinational pop strobe on AXI-Lite write to 0x9C so the very
     // next AXI-Lite read immediately observes the advanced FIFO head.
-    assign det_pop_pulse = wr_fire && (wr_idx == 6'd39) && wr_strb_eff[0] && wr_data_eff[0];
+    assign det_pop_pulse = bus_wr_en && (wr_idx == 6'd39) && bus_wr_strb[0] && bus_wr_data[0];
 
     always_ff @(posedge aclk) begin
         if (!aresetn) begin
-            aw_latched       <= 1'b0;
-            w_latched        <= 1'b0;
-            aw_addr_reg      <= '0;
-            w_data_reg       <= '0;
-            w_strb_reg       <= '0;
-            s_axi_bvalid     <= 1'b0;
-
             reg_ctrl         <= 32'h0000_0000;
             reg_cfar_cfg     <= 32'h0000_0C00; // alpha_q8 = 12.0 (Q8.8), nms_disable = 0 (NMS on)
             reg_cfar_min_pow <= 32'h0000_0100; // default min_power floor = 256
@@ -246,65 +259,47 @@ module radar_rf_axis_wrap #(
             det_clear_pulse  <= 1'b0;
             seed_wr_pulse    <= 1'b0;
 
-            if (s_axi_bvalid && s_axi_bready) begin
-                s_axi_bvalid <= 1'b0;
-            end
-
-            if (wr_fire) begin
-                aw_latched   <= 1'b0;
-                w_latched    <= 1'b0;
-                s_axi_bvalid <= 1'b1;
-
+            if (bus_wr_en) begin
                 case (wr_idx)
                     6'd0: begin
                         // CTRL (0x00): W1P bits [2], [4], [5] self-clear in reg_ctrl
                         logic [31:0] nxt_ctrl;
-                        nxt_ctrl = apply_wstrb(reg_ctrl, wr_data_eff, wr_strb_eff);
-                        if (wr_strb_eff[0]) begin
-                            echo_start_pulse <= wr_data_eff[2];
-                            soft_rst_pulse   <= wr_data_eff[4];
-                            det_clear_pulse  <= wr_data_eff[5];
+                        nxt_ctrl = apply_wstrb(reg_ctrl, bus_wr_data, bus_wr_strb);
+                        if (bus_wr_strb[0]) begin
+                            echo_start_pulse <= bus_wr_data[2];
+                            soft_rst_pulse   <= bus_wr_data[4];
+                            det_clear_pulse  <= bus_wr_data[5];
                         end
                         nxt_ctrl[2]  = 1'b0;
                         nxt_ctrl[4]  = 1'b0;
                         nxt_ctrl[5]  = 1'b0;
                         reg_ctrl    <= nxt_ctrl;
                     end
-                    6'd1:  reg_cfar_cfg       <= apply_wstrb(reg_cfar_cfg,       wr_data_eff, wr_strb_eff);
-                    6'd2:  reg_cfar_min_pow   <= apply_wstrb(reg_cfar_min_pow,   wr_data_eff, wr_strb_eff);
-                    6'd3:  reg_echo_noise     <= apply_wstrb(reg_echo_noise,     wr_data_eff, wr_strb_eff);
-                    6'd4:  reg_echo_clut      <= apply_wstrb(reg_echo_clut,      wr_data_eff, wr_strb_eff);
-                    6'd5:  reg_tgt_phase_r[0] <= apply_wstrb(reg_tgt_phase_r[0], wr_data_eff, wr_strb_eff);
-                    6'd6:  reg_tgt_phase_d[0] <= apply_wstrb(reg_tgt_phase_d[0], wr_data_eff, wr_strb_eff);
-                    6'd7:  reg_tgt_amp[0]     <= apply_wstrb(reg_tgt_amp[0],     wr_data_eff, wr_strb_eff);
-                    6'd8:  reg_tgt_phase_r[1] <= apply_wstrb(reg_tgt_phase_r[1], wr_data_eff, wr_strb_eff);
-                    6'd9:  reg_tgt_phase_d[1] <= apply_wstrb(reg_tgt_phase_d[1], wr_data_eff, wr_strb_eff);
-                    6'd10: reg_tgt_amp[1]     <= apply_wstrb(reg_tgt_amp[1],     wr_data_eff, wr_strb_eff);
-                    6'd11: reg_tgt_phase_r[2] <= apply_wstrb(reg_tgt_phase_r[2], wr_data_eff, wr_strb_eff);
-                    6'd12: reg_tgt_phase_d[2] <= apply_wstrb(reg_tgt_phase_d[2], wr_data_eff, wr_strb_eff);
-                    6'd13: reg_tgt_amp[2]     <= apply_wstrb(reg_tgt_amp[2],     wr_data_eff, wr_strb_eff);
-                    6'd14: reg_tgt_phase_r[3] <= apply_wstrb(reg_tgt_phase_r[3], wr_data_eff, wr_strb_eff);
-                    6'd15: reg_tgt_phase_d[3] <= apply_wstrb(reg_tgt_phase_d[3], wr_data_eff, wr_strb_eff);
-                    6'd16: reg_tgt_amp[3]     <= apply_wstrb(reg_tgt_amp[3],     wr_data_eff, wr_strb_eff);
+                    6'd1:  reg_cfar_cfg       <= apply_wstrb(reg_cfar_cfg,       bus_wr_data, bus_wr_strb);
+                    6'd2:  reg_cfar_min_pow   <= apply_wstrb(reg_cfar_min_pow,   bus_wr_data, bus_wr_strb);
+                    6'd3:  reg_echo_noise     <= apply_wstrb(reg_echo_noise,     bus_wr_data, bus_wr_strb);
+                    6'd4:  reg_echo_clut      <= apply_wstrb(reg_echo_clut,      bus_wr_data, bus_wr_strb);
+                    6'd5:  reg_tgt_phase_r[0] <= apply_wstrb(reg_tgt_phase_r[0], bus_wr_data, bus_wr_strb);
+                    6'd6:  reg_tgt_phase_d[0] <= apply_wstrb(reg_tgt_phase_d[0], bus_wr_data, bus_wr_strb);
+                    6'd7:  reg_tgt_amp[0]     <= apply_wstrb(reg_tgt_amp[0],     bus_wr_data, bus_wr_strb);
+                    6'd8:  reg_tgt_phase_r[1] <= apply_wstrb(reg_tgt_phase_r[1], bus_wr_data, bus_wr_strb);
+                    6'd9:  reg_tgt_phase_d[1] <= apply_wstrb(reg_tgt_phase_d[1], bus_wr_data, bus_wr_strb);
+                    6'd10: reg_tgt_amp[1]     <= apply_wstrb(reg_tgt_amp[1],     bus_wr_data, bus_wr_strb);
+                    6'd11: reg_tgt_phase_r[2] <= apply_wstrb(reg_tgt_phase_r[2], bus_wr_data, bus_wr_strb);
+                    6'd12: reg_tgt_phase_d[2] <= apply_wstrb(reg_tgt_phase_d[2], bus_wr_data, bus_wr_strb);
+                    6'd13: reg_tgt_amp[2]     <= apply_wstrb(reg_tgt_amp[2],     bus_wr_data, bus_wr_strb);
+                    6'd14: reg_tgt_phase_r[3] <= apply_wstrb(reg_tgt_phase_r[3], bus_wr_data, bus_wr_strb);
+                    6'd15: reg_tgt_phase_d[3] <= apply_wstrb(reg_tgt_phase_d[3], bus_wr_data, bus_wr_strb);
+                    6'd16: reg_tgt_amp[3]     <= apply_wstrb(reg_tgt_amp[3],     bus_wr_data, bus_wr_strb);
                     6'd17: begin
-                        reg_echo_seed <= apply_wstrb(reg_echo_seed, wr_data_eff, wr_strb_eff);
+                        reg_echo_seed <= apply_wstrb(reg_echo_seed, bus_wr_data, bus_wr_strb);
                         seed_wr_pulse <= 1'b1;
                     end
-                    6'd58: reg_scratch        <= apply_wstrb(reg_scratch,        wr_data_eff, wr_strb_eff);
+                    6'd58: reg_scratch        <= apply_wstrb(reg_scratch,        bus_wr_data, bus_wr_strb);
                     default: begin
                         // RO or W1P-only addresses (0x9C handled combinatorially above)
                     end
                 endcase
-            end else begin
-                if (s_axi_awvalid && s_axi_awready) begin
-                    aw_latched  <= 1'b1;
-                    aw_addr_reg <= s_axi_awaddr;
-                end
-                if (s_axi_wvalid && s_axi_wready) begin
-                    w_latched  <= 1'b1;
-                    w_data_reg <= s_axi_wdata;
-                    w_strb_reg <= s_axi_wstrb;
-                end
             end
         end
     end
@@ -747,63 +742,51 @@ module radar_rf_axis_wrap #(
     };
     assign grid_info_word   = {16'(N_RANGE), 16'(M_PULSES)};
 
-    assign s_axi_arready = !s_axi_rvalid;
-    assign s_axi_rresp   = 2'b00; // OKAY
-
     logic [5:0] rd_idx;
-    assign rd_idx = s_axi_araddr[7:2];
+    assign rd_idx = bus_rd_addr[7:2];
 
-    always_ff @(posedge aclk) begin
-        if (!aresetn) begin
-            s_axi_rvalid <= 1'b0;
-            s_axi_rdata  <= 32'h0;
-        end else begin
-            if (s_axi_rvalid && s_axi_rready) begin
-                s_axi_rvalid <= 1'b0;
-            end
-            if (s_axi_arvalid && s_axi_arready) begin
-                s_axi_rvalid <= 1'b1;
-                case (rd_idx)
-                    6'd0:  s_axi_rdata <= reg_ctrl;
-                    6'd1:  s_axi_rdata <= reg_cfar_cfg;
-                    6'd2:  s_axi_rdata <= reg_cfar_min_pow;
-                    6'd3:  s_axi_rdata <= reg_echo_noise;
-                    6'd4:  s_axi_rdata <= reg_echo_clut;
-                    6'd5:  s_axi_rdata <= reg_tgt_phase_r[0];
-                    6'd6:  s_axi_rdata <= reg_tgt_phase_d[0];
-                    6'd7:  s_axi_rdata <= reg_tgt_amp[0];
-                    6'd8:  s_axi_rdata <= reg_tgt_phase_r[1];
-                    6'd9:  s_axi_rdata <= reg_tgt_phase_d[1];
-                    6'd10: s_axi_rdata <= reg_tgt_amp[1];
-                    6'd11: s_axi_rdata <= reg_tgt_phase_r[2];
-                    6'd12: s_axi_rdata <= reg_tgt_phase_d[2];
-                    6'd13: s_axi_rdata <= reg_tgt_amp[2];
-                    6'd14: s_axi_rdata <= reg_tgt_phase_r[3];
-                    6'd15: s_axi_rdata <= reg_tgt_phase_d[3];
-                    6'd16: s_axi_rdata <= reg_tgt_amp[3];
-                    6'd17: s_axi_rdata <= reg_echo_seed;
-                    6'd32: s_axi_rdata <= status_word;       // 0x80 STATUS
-                    6'd33: s_axi_rdata <= rdm_cpi_count;     // 0x84 CPI_COUNT
-                    6'd34: s_axi_rdata <= echo_cpi_count;    // 0x88 ECHO_CPI_COUNT
-                    6'd35: s_axi_rdata <= grid_info_word;    // 0x8C GRID_INFO
-                    6'd36: s_axi_rdata <= det_head_meta;     // 0x90 DET_FIFO_META
-                    6'd37: s_axi_rdata <= det_head_pow;      // 0x94 DET_FIFO_POW
-                    6'd38: s_axi_rdata <= det_head_noise;    // 0x98 DET_FIFO_NOISE
-                    6'd39: s_axi_rdata <= 32'h0000_0000;     // 0x9C DET_FIFO_POP (W1P)
-                    6'd58: s_axi_rdata <= reg_scratch;       // 0xE8 SCRATCH
-                    6'd59: s_axi_rdata <= VERSION_ID;        // 0xEC VERSION
-                    default: s_axi_rdata <= 32'hDEAD_BEEF;
-                endcase
-            end
-        end
+    // Combinational read mux (registered by u_axil_if on bus_rd_en)
+    always_comb begin
+        case (rd_idx)
+            6'd0:  bus_rd_data = reg_ctrl;
+            6'd1:  bus_rd_data = reg_cfar_cfg;
+            6'd2:  bus_rd_data = reg_cfar_min_pow;
+            6'd3:  bus_rd_data = reg_echo_noise;
+            6'd4:  bus_rd_data = reg_echo_clut;
+            6'd5:  bus_rd_data = reg_tgt_phase_r[0];
+            6'd6:  bus_rd_data = reg_tgt_phase_d[0];
+            6'd7:  bus_rd_data = reg_tgt_amp[0];
+            6'd8:  bus_rd_data = reg_tgt_phase_r[1];
+            6'd9:  bus_rd_data = reg_tgt_phase_d[1];
+            6'd10: bus_rd_data = reg_tgt_amp[1];
+            6'd11: bus_rd_data = reg_tgt_phase_r[2];
+            6'd12: bus_rd_data = reg_tgt_phase_d[2];
+            6'd13: bus_rd_data = reg_tgt_amp[2];
+            6'd14: bus_rd_data = reg_tgt_phase_r[3];
+            6'd15: bus_rd_data = reg_tgt_phase_d[3];
+            6'd16: bus_rd_data = reg_tgt_amp[3];
+            6'd17: bus_rd_data = reg_echo_seed;
+            6'd32: bus_rd_data = status_word;       // 0x80 STATUS
+            6'd33: bus_rd_data = rdm_cpi_count;     // 0x84 CPI_COUNT
+            6'd34: bus_rd_data = echo_cpi_count;    // 0x88 ECHO_CPI_COUNT
+            6'd35: bus_rd_data = grid_info_word;    // 0x8C GRID_INFO
+            6'd36: bus_rd_data = det_head_meta;     // 0x90 DET_FIFO_META
+            6'd37: bus_rd_data = det_head_pow;      // 0x94 DET_FIFO_POW
+            6'd38: bus_rd_data = det_head_noise;    // 0x98 DET_FIFO_NOISE
+            6'd39: bus_rd_data = 32'h0000_0000;     // 0x9C DET_FIFO_POP (W1P)
+            6'd58: bus_rd_data = reg_scratch;       // 0xE8 SCRATCH
+            6'd59: bus_rd_data = VERSION_ID;        // 0xEC VERSION
+            default: bus_rd_data = 32'hDEAD_BEEF;
+        endcase
     end
 
     // Tie off unused upper register bits / diagnostic taps cleanly for Verilator -Wall
     logic unused_ok;
     assign unused_ok = &{
         1'b0,
-        wr_addr_eff[1:0],
-        s_axi_araddr[1:0],
+        bus_rd_en,
+        bus_wr_addr[1:0],
+        bus_rd_addr[1:0],
         reg_ctrl[31:8],
         reg_ctrl[5:4],
         reg_ctrl[2],

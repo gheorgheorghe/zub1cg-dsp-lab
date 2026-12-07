@@ -50,10 +50,15 @@ board-files:
 	@echo "Installed ZUBoard 1CG board files in hw/board_files/zub1cg"
 
 lint:
-	verilator --lint-only -Wall --sv --top-module axil_regfile rtl/common/axil_regfile.sv
+	verilator --lint-only -Wall --sv --top-module sv_axil_slave_if rtl/common/sv_axil_slave_if.sv
+	verilator --lint-only -Wall --sv --top-module axil_regfile \
+		rtl/common/sv_axil_slave_if.sv rtl/common/axil_regfile.sv
+	verilator --lint-only -Wall --sv --top-module sv_imu_spi_master \
+		rtl/common/sv_axil_slave_if.sv rtl/robotics_io/sv_imu_spi_master.sv
 	verilator --lint-only -Wall --sv --top-module stage0_dsp_slot \
 		rtl/common/sv_nco_cordic.sv rtl/common/stage0_dsp_slot.sv
 	verilator --lint-only -Wall --sv --top-module mems_hil_axis_wrap \
+		rtl/common/sv_axil_slave_if.sv \
 		rtl/common/sv_nco_cordic.sv \
 		rtl/common/sv_pi_ctrl.sv \
 		rtl/common/sv_lockin.sv \
@@ -69,6 +74,7 @@ lint:
 	verilator --lint-only -Wall --sv --top-module sv_radar_echo_gen \
 		rtl/radar_rf/sv_radar_echo_gen.sv
 	verilator --lint-only -Wall --sv --top-module radar_rf_axis_wrap \
+		rtl/common/sv_axil_slave_if.sv \
 		rtl/radar_rf/sv_radar_echo_gen.sv \
 		rtl/radar_rf/sv_fft_radix2.sv \
 		rtl/radar_rf/sv_bram_corner_turn.sv \
@@ -76,6 +82,7 @@ lint:
 		rtl/radar_rf/sv_radar_rdm_cfar_top.sv \
 		rtl/radar_rf/radar_rf_axis_wrap.sv
 	verilator --lint-only -Wall --sv --top-module stage2_bd_wrap \
+		rtl/common/sv_axil_slave_if.sv \
 		rtl/radar_rf/sv_radar_echo_gen.sv \
 		rtl/radar_rf/sv_fft_radix2.sv \
 		rtl/radar_rf/sv_bram_corner_turn.sv \

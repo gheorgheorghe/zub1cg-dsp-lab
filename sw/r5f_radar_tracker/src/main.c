@@ -26,33 +26,27 @@
 #include "xil_printf.h"
 #include "xiltimer.h"
 
+#include "r5f_hal.h"
+#include "ipc_seqlock.h"
 #include "radar_tracker_core.h"
 #ifdef STAGE2_RADAR_AI
 #include "tbd_2p1d_hw.h"
 #endif
 
 static inline uint32_t reg_rd(uint32_t off) {
-    return Xil_In32(S2_DSP_SLOT_BASEADDR + off);
+    return r5f_reg_rd((uintptr_t)S2_DSP_SLOT_BASEADDR, off);
 }
 
 static inline void reg_wr(uint32_t off, uint32_t val) {
-    Xil_Out32(S2_DSP_SLOT_BASEADDR + off, val);
+    r5f_reg_wr((uintptr_t)S2_DSP_SLOT_BASEADDR, off, val);
 }
 
-/*
- * Vitis 2024.2 xiltimer (ttcps.c) backs u64 XTime with a 32-bit 100 MHz TTC
- * counter (wraps every 42.95 s). Use 32-bit unsigned differences for wrap safety.
- */
-static uint32_t get_time_u32(void) {
-    XTime t = 0ULL;
-    XTime_GetTime(&t);
-    return (uint32_t)t;
+static inline uint32_t get_time_u32(void) {
+    return r5f_get_time_u32();
 }
 
 static inline void data_sync_barrier(void) {
-#if defined(__GNUC__)
-    __asm__ __volatile__("dsb" ::: "memory");
-#endif
+    r5f_dsb();
 }
 
 /* Static contexts in R5F private DDR4 .bss (zero heap allocation) */
@@ -165,19 +159,10 @@ static void tbd_boot_selftest(void) {
  * reads a coherent, tear-free snapshot.
  */
 static void publish_mailbox(uint32_t pl_status, uint32_t *seq_counter) {
-    volatile radar_track_mailbox_t *shared_mb =
-        (volatile radar_track_mailbox_t *)(UINTPTR)RADAR_TRACK_MAILBOX_ADDR;
-
-    uint32_t seq_odd  = (*seq_counter) + 1U;
     uint32_t seq_even = (*seq_counter) + 2U;
     *seq_counter = seq_even;
 
-    /* 1. Signal write-in-progress on first cache line */
-    shared_mb->seq_begin = seq_odd;
-    data_sync_barrier();
-    Xil_DCacheFlushRange((INTPTR)RADAR_TRACK_MAILBOX_ADDR, 64U);
-
-    /* 2. Prepare full 640-byte payload locally with seq_begin still odd while flushing body */
+    /* 1. Prepare and publish 640-byte Track Telemetry Mailbox @ 0x3FE0_0000 */
     radar_tracker_export_mailbox(&g_tracker, pl_status, seq_even, &g_mb_stage);
 #ifdef STAGE2_RADAR_AI
     uint32_t tbd_flags = RADAR_TBD_FLAG_PRESENT;
@@ -193,32 +178,21 @@ static void publish_mailbox(uint32_t pl_status, uint32_t *seq_counter) {
     g_mb_stage.reserved_tail[RADAR_MB_TAIL_TBD_LAST_CPI]   = g_tbd.last_cpi;
     g_mb_stage.reserved_tail[RADAR_MB_TAIL_TBD_FUSED]      = g_tracker.tbd_fused_inits + g_tracker.tbd_fused_reinforces;
 #endif
-    g_mb_stage.seq_begin = seq_odd;
-    memcpy((void *)(UINTPTR)RADAR_TRACK_MAILBOX_ADDR, &g_mb_stage, sizeof(radar_track_mailbox_t));
-    data_sync_barrier();
-    Xil_DCacheFlushRange((INTPTR)RADAR_TRACK_MAILBOX_ADDR, sizeof(radar_track_mailbox_t));
+    ipc_seqlock_publish((uintptr_t)RADAR_TRACK_MAILBOX_ADDR,
+                        &g_mb_stage,
+                        sizeof(radar_track_mailbox_t),
+                        offsetof(radar_track_mailbox_t, seq_begin),
+                        offsetof(radar_track_mailbox_t, seq_end),
+                        seq_even);
 
-    /* 3. Commit even seq_begin and flush line 0 so A53 sees complete 640B snapshot */
-    shared_mb->seq_begin = seq_even;
-    data_sync_barrier();
-    Xil_DCacheFlushRange((INTPTR)RADAR_TRACK_MAILBOX_ADDR, 64U);
-
-    /* 4. Publish 192-byte IMM-CV/CA telemetry extension @ 0x3FE0_0280 with matching seqlock */
-    volatile radar_imm_mailbox_t *shared_imm =
-        (volatile radar_imm_mailbox_t *)(UINTPTR)RADAR_IMM_MAILBOX_ADDR;
-    shared_imm->seq_begin = seq_odd;
-    data_sync_barrier();
-    Xil_DCacheFlushRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, 64U);
-
+    /* 2. Prepare and publish 192-byte IMM-CV/CA telemetry extension @ 0x3FE0_0280 */
     radar_tracker_export_imm_mailbox(&g_tracker, seq_even, &g_imm_stage);
-    g_imm_stage.seq_begin = seq_odd;
-    memcpy((void *)(UINTPTR)RADAR_IMM_MAILBOX_ADDR, &g_imm_stage, sizeof(radar_imm_mailbox_t));
-    data_sync_barrier();
-    Xil_DCacheFlushRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, sizeof(radar_imm_mailbox_t));
-
-    shared_imm->seq_begin = seq_even;
-    data_sync_barrier();
-    Xil_DCacheFlushRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, 64U);
+    ipc_seqlock_publish((uintptr_t)RADAR_IMM_MAILBOX_ADDR,
+                        &g_imm_stage,
+                        sizeof(radar_imm_mailbox_t),
+                        offsetof(radar_imm_mailbox_t, seq_begin),
+                        offsetof(radar_imm_mailbox_t, seq_end),
+                        seq_even);
 }
 
 #ifdef STAGE2_RADAR_AI

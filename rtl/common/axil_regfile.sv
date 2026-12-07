@@ -63,102 +63,79 @@ module axil_regfile #(
     localparam int NUM_RW_REGS = 12; // 0x00 .. 0x2C
     logic [31:0] rw_regs [0:NUM_RW_REGS-1];
 
-    // Write address / data latching for independent AW and W handshakes
-    logic              aw_latched;
-    logic [ADDR_W-1:0] aw_addr_reg;
-    logic              w_latched;
-    logic [31:0]       w_data_reg;
-    logic [3:0]        w_strb_reg;
+    logic              bus_wr_en;
+    logic [ADDR_W-1:0] bus_wr_addr;
+    logic [31:0]       bus_wr_data;
+    logic [3:0]        bus_wr_strb;
+    logic              bus_rd_en;
+    logic [ADDR_W-1:0] bus_rd_addr;
+    logic [31:0]       bus_rd_data;
 
-    assign s_axi_awready = !aw_latched && !s_axi_bvalid;
-    assign s_axi_wready  = !w_latched  && !s_axi_bvalid;
-    assign s_axi_bresp   = 2'b00; // OKAY
+    sv_axil_slave_if #(
+        .ADDR_W  (ADDR_W),
+        .PIPE_WR (1'b0)
+    ) u_axil_if (
+        .aclk          (aclk),
+        .aresetn       (aresetn),
+        .s_axi_awaddr  (s_axi_awaddr),
+        .s_axi_awvalid (s_axi_awvalid),
+        .s_axi_awready (s_axi_awready),
+        .s_axi_wdata   (s_axi_wdata),
+        .s_axi_wstrb   (s_axi_wstrb),
+        .s_axi_wvalid  (s_axi_wvalid),
+        .s_axi_wready  (s_axi_wready),
+        .s_axi_bresp   (s_axi_bresp),
+        .s_axi_bvalid  (s_axi_bvalid),
+        .s_axi_bready  (s_axi_bready),
+        .s_axi_araddr  (s_axi_araddr),
+        .s_axi_arvalid (s_axi_arvalid),
+        .s_axi_arready (s_axi_arready),
+        .s_axi_rdata   (s_axi_rdata),
+        .s_axi_rresp   (s_axi_rresp),
+        .s_axi_rvalid  (s_axi_rvalid),
+        .s_axi_rready  (s_axi_rready),
+        .wr_en         (bus_wr_en),
+        .wr_addr       (bus_wr_addr),
+        .wr_data       (bus_wr_data),
+        .wr_strb       (bus_wr_strb),
+        .rd_en         (bus_rd_en),
+        .rd_addr       (bus_rd_addr),
+        .rd_data       (bus_rd_data)
+    );
 
-    logic wr_fire;
-    assign wr_fire = (aw_latched || (s_axi_awvalid && s_axi_awready)) &&
-                     (w_latched  || (s_axi_wvalid  && s_axi_wready));
-
-    logic [ADDR_W-1:0] wr_addr_eff;
-    logic [31:0]       wr_data_eff;
-    logic [3:0]        wr_strb_eff;
-    logic [3:0]        wr_reg_idx;
-
-    assign wr_addr_eff = aw_latched ? aw_addr_reg : s_axi_awaddr;
-    assign wr_data_eff = w_latched  ? w_data_reg  : s_axi_wdata;
-    assign wr_strb_eff = w_latched  ? w_strb_reg  : s_axi_wstrb;
-    assign wr_reg_idx  = wr_addr_eff[5:2];
+    logic [3:0] wr_reg_idx;
+    assign wr_reg_idx = bus_wr_addr[5:2];
 
     always_ff @(posedge aclk) begin
         if (!aresetn) begin
-            aw_latched   <= 1'b0;
-            w_latched    <= 1'b0;
-            aw_addr_reg  <= '0;
-            w_data_reg   <= '0;
-            w_strb_reg   <= '0;
-            s_axi_bvalid <= 1'b0;
-
             for (int i = 0; i < NUM_RW_REGS; i++) begin
                 rw_regs[i] <= 32'h0;
             end
             // Sensible Stage 0 defaults: 16 kHz @ 100 MHz, 1024-sample DMA packets
             rw_regs[1] <= 32'd687195; // ~16.000 kHz at 100 MHz
             rw_regs[2] <= 32'd1024;   // default pkt_len
-        end else begin
-            // Clear response when accepted
-            if (s_axi_bvalid && s_axi_bready) begin
-                s_axi_bvalid <= 1'b0;
-            end
-
-            if (wr_fire) begin
-                if (wr_reg_idx < 4'd12) begin
-                    for (int b = 0; b < 4; b++) begin
-                        if (wr_strb_eff[b]) begin
-                            rw_regs[wr_reg_idx][b*8 +: 8] <= wr_data_eff[b*8 +: 8];
-                        end
+        end else if (bus_wr_en) begin
+            if (wr_reg_idx < 4'd12) begin
+                for (int b = 0; b < 4; b++) begin
+                    if (bus_wr_strb[b]) begin
+                        rw_regs[wr_reg_idx][b*8 +: 8] <= bus_wr_data[b*8 +: 8];
                     end
-                end
-                aw_latched   <= 1'b0;
-                w_latched    <= 1'b0;
-                s_axi_bvalid <= 1'b1;
-            end else begin
-                if (s_axi_awvalid && s_axi_awready) begin
-                    aw_latched  <= 1'b1;
-                    aw_addr_reg <= s_axi_awaddr;
-                end
-                if (s_axi_wvalid && s_axi_wready) begin
-                    w_latched  <= 1'b1;
-                    w_data_reg <= s_axi_wdata;
-                    w_strb_reg <= s_axi_wstrb;
                 end
             end
         end
     end
 
-    // Read channel
-    assign s_axi_arready = !s_axi_rvalid;
-    assign s_axi_rresp   = 2'b00; // OKAY
-
-    always_ff @(posedge aclk) begin
-        if (!aresetn) begin
-            s_axi_rvalid <= 1'b0;
-            s_axi_rdata  <= 32'h0;
-        end else begin
-            if (s_axi_rvalid && s_axi_rready) begin
-                s_axi_rvalid <= 1'b0;
-            end
-            if (s_axi_arvalid && s_axi_arready) begin
-                s_axi_rvalid <= 1'b1;
-                unique case (s_axi_araddr[5:2])
-                    4'h0, 4'h1, 4'h2, 4'h3,
-                    4'h4, 4'h5, 4'h6, 4'h7,
-                    4'h8, 4'h9, 4'hA, 4'hB: s_axi_rdata <= rw_regs[s_axi_araddr[5:2]];
-                    4'hC:                   s_axi_rdata <= status_in;
-                    4'hD:                   s_axi_rdata <= sample_cnt_in;
-                    4'hE:                   s_axi_rdata <= VERSION_ID;
-                    default:                s_axi_rdata <= 32'hDEAD_BEEF;
-                endcase
-            end
-        end
+    // Read channel mux (registered by u_axil_if on bus_rd_en)
+    always_comb begin
+        unique case (bus_rd_addr[5:2])
+            4'h0, 4'h1, 4'h2, 4'h3,
+            4'h4, 4'h5, 4'h6, 4'h7,
+            4'h8, 4'h9, 4'hA, 4'hB: bus_rd_data = rw_regs[bus_rd_addr[5:2]];
+            4'hC:                   bus_rd_data = status_in;
+            4'hD:                   bus_rd_data = sample_cnt_in;
+            4'hE:                   bus_rd_data = VERSION_ID;
+            default:                bus_rd_data = 32'hDEAD_BEEF;
+        endcase
     end
 
     // Map outputs
@@ -176,6 +153,6 @@ module axil_regfile #(
     end
 
     logic unused_ok;
-    assign unused_ok = &{1'b0, wr_addr_eff[1:0], s_axi_araddr[1:0], rw_regs[0][31:3]};
+    assign unused_ok = &{1'b0, bus_rd_en, bus_wr_addr[1:0], bus_rd_addr[1:0], rw_regs[0][31:3]};
 
 endmodule

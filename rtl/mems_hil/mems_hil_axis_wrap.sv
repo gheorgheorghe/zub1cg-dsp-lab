@@ -71,39 +71,51 @@ module mems_hil_axis_wrap #(
     logic [31:0] ax_drive_phi    [0:NUM_AXES-1]; // 0xB0 (idx 44)
 
     // ------------------------------------------------------------------------
-    // 1. AXI4-Lite Slave (independent AW/W acceptance + 1-cycle registered commit
-    //    to break 3-axis register fanout cleanly for 200+ MHz timing closure)
+    // 1. AXI4-Lite Slave via Reusable sv_axil_slave_if (PIPE_WR=1 breaks
+    //    3-axis register fanout cleanly for 200+ MHz timing closure)
     // ------------------------------------------------------------------------
-    logic        aw_latched, w_latched;
-    logic [7:0]  aw_addr_reg;
-    logic [31:0] w_data_reg;
-    logic [3:0]  w_strb_reg;
+    logic        bus_wr_en;
+    logic [7:0]  bus_wr_addr;
+    logic [31:0] bus_wr_data;
+    logic [3:0]  bus_wr_strb;
+    logic        bus_rd_en;
+    logic [7:0]  bus_rd_addr;
+    logic [31:0] bus_rd_data;
 
-    // 1-cycle pipelined write-commit registers
-    logic        wr_pend;
-    logic [5:0]  wr_pend_idx;
-    logic [31:0] wr_pend_data;
-    logic [3:0]  wr_pend_strb;
-    logic [NUM_AXES-1:0] wr_pend_mask;
+    sv_axil_slave_if #(
+        .ADDR_W  (8),
+        .PIPE_WR (1'b1)
+    ) u_axil_if (
+        .aclk          (aclk),
+        .aresetn       (aresetn),
+        .s_axi_awaddr  (s_axi_awaddr),
+        .s_axi_awvalid (s_axi_awvalid),
+        .s_axi_awready (s_axi_awready),
+        .s_axi_wdata   (s_axi_wdata),
+        .s_axi_wstrb   (s_axi_wstrb),
+        .s_axi_wvalid  (s_axi_wvalid),
+        .s_axi_wready  (s_axi_wready),
+        .s_axi_bresp   (s_axi_bresp),
+        .s_axi_bvalid  (s_axi_bvalid),
+        .s_axi_bready  (s_axi_bready),
+        .s_axi_araddr  (s_axi_araddr),
+        .s_axi_arvalid (s_axi_arvalid),
+        .s_axi_arready (s_axi_arready),
+        .s_axi_rdata   (s_axi_rdata),
+        .s_axi_rresp   (s_axi_rresp),
+        .s_axi_rvalid  (s_axi_rvalid),
+        .s_axi_rready  (s_axi_rready),
+        .wr_en         (bus_wr_en),
+        .wr_addr       (bus_wr_addr),
+        .wr_data       (bus_wr_data),
+        .wr_strb       (bus_wr_strb),
+        .rd_en         (bus_rd_en),
+        .rd_addr       (bus_rd_addr),
+        .rd_data       (bus_rd_data)
+    );
 
-    assign s_axi_awready = !aw_latched && !wr_pend && !s_axi_bvalid;
-    assign s_axi_wready  = !w_latched  && !wr_pend && !s_axi_bvalid;
-    assign s_axi_bresp   = 2'b00;
-
-    logic wr_fire;
-    assign wr_fire = !wr_pend &&
-                     (aw_latched || (s_axi_awvalid && s_axi_awready)) &&
-                     (w_latched  || (s_axi_wvalid  && s_axi_wready));
-
-    logic [7:0]  wr_addr_eff;
-    logic [31:0] wr_data_eff;
-    logic [3:0]  wr_strb_eff;
-    logic [5:0]  wr_idx;
-
-    assign wr_addr_eff = aw_latched ? aw_addr_reg : s_axi_awaddr;
-    assign wr_data_eff = w_latched  ? w_data_reg  : s_axi_wdata;
-    assign wr_strb_eff = w_latched  ? w_strb_reg  : s_axi_wstrb;
-    assign wr_idx      = wr_addr_eff[7:2];
+    logic [5:0] wr_idx;
+    assign wr_idx = bus_wr_addr[7:2];
 
     logic        triad_en;
     logic [1:0]  axis_sel;
@@ -143,17 +155,6 @@ module mems_hil_axis_wrap #(
 
     always_ff @(posedge aclk) begin
         if (!aresetn) begin
-            aw_latched       <= 1'b0;
-            w_latched        <= 1'b0;
-            aw_addr_reg      <= '0;
-            w_data_reg       <= '0;
-            w_strb_reg       <= '0;
-            wr_pend          <= 1'b0;
-            wr_pend_idx      <= '0;
-            wr_pend_data     <= '0;
-            wr_pend_strb     <= '0;
-            wr_pend_mask     <= '0;
-            s_axi_bvalid     <= 1'b0;
             state_load_pulse <= '0;
             pi_load_pulse    <= '0;
 
@@ -186,32 +187,28 @@ module mems_hil_axis_wrap #(
             state_load_pulse <= '0;
             pi_load_pulse    <= '0;
 
-            if (s_axi_bvalid && s_axi_bready) begin
-                s_axi_bvalid <= 1'b0;
-            end
-
-            if (wr_pend) begin
-                if (wr_pend_idx < 6'd48) begin
+            if (bus_wr_en) begin
+                if (wr_idx < 6'd48) begin
                     // Update shared/shadow array
                     for (int b = 0; b < 4; b++) begin
-                        if (wr_pend_strb[b]) begin
-                            rw_regs[wr_pend_idx][b*8 +: 8] <= wr_pend_data[b*8 +: 8];
+                        if (bus_wr_strb[b]) begin
+                            rw_regs[wr_idx][b*8 +: 8] <= bus_wr_data[b*8 +: 8];
                         end
                     end
 
-                    // Per-axis register fanout (honors latched CTRL[14:13] = axis_sel, 3 = broadcast all)
+                    // Per-axis register fanout (honors CTRL[14:13] = axis_sel, 3 = broadcast all)
                     for (int a = 0; a < NUM_AXES; a++) begin
-                        if (wr_pend_mask[a]) begin
+                        if (wr_axis_mask[a]) begin
                             for (int b = 0; b < 4; b++) begin
-                                if (wr_pend_strb[b]) begin
-                                    if (wr_pend_idx == 6'd3) begin
-                                        ax_base_freq[a][b*8 +: 8] <= wr_pend_data[b*8 +: 8];
-                                    end else if ((wr_pend_idx >= 6'd21) && (wr_pend_idx <= 6'd38)) begin
-                                        ax_plant_lo_hi[a][5'(wr_pend_idx - 6'd21)][b*8 +: 8] <= wr_pend_data[b*8 +: 8];
-                                    end else if (wr_pend_idx == 6'd42) begin
-                                        ax_noise_seed[a][b*8 +: 8] <= wr_pend_data[b*8 +: 8];
-                                    end else if (wr_pend_idx == 6'd44) begin
-                                        ax_drive_phi[a][b*8 +: 8] <= wr_pend_data[b*8 +: 8];
+                                if (bus_wr_strb[b]) begin
+                                    if (wr_idx == 6'd3) begin
+                                        ax_base_freq[a][b*8 +: 8] <= bus_wr_data[b*8 +: 8];
+                                    end else if ((wr_idx >= 6'd21) && (wr_idx <= 6'd38)) begin
+                                        ax_plant_lo_hi[a][5'(wr_idx - 6'd21)][b*8 +: 8] <= bus_wr_data[b*8 +: 8];
+                                    end else if (wr_idx == 6'd42) begin
+                                        ax_noise_seed[a][b*8 +: 8] <= bus_wr_data[b*8 +: 8];
+                                    end else if (wr_idx == 6'd44) begin
+                                        ax_drive_phi[a][b*8 +: 8] <= bus_wr_data[b*8 +: 8];
                                     end
                                 end
                             end
@@ -219,92 +216,58 @@ module mems_hil_axis_wrap #(
                     end
 
                     // Auto-clear load pulse bits in CTRL (offset 0x00) using new axis_sel if written
-                    if (wr_pend_idx == 6'd0 && wr_pend_strb[0]) begin
+                    if (wr_idx == 6'd0 && bus_wr_strb[0]) begin
                         logic [1:0] load_sel;
-                        load_sel = wr_pend_strb[1] ? wr_pend_data[14:13] : axis_sel;
+                        load_sel = bus_wr_strb[1] ? bus_wr_data[14:13] : axis_sel;
                         for (int a = 0; a < NUM_AXES; a++) begin
                             if ((load_sel == 2'(a)) || (load_sel == 2'd3)) begin
-                                state_load_pulse[a] <= wr_pend_data[6];
-                                pi_load_pulse[a]    <= wr_pend_data[7];
+                                state_load_pulse[a] <= bus_wr_data[6];
+                                pi_load_pulse[a]    <= bus_wr_data[7];
                             end
                         end
                         rw_regs[0][7:6] <= 2'b00;
                     end
                 end
-                wr_pend      <= 1'b0;
-                s_axi_bvalid <= 1'b1;
-            end else if (wr_fire) begin
-                wr_pend      <= 1'b1;
-                wr_pend_idx  <= wr_idx;
-                wr_pend_data <= wr_data_eff;
-                wr_pend_strb <= wr_strb_eff;
-                wr_pend_mask <= wr_axis_mask;
-                aw_latched   <= 1'b0;
-                w_latched    <= 1'b0;
-            end else begin
-                if (s_axi_awvalid && s_axi_awready) begin
-                    aw_latched  <= 1'b1;
-                    aw_addr_reg <= s_axi_awaddr;
-                end
-                if (s_axi_wvalid && s_axi_wready) begin
-                    w_latched  <= 1'b1;
-                    w_data_reg <= s_axi_wdata;
-                    w_strb_reg <= s_axi_wstrb;
-                end
             end
         end
     end
 
-    // Read channel (returns per-axis RW & RO values for rd_axis)
-    assign s_axi_arready = !s_axi_rvalid;
-    assign s_axi_rresp   = 2'b00;
-
+    // Read channel mux (registered by u_axil_if on bus_rd_en)
     logic [5:0] rd_idx;
-    assign rd_idx = s_axi_araddr[7:2];
+    assign rd_idx = bus_rd_addr[7:2];
 
     logic clq_slew_hold_ro;
     assign clq_slew_hold_ro = triad_en ? (|clq_slew_hold) : clq_slew_hold[rd_axis];
 
-    always_ff @(posedge aclk) begin
-        if (!aresetn) begin
-            s_axi_rvalid <= 1'b0;
-            s_axi_rdata  <= 32'h0;
+    always_comb begin
+        if (rd_idx == 6'd3) begin
+            bus_rd_data = ax_base_freq[rd_axis];
+        end else if ((rd_idx >= 6'd21) && (rd_idx <= 6'd38)) begin
+            bus_rd_data = ax_plant_lo_hi[rd_axis][5'(rd_idx - 6'd21)];
+        end else if (rd_idx == 6'd42) begin
+            bus_rd_data = ax_noise_seed[rd_axis];
+        end else if (rd_idx == 6'd44) begin
+            bus_rd_data = ax_drive_phi[rd_axis];
+        end else if (rd_idx < 6'd48) begin
+            bus_rd_data = rw_regs[rd_idx];
         end else begin
-            if (s_axi_rvalid && s_axi_rready) begin
-                s_axi_rvalid <= 1'b0;
-            end
-            if (s_axi_arvalid && s_axi_arready) begin
-                s_axi_rvalid <= 1'b1;
-                if (rd_idx == 6'd3) begin
-                    s_axi_rdata <= ax_base_freq[rd_axis];
-                end else if ((rd_idx >= 6'd21) && (rd_idx <= 6'd38)) begin
-                    s_axi_rdata <= ax_plant_lo_hi[rd_axis][5'(rd_idx - 6'd21)];
-                end else if (rd_idx == 6'd42) begin
-                    s_axi_rdata <= ax_noise_seed[rd_axis];
-                end else if (rd_idx == 6'd44) begin
-                    s_axi_rdata <= ax_drive_phi[rd_axis];
-                end else if (rd_idx < 6'd48) begin
-                    s_axi_rdata <= rw_regs[rd_idx];
-                end else begin
-                    unique case (rd_idx)
-                        6'd48: s_axi_rdata <= {{8{dx_telem[rd_axis][23]}}, dx_telem[rd_axis]}; // 0xC0 DX_RO
-                        6'd49: s_axi_rdata <= {{8{dy_telem[rd_axis][23]}}, dy_telem[rd_axis]}; // 0xC4 DY_RO
-                        6'd50: s_axi_rdata <= {{8{sx_bus[rd_axis][23]}}, sx_bus[rd_axis]};   // 0xC8 SX_RO
-                        6'd51: s_axi_rdata <= {{8{sy_bus[rd_axis][23]}}, sy_bus[rd_axis]};   // 0xCC SY_RO
-                        6'd52: s_axi_rdata <= pll_adj_bus[rd_axis];                          // 0xD0 PLL_ADJ_RO
-                        6'd53: s_axi_rdata <= agc_adj_bus[rd_axis];                          // 0xD4 AGC_ADJ_RO
-                        6'd54: s_axi_rdata <= clq_adj_bus[rd_axis];                          // 0xD8 CLQ_ADJ_RO
-                        6'd55: s_axi_rdata <= ftr_adj_bus[rd_axis];                          // 0xDC FTR_ADJ_RO
-                        6'd56: s_axi_rdata <= {y_q14[rd_axis], x_q14[rd_axis]};              // 0xE0 PICKOFF_XY
-                        6'd57: s_axi_rdata <= {16'h0001, 8'd3, axis_sel, triad_en,
-                                               clq_slew_hold_ro, stream_ovf,
-                                               rw_regs[0][0], step_done_sticky, 1'b1};       // 0xE4 STATUS
-                        6'd58: s_axi_rdata <= frame_cnt;                                     // 0xE8 FRAME_CNT
-                        6'd59: s_axi_rdata <= VERSION_ID;                                    // 0xEC VERSION
-                        default: s_axi_rdata <= 32'hDEAD_BEEF;
-                    endcase
-                end
-            end
+            unique case (rd_idx)
+                6'd48: bus_rd_data = {{8{dx_telem[rd_axis][23]}}, dx_telem[rd_axis]}; // 0xC0 DX_RO
+                6'd49: bus_rd_data = {{8{dy_telem[rd_axis][23]}}, dy_telem[rd_axis]}; // 0xC4 DY_RO
+                6'd50: bus_rd_data = {{8{sx_bus[rd_axis][23]}}, sx_bus[rd_axis]};     // 0xC8 SX_RO
+                6'd51: bus_rd_data = {{8{sy_bus[rd_axis][23]}}, sy_bus[rd_axis]};     // 0xCC SY_RO
+                6'd52: bus_rd_data = pll_adj_bus[rd_axis];                            // 0xD0 PLL_ADJ_RO
+                6'd53: bus_rd_data = agc_adj_bus[rd_axis];                            // 0xD4 AGC_ADJ_RO
+                6'd54: bus_rd_data = clq_adj_bus[rd_axis];                            // 0xD8 CLQ_ADJ_RO
+                6'd55: bus_rd_data = ftr_adj_bus[rd_axis];                            // 0xDC FTR_ADJ_RO
+                6'd56: bus_rd_data = {y_q14[rd_axis], x_q14[rd_axis]};                // 0xE0 PICKOFF_XY
+                6'd57: bus_rd_data = {16'h0001, 8'd3, axis_sel, triad_en,
+                                      clq_slew_hold_ro, stream_ovf,
+                                      rw_regs[0][0], step_done_sticky, 1'b1};         // 0xE4 STATUS
+                6'd58: bus_rd_data = frame_cnt;                                       // 0xE8 FRAME_CNT
+                6'd59: bus_rd_data = VERSION_ID;                                      // 0xEC VERSION
+                default: bus_rd_data = 32'hDEAD_BEEF;
+            endcase
         end
     end
 
@@ -330,11 +293,25 @@ module mems_hil_axis_wrap #(
 
     logic [15:0] decim_div;
     logic [3:0]  lpf_shift;
+    logic [3:0]  boxcar_log2;
     logic [31:0] pkt_frames;
 
-    assign decim_div  = (rw_regs[1][15:0] == 16'd0) ? 16'd1 : rw_regs[1][15:0];
-    assign lpf_shift  = rw_regs[1][19:16];
-    assign pkt_frames = (rw_regs[2] == 32'd0) ? 32'd1 : rw_regs[2];
+    assign decim_div   = (rw_regs[1][15:0] == 16'd0) ? 16'd1 : rw_regs[1][15:0];
+    assign lpf_shift   = rw_regs[1][19:16];
+    assign boxcar_log2 = rw_regs[1][23:20]; // 0=point-sample, 1..14=2^K pre-decimation boxcar (0 DSP)
+    assign pkt_frames  = (rw_regs[2] == 32'd0) ? 32'd1 : rw_regs[2];
+
+    // Zero-DSP power-of-2 pre-decimation boxcar window over final 2^K ticks before decim_strobe:
+    //   Exact unity DC gain ((sum + 2^(K-1)) >>> K), safe fallback to point-sample if 2^K > decim_div.
+    logic [15:0]        boxcar_n;
+    logic               boxcar_active;
+    logic [15:0]        boxcar_win_start;
+    logic signed [45:0] boxcar_round;
+    assign boxcar_n         = 16'd1 << boxcar_log2;
+    assign boxcar_active    = (boxcar_log2 != 4'd0) && (boxcar_log2 <= 4'd14) &&
+                              ({1'b0, boxcar_n} <= {1'b0, decim_div});
+    assign boxcar_win_start = decim_div - boxcar_n;
+    assign boxcar_round     = boxcar_active ? (46'sd1 <<< (boxcar_log2 - 4'd1)) : 46'sd0;
 
     // Optional MM2S live rate stimulus (1 word/frame when triad_en=0; 3 words/frame when triad_en=1)
     logic               decim_strobe;
@@ -483,13 +460,39 @@ module mems_hil_axis_wrap #(
 
     // ------------------------------------------------------------------------
     // 3. Decimated 8-Word (Single-Axis) or 24-Word (3-Axis Triad) Packetizer
+    //    with Opt-In Zero-DSP Power-of-2 Pre-Decimation Boxcar (REG_DECIM[23:20])
     // ------------------------------------------------------------------------
-    logic [15:0] decim_cnt;
-    logic [31:0] snap_words [0:23];
-    logic [4:0]  word_idx;
-    logic [4:0]  frame_last_word;
-    logic        tx_active;
-    logic [31:0] burst_frame_cnt;
+    logic [15:0]        decim_cnt;
+    logic [31:0]        snap_words [0:23];
+    logic [4:0]         word_idx;
+    logic [4:0]         frame_last_word;
+    logic               tx_active;
+    logic [31:0]        burst_frame_cnt;
+    logic signed [31:0] telem_in   [0:NUM_AXES-1][0:7];
+    logic signed [45:0] box_acc    [0:NUM_AXES-1][0:7];
+    logic signed [45:0] box_sum    [0:NUM_AXES-1][0:7];
+    logic signed [45:0] box_avg    [0:NUM_AXES-1][0:7];
+
+    always_comb begin
+        for (int a = 0; a < NUM_AXES; a++) begin
+            telem_in[a][0] = {{8{dx_telem[a][23]}}, dx_telem[a]};
+            telem_in[a][1] = {{8{dy_telem[a][23]}}, dy_telem[a]};
+            telem_in[a][2] = {{8{sx_bus[a][23]}},   sx_bus[a]};
+            telem_in[a][3] = {{8{sy_bus[a][23]}},   sy_bus[a]};
+            telem_in[a][4] = pll_adj_bus[a];
+            telem_in[a][5] = agc_adj_bus[a];
+            telem_in[a][6] = clq_adj_bus[a];
+            telem_in[a][7] = ftr_adj_bus[a];
+            for (int ch = 0; ch < 8; ch++) begin
+                if (decim_cnt == boxcar_win_start) begin
+                    box_sum[a][ch] = 46'(telem_in[a][ch]);
+                end else begin
+                    box_sum[a][ch] = box_acc[a][ch] + 46'(telem_in[a][ch]);
+                end
+                box_avg[a][ch] = (box_sum[a][ch] + boxcar_round) >>> boxcar_log2;
+            end
+        end
+    end
 
     assign decim_strobe    = step_done[0] && (decim_cnt == (decim_div - 16'd1));
     assign frame_last_word = triad_en ? 5'd23 : 5'd7;
@@ -507,6 +510,9 @@ module mems_hil_axis_wrap #(
             mm2s_ax_idx      <= 2'd0;
             for (int a = 0; a < NUM_AXES; a++) begin
                 stream_cor_reg[a] <= 36'sd0;
+                for (int ch = 0; ch < 8; ch++) begin
+                    box_acc[a][ch] <= 46'sd0;
+                end
             end
             for (int i = 0; i < 24; i++) begin
                 snap_words[i] <= 32'd0;
@@ -518,6 +524,29 @@ module mems_hil_axis_wrap #(
                     decim_cnt <= 16'd0;
                 end else begin
                     decim_cnt <= decim_cnt + 16'd1;
+                end
+
+                // Pre-decimation boxcar accumulator update (0 DSPs)
+                if (boxcar_active) begin
+                    if (decim_cnt == (decim_div - 16'd1)) begin
+                        for (int a = 0; a < NUM_AXES; a++) begin
+                            for (int ch = 0; ch < 8; ch++) begin
+                                box_acc[a][ch] <= 46'sd0;
+                            end
+                        end
+                    end else if (decim_cnt >= boxcar_win_start) begin
+                        for (int a = 0; a < NUM_AXES; a++) begin
+                            for (int ch = 0; ch < 8; ch++) begin
+                                box_acc[a][ch] <= box_sum[a][ch];
+                            end
+                        end
+                    end
+                end else begin
+                    for (int a = 0; a < NUM_AXES; a++) begin
+                        for (int ch = 0; ch < 8; ch++) begin
+                            box_acc[a][ch] <= 46'sd0;
+                        end
+                    end
                 end
             end
 
@@ -553,14 +582,9 @@ module mems_hil_axis_wrap #(
                     stream_ovf <= 1'b1;
                 end else begin
                     for (int a = 0; a < NUM_AXES; a++) begin
-                        snap_words[a*8 + 0] <= {{8{dx_telem[a][23]}}, dx_telem[a]};
-                        snap_words[a*8 + 1] <= {{8{dy_telem[a][23]}}, dy_telem[a]};
-                        snap_words[a*8 + 2] <= {{8{sx_bus[a][23]}}, sx_bus[a]};
-                        snap_words[a*8 + 3] <= {{8{sy_bus[a][23]}}, sy_bus[a]};
-                        snap_words[a*8 + 4] <= pll_adj_bus[a];
-                        snap_words[a*8 + 5] <= agc_adj_bus[a];
-                        snap_words[a*8 + 6] <= clq_adj_bus[a];
-                        snap_words[a*8 + 7] <= ftr_adj_bus[a];
+                        for (int ch = 0; ch < 8; ch++) begin
+                            snap_words[a*8 + ch] <= boxcar_active ? box_avg[a][ch][31:0] : telem_in[a][ch];
+                        end
                     end
                     tx_active <= 1'b1;
                     word_idx  <= 5'd0;
@@ -587,10 +611,20 @@ module mems_hil_axis_wrap #(
     assign m_axis_tlast  = tx_active && (word_idx == frame_last_word) &&
                            (burst_frame_cnt == (pkt_frames - 32'd1));
 
+    logic box_unused_ok;
+    always_comb begin
+        box_unused_ok = 1'b0;
+        for (int a = 0; a < NUM_AXES; a++) begin
+            for (int ch = 0; ch < 8; ch++) begin
+                box_unused_ok ^= (^box_avg[a][ch][45:32]);
+            end
+        end
+    end
+
     logic unused_ok;
-    assign unused_ok = &{1'b0, wr_addr_eff[1:0], s_axi_araddr[1:0], s_axis_tlast,
+    assign unused_ok = &{1'b0, box_unused_ok, bus_rd_en, bus_wr_addr[1:0], bus_rd_addr[1:0], s_axis_tlast,
                          tick_pulse, step_done[2:1],
-                         rw_regs[0][31:15], rw_regs[1][23:20],
+                         rw_regs[0][31:15],
                          rw_regs[3],
                          rw_regs[4][31:24], rw_regs[5][31:24], rw_regs[6][31:24],
                          rw_regs[7][31:24], rw_regs[8][31:24], rw_regs[9][31:24],

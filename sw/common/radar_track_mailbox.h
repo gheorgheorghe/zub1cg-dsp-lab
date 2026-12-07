@@ -28,12 +28,13 @@
 #define RADAR_TRACK_MAILBOX_H
 
 #include <stdint.h>
+#include "ipc_seqlock.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define RADAR_TRACK_MAILBOX_ADDR    0x3FE00000U
+#define RADAR_TRACK_MAILBOX_ADDR    IPC_ADDR_RADAR_TRACK /* 0x3FE0_0000 */
 #define RADAR_TRACK_MAILBOX_MAGIC   0x52445254U /* 'RDRT' */
 #define RADAR_TRACK_MAILBOX_VERSION 0x00020001U /* Stage 2 Rev 1 */
 #define RADAR_MAX_TRACKS            8U
@@ -149,7 +150,7 @@ typedef struct {
  * `CMD_TRACK_READ` (0x06) ABI remains 100% unchanged while `CMD_IMM_READ` (0x08) streams
  * exact live on-R5F IMM-CV/CA state (r, v, a, P(CA)) with matching seqlock coherence.
  */
-#define RADAR_IMM_MAILBOX_ADDR        0x3FE00280U
+#define RADAR_IMM_MAILBOX_ADDR        IPC_ADDR_RADAR_IMM /* 0x3FE0_0280 */
 #define RADAR_IMM_MAILBOX_MAGIC       0x494D4D32U /* 'IMM2' */
 
 typedef struct {
@@ -179,7 +180,7 @@ typedef struct {
  *   - 0x3FE0_0280 .. 0x3FE0_033F (  192 B): radar_imm_mailbox_t   (R5F -> A53)
  *   - 0x3FE1_0000 .. 0x3FE2_003F (65,600 B): radar_tbd_ring_t      (A53 -> R5F)
  */
-#define RADAR_TBD_RING_ADDR           0x3FE10000U
+#define RADAR_TBD_RING_ADDR           IPC_ADDR_RADAR_TBD_RING /* 0x3FE1_0000 */
 #define RADAR_TBD_RING_MAGIC          0x54424438U /* 'TBD8' */
 #define RADAR_TBD_RING_SLOTS          8U
 #define RADAR_TBD_RING_H              64U

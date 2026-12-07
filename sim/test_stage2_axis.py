@@ -823,6 +823,7 @@ def test_stage2_axis_wrap():
     runner = get_runner("verilator")
     runner.build(
         verilog_sources=[
+            REPO_ROOT / "rtl" / "common" / "sv_axil_slave_if.sv",
             REPO_ROOT / "rtl" / "radar_rf" / "sv_radar_echo_gen.sv",
             REPO_ROOT / "rtl" / "radar_rf" / "sv_fft_radix2.sv",
             REPO_ROOT / "rtl" / "radar_rf" / "sv_bram_corner_turn.sv",

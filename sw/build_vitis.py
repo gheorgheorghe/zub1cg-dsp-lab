@@ -204,7 +204,7 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
         )
         app_a53.import_files(
             from_loc=str(repo_root / "sw" / "common"),
-            files=["radar_track_mailbox.h"],
+            files=["ipc_seqlock.h", "radar_track_mailbox.h", "imu_nav_mailbox.h"],
             dest_dir_in_cmp="src",
         )
         # Partition 1 GB LPDDR4: A53 owns 0x0000_0000..0x2FFF_FFFF (768 MB)
@@ -261,7 +261,7 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
             )
             app_r5f.import_files(
                 from_loc=str(repo_root / "sw" / "common"),
-                files=["radar_track_mailbox.h"],
+                files=["ipc_seqlock.h", "r5f_hal.h", "radar_track_mailbox.h"],
                 dest_dir_in_cmp="src",
             )
         else:
@@ -277,6 +277,11 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
                     "drg_tcn_comp.h",
                     "drg_tcn_comp.c",
                 ],
+                dest_dir_in_cmp="src",
+            )
+            app_r5f.import_files(
+                from_loc=str(repo_root / "sw" / "common"),
+                files=["ipc_seqlock.h", "r5f_hal.h", "imu_nav_mailbox.h"],
                 dest_dir_in_cmp="src",
             )
         # Partition 1 GB LPDDR4:

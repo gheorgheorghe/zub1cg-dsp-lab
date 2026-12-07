@@ -40,10 +40,12 @@
 #include "lwip/etharp.h"
 #include "netif/xadapter.h"
 
+#include "ipc_seqlock.h"
 #include "radar_track_mailbox.h"
+#include "imu_nav_mailbox.h"
 
-/* Must match hw/scripts/create_bd.tcl address assignment */
-#define DSP_SLOT_BASEADDR   0x80010000U
+/* Must match hw/scripts/create_bd.tcl & sw/common/ipc_seqlock.h */
+#define DSP_SLOT_BASEADDR   ZUB1CG_SLOT_DSP_BASE
 #define UDP_PORT            5000U
 #define MAX_CAPTURE_SAMPLES 65536U /* 256 KB DDR4: 4x full 256x64 RDM or 2,730 Triad frames */
 #define MAX_TX_WORDS        32768U /* 128 KB DDR4: 2x full 256x64 Q1.15 CPI or 10,922 Triad triples */
@@ -57,6 +59,8 @@
 #define CMD_TRACK_READ      0x06U
 #define CMD_DMA_RESEND      0x07U
 #define CMD_IMM_READ        0x08U
+#define CMD_IPC_READ        0x09U  /* Generic seqlock IPC read:  [0x09, slot_id] -> [0x89, bytes, ...] */
+#define CMD_IPC_WRITE       0x0AU  /* Generic seqlock IPC write: [0x0A, slot_id, bytes, ...] -> [0x8A, bytes] */
 
 static XAxiDma axi_dma;
 static struct netif server_netif;
@@ -238,52 +242,82 @@ static void publish_tbd_rdm_slice(uint32_t cpi_count) {
     Xil_DCacheFlushRange((INTPTR)RADAR_TBD_RING_ADDR, 64U);
 }
 
-static void handle_track_read(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port) {
-    radar_track_mailbox_t snap;
-    const uint32_t mb_bytes = (uint32_t)sizeof(radar_track_mailbox_t);
+typedef struct {
+    uintptr_t addr;
+    uint32_t  size_bytes;
+    uint32_t  magic;
+    uint32_t  seq_begin_off;
+    uint32_t  seq_end_off;
+    uint8_t   writable_from_a53;
+} ipc_slot_desc_t;
 
-    /* Tear-free seqlock read from shared DDR4 @ 0x3FE0_0000 with cache invalidation */
-    for (int attempt = 0; attempt < 4; ++attempt) {
-        Xil_DCacheInvalidateRange((INTPTR)RADAR_TRACK_MAILBOX_ADDR, mb_bytes);
-        __asm__ __volatile__("dsb sy" ::: "memory");
-        memcpy(&snap, (const void *)(UINTPTR)RADAR_TRACK_MAILBOX_ADDR, mb_bytes);
-        if (snap.magic != RADAR_TRACK_MAILBOX_MAGIC) {
-            break; /* R5F has not initialized Stage 2 mailbox yet */
-        }
-        if ((snap.seq_begin == snap.seq_end) && ((snap.seq_begin & 1U) == 0U)) {
-            break; /* Coherent tear-free snapshot */
-        }
+static const ipc_slot_desc_t g_ipc_slots[IPC_SLOT_COUNT] = {
+    [IPC_SLOT_RADAR_TRACK] = {
+        (uintptr_t)RADAR_TRACK_MAILBOX_ADDR,
+        (uint32_t)sizeof(radar_track_mailbox_t),
+        RADAR_TRACK_MAILBOX_MAGIC,
+        (uint32_t)offsetof(radar_track_mailbox_t, seq_begin),
+        (uint32_t)offsetof(radar_track_mailbox_t, seq_end),
+        0U,
+    },
+    [IPC_SLOT_RADAR_IMM] = {
+        (uintptr_t)RADAR_IMM_MAILBOX_ADDR,
+        (uint32_t)sizeof(radar_imm_mailbox_t),
+        RADAR_IMM_MAILBOX_MAGIC,
+        (uint32_t)offsetof(radar_imm_mailbox_t, seq_begin),
+        (uint32_t)offsetof(radar_imm_mailbox_t, seq_end),
+        0U,
+    },
+    [IPC_SLOT_IMU_CMD] = {
+        (uintptr_t)IMU_NAV_CMD_ADDR,
+        (uint32_t)sizeof(imu_nav_cmd_t),
+        IMU_NAV_CMD_MAGIC,
+        (uint32_t)offsetof(imu_nav_cmd_t, seq_begin),
+        (uint32_t)offsetof(imu_nav_cmd_t, seq_end),
+        1U,
+    },
+    [IPC_SLOT_IMU_NAV] = {
+        (uintptr_t)IMU_NAV_MAILBOX_ADDR,
+        (uint32_t)sizeof(imu_nav_mailbox_t),
+        IMU_NAV_MAILBOX_MAGIC,
+        (uint32_t)offsetof(imu_nav_mailbox_t, seq_begin),
+        (uint32_t)offsetof(imu_nav_mailbox_t, seq_end),
+        0U,
+    },
+};
+
+static uint32_t g_ipc_write_seq[IPC_SLOT_COUNT] = {0U};
+
+/* Resolve legacy 8-bit DSP-slot offset (0x00..0xFC) or multi-slot PL offset (0x00000..0xFFFFC) */
+static inline uintptr_t resolve_pl_reg_addr(uint32_t req_off) {
+    if (req_off < 0x100U) {
+        return (uintptr_t)DSP_SLOT_BASEADDR + (uintptr_t)(req_off & 0xFCU);
     }
+    return (uintptr_t)ZUB1CG_PL_BASE_ADDR + (uintptr_t)(req_off & 0x000FFFFCU);
+}
 
+static void handle_ipc_read_rsp(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port,
+                                uint32_t slot_id, uint32_t rsp_opcode) {
+    if (slot_id >= IPC_SLOT_COUNT) {
+        uint32_t err[2] = {rsp_opcode, 0U};
+        send_udp_words(pcb, addr, port, err, 2U);
+        return;
+    }
+    const ipc_slot_desc_t *s = &g_ipc_slots[slot_id];
     uint32_t pkt[2U + (sizeof(radar_track_mailbox_t) / sizeof(uint32_t))];
-    pkt[0] = 0x86U;
-    pkt[1] = mb_bytes;
-    memcpy(&pkt[2], &snap, mb_bytes);
-    send_udp_words(pcb, addr, port, pkt, 2U + (mb_bytes / (uint32_t)sizeof(uint32_t)));
+    (void)ipc_seqlock_read(s->addr, &pkt[2], s->size_bytes, s->magic,
+                           s->seq_begin_off, s->seq_end_off, 4);
+    pkt[0] = rsp_opcode;
+    pkt[1] = s->size_bytes;
+    send_udp_words(pcb, addr, port, pkt, 2U + (s->size_bytes / (uint32_t)sizeof(uint32_t)));
+}
+
+static void handle_track_read(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port) {
+    handle_ipc_read_rsp(pcb, addr, port, IPC_SLOT_RADAR_TRACK, 0x86U);
 }
 
 static void handle_imm_read(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port) {
-    radar_imm_mailbox_t snap;
-    const uint32_t imm_bytes = (uint32_t)sizeof(radar_imm_mailbox_t);
-
-    /* Tear-free seqlock read from shared DDR4 @ 0x3FE0_0280 with cache invalidation */
-    for (int attempt = 0; attempt < 4; ++attempt) {
-        Xil_DCacheInvalidateRange((INTPTR)RADAR_IMM_MAILBOX_ADDR, imm_bytes);
-        __asm__ __volatile__("dsb sy" ::: "memory");
-        memcpy(&snap, (const void *)(UINTPTR)RADAR_IMM_MAILBOX_ADDR, imm_bytes);
-        if (snap.magic != RADAR_IMM_MAILBOX_MAGIC) {
-            break;
-        }
-        if ((snap.seq_begin == snap.seq_end) && ((snap.seq_begin & 1U) == 0U)) {
-            break;
-        }
-    }
-
-    uint32_t pkt[2U + (sizeof(radar_imm_mailbox_t) / sizeof(uint32_t))];
-    pkt[0] = 0x88U;
-    pkt[1] = imm_bytes;
-    memcpy(&pkt[2], &snap, imm_bytes);
-    send_udp_words(pcb, addr, port, pkt, 2U + (imm_bytes / (uint32_t)sizeof(uint32_t)));
+    handle_ipc_read_rsp(pcb, addr, port, IPC_SLOT_RADAR_IMM, 0x88U);
 }
 
 static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
@@ -322,29 +356,53 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         return;
     }
 
+    if (cmd == CMD_IPC_WRITE && p->tot_len >= 12) {
+        uint32_t slot_id  = req[1];
+        uint32_t n_bytes  = req[2];
+        uint32_t written  = 0U;
+        if (slot_id < IPC_SLOT_COUNT) {
+            const ipc_slot_desc_t *s = &g_ipc_slots[slot_id];
+            if (s->writable_from_a53 && n_bytes == s->size_bytes &&
+                (uint32_t)(p->tot_len - 12U) >= s->size_bytes &&
+                s->size_bytes <= sizeof(imu_nav_cmd_t)) {
+                uint8_t stage[sizeof(imu_nav_cmd_t)] __attribute__((aligned(64)));
+                pbuf_copy_partial(p, stage, (u16_t)s->size_bytes, 12U);
+                g_ipc_write_seq[slot_id] += 2U;
+                ipc_seqlock_publish(s->addr, stage, s->size_bytes,
+                                    s->seq_begin_off, s->seq_end_off,
+                                    g_ipc_write_seq[slot_id]);
+                written = s->size_bytes;
+            }
+        }
+        pbuf_free(p);
+        uint32_t rsp[2] = {0x8AU, written};
+        send_udp_words(pcb, addr, port, rsp, 2U);
+        return;
+    }
+
     pbuf_free(p);
 
     if (cmd == CMD_REG_READ) {
-        uint32_t offset = req[1] & 0xFCU;
-        uint32_t rsp[2] = {0x81U, Xil_In32(DSP_SLOT_BASEADDR + offset)};
+        uintptr_t reg_addr = resolve_pl_reg_addr(req[1]);
+        uint32_t rsp[2] = {0x81U, Xil_In32(reg_addr)};
         send_udp_words(pcb, addr, port, rsp, 2);
 
     } else if (cmd == CMD_REG_WRITE && copy_len >= 12) {
-        uint32_t offset = req[1] & 0xFCU;
-        uint32_t val    = req[2];
+        uintptr_t reg_addr = resolve_pl_reg_addr(req[1]);
+        uint32_t val       = req[2];
         uint32_t ver_stage = detect_ver_stage();
-        Xil_Out32(DSP_SLOT_BASEADDR + offset, val);
-        /* Keep AXI-DMA FIFOs aligned whenever host asserts PL soft_reset:
+        Xil_Out32(reg_addr, val);
+        /* Keep AXI-DMA FIFOs aligned whenever host asserts primary-slot PL soft_reset:
          *   Stage 0/1: CTRL[5] (0x20) = soft_rst
          *   Stage 2  : CTRL[4] (0x10) = soft_reset (CTRL[5] is det_fifo_clear) */
         uint32_t rst_mask = (ver_stage == 0x02U) ? 0x10U : 0x20U;
-        if (offset == 0x00U && (val & rst_mask)) {
+        if (reg_addr == (uintptr_t)DSP_SLOT_BASEADDR && (val & rst_mask)) {
             reset_dma_s2mm();
             if (ver_stage == 0x02U) {
                 reset_tbd_ring();
             }
         }
-        uint32_t rsp[2] = {0x82U, Xil_In32(DSP_SLOT_BASEADDR + offset)};
+        uint32_t rsp[2] = {0x82U, Xil_In32(reg_addr)};
         send_udp_words(pcb, addr, port, rsp, 2);
 
     } else if (cmd == CMD_TRACK_READ) {
@@ -352,6 +410,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
 
     } else if (cmd == CMD_IMM_READ) {
         handle_imm_read(pcb, addr, port);
+
+    } else if (cmd == CMD_IPC_READ) {
+        handle_ipc_read_rsp(pcb, addr, port, req[1], 0x89U);
 
     } else if (cmd == CMD_DMA_RESEND && copy_len >= 16) {
         /* Re-stream chunks [first_seq, first_seq+n_seq) of the LAST captured frame from

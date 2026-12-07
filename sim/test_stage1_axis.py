@@ -477,11 +477,138 @@ async def tb_stage1_ctrl10_notch_2f0(dut):
     assert abs(dx_notch - dx_raw) < 0.01, f"Notch perturbed DC DX amplitude: {dx_raw:.5f} vs {dx_notch:.5f}"
 
 
+@cocotb.test()
+async def tb_stage1_predecim_boxcar(dut):
+    """Verify REG_DECIM[23:20] zero-DSP pre-decimation boxcar (exact DC gain & wideband noise cut)."""
+    cocotb.start_soon(Clock(dut.aclk, 10, units="ns").start())
+    dut.aresetn.value = 0
+    dut.s_axi_awvalid.value = 0
+    dut.s_axi_wvalid.value = 0
+    dut.s_axi_bready.value = 1
+    dut.s_axi_arvalid.value = 0
+    dut.s_axi_rready.value = 1
+    dut.m_axis_tready.value = 1
+    dut.s_axis_tdata.value = 0
+    dut.s_axis_tvalid.value = 0
+    dut.s_axis_tlast.value = 0
+    for _ in range(5):
+        await RisingEdge(dut.aclk)
+    dut.aresetn.value = 1
+    await RisingEdge(dut.aclk)
+
+    fs = 1_000_000.0
+    dt = 1.0 / fs
+    f0 = 11_000.0
+    w0 = 2.0 * math.pi * f0
+    ag = 0.80
+    k_xy = 2.0 * ag * (120.0 * math.pi / 180.0)
+    pll_scale = (2**40 / (2.0 * math.pi * fs)) / (2**22)
+
+    await axil_write(dut, 0x00, 0x0020)  # soft_rst=1
+    await axil_write(dut, 0x00, 0x001E)  # PLL/AGC/CLQ/FTR enabled
+    # decim=256 (~3.9 kHz), lpf_shift=3 (fast wideband LPF ~24 us corr time), boxcar_log2=0 (OFF)
+    await axil_write(dut, 0x04, (32 << 24) | (0 << 20) | (3 << 16) | 256)
+    await axil_write(dut, 0x08, 16)
+    await axil_write(dut, 0x0C, int(round((f0 / fs) * (2**32))))
+    await axil_write(dut, 0x10, 1 << 22)
+    await axil_write(dut, 0x14, 0)
+    await axil_write(dut, 0x18, 0)
+    await axil_write(dut, 0x1C, to_s24(800.0 * pll_scale, 14))
+    await axil_write(dut, 0x20, to_s24(200_000.0 * dt * pll_scale, 14))
+    await axil_write(dut, 0x24, to_s24(160.0, 14))
+    await axil_write(dut, 0x28, to_s24(5_000.0 * dt, 14))
+    await axil_write(dut, 0x2C, to_s24(240.0, 14))
+    await axil_write(dut, 0x30, to_s24(12_000.0 * dt, 14))
+    await axil_write(dut, 0x34, to_s24(240.0, 14))
+    await axil_write(dut, 0x38, to_s24(12_000.0 * dt, 14))
+    for addr_lo, val in [
+        (0x54, math.cos(w0 * dt)), (0x5C, math.sin(w0 * dt)),
+        (0x64, math.cos(w0 * dt)), (0x6C, math.sin(w0 * dt)),
+    ]:
+        lo, hi = to_s36(val, 34)
+        await axil_write(dut, addr_lo, lo)
+        await axil_write(dut, addr_lo + 4, hi)
+    for addr_lo, val in [
+        (0x74, 0.5 * (w0 / 100_000.0) * dt),
+        (0x7C, 0.5 * (w0 / 95_000.0) * dt),
+        (0x84, 0.5 * k_xy * dt),
+        (0x8C, 0.0),
+        (0x94, 0.0),  # 0 dps so FTR settles cleanly around 0 while DX=1.0 verifies unity DC gain
+    ]:
+        lo, hi = to_s36(val, 42)
+        await axil_write(dut, addr_lo, lo)
+        await axil_write(dut, addr_lo + 4, hi)
+    lo_dt, hi_dt = to_s36(0.5 * dt, 36)
+    await axil_write(dut, 0x9C, lo_dt)
+    await axil_write(dut, 0xA0, hi_dt)
+    # Inject strong wideband ADC noise so pre-decimation averaging reduction is unambiguous
+    await axil_write(dut, 0xA4, (4000 << 16) | 0)
+    await axil_write(dut, 0xA8, 0xCAFE_BEEF)
+    await axil_write(dut, 0xAC, 0)
+    await axil_write(dut, 0x44, 0)
+    await axil_write(dut, 0x48, 0)
+    await axil_write(dut, 0x4C, 0)
+    await axil_write(dut, 0x50, 0x1000)
+    await axil_write(dut, 0x40, int(round((w0 / 100_000.0) * (1 << 22))) & 0xFFFFFFFF)
+    await axil_write(dut, 0x00, 0x00DE)
+    await axil_write(dut, 0x00, 0x041F)  # run=1, CTRL[10]=1
+
+    async def cap(n_fr: int) -> list[list[int]]:
+        out, cur = [], []
+        while len(out) < n_fr:
+            await RisingEdge(dut.aclk)
+            if dut.m_axis_tvalid.value and dut.m_axis_tready.value:
+                cur.append(from_s32(int(dut.m_axis_tdata.value)))
+                if len(cur) == 8:
+                    out.append(cur)
+                    cur = []
+        return out
+
+    # Settle 16 frames (~4 ms), then capture 24 frames with boxcar_log2=0 (point-sampled)
+    _ = await cap(16)
+    fr_off = await cap(24)
+    dx_off = [fr[0] / float(1 << 22) for fr in fr_off]
+    ftr_off = [fr[7] / float(1 << 22) for fr in fr_off]
+    sx_off = [fr[2] / float(1 << 22) for fr in fr_off]
+    m_sx_off = sum(sx_off) / len(sx_off)
+    std_sx_off = math.sqrt(sum((v - m_sx_off) ** 2 for v in sx_off) / len(sx_off))
+    mean_dx_off = sum(dx_off) / len(dx_off)
+    mean_ftr_off = sum(ftr_off) / len(ftr_off)
+
+    # Enable boxcar_log2=8 (2^8 = 256-tick 100%-duty CIC-1 pre-decimation boxcar!)
+    await axil_write(dut, 0x04, (32 << 24) | (8 << 20) | (3 << 16) | 256)
+    _ = await cap(2)
+    fr_on = await cap(24)
+    dx_on = [fr[0] / float(1 << 22) for fr in fr_on]
+    ftr_on = [fr[7] / float(1 << 22) for fr in fr_on]
+    sx_on = [fr[2] / float(1 << 22) for fr in fr_on]
+    m_sx_on = sum(sx_on) / len(sx_on)
+    std_sx_on = math.sqrt(sum((v - m_sx_on) ** 2 for v in sx_on) / len(sx_on))
+    mean_dx_on = sum(dx_on) / len(dx_on)
+    mean_ftr_on = sum(ftr_on) / len(ftr_on)
+
+    # Compare boxcar DC mean directly against adjacent point-sampled fallback window (eliminates AGC startup drift)
+    await axil_write(dut, 0x04, (32 << 24) | (10 << 20) | (3 << 16) | 256)
+    fr_fb = await cap(8)
+    dx_fb = sum(fr[0] for fr in fr_fb) / (len(fr_fb) * float(1 << 22))
+    dx_ro_now = from_s32(await axil_read(dut, 0xC0)) / float(1 << 22)
+
+    red = std_sx_off / max(std_sx_on, 1e-12)
+    cocotb.log.info(
+        f"Pre-Decim Boxcar (N=256/256): std(SX) {std_sx_off:.3e} -> {std_sx_on:.3e} ({red:.2f}x noise cut) | "
+        f"DX boxcar={mean_dx_on:.5f} vs fallback={dx_fb:.5f} vs DX_RO={dx_ro_now:.5f}"
+    )
+    assert red > 2.5, f"Expected >2.5x wideband noise std reduction with N=256 boxcar, got {red:.2f}x"
+    assert abs(mean_dx_on - dx_fb) < 0.015, f"Boxcar broke unity DC gain on DX: boxcar={mean_dx_on} vs fallback={dx_fb}"
+    assert abs(dx_fb - dx_ro_now) < 0.025, f"Safe fallback failed when 2^K > decim_div: {dx_fb} vs DX_RO={dx_ro_now}"
+
+
 def test_runner():
     root = Path(__file__).resolve().parents[1]
     runner = get_runner("verilator")
     runner.build(
         verilog_sources=[
+            root / "rtl" / "common" / "sv_axil_slave_if.sv",
             root / "rtl" / "common" / "sv_nco_cordic.sv",
             root / "rtl" / "common" / "sv_lockin.sv",
             root / "rtl" / "common" / "sv_pi_ctrl.sv",

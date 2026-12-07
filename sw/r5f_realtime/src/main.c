@@ -29,11 +29,13 @@
 #include "xil_io.h"
 #include "xil_printf.h"
 #include "xiltimer.h"
+#include "r5f_hal.h"
+#include "ipc_seqlock.h"
 #include "drg_selfcal_gn.h"
 #include "drg_tcn_comp.h"
 
-/* Must match hw/scripts/create_bd.tcl */
-#define DSP_SLOT_BASEADDR   0x80010000U
+/* Must match hw/scripts/create_bd.tcl & sw/common/ipc_seqlock.h */
+#define DSP_SLOT_BASEADDR   ZUB1CG_SLOT_DSP_BASE
 
 /* Stage 0 RO registers (fallback) */
 #define S0_REG_STATUS       0x30U
@@ -86,31 +88,23 @@ static const char *state_name(gyro_state_t s) {
 }
 
 static inline uint32_t reg_rd(uint32_t off) {
-    return Xil_In32(DSP_SLOT_BASEADDR + off);
+    return r5f_reg_rd((uintptr_t)DSP_SLOT_BASEADDR, off);
 }
 
 static inline void reg_wr(uint32_t off, uint32_t val) {
-    Xil_Out32(DSP_SLOT_BASEADDR + off, val);
+    r5f_reg_wr((uintptr_t)DSP_SLOT_BASEADDR, off, val);
 }
 
 static inline int32_t reg_rd_s32(uint32_t off) {
-    return (int32_t)Xil_In32(DSP_SLOT_BASEADDR + off);
+    return r5f_reg_rd_s32((uintptr_t)DSP_SLOT_BASEADDR, off);
 }
 
 static inline uint32_t iabs32(int32_t v) {
     return (v < 0) ? (uint32_t)(-v) : (uint32_t)v;
 }
 
-/*
- * Vitis 2024.2 xiltimer (ttcps.c) backs u64 XTime with a 32-bit TTC counter
- * (100 MHz -> wraps every 42.95 s) and zeroes the upper 32 bits. Always compare
- * deadlines with 32-bit signed modular arithmetic so the 1 kHz loop never hangs
- * across counter wraparound.
- */
 static inline uint32_t get_time_u32(void) {
-    XTime t = 0ULL;
-    XTime_GetTime(&t);
-    return (uint32_t)t;
+    return r5f_get_time_u32();
 }
 
 static void run_stage0_heartbeat(void) {
