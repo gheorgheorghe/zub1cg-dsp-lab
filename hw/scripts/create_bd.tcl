@@ -3,8 +3,11 @@
 # Supports monorepo PROJECT selection:
 #   PROJECT=stage0          -> Stage 0 NCO + Loopback Shell        (zub1cg_stage0)
 #   PROJECT=stage1_mems     -> Stage 1 48-bit DRG/HRG HIL          (zub1cg_stage1_mems)
+#   PROJECT=stage1_mems_imu -> Stage 1 Triad + Level 3 Click IMU   (zub1cg_stage1_mems_imu)
 #   PROJECT=stage2_radar    -> Stage 2 Pulse-Doppler Radar         (zub1cg_stage2_radar)
 #   PROJECT=stage2_radar_ai -> Stage 2 Radar + (2+1)D Neural TBD   (zub1cg_stage2_radar_ai)
+# Optional composable flag:
+#   ENABLE_CLICK_IMU=1      -> Co-host sv_imu_spi_master @ 0x8004_0000 on any PROJECT
 # ============================================================================
 set script_dir [file dirname [file normalize [info script]]]
 set repo_root  [file normalize "$script_dir/../.."]
@@ -15,7 +18,11 @@ if {[info exists ::env(PROJECT)] && $::env(PROJECT) ne ""} {
     set project_sel $::env(PROJECT)
 }
 
-set enable_tbd_ai 0
+set enable_tbd_ai    0
+set enable_click_imu 0
+if {[info exists ::env(ENABLE_CLICK_IMU)] && $::env(ENABLE_CLICK_IMU) eq "1"} {
+    set enable_click_imu 1
+}
 
 if {$project_sel eq "stage0"} {
     set proj_name   "zub1cg_stage0"
@@ -27,8 +34,13 @@ if {$project_sel eq "stage0"} {
         "$repo_root/rtl/common/stage0_dsp_slot.sv" \
         "$repo_root/rtl/common/stage0_bd_wrap.v" \
     ]
-} elseif {$project_sel eq "stage1_mems"} {
-    set proj_name   "zub1cg_stage1_mems"
+} elseif {$project_sel eq "stage1_mems" || $project_sel eq "stage1_mems_imu"} {
+    if {$project_sel eq "stage1_mems_imu"} {
+        set proj_name        "zub1cg_stage1_mems_imu"
+        set enable_click_imu 1
+    } else {
+        set proj_name        "zub1cg_stage1_mems"
+    }
     set slot_module "stage1_bd_wrap"
     set rtl_files [list \
         "$repo_root/rtl/common/sv_axil_slave_if.sv" \
@@ -60,7 +72,13 @@ if {$project_sel eq "stage0"} {
         "$repo_root/rtl/radar_rf/stage2_bd_wrap.v" \
     ]
 } else {
-    error "Unknown PROJECT='$project_sel'. Valid options: stage0, stage1_mems, stage2_radar, stage2_radar_ai"
+    error "Unknown PROJECT='$project_sel'. Valid options: stage0, stage1_mems, stage1_mems_imu, stage2_radar, stage2_radar_ai"
+}
+
+if {$enable_click_imu} {
+    lappend rtl_files \
+        "$repo_root/rtl/robotics_io/sv_imu_spi_master.sv" \
+        "$repo_root/rtl/robotics_io/imu_spi_bd_wrap.v"
 }
 
 puts "INFO: Building ZUBoard 1CG Block Design for PROJECT=$project_sel ($proj_name)"
@@ -100,6 +118,9 @@ if {[llength $zub_boards] > 0} {
 # Add RTL sources & constraints
 add_files -norecurse $rtl_files
 add_files -fileset constrs_1 -norecurse "$repo_root/hw/constraints/zub1cg_base.xdc"
+if {$enable_click_imu} {
+    add_files -fileset constrs_1 -norecurse "$repo_root/hw/constraints/zub1cg_click_imu.xdc"
+}
 update_compile_order -fileset sources_1
 
 # Attach Vitis HLS (2+1)D Neural TBD IP catalog repository for stage2_radar_ai
@@ -141,7 +162,7 @@ if {[llength $zub_boards] > 0} {
 #   stage1_mems / stage2_radar -> 200.000 MHz
 #   stage2_radar_ai            -> 150.000 MHz (post-route WNS +1.377 ns, Fmax ~189 MHz)
 set pl_clk_mhz 100
-if {$project_sel eq "stage1_mems" || $project_sel eq "stage2_radar"} {
+if {$project_sel eq "stage1_mems" || $project_sel eq "stage1_mems_imu" || $project_sel eq "stage2_radar"} {
     set pl_clk_mhz 200
 } elseif {$project_sel eq "stage2_radar_ai"} {
     set pl_clk_mhz 150
@@ -211,15 +232,15 @@ create_bd_cell -type module -reference $slot_module dsp_slot_0
 
 # 5. Interconnects (SmartConnect for AXI-Lite control and HP0 DDR data)
 create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smc_ctrl
-set ctrl_num_mi [expr {$enable_tbd_ai ? 4 : 2}]
+set ctrl_num_mi [expr {2 + ($enable_tbd_ai ? 2 : 0) + ($enable_click_imu ? 1 : 0)}]
 set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI $ctrl_num_mi] [get_bd_cells smc_ctrl]
 
 create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smc_dma
 set_property -dict [list CONFIG.NUM_SI {2} CONFIG.NUM_MI {1}] [get_bd_cells smc_dma]
 
-# Interrupt concat (MM2S + S2MM [+ TBD AI done] -> PS IRQ0)
+# Interrupt concat (MM2S + S2MM [+ TBD AI done] [+ Click IMU DRDY] -> PS IRQ0)
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconcat:2.1 xlconcat_irq
-set irq_num_ports [expr {$enable_tbd_ai ? 3 : 2}]
+set irq_num_ports [expr {2 + ($enable_tbd_ai ? 1 : 0) + ($enable_click_imu ? 1 : 0)}]
 set_property -dict [list CONFIG.NUM_PORTS $irq_num_ports] [get_bd_cells xlconcat_irq]
 
 # Clocks & Resets
@@ -297,27 +318,51 @@ if {$enable_tbd_ai} {
     connect_bd_net [get_bd_pins tbd_2p1d_0/interrupt] [get_bd_pins xlconcat_irq/In2]
 }
 
-# Assign Addresses (deterministic map matching sw/ firmware headers)
+# 7. Optional Co-Hosted Level 3 Click IMU Hardware-Timestamped SPI Master (0x8004_0000)
+if {$enable_click_imu} {
+    create_bd_cell -type module -reference imu_spi_bd_wrap imu_spi_0
+    connect_bd_net $pl_clk_src [get_bd_pins imu_spi_0/aclk]
+    connect_bd_net [get_bd_pins rst_pl_100m/peripheral_aresetn] [get_bd_pins imu_spi_0/aresetn]
+
+    set imu_mi_idx  [expr {$enable_tbd_ai ? 4 : 2}]
+    set imu_irq_idx [expr {$enable_tbd_ai ? 3 : 2}]
+    connect_bd_intf_net [get_bd_intf_pins smc_ctrl/M0${imu_mi_idx}_AXI] [get_bd_intf_pins imu_spi_0/s_axi]
+    connect_bd_net [get_bd_pins imu_spi_0/irq_drdy_done_o] [get_bd_pins xlconcat_irq/In${imu_irq_idx}]
+
+    # External MikroE Click (mikroBUS) 1.8 V HD-bank ports matching hw/constraints/zub1cg_click_imu.xdc
+    create_bd_port -dir O click_spi_sck_o
+    create_bd_port -dir O click_spi_mosi_o
+    create_bd_port -dir I click_spi_miso_i
+    create_bd_port -dir O click_spi_cs_n_o
+    create_bd_port -dir I click_imu_drdy_i
+    create_bd_port -dir O click_imu_rst_n_o
+
+    connect_bd_net [get_bd_pins imu_spi_0/spi_sck_o]   [get_bd_ports click_spi_sck_o]
+    connect_bd_net [get_bd_pins imu_spi_0/spi_mosi_o]  [get_bd_ports click_spi_mosi_o]
+    connect_bd_net [get_bd_ports click_spi_miso_i]     [get_bd_pins imu_spi_0/spi_miso_i]
+    connect_bd_net [get_bd_pins imu_spi_0/spi_cs_n_o]  [get_bd_ports click_spi_cs_n_o]
+    connect_bd_net [get_bd_ports click_imu_drdy_i]     [get_bd_pins imu_spi_0/imu_drdy_i]
+    connect_bd_net [get_bd_pins imu_spi_0/imu_rst_n_o] [get_bd_ports click_imu_rst_n_o]
+}
+
+# Assign Addresses (deterministic map matching sw/common/ipc_seqlock.h)
+assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs axi_dma_0/S_AXI_LITE/Reg] -offset 0x80000000 -range 64K
+assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs dsp_slot_0/s_axi/reg0]    -offset 0x80010000 -range 4K
 if {$enable_tbd_ai} {
-    assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs axi_dma_0/S_AXI_LITE/Reg]     -offset 0x80000000 -range 64K
-    assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs dsp_slot_0/s_axi/reg0]        -offset 0x80010000 -range 4K
     assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs tbd_2p1d_0/s_axi_CTRL/Reg]    -offset 0x80020000 -range 64K
     assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs tbd_2p1d_0/s_axi_control/Reg] -offset 0x80030000 -range 64K
-    assign_bd_address
-    puts "INFO: Assigned BD address segments:"
-    foreach seg [get_bd_addr_segs -hierarchical] {
-        set off [get_property -quiet OFFSET $seg]
-        set rng [get_property -quiet RANGE $seg]
-        if {$off ne ""} {
-            puts "  $seg  offset=$off  range=$rng"
-        }
+}
+if {$enable_click_imu} {
+    assign_bd_address -target_address_space /zynq_ps/Data [get_bd_addr_segs imu_spi_0/s_axi/reg0] -offset 0x80040000 -range 4K
+}
+assign_bd_address
+puts "INFO: Assigned BD address segments:"
+foreach seg [get_bd_addr_segs -hierarchical] {
+    set off [get_property -quiet OFFSET $seg]
+    set rng [get_property -quiet RANGE $seg]
+    if {$off ne ""} {
+        puts "  $seg  offset=$off  range=$rng"
     }
-} else {
-    assign_bd_address
-    set_property offset 0x80000000 [get_bd_addr_segs {zynq_ps/Data/*axi_dma_0*}]
-    set_property range  64K        [get_bd_addr_segs {zynq_ps/Data/*axi_dma_0*}]
-    set_property offset 0x80010000 [get_bd_addr_segs {zynq_ps/Data/*dsp_slot_0*}]
-    set_property range  4K         [get_bd_addr_segs {zynq_ps/Data/*dsp_slot_0*}]
 }
 
 validate_bd_design

@@ -55,6 +55,9 @@ lint:
 		rtl/common/sv_axil_slave_if.sv rtl/common/axil_regfile.sv
 	verilator --lint-only -Wall --sv --top-module sv_imu_spi_master \
 		rtl/common/sv_axil_slave_if.sv rtl/robotics_io/sv_imu_spi_master.sv
+	verilator --lint-only -Wall --sv --top-module imu_spi_bd_wrap \
+		rtl/common/sv_axil_slave_if.sv rtl/robotics_io/sv_imu_spi_master.sv \
+		rtl/robotics_io/imu_spi_bd_wrap.v
 	verilator --lint-only -Wall --sv --top-module stage0_dsp_slot \
 		rtl/common/sv_nco_cordic.sv rtl/common/stage0_dsp_slot.sv
 	verilator --lint-only -Wall --sv --top-module mems_hil_axis_wrap \
