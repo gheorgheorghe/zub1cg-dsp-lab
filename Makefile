@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil test-model test-radar-model test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -106,6 +106,12 @@ lint:
 	verilator --lint-only -Wall --sv --top-module sonar_channel_hil \
 		rtl/common/sv_nco_cordic.sv \
 		rtl/sonar_dsp/sonar_channel_hil.sv
+	verilator --lint-only -Wall --sv --top-module sonar_hil_axis_wrap \
+		rtl/common/sv_axil_slave_if.sv \
+		rtl/common/sv_nco_cordic.sv \
+		rtl/sonar_dsp/sonar_channel_hil.sv \
+		rtl/sonar_dsp/sonar_dfe_ipnlms.sv \
+		rtl/sonar_dsp/sonar_hil_axis_wrap.sv
 
 lint-py:
 	$(VENV)/bin/ruff check host model sim tools
@@ -161,8 +167,12 @@ sim-wire-link:
 	$(PY) -m pytest -s sim/test_hil_wire_link.py
 
 sim-sonar-hil:
-	@echo "=== Running cocotb: Stage 4 kHz Sonar Multipath HIL Channel (sonar_channel_hil.sv) ==="
+	@echo "=== Running cocotb: Stage 4 kHz Sonar Multipath + Farrow + Doppler HIL (sonar_channel_hil.sv) ==="
 	PYTHONPATH=. $(PY) -m pytest -s sim/test_sonar_channel_hil.py
+
+sim-sonar-dfe:
+	@echo "=== Running cocotb: Stage 4 Closed-Loop AXI-Lite Sonar HIL -> IPNLMS-DFE+PLL ==="
+	PYTHONPATH=. $(PY) -m pytest -s sim/test_sonar_dfe_closed_loop.py
 
 test-sonar-model:
 	@echo "=== Running Stage 4 kHz Sonar Multipath & ULA Beamformer pytest suite ==="
