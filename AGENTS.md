@@ -21,7 +21,10 @@ See `docs/PLAN.md` for the Stage 0 → Stage 3 roadmap, and `docs/STAGE1_HANDOFF
 Use the repo virtualenv (`.venv/bin/python`) via `Makefile` targets:
 
 ```bash
+make check         # Fast gate: Verilator lint + Ruff Python lint + regmap sync + golden models + mock host
 make lint          # Verilator --lint-only -Wall --sv on all RTL
+make lint-py       # Ruff static checks on host/model/sim/tools
+make lint-regmap   # Verify Tcl/RTL/C/Python register base addresses & byte offsets match
 make sim           # Full cocotb + Verilator RTL regression suite
 make test-model    # Python fixed-point bit-width study + golden model pytest
 make mock-host     # Offline host UDP client sanity check (--mock)
@@ -38,10 +41,9 @@ make boot          # JTAG boot via xsdb sw/boot_jtag.tcl
 
 ## Hardware, DSP & Verification Invariants
 
-1. **Always lint & sim before touching Vivado:** Run `make lint` and the relevant `make sim-*` target (plus `make test-model` if fixed-point scaling or physics changed) before running slow synthesis/implementation.
-2. **Keep register maps & addresses in sync:** `DSP_SLOT_BASEADDR` (`0x80010000U` in `sw/a53_net_bridge/src/main.c`) and register byte offsets must match `hw/scripts/create_bd.tcl`, `rtl/`, `sw/r5f_realtime/`, and `host/zuboard_client.py`.
-3. **Golden-model traceability:** When modifying fixed-point bit widths, CORDIC/NCO phase scaling, lock-in demodulation, or PI anti-windup in RTL, verify against `model/fixed_point.py` and `model/mems_gyro_model.py` rather than eyeballing waveforms.
-4. **Known ZUBoard 1CG bring-up traps (do not regress):**
+1. **Run `make check` (and relevant `make sim-*`) before touching Vivado:** `make check` mechanically enforces Verilator RTL lint, Python Ruff checks, cross-layer register-map sync (`tools/check_regmap_sync.py`), golden models, and mock host sanity.
+2. **Golden-model traceability:** When modifying fixed-point bit widths, CORDIC/NCO phase scaling, lock-in demodulation, or PI anti-windup in RTL, verify against `model/fixed_point.py` and `model/mems_gyro_model.py` rather than eyeballing waveforms.
+3. **Known ZUBoard 1CG bring-up traps (do not regress):**
    - **LPDDR4 collision (`studies/bugs/bug01_a53_r5f_ddr_collision.html`):** Keep Cortex-A53 and Cortex-R5F linker memory regions strictly disjoint; align AXI-DMA buffers to 64-byte cache lines and manage cache flush/invalidate around transfers.
    - **KSZ9131RNX GbE PHY (`studies/bugs/bug02_ksz9131_rgmii_txc_dll.html`):** Preserve the RGMII TXC 2 ns DLL configuration / `sw/mdio_ksz9131.tcl` behavior when editing networking or PHY setup.
    - **36-bit split-register tear (`studies/bugs/bug03_36bit_split_reg_tear.html`):** Never write multi-word live AXI-Lite registers (`0x94/0x98`, `0x54..0x70`) across sign/carry boundaries while PL ticks run—use `set_rate_dps_atomic` (`CTRL[0]` pause) on Stage 1 v4 and shadow-latch-on-MSB commit in all new RTL.
