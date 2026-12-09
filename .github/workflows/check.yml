@@ -1,0 +1,26 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Verilator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Python environment
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt ruff mypy hypothesis z3-solver
+      - name: Run fast verification gate (Verilator + Ruff + Regmap + Z3 + Models + Mock Host)
+        run: make check
