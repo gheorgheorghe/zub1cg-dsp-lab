@@ -125,6 +125,24 @@ def make_environments() -> Dict[str, SonarEnvironment]:
             surface_wave_hz=0.65,
             rel_speed_mps=1.2,
         ),
+        "surface_to_sub": SonarEnvironment(
+            name="surface_to_sub",
+            label="Surface Ship to Submarine (350 m Shelf, 2.5 km, 6 kHz)",
+            water_depth_m=350.0,
+            tx_depth_m=8.0,
+            rx_depth_m=150.0,
+            range_m=2500.0,
+            # Mixed surface layer (0-35 m), sharp seasonal thermocline (35-110 m), deep pressure gradient (110-350 m)
+            ssp_z_m=np.array([0.0, 35.0, 65.0, 110.0, 200.0, 350.0]),
+            ssp_c_mps=np.array([1524.0, 1524.6, 1504.0, 1486.0, 1488.5, 1492.0]),
+            surface_refl=-0.91,      # Sea-state 3 rough air-water surface
+            bottom_refl=0.45,        # Continental shelf sand-silt seabed
+            surface_rms_m=0.42,      # Sea-state 3 (~1.2 m significant wave height)
+            surface_wave_hz=0.18,    # ~5.5 s ocean swell period
+            rel_speed_mps=3.1,       # ~6 knot submarine closing speed
+            fc_hz=6_000.0,           # 6 kHz tactical acoustic comms band
+            fs_hz=48_000.0,          # 48 kHz sample rate
+        ),
     }
 
 
@@ -942,6 +960,116 @@ def run_ula_elevation_beamformer(
 
 
 # ---------------------------------------------------------------------------
+# 5c. Surface-to-Submarine Depth x Range Shadow-Zone & Link-Margin Sweep
+# ---------------------------------------------------------------------------
+
+def run_sub_depth_range_sweep(
+    base_env: SonarEnvironment,
+    depths_m: Optional[List[float]] = None,
+    ranges_km: Optional[List[float]] = None,
+    sl_db_re_1upa: float = 195.0,
+    nl_db_hz: float = 62.0,
+    bw_hz: float = 2000.0,
+    req_snr_db: float = 10.0,
+) -> Dict[str, object]:
+    """
+    Sweep submarine depth (50 m thermocline, 150 m below layer, 280 m near seabed)
+    across 1-6 km horizontal range to map:
+      - Total Transmission Loss TL (dB) and Direct-Path Shadow-Zone drop
+      - Received Link Margin (dB) = SL - TL - (NL + 10*log10(BW)) - SNR_req
+      - RMS Multipath Delay Spread (ms)
+      - 2D Acoustic Intensity / Shadow-Zone Field across Depth x Range
+    """
+    if depths_m is None:
+        depths_m = [50.0, 150.0, 280.0]
+    if ranges_km is None:
+        ranges_km = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0]
+
+    alpha_db_km = thorp_absorption_db_per_km(base_env.fc_hz / 1000.0)
+    noise_band_db = nl_db_hz + 10.0 * math.log10(bw_hz)
+
+    curves = {}
+    for z_sub in depths_m:
+        margins_db = []
+        direct_present = []
+        rms_delays_ms = []
+        tl_list_db = []
+        for r_km in ranges_km:
+            env_i = dataclasses.replace(base_env, rx_depth_m=z_sub, range_m=r_km * 1000.0)
+            try:
+                rays_i, _ = solve_eigenrays(env_i, max_bounces=8, max_angle_deg=42.0, n_fan=320, ds=14.0)
+            except RuntimeError:
+                rays_i = []
+            if not rays_i:
+                tl_list_db.append(120.0)
+                margins_db.append(round(sl_db_re_1upa - 120.0 - noise_band_db - req_snr_db, 2))
+                direct_present.append(False)
+                rms_delays_ms.append(0.0)
+                continue
+            has_direct = any(r.n_surface == 0 and r.n_bottom == 0 for r in rays_i)
+            # Incoherent total received intensity across resolved eigenrays (absolute TL in dB)
+            p_abs = 0.0
+            for r in rays_i:
+                abs_lin = 10.0 ** (-(alpha_db_km * (r.path_length_m / 1000.0)) / 20.0)
+                graz = max(0.35, math.cos(math.radians(abs(r.launch_deg))) ** 0.7)
+                refl = (abs(env_i.surface_refl) ** r.n_surface) * ((env_i.bottom_refl * graz) ** r.n_bottom)
+                amp = (1.0 / max(r.path_length_m, 1.0)) * abs_lin * refl
+                p_abs += amp * amp
+            tl_db = -10.0 * math.log10(max(p_abs, 1e-18))
+            margin_db = sl_db_re_1upa - tl_db - noise_band_db - req_snr_db
+
+            p_rel = np.array([abs(r.gain_linear) ** 2 for r in rays_i])
+            t_rel = np.array([r.excess_delay_ms for r in rays_i])
+            t_mean = float(np.sum(p_rel * t_rel) / np.sum(p_rel))
+            t_rms = float(math.sqrt(np.sum(p_rel * (t_rel - t_mean) ** 2) / np.sum(p_rel)))
+
+            tl_list_db.append(round(tl_db, 2))
+            margins_db.append(round(margin_db, 2))
+            direct_present.append(has_direct)
+            rms_delays_ms.append(round(t_rms, 2))
+
+        curves[f"{int(z_sub)}m"] = {
+            "depth_m": z_sub,
+            "tl_db": tl_list_db,
+            "margin_db": margins_db,
+            "direct_present": direct_present,
+            "rms_delay_ms": rms_delays_ms,
+        }
+
+    # Build a 2D ray-density acoustic field (Depth x Range) showing the thermocline shadow zone
+    r_bins = np.linspace(0.0, 6.0, 120)       # km
+    z_bins = np.linspace(0.0, base_env.water_depth_m, 70)
+    field_pow = np.zeros((len(z_bins), len(r_bins)), dtype=np.float64)
+    fan_angles = np.linspace(-26.0, 26.0, 160)
+    for ang in fan_angles:
+        r_arr, z_arr, _, ns, nb, _ = trace_ray_rk4(base_env, float(ang), ds=20.0, max_range_m=6000.0)
+        # Approximate energy weight along ray (spreading + absorption + rough bounce attenuation)
+        r_km_arr = r_arr / 1000.0
+        # Track cumulative bounces roughly via slope reversals
+        dz_sign = np.sign(np.diff(z_arr))
+        bounces = np.concatenate([[0], np.cumsum(np.abs(np.diff(dz_sign)) > 0)])
+        bounces = np.pad(bounces, (0, max(0, len(r_arr) - len(bounces))), mode="edge")[: len(r_arr)]
+        w_ray = (1.0 / np.maximum(r_arr, 50.0)) * (10.0 ** (-(alpha_db_km * r_km_arr) / 20.0)) * (0.62 ** bounces)
+        ri = np.clip(np.searchsorted(r_bins, r_km_arr) - 1, 0, len(r_bins) - 1)
+        zi = np.clip(np.searchsorted(z_bins, z_arr) - 1, 0, len(z_bins) - 1)
+        np.add.at(field_pow, (zi, ri), w_ray * w_ray)
+
+    # Smooth slightly for clean ray-tube visualization and convert to relative dB
+    field_smooth = signal.convolve2d(field_pow, np.ones((3, 3)) / 9.0, mode="same")
+    field_db = 10.0 * np.log10(np.maximum(field_smooth, 1e-12))
+    field_db -= float(np.percentile(field_db, 99.5))
+
+    return {
+        "ranges_km": ranges_km,
+        "depths_m": depths_m,
+        "curves": curves,
+        "field_r_km": [round(float(x), 3) for x in r_bins],
+        "field_z_m": [round(float(x), 1) for x in z_bins],
+        "field_db": [[round(float(v), 2) for v in row] for row in field_db],
+    }
+
+
+# ---------------------------------------------------------------------------
 # 6. Interactive Plotly.js HTML Visual Verification Report (Observatory Light)
 # ---------------------------------------------------------------------------
 
@@ -967,23 +1095,27 @@ def _robust_db_bounds(z: np.ndarray, floor_margin_db: float = 4.0) -> Tuple[floa
 def build_plotly_report(
     out_html: Path,
     metrics_json: Optional[Path] = None,
+    env_name: str = "shallow_littoral",
 ) -> Dict[str, object]:
-    """Run all three environments + DFE/active sonar benchmarks and write Observatory Light HTML report."""
+    """Run all environments + DFE/active sonar/ULA benchmarks and write Observatory Light HTML report."""
     envs = make_environments()
-    primary_env = envs["shallow_littoral"]
-    eigenrays, fan_rays = solve_eigenrays(primary_env, max_bounces=4)
+    primary_env = envs[env_name]
+    ds_step = 8.0 if primary_env.range_m >= 1500.0 else 3.0
+    eigenrays, fan_rays = solve_eigenrays(primary_env, max_bounces=4, ds=ds_step)
 
-    # Also solve thermocline & harbor for multi-scenario spot-check comparison
+    # Also solve all environments for multi-scenario spot-check comparison
     env_summaries = {}
     for key, env_obj in envs.items():
-        rays_k, _ = solve_eigenrays(env_obj, max_bounces=4)
+        ds_k = 8.0 if env_obj.range_m >= 1500.0 else 3.0
+        rays_k, _ = solve_eigenrays(env_obj, max_bounces=4, ds=ds_k)
         delay_spread_ms = max(r.excess_delay_ms for r in rays_k)
         # RMS delay spread
         p = np.array([abs(r.gain_linear) ** 2 for r in rays_k])
         t = np.array([r.excess_delay_ms for r in rays_k])
         t_mean = float(np.sum(p * t) / np.sum(p))
         t_rms = float(math.sqrt(np.sum(p * (t - t_mean) ** 2) / np.sum(p)))
-        comms_k = run_comms_equalization(rays_k, eb_n0_db=15.0, n_payload=2400, seed=123)
+        sym_rate_k = 1000.0 if env_obj.fc_hz <= 7000.0 else 2000.0
+        comms_k = run_comms_equalization(rays_k, symbol_rate_hz=sym_rate_k, eb_n0_db=15.0, n_payload=2400, seed=123)
         env_summaries[key] = {
             "label": env_obj.label,
             "depth_m": env_obj.water_depth_m,
@@ -996,12 +1128,25 @@ def build_plotly_report(
             "evm_dfe_pct": round(float(comms_k["evm_dfe_pct"]), 2),
         }
 
-    cir_data = simulate_cir_and_scattering(primary_env, eigenrays)
+    max_ray_ms = max(r.excess_delay_ms for r in eigenrays)
+    cir_delay_max = max(60.0, min(160.0, max_ray_ms + 18.0))
+    bw_hz = 2000.0 if primary_env.fc_hz <= 7000.0 else 4000.0
+    sym_rate = 1000.0 if primary_env.fc_hz <= 7000.0 else 2000.0
+    n_fb_taps = 128 if sym_rate == 1000.0 else 96
+
+    cir_data = simulate_cir_and_scattering(
+        primary_env, eigenrays, delay_max_ms=cir_delay_max, bandwidth_hz=bw_hz
+    )
     active_data = run_active_sonar_comparison(primary_env, eigenrays, target_speed_mps=8.0)
     ula_data = run_ula_elevation_beamformer(eigenrays, n_elem=4)
-    comms_f64 = run_comms_equalization(eigenrays, eb_n0_db=15.0, n_payload=2500, fixed_point=False, seed=123)
-    comms_q15 = run_comms_equalization(eigenrays, eb_n0_db=15.0, n_payload=2500, fixed_point=True, seed=123)
+    comms_f64 = run_comms_equalization(
+        eigenrays, symbol_rate_hz=sym_rate, eb_n0_db=15.0, n_payload=2500, n_fb=n_fb_taps, fixed_point=False, seed=123
+    )
+    comms_q15 = run_comms_equalization(
+        eigenrays, symbol_rate_hz=sym_rate, eb_n0_db=15.0, n_payload=2500, n_fb=n_fb_taps, fixed_point=True, seed=123
+    )
     sweep_data = run_snr_ber_sweep(eigenrays)
+    sub_sweep = run_sub_depth_range_sweep(primary_env) if env_name == "surface_to_sub" else None
 
     cir_zmin, cir_zmax = _robust_db_bounds(cir_data["cir_db"])
     dd_zmin, dd_zmax = _robust_db_bounds(cir_data["dd_db"])
@@ -1074,6 +1219,7 @@ def build_plotly_report(
             "dmr_das_db": ula_data["dmr_das_db"],
             "dmr_mvdr_db": ula_data["dmr_mvdr_db"],
         },
+        "sub_sweep": sub_sweep,
         "comms": {
             "uneq_i": [round(float(z.real), 4) for z in comms_f64["rx_uneq_payload"][:900]],
             "uneq_q": [round(float(z.imag), 4) for z in comms_f64["rx_uneq_payload"][:900]],
@@ -1109,6 +1255,14 @@ def build_plotly_report(
         "ula_dmr_das_db": ula_data["dmr_das_db"],
         "ula_dmr_mvdr_db": ula_data["dmr_mvdr_db"],
         "ula_mvdr_gain_over_single_db": ula_data["mvdr_gain_over_single_db"],
+        "sub_depth_range_sweep": (
+            {
+                "ranges_km": sub_sweep["ranges_km"],
+                "curves": sub_sweep["curves"],
+            }
+            if sub_sweep is not None
+            else None
+        ),
         "environments": env_summaries,
     }
 
@@ -1141,6 +1295,20 @@ def build_plotly_report(
             f"<td>{s['evm_dfe_pct']:.1f}%</td></tr>"
         )
     env_table_html = "\n".join(env_rows)
+
+    sub_sweep_html = ""
+    if sub_sweep is not None:
+        sub_sweep_html = """
+  <h2>5. Submarine Depth &times; Range Shadow Zone &amp; Link-Margin Cliff</h2>
+  <p>
+    Steep downward refraction through the seasonal thermocline bends shallow rays away from the upper water column and creates a pronounced acoustic shadow zone.
+    Sweeping submarine depth across fifty, one hundred fifty, and two hundred eighty meters shows where the direct path drops out and bottom-bounce paths must carry the link.
+  </p>
+  <div class="two-col">
+    <div class="card"><div id="plot-sub-field" class="plot-tall"></div></div>
+    <div class="card"><div id="plot-sub-margin" class="plot-tall"></div></div>
+  </div>
+"""
 
     html = f"""<!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -1307,9 +1475,9 @@ def build_plotly_report(
 
   <div class="kpi-grid">
     <div class="kpi accent">
-      <div class="label">Shallow-Water Delay Spread</div>
+      <div class="label">Multipath Delay Spread</div>
       <div class="val">{summary_metrics['max_excess_delay_ms']:.1f} ms</div>
-      <div class="sub">{summary_metrics['n_eigenrays']} resolved eigenrays at 10 kHz</div>
+      <div class="sub">{summary_metrics['n_eigenrays']} resolved eigenrays at {summary_metrics['carrier_khz']:.0f} kHz</div>
     </div>
     <div class="kpi ok">
       <div class="label">DFE Payload BER (15 dB)</div>
@@ -1390,7 +1558,8 @@ def build_plotly_report(
     <strong>Direct-to-Multipath Ratio (DMR):</strong> Single hydrophone = <strong>{ula_data['dmr_single_db']:+.2f} dB</strong> &rarr; 4-element Delay-and-Sum = <strong>{ula_data['dmr_das_db']:+.2f} dB</strong> &rarr; 4-element MVDR = <strong>{ula_data['dmr_mvdr_db']:+.2f} dB</strong> (<strong>{ula_data['mvdr_gain_over_single_db']:+.2f} dB</strong> spatial multipath rejection over a single sensor).
   </div>
 
-  <h2>5. Multi-Environment Spot-Check Summary</h2>
+  {sub_sweep_html}
+  <h2>{"6" if sub_sweep is not None else "5"}. Multi-Environment Spot-Check Summary</h2>
   <p>
     We tested the same sparse equalizer across three distinct acoustic waveguides at identical transmit power.
     In every regime, the unequalized link fails completely while the adaptive equalizer recovers clean data.
@@ -1464,7 +1633,7 @@ rayTraces.push({{
 }});
 Plotly.react('plot-rays', rayTraces, {{
   ...LIGHT_LAYOUT,
-  title: 'Snell-Law Eigenrays (Shallow Littoral Waveguide)',
+  title: `Snell-Law Eigenrays (${{D.env.label}})`,
   xaxis: {{ title: 'Horizontal Range (m)', gridcolor: '#E8E5DD' }},
   yaxis: {{ title: 'Depth (m)', range: [D.env.depth_m, 0], gridcolor: '#E8E5DD' }},
   legend: {{ orientation: 'h', y: -0.22, font: {{ size: 10 }} }},
@@ -1554,7 +1723,8 @@ const fbfTraces = [{{
   fillcolor: 'rgba(30,77,140,0.12)',
   name: 'Learned |w_fb(tau)|'
 }}];
-const bounceRays = D.eigenrays.filter(r => r.excess_delay_ms > 0.2 && r.excess_delay_ms <= 48.0);
+const maxFbfMs = D.comms.fbf_delay_ms[D.comms.fbf_delay_ms.length - 1];
+const bounceRays = D.eigenrays.filter(r => r.excess_delay_ms > 0.2 && r.excess_delay_ms <= maxFbfMs);
 fbfTraces.push({{
   x: bounceRays.map(r => r.excess_delay_ms),
   y: bounceRays.map(r => r.gain_db),
@@ -1621,6 +1791,53 @@ Plotly.react('plot-ula-beam', [
   shapes: ulaAngleShapes,
   legend: {{ orientation: 'h', y: -0.22 }}
 }}, CFG);
+
+// 5. Optional Surface-to-Submarine Depth x Range Shadow Zone & Link-Margin Cliff
+if (D.sub_sweep) {{
+  const S = D.sub_sweep;
+  Plotly.react('plot-sub-field', [{{
+    type: 'heatmap',
+    x: S.field_r_km,
+    y: S.field_z_m,
+    z: S.field_db,
+    colorscale: D.parula,
+    zmin: -34,
+    zmax: 0,
+    colorbar: {{ title: 'Rel. Intensity (dB)' }}
+  }}], {{
+    ...LIGHT_LAYOUT,
+    title: '2D Acoustic Field & Thermocline Shadow Zone (6 kHz)',
+    xaxis: {{ title: 'Horizontal Range (km)', gridcolor: '#E8E5DD' }},
+    yaxis: {{ title: 'Depth (m)', autorange: 'reversed', gridcolor: '#E8E5DD' }},
+    shapes: [
+      {{ type: 'line', x0: 0, x1: 6, y0: 50, y1: 50, line: {{ color: '#FFFFFF', width: 1.3, dash: 'dot' }} }},
+      {{ type: 'line', x0: 0, x1: 6, y0: 150, y1: 150, line: {{ color: '#FFFFFF', width: 1.5, dash: 'dash' }} }},
+      {{ type: 'line', x0: 0, x1: 6, y0: 280, y1: 280, line: {{ color: '#FFFFFF', width: 1.3, dash: 'dot' }} }}
+    ]
+  }}, CFG);
+
+  const depthStyles = {{
+    '50m':  {{ color: '#C84B28', dash: 'dot',  label: '50 m (In Thermocline)' }},
+    '150m': {{ color: '#1E4D8C', dash: 'solid', label: '150 m (Below Layer Depth)' }},
+    '280m': {{ color: '#157F5B', dash: 'dash', label: '280 m (Near Seabed)' }}
+  }};
+  const mTraces = Object.keys(S.curves).map(k => ({{
+    x: S.ranges_km,
+    y: S.curves[k].margin_db,
+    mode: 'lines+markers',
+    line: {{ color: depthStyles[k].color, width: 2.6, dash: depthStyles[k].dash }},
+    marker: {{ size: 7 }},
+    name: depthStyles[k].label
+  }}));
+  Plotly.react('plot-sub-margin', mTraces, {{
+    ...LIGHT_LAYOUT,
+    title: 'Surface-to-Sub Link Margin vs. Range (SL=195 dB, 6 kHz)',
+    xaxis: {{ title: 'Horizontal Range (km)', gridcolor: '#E8E5DD' }},
+    yaxis: {{ title: 'Link Margin Above 10 dB Req. SNR (dB)', gridcolor: '#E8E5DD', zerolinecolor: '#C84B28' }},
+    shapes: [{{ type: 'line', x0: 1, x1: 6, y0: 0, y1: 0, line: {{ color: '#C84B28', width: 1.5, dash: 'dash' }} }}],
+    legend: {{ orientation: 'h', y: -0.22 }}
+  }}, CFG);
+}}
 </script>
 </body>
 </html>
@@ -1632,6 +1849,13 @@ Plotly.react('plot-ula-beam', [
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Stage 4 kHz Underwater Sonar & Multipath Golden Model")
+    parser.add_argument(
+        "--env",
+        type=str,
+        default="shallow_littoral",
+        choices=list(make_environments().keys()),
+        help="Primary underwater acoustic environment to plot in detail",
+    )
     parser.add_argument(
         "--report",
         type=Path,
@@ -1645,7 +1869,7 @@ def main() -> None:
         help="Path to write JSON verification summary",
     )
     args = parser.parse_args()
-    summary = build_plotly_report(args.report, args.metrics)
+    summary = build_plotly_report(args.report, args.metrics, env_name=args.env)
     print(json.dumps(summary, indent=2))
 
 

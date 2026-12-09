@@ -17,6 +17,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from model.sonar_multipath_model import make_environments, solve_eigenrays
+
 
 def pack_iq_q15(i_val: int, q_val: int) -> int:
     return ((q_val & 0xFFFF) << 16) | (i_val & 0xFFFF)
@@ -227,6 +229,93 @@ async def tb_closed_loop_sonar_hil_to_dfe(dut):
     )
     assert ber_uneq > 0.12, f"Expected severe multipath BER > 0.12, got {ber_uneq}"
     assert ber_dfe < 0.01, f"Expected DFE payload BER < 0.01, got {ber_dfe}"
+
+
+@cocotb.test()
+async def tb_surface_to_sub_eigenrays_closed_loop(dut):
+    """
+    Load the real ray-traced surface_to_sub eigenrays (350 m shelf, 2.5 km, 6 kHz,
+    1000 sym/s -> 1 tap = 1.0 ms) over AXI4-Lite into sonar_hil_axis_wrap.sv and
+    verify closed-loop IPNLMS-DFE + PLL recovery in Verilator RTL.
+    """
+    cocotb.start_soon(Clock(dut.aclk, 10, units="ns").start())
+
+    dut.aresetn.value = 0
+    dut.s_axi_awvalid.value = 0
+    dut.s_axi_wvalid.value = 0
+    dut.s_axi_bready.value = 0
+    dut.s_axi_arvalid.value = 0
+    dut.s_axi_rready.value = 0
+    dut.s_axis_tvalid.value = 0
+    dut.s_axis_tlast.value = 0
+    dut.s_axis_tdata.value = 0
+    dut.m_axis_tready.value = 1
+
+    for _ in range(8):
+        await RisingEdge(dut.aclk)
+    dut.aresetn.value = 1
+    for _ in range(140):
+        await RisingEdge(dut.aclk)
+
+    env = make_environments()["surface_to_sub"]
+    eigenrays, _ = solve_eigenrays(env, max_bounces=4, ds=8.0)
+
+    # Map resolved eigenrays within the 128-tap (128 ms @ 1 ksym/s) FBF span
+    dopp_word = round((0.35 / 1000.0) * (2**32))
+    rays_in_span = [r for r in eigenrays if r.excess_delay_ms <= 115.0][:8]
+    # Normalize total ray amplitude for Q1.15 headroom (~0.62 on direct path)
+    scale = 0.62
+    for idx in range(8):
+        if idx < len(rays_in_span):
+            r = rays_in_span[idx]
+            d_int = int(round(r.excess_delay_ms))  # 1000 sym/s -> 1 tap = 1 ms
+            phi = 0.0 if idx == 0 else (-2.0 * np.pi * env.fc_hz * r.delay_s)
+            g_c = scale * r.gain_linear * np.exp(1j * phi)
+            g_re = int(np.clip(round(g_c.real * 32768.0), -32768, 32767))
+            g_im = int(np.clip(round(g_c.imag * 32768.0), -32768, 32767))
+            await axil_set_ray(dut, idx, d_int, 0, 0, g_re, g_im, dopp_word, 1)
+            cocotb.log.info(f"  AXIL ray[{idx}] {r.label}: delay={d_int} taps, gain=({g_re},{g_im})")
+        else:
+            await axil_set_ray(dut, idx, 0, 0, 0, 0, 0, 0, 0)
+
+    rng = np.random.default_rng(202612)
+    n_train = 450
+    n_payload = 450
+    n_total = n_train + n_payload
+    qpsk_lvl = 11585
+    tx_i = rng.choice([-qpsk_lvl, qpsk_lvl], size=n_total).astype(np.int64)
+    tx_q = rng.choice([-qpsk_lvl, qpsk_lvl], size=n_total).astype(np.int64)
+
+    # Unequalized bypass
+    uneq_i, uneq_q = await run_stream(dut, tx_i, tx_q, n_train=0, dfe_enable=0)
+    ber_uneq = 0.5 * (
+        np.mean((uneq_i[n_train:] >= 0) != (tx_i[n_train:] >= 0))
+        + np.mean((uneq_q[n_train:] >= 0) != (tx_q[n_train:] >= 0))
+    )
+
+    # Re-commit rays to reset phase accumulator cleanly, then run closed-loop DFE + PLL
+    for idx in range(len(rays_in_span)):
+        r = rays_in_span[idx]
+        d_int = int(round(r.excess_delay_ms))
+        phi = 0.0 if idx == 0 else (-2.0 * np.pi * env.fc_hz * r.delay_s)
+        g_c = scale * r.gain_linear * np.exp(1j * phi)
+        g_re = int(np.clip(round(g_c.real * 32768.0), -32768, 32767))
+        g_im = int(np.clip(round(g_c.imag * 32768.0), -32768, 32767))
+        await axil_set_ray(dut, idx, d_int, 0, 0, g_re, g_im, dopp_word, 1)
+
+    dfe_i, dfe_q = await run_stream(dut, tx_i, tx_q, n_train=n_train, dfe_enable=1)
+    cursor = 7
+    sl_out = slice(n_train + cursor, n_total)
+    sl_ref = slice(n_train, n_total - cursor)
+    ber_dfe = 0.5 * (
+        np.mean((dfe_i[sl_out] >= 0) != (tx_i[sl_ref] >= 0))
+        + np.mean((dfe_q[sl_out] >= 0) != (tx_q[sl_ref] >= 0))
+    )
+
+    cocotb.log.info(
+        f"Surface-to-Sub RTL ({len(rays_in_span)} eigenrays): Unequalized BER={ber_uneq:.4f} -> DFE+PLL BER={ber_dfe:.5f}"
+    )
+    assert ber_dfe < 0.01, f"Expected surface_to_sub DFE BER < 0.01, got {ber_dfe}"
 
 
 def test_sonar_dfe_closed_loop_runner():
