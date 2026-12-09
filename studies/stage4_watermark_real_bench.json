@@ -1,0 +1,54 @@
+{
+  "datasets": {
+    "watermark": "FFI Norway WATERMARK v1 (NOF1 14 kHz, KAU1/KAU2 6 kHz 4-elem towed Hawaii)",
+    "mbari": "MBARI Pacific Sound MARS 16 kHz 24-bit hydrophone (2015-08-05, AWS Open Data)"
+  },
+  "eb_n0_db": 15.0,
+  "sites": {
+    "NOF1": {
+      "label": "NOF1 (Norway Fjord, 14 kHz, 10 m)",
+      "sym_rate_hz": 2000.0,
+      "ber_uneq": 0.53242,
+      "ber_lin": 0.06119,
+      "ber_dfe_f64": 0.04726,
+      "ber_dfe_q15": 0.04726,
+      "evm_uneq_pct": 143.59,
+      "evm_dfe_f64_pct": 51.29,
+      "evm_dfe_q15_pct": 51.29,
+      "ber_4ch_mvdr_dfe": null,
+      "evm_4ch_mvdr_pct": null
+    },
+    "KAU1": {
+      "label": "KAU1 (Hawaii Towed, 6 kHz, 1.08 km, -1.14 m/s)",
+      "sym_rate_hz": 1000.0,
+      "ber_uneq": 0.4605,
+      "ber_lin": 0.33082,
+      "ber_dfe_f64": 0.21872,
+      "ber_dfe_q15": 0.21872,
+      "evm_uneq_pct": 131.97,
+      "evm_dfe_f64_pct": 85.33,
+      "evm_dfe_q15_pct": 85.33,
+      "ber_4ch_mvdr_dfe": 0.13373,
+      "evm_4ch_mvdr_pct": 69.48
+    },
+    "KAU2": {
+      "label": "KAU2 (Hawaii Towed, 6 kHz, 3.16 km, +1.28 m/s)",
+      "sym_rate_hz": 1000.0,
+      "ber_uneq": 0.46758,
+      "ber_lin": 0.34795,
+      "ber_dfe_f64": 0.42877,
+      "ber_dfe_q15": 0.34635,
+      "evm_uneq_pct": 133.71,
+      "evm_dfe_f64_pct": 125.47,
+      "evm_dfe_q15_pct": 110.35,
+      "ber_4ch_mvdr_dfe": 0.0016,
+      "evm_4ch_mvdr_pct": 31.13
+    }
+  },
+  "cfar_mbari": {
+    "pd_ca_pct": 50.0,
+    "pd_os_pct": 62.5,
+    "fa_ca": 34,
+    "fa_os": 34
+  }
+}
