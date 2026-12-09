@@ -360,9 +360,15 @@ def _run_ramp_ode(
         u_ftr = u_ftr_raw + (u_clq * s_p if fix_mimo_decouple else 0.0)
 
         # Advance 2-DOF sense-axis slow-envelope ODE (RK2 midpoint)
-        def rhs(x_s, y_s):
-            dx_s = -gamma_half * x_s - dw * y_s - 2.0 * ag * om_eff_rad + u_ftr * c_p - u_clq * s_p
-            dy_s = -gamma_half * y_s + dw * x_s + k_quad + u_clq * c_p + u_ftr * s_p
+        def rhs(
+            x_s,
+            y_s,
+            _om_eff_rad=om_eff_rad,
+            _u_ftr=u_ftr,
+            _u_clq=u_clq,
+        ):
+            dx_s = -gamma_half * x_s - dw * y_s - 2.0 * ag * _om_eff_rad + _u_ftr * c_p - _u_clq * s_p
+            dy_s = -gamma_half * y_s + dw * x_s + k_quad + _u_clq * c_p + _u_ftr * s_p
             return dx_s, dy_s
 
         k1x, k1y = rhs(sx, sy)

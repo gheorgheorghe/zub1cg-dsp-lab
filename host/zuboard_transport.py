@@ -251,21 +251,22 @@ class ZUBoardTransport:
         if self.mock:
             return np.zeros(n_words, dtype=np.uint32)
 
-        assert self.sock is not None
+        sock = self.sock
+        assert sock is not None
         expected_pkts = math.ceil(n_words / SAMPLES_PER_PKT)
         chunks: dict[int, bytes] = {}
 
         def _collect() -> None:
             try:
                 while len(chunks) < expected_pkts:
-                    data, _ = self.sock.recvfrom(2048)
+                    data, _ = sock.recvfrom(2048)
                     rsp, seq = struct.unpack("<II", data[:8])
                     if rsp == RSP_DMA_CAP and seq < expected_pkts:
                         chunks[seq] = data[8:]
             except (TimeoutError, socket.timeout):
                 pass
 
-        self.sock.sendto(struct.pack("<II", CMD_DMA_CAP, n_words), (self.host, self.port))
+        sock.sendto(struct.pack("<II", CMD_DMA_CAP, n_words), (self.host, self.port))
         _collect()
         for _ in range(max(0, int(max_retries))):
             missing = [s for s in range(expected_pkts) if s not in chunks]
@@ -279,7 +280,7 @@ class ZUBoardTransport:
                 else:
                     runs.append((s, 1))
             for first, cnt in runs:
-                self.sock.sendto(
+                sock.sendto(
                     struct.pack("<IIII", CMD_DMA_RESEND, n_words, first, cnt),
                     (self.host, self.port),
                 )

@@ -1019,8 +1019,14 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
         R_stage0 = R_cur.copy()
         stage_best = {"cost": float("inf")}
 
-        def eval_res(phi):
-            R_ic = Rotation.from_rotvec(phi).as_matrix() @ R_stage0
+        def eval_res(
+            phi,
+            _R_stage0=R_stage0,
+            _sub_stack=sub_stack,
+            _ref0=ref0,
+            _stage_best=stage_best,
+        ):
+            R_ic = Rotation.from_rotvec(phi).as_matrix() @ _R_stage0
             errs = []
             for si in range(1, len(sub_idx)):
                 k = imu_idx[sub_idx[si]]
@@ -1029,17 +1035,17 @@ def calibrate_q_ic_so3(stack: np.ndarray, R_imu_meas: np.ndarray, R_ic_init: np.
                 ry = R_cam[1, 0] * vx + R_cam[1, 1] * vy + R_cam[1, 2] * vz
                 rz = R_cam[2, 0] * vx + R_cam[2, 1] * vy + R_cam[2, 2] * vz
                 warped = map_coordinates(
-                    sub_stack[si],
+                    _sub_stack[si],
                     [cy + FOCAL_PX * (ry / rz) + SENSOR_PAD, cx + FOCAL_PX * (rx / rz) + SENSOR_PAD],
                     order=1,
                     mode="nearest",
                 )
-                errs.append((warped[mask] - ref0[mask]) * 0.01)
+                errs.append((warped[mask] - _ref0[mask]) * 0.01)
             rvec = np.concatenate(errs)
             cost = float(np.dot(rvec, rvec))
             # Record only genuinely accepted improving steps (ignore LM Jacobian finite-diff probes)
-            if cost < stage_best["cost"] * 0.995:
-                stage_best["cost"] = cost
+            if cost < _stage_best["cost"] * 0.995:
+                _stage_best["cost"] = cost
                 eul = Rotation.from_matrix(R_ic).as_euler("xyz", degrees=True)
                 ang_err_deg = float(Rotation.from_matrix(R_ic.T @ R_ic_true).magnitude() * RAD2DEG)
                 traj_eul.append({

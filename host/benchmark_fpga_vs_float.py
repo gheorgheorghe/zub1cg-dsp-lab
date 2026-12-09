@@ -107,8 +107,8 @@ def main() -> None:
             duration_s=0.40,
             fs_hz=200_000.0,
             decim_hz=2_000.0,
-            omega_fn=lambda t: rate_step if t >= 0.20 else 0.0,
-            temp_fn=lambda t: p.t0_c,
+            omega_fn=lambda t, _rs=rate_step: _rs if t >= 0.20 else 0.0,
+            temp_fn=lambda t, _t0=p.t0_c: _t0,
             enable_noise=False,
         )
 

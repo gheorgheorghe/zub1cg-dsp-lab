@@ -14,7 +14,10 @@ import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
+
+if TYPE_CHECKING:
+    import numpy as np
 
 from host.zuboard_client import (
     RADAR_IMM_MAILBOX_BYTES,

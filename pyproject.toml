@@ -1,0 +1,24 @@
+[project]
+name = "zub1cg-dsp-lab"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+exclude = [".venv", ".Xil", "hw/build", "sim/sim_build", "sim/build_*", "sw/build*", "studies", "video"]
+
+[tool.ruff.lint]
+# High-signal correctness rules enforced in `make lint-py`
+select = ["F821", "F822", "F823", "B023", "E722", "W291", "W293"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = false
+exclude = ["^\\.venv/", "^sim/build_", "^hw/build/"]
+
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*", "matplotlib", "matplotlib.*", "scipy", "scipy.*", "cocotb", "cocotb.*"]
+follow_imports = "skip"

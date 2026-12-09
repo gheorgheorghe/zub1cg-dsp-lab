@@ -247,9 +247,14 @@ def run_slow_envelope_point(
         u_clq_phys = -u_ftr * s_p + u_clq * c_p
 
         # RK4 step of 2-DOF slow-envelope plant
-        def rhs(x_s: float, y_s: float) -> tuple[float, float]:
-            dsx = 0.5 * (-gamma * x_s - 2.0 * dw * y_s + u_ftr_phys - f_rate)
-            dsy = 0.5 * (-gamma * y_s + 2.0 * dw * x_s - u_clq_phys + f_quad)
+        def rhs(
+            x_s: float,
+            y_s: float,
+            _u_ftr_phys: float = u_ftr_phys,
+            _u_clq_phys: float = u_clq_phys,
+        ) -> tuple[float, float]:
+            dsx = 0.5 * (-gamma * x_s - 2.0 * dw * y_s + _u_ftr_phys - f_rate)
+            dsy = 0.5 * (-gamma * y_s + 2.0 * dw * x_s - _u_clq_phys + f_quad)
             return dsx, dsy
 
         k1x, k1y = rhs(sx, sy)

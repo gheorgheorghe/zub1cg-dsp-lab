@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link test-model test-radar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link test-model test-radar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -24,6 +24,9 @@ help:
 	@echo "  make plot-hrg      Plot Micro-HRG (11 kHz, Q=1M) closed-loop simulation"
 	@echo "  make plot-space-hrg Plot Space HRG (4.2 kHz, Q=5M) closed-loop simulation"
 	@echo "  make lint          Run Verilator lint on all SystemVerilog RTL"
+	@echo "  make lint-py       Run Ruff static checks on Python (host/model/sim/tools)"
+	@echo "  make lint-regmap   Verify cross-layer Tcl/C/Python register base addresses"
+	@echo "  make check         Run fast static + model + mock-host verification gate"
 	@echo "  make sim           Run all cocotb + Verilator RTL testbenches"
 	@echo "  make sim-radar     Run Stage 2 Radar 2D FFT + Corner-Turn + CA-CFAR sim"
 	@echo "  make sim-radar-echo Run Stage 2 Radar Echo Generator + RDM/CFAR wiring sim"
@@ -100,6 +103,14 @@ lint:
 		rtl/common/sv_async_fifo.sv \
 		rtl/common/sv_hil_wire_link.sv \
 		sim/tb_hil_wire_link.sv
+
+lint-py:
+	$(VENV)/bin/ruff check host model sim tools
+
+lint-regmap:
+	$(PY) tools/check_regmap_sync.py
+
+check: lint lint-py lint-regmap test-model test-radar-model mock-host
 
 sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link
 

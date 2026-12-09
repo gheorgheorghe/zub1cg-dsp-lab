@@ -767,13 +767,13 @@ def run_study(args: argparse.Namespace) -> dict[str, Any]:
             time.sleep(0.008)
             client.reg_write(REG_RADAR_CTRL, ctrl_r)
 
-        def _exec_pl_rdm(sim_obj) -> np.ndarray:
+        def _exec_pl_rdm(sim_obj, _mti_flag: bool = mti_flag) -> np.ndarray:
             ref_p = run_rdm_pipeline_fixed(
                 sim_obj.iq_i_pulse_major, sim_obj.iq_q_pulse_major,
-                win_range_en=False, win_doppler_en=True, mti_en=mti_flag,
+                win_range_en=False, win_doppler_en=True, mti_en=_mti_flag,
             ).rdm_power
             if client is not None:
-                ctrl_r = RADAR_CTRL_SRC_SEL | RADAR_CTRL_WIN_DOPPLER | (RADAR_CTRL_MTI_EN if mti_flag else 0)
+                ctrl_r = RADAR_CTRL_SRC_SEL | RADAR_CTRL_WIN_DOPPLER | (RADAR_CTRL_MTI_EN if _mti_flag else 0)
                 for attempt in range(3):
                     rx = client.dma_stream(sim_obj.iq_packed_u32_pulse_major, 256 * 64)
                     p_hw = np.asarray(rx, dtype=np.uint32).astype(np.int64).reshape((256, 64))
@@ -1091,12 +1091,12 @@ def build_html(m: dict[str, Any], payload: dict[str, Any]) -> str:
         ds = c["detectors"]
         px = f"detector_roc_comparison.{ck}.detectors"
         best_dk = max(ds.keys(), key=lambda k: ds[k]["log_auc"])
-        def _cell(dk: str) -> str:
-            st = "color:var(--ok);font-weight:700;" if dk == best_dk else ""
+        def _cell(dk: str, _best_dk: str = best_dk, _px: str = px, _ds: dict = ds) -> str:
+            st = "color:var(--ok);font-weight:700;" if dk == _best_dk else ""
             return (
                 f'<td class="num" style="{st}">'
-                f'<span data-metric="{px}.{dk}.log_auc">{ds[dk]["log_auc"]:.3f}</span> '
-                f'(<span data-metric="{px}.{dk}.pd_1e3_pct">{ds[dk]["pd_1e3_pct"]:.0f}%</span>)'
+                f'<span data-metric="{_px}.{dk}.log_auc">{_ds[dk]["log_auc"]:.3f}</span> '
+                f'(<span data-metric="{_px}.{dk}.pd_1e3_pct">{_ds[dk]["pd_1e3_pct"]:.0f}%</span>)'
                 f'</td>'
             )
         roc_rows_html += f"""
