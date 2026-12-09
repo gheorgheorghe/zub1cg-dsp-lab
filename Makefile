@@ -104,6 +104,7 @@ lint:
 		rtl/common/sv_hil_wire_link.sv \
 		sim/tb_hil_wire_link.sv
 	verilator --lint-only -Wall --sv --top-module sonar_channel_hil \
+		rtl/common/sv_nco_cordic.sv \
 		rtl/sonar_dsp/sonar_channel_hil.sv
 
 lint-py:
@@ -112,7 +113,10 @@ lint-py:
 lint-regmap:
 	$(PY) tools/check_regmap_sync.py
 
-check: lint lint-py lint-regmap test-model test-radar-model mock-host
+verify-formal:
+	$(PY) tools/verify_split_reg_z3.py
+
+check: lint lint-py lint-regmap verify-formal test-model test-radar-model mock-host
 
 sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link
 
@@ -167,7 +171,7 @@ test-sonar-model:
 test-model:
 	@echo "=== Running Stage 1 DRG/HRG golden model & bit-width study ==="
 	PYTHONPATH=. $(PY) model/fixed_point.py
-	PYTHONPATH=. $(PY) -m pytest -v model/test_mems_model.py
+	PYTHONPATH=. $(PY) -m pytest -v model/test_mems_model.py model/test_fixed_point_properties.py
 
 test-radar-model:
 	@echo "=== Running Stage 2 Radar fixed-point golden model pytest suite ==="
