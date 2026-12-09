@@ -278,7 +278,7 @@
     <h1>ZUBoard 1CG Study Notes</h1>
     <button class="theme-toggle" id="themeToggle" type="button" onclick="toggleTheme()" aria-label="Toggle dark mode">&#x1F319; Dark Mode</button>
   </div>
-  <p class="sub">Interactive offline engineering explainers, physics labs &amp; live silicon reports for Stage 1 CVG / DRG / HRG and Stage 2 Radar SoC.</p>
+  <p class="sub">Interactive offline engineering explainers, physics labs &amp; live silicon reports for Stage 1 CVG / DRG / HRG, Stage 2 Radar SoC, and Stage 4 kHz Sonar Multipath DSP.</p>
   <div class="companion-bar">
     <span><strong>Companion Repo &mdash; Weather Radar DSP:</strong></span>
     <a class="companion-pill" href="https://gheorgheorghe.github.io/weather-radar-dsp/showcase.html" target="_blank" rel="noopener">Weather Radar Before/After Showcase &#x2197;</a>
@@ -318,6 +318,13 @@ const STUDIES = [
     desc: "Refreshed 12-chapter primary-data walkthrough (Kokoro Michael voice) of shipped Stage 1: wineglass physics, PI-no-D, SelfCal & 2×2 BT-Sweep paradox, Gauss-Newton & 126.6 dB LMS on R5F, time-sliced INT8 TCN (346–385 µs), 200 MHz 3-Axis Triad (18.69× RT), 7-decade ADEV, and 7/7 HIL & Pleiades M45 star-tracker oracles.",
     category: "Video", catClass: "gold", date: "2026-12-03", featured: "featured-purple",
     keywords: "video 3blue1brown 3b1b summary watch mp4 animation narration wineglass selfcal bt-sweep adev silicon stage1 triad tcn int8 pleiades startracker gauss-newton"
+  },
+  {
+    order: 0.7, href: "stage4_sonar_multipath_study.html", thumb: "thumbs/stage4_sonar_multipath.png",
+    title: "Stage 4: kHz Underwater Sonar Multipath, 4-Element ULA MVDR & Sparse Q1.15 DFE",
+    desc: "Snell's-law eigenray tracer (35.4 ms shallow-littoral spread), time-varying CIR waterfall & Delay-Doppler scattering, HFM vs. LFM wideband Doppler (+5.6 dB), 4-element ULA DAS vs. MVDR (+3.1 dB DMR), and 96-tap sparse Q1.15 IPNLMS-DFE (0.0000 BER vs. 0.211 unequalized) paired with 0-LSB cocotb/Verilator RTL.",
+    category: "Stage 4 · Sonar", catClass: "blue", date: "2026-12-08", featured: "featured-blue",
+    keywords: "stage4 sonar underwater acoustics multipath eigenray snell ssp cir delay doppler hfm lfm ula mvdr capon beamformer dfe ipnlms pll q15 rtl cocotb verilator anysignal"
   },
   {
     order: 1, href: "gyro_land_summary.html", thumb: "thumbs/summary.png",

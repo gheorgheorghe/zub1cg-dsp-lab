@@ -7,6 +7,7 @@ from model.sonar_multipath_model import (
     make_environments,
     run_active_sonar_comparison,
     run_comms_equalization,
+    run_ula_elevation_beamformer,
     simulate_cir_and_scattering,
     solve_eigenrays,
     thorp_absorption_db_per_km,
@@ -60,3 +61,11 @@ def test_sparse_dfe_recovers_multipath_and_q15_matches_float64():
     assert f64["ber_dfe"] < 0.01
     assert q15["ber_dfe"] < 0.01
     assert abs(q15["evm_dfe_pct"] - f64["evm_dfe_pct"]) < 1.5
+
+
+def test_ula_mvdr_improves_direct_to_multipath_ratio():
+    env = make_environments()["shallow_littoral"]
+    rays, _ = solve_eigenrays(env, max_bounces=4)
+    ula = run_ula_elevation_beamformer(rays, n_elem=4)
+    assert ula["dmr_mvdr_db"] > ula["dmr_das_db"]
+    assert ula["dmr_mvdr_db"] > ula["dmr_single_db"] + 2.0

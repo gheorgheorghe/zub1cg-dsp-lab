@@ -830,6 +830,118 @@ def run_snr_ber_sweep(
 
 
 # ---------------------------------------------------------------------------
+# 5b. 4-Element Vertical Hydrophone ULA Elevation Beamformer (DAS vs. MVDR)
+# ---------------------------------------------------------------------------
+
+def _ula_steering(theta_deg: np.ndarray, n_elem: int = 4, d_over_lambda: float = 0.5) -> np.ndarray:
+    """Return steering matrix A of shape (n_elem, len(theta_deg)) for elevation angles."""
+    m = np.arange(n_elem, dtype=np.float64)[:, None]
+    sin_th = np.sin(np.radians(np.atleast_1d(theta_deg)))[None, :]
+    return np.exp(1j * 2.0 * np.pi * d_over_lambda * m * sin_th)
+
+
+def run_ula_elevation_beamformer(
+    eigenrays: List[Eigenray],
+    n_elem: int = 4,
+    d_over_lambda: float = 0.5,
+    n_snapshots: int = 512,
+    snr_db: float = 16.0,
+    diag_load: float = 1e-2,
+    seed: int = 77,
+) -> Dict[str, object]:
+    """
+    Simulate a 4-element vertical hydrophone ULA (lambda/2 spacing) receiving
+    the resolved eigenrays at their Snell-law arrival elevation angles.
+    Because eigenrays arrive with distinct propagation delays > 1/B, their
+    baseband envelopes are temporally decorrelated across snapshots, allowing
+    MVDR/Capon to place spatial nulls directly on surface/bottom bounce angles
+    while preserving unity gain on the direct path.
+    """
+    rng = np.random.default_rng(seed)
+    # Focus on the strongest resolved rays (direct + primary surface/bottom bounces)
+    active_rays = eigenrays[: min(6, len(eigenrays))]
+    direct_deg = float(active_rays[0].arrival_deg)
+
+    # Synthesize M x N array snapshot matrix
+    X = np.zeros((n_elem, n_snapshots), dtype=np.complex128)
+    for ray in active_rays:
+        a_k = _ula_steering(np.array([ray.arrival_deg]), n_elem=n_elem, d_over_lambda=d_over_lambda)
+        s_k = (rng.standard_normal((1, n_snapshots)) + 1j * rng.standard_normal((1, n_snapshots))) / math.sqrt(2.0)
+        X += ray.gain_linear * (a_k @ s_k)
+
+    noise_var = 10.0 ** (-snr_db / 10.0)
+    X += math.sqrt(noise_var / 2.0) * (
+        rng.standard_normal((n_elem, n_snapshots)) + 1j * rng.standard_normal((n_elem, n_snapshots))
+    )
+
+    R_hat = (X @ X.conj().T) / n_snapshots
+    # Diagonal loading proportional to trace for robust MVDR inversion
+    dl = diag_load * float(np.real(np.trace(R_hat))) / n_elem
+    R_load = R_hat + dl * np.eye(n_elem, dtype=np.complex128)
+    R_inv = np.linalg.inv(R_load)
+
+    theta_grid = np.linspace(-45.0, 45.0, 361)
+    A_grid = _ula_steering(theta_grid, n_elem=n_elem, d_over_lambda=d_over_lambda)
+
+    # Spatial spectra P_DAS(theta) and P_MVDR(theta)
+    p_das = np.real(np.sum(A_grid.conj() * (R_hat @ A_grid), axis=0)) / (n_elem ** 2)
+    p_mvdr = 1.0 / np.maximum(np.real(np.sum(A_grid.conj() * (R_inv @ A_grid), axis=0)), 1e-12)
+    p_das_db = 10.0 * np.log10(np.maximum(p_das, 1e-12))
+    p_mvdr_db = 10.0 * np.log10(np.maximum(p_mvdr, 1e-12))
+    p_das_db -= float(np.max(p_das_db))
+    p_mvdr_db -= float(np.max(p_mvdr_db))
+
+    # Steered beamformers pointed at direct arrival angle
+    a_dir = _ula_steering(np.array([direct_deg]), n_elem=n_elem, d_over_lambda=d_over_lambda)[:, 0]
+    w_das = a_dir / n_elem
+    w_mvdr = (R_inv @ a_dir) / np.vdot(a_dir, R_inv @ a_dir)
+
+    resp_das_db = 20.0 * np.log10(np.maximum(np.abs(w_das.conj() @ A_grid), 1e-6))
+    resp_mvdr_db = 20.0 * np.log10(np.maximum(np.abs(w_mvdr.conj() @ A_grid), 1e-6))
+
+    # Compute Direct-to-Multipath Ratio (DMR, dB) for Single, DAS, and MVDR
+    def _dmr_db(weights: Optional[np.ndarray]) -> float:
+        p_sig = 0.0
+        p_mp = 0.0
+        for idx, ray in enumerate(active_rays):
+            a_k = _ula_steering(np.array([ray.arrival_deg]), n_elem=n_elem, d_over_lambda=d_over_lambda)[:, 0]
+            gain = 1.0 if weights is None else abs(complex(np.vdot(weights, a_k)))
+            pwr = (abs(ray.gain_linear) * gain) ** 2
+            if idx == 0:
+                p_sig += pwr
+            else:
+                p_mp += pwr
+        return 10.0 * math.log10(max(p_sig, 1e-12) / max(p_mp, 1e-12))
+
+    dmr_single = _dmr_db(None)
+    dmr_das = _dmr_db(w_das)
+    dmr_mvdr = _dmr_db(w_mvdr)
+
+    return {
+        "n_elem": n_elem,
+        "theta_deg": theta_grid,
+        "p_das_db": p_das_db,
+        "p_mvdr_db": p_mvdr_db,
+        "resp_das_db": resp_das_db,
+        "resp_mvdr_db": resp_mvdr_db,
+        "direct_deg": direct_deg,
+        "ray_markers": [
+            {
+                "label": r.label,
+                "arrival_deg": round(float(r.arrival_deg), 2),
+                "gain_db": round(float(r.gain_db_rel_direct), 2),
+            }
+            for r in active_rays
+        ],
+        "dmr_single_db": round(dmr_single, 2),
+        "dmr_das_db": round(dmr_das, 2),
+        "dmr_mvdr_db": round(dmr_mvdr, 2),
+        "mvdr_gain_over_single_db": round(dmr_mvdr - dmr_single, 2),
+        "mvdr_gain_over_das_db": round(dmr_mvdr - dmr_das, 2),
+    }
+
+
+# ---------------------------------------------------------------------------
 # 6. Interactive Plotly.js HTML Visual Verification Report (Observatory Light)
 # ---------------------------------------------------------------------------
 
@@ -886,6 +998,7 @@ def build_plotly_report(
 
     cir_data = simulate_cir_and_scattering(primary_env, eigenrays)
     active_data = run_active_sonar_comparison(primary_env, eigenrays, target_speed_mps=8.0)
+    ula_data = run_ula_elevation_beamformer(eigenrays, n_elem=4)
     comms_f64 = run_comms_equalization(eigenrays, eb_n0_db=15.0, n_payload=2500, fixed_point=False, seed=123)
     comms_q15 = run_comms_equalization(eigenrays, eb_n0_db=15.0, n_payload=2500, fixed_point=True, seed=123)
     sweep_data = run_snr_ber_sweep(eigenrays)
@@ -949,6 +1062,18 @@ def build_plotly_report(
             "lfm_db": [round(float(x), 2) for x in active_data["lfm_db"][::2]],
             "advantage_db": round(float(active_data["doppler_loss_advantage_db"]), 2),
         },
+        "ula": {
+            "theta_deg": [round(float(x), 2) for x in ula_data["theta_deg"]],
+            "p_das_db": [round(float(x), 2) for x in ula_data["p_das_db"]],
+            "p_mvdr_db": [round(float(x), 2) for x in ula_data["p_mvdr_db"]],
+            "resp_das_db": [round(float(x), 2) for x in ula_data["resp_das_db"]],
+            "resp_mvdr_db": [round(float(x), 2) for x in ula_data["resp_mvdr_db"]],
+            "direct_deg": round(float(ula_data["direct_deg"]), 2),
+            "ray_markers": ula_data["ray_markers"],
+            "dmr_single_db": ula_data["dmr_single_db"],
+            "dmr_das_db": ula_data["dmr_das_db"],
+            "dmr_mvdr_db": ula_data["dmr_mvdr_db"],
+        },
         "comms": {
             "uneq_i": [round(float(z.real), 4) for z in comms_f64["rx_uneq_payload"][:900]],
             "uneq_q": [round(float(z.imag), 4) for z in comms_f64["rx_uneq_payload"][:900]],
@@ -980,6 +1105,10 @@ def build_plotly_report(
         "evm_dfe_float64_pct": round(float(comms_f64["evm_dfe_pct"]), 2),
         "evm_dfe_q15_pct": round(float(comms_q15["evm_dfe_pct"]), 2),
         "snr_out_dfe_db": round(float(comms_f64["snr_out_db"]), 2),
+        "ula_dmr_single_db": ula_data["dmr_single_db"],
+        "ula_dmr_das_db": ula_data["dmr_das_db"],
+        "ula_dmr_mvdr_db": ula_data["dmr_mvdr_db"],
+        "ula_mvdr_gain_over_single_db": ula_data["mvdr_gain_over_single_db"],
         "environments": env_summaries,
     }
 
@@ -1248,7 +1377,20 @@ def build_plotly_report(
     <strong>Visual verification signature:</strong> The feedback tap peaks in the lower-left plot align directly with the ray-traced bounce delays in Section 1, confirming that the sparse equalizer learned the true physical waveguide impulse response rather than overfitting noise.
   </div>
 
-  <h2>4. Multi-Environment Spot-Check Summary</h2>
+  <h2>4. Four-Element Hydrophone ULA Elevation Beamforming (DAS vs. MVDR)</h2>
+  <p>
+    A compact four-element vertical hydrophone array separates arriving echoes by elevation angle before equalization.
+    Adaptive minimum-variance beamforming steers unity gain toward the direct arrival while placing deep spatial nulls onto the surface and bottom bounce directions.
+  </p>
+  <div class="two-col">
+    <div class="card"><div id="plot-ula-spec" class="plot-box"></div></div>
+    <div class="card"><div id="plot-ula-beam" class="plot-box"></div></div>
+  </div>
+  <div class="callout">
+    <strong>Direct-to-Multipath Ratio (DMR):</strong> Single hydrophone = <strong>{ula_data['dmr_single_db']:+.2f} dB</strong> &rarr; 4-element Delay-and-Sum = <strong>{ula_data['dmr_das_db']:+.2f} dB</strong> &rarr; 4-element MVDR = <strong>{ula_data['dmr_mvdr_db']:+.2f} dB</strong> (<strong>{ula_data['mvdr_gain_over_single_db']:+.2f} dB</strong> spatial multipath rejection over a single sensor).
+  </div>
+
+  <h2>5. Multi-Environment Spot-Check Summary</h2>
   <p>
     We tested the same sparse equalizer across three distinct acoustic waveguides at identical transmit power.
     In every regime, the unequalized link fails completely while the adaptive equalizer recovers clean data.
@@ -1429,7 +1571,7 @@ Plotly.react('plot-fbf', fbfTraces, {{
   legend: {{ orientation: 'h', y: -0.22 }}
 }}, CFG);
 
-// 3d. Active Sonar: HFM vs LFM Matched-Filter Response under 4.5 m/s Wideband Doppler
+// 3d. Active Sonar: HFM vs LFM Matched-Filter Response under 8.0 m/s Wideband Doppler
 Plotly.react('plot-active', [
   {{ x: D.active.delay_ms, y: D.active.hfm_db, mode: 'lines', line: {{ color: '#1E4D8C', width: 2.2 }}, name: 'HFM Chirp (Doppler-Tolerant)' }},
   {{ x: D.active.delay_ms, y: D.active.lfm_db, mode: 'lines', line: {{ color: '#C84B28', width: 1.8, dash: 'dash' }}, name: 'LFM Chirp (Wideband Mismatch)' }}
@@ -1438,6 +1580,45 @@ Plotly.react('plot-active', [
   title: 'Active Sonar Matched Filter (8.0 m/s Wideband Doppler + Multipath)',
   xaxis: {{ title: 'Excess Delay (ms)', gridcolor: '#E8E5DD' }},
   yaxis: {{ title: 'Matched-Filter Output (dB)', range: [-40, 2], gridcolor: '#E8E5DD' }},
+  legend: {{ orientation: 'h', y: -0.22 }}
+}}, CFG);
+
+// 4a. 4-Element ULA Spatial Spectrum (DAS vs MVDR)
+const ulaAngleShapes = D.ula.ray_markers.map((rm, idx) => ({{
+  type: 'line',
+  x0: rm.arrival_deg, x1: rm.arrival_deg, y0: -32, y1: 2,
+  line: {{ color: idx === 0 ? '#157F5B' : 'rgba(200,75,40,0.45)', width: idx === 0 ? 2 : 1.2, dash: idx === 0 ? 'solid' : 'dot' }}
+}}));
+Plotly.react('plot-ula-spec', [
+  {{ x: D.ula.theta_deg, y: D.ula.p_das_db, mode: 'lines', line: {{ color: '#C48A14', width: 2.2, dash: 'dash' }}, name: 'Delay-and-Sum (4-elem)' }},
+  {{ x: D.ula.theta_deg, y: D.ula.p_mvdr_db, mode: 'lines', line: {{ color: '#1E4D8C', width: 2.8 }}, name: 'MVDR / Capon (4-elem)' }},
+  {{
+    x: D.ula.ray_markers.map(r => r.arrival_deg),
+    y: D.ula.ray_markers.map((r, i) => i === 0 ? 0.5 : -2.0),
+    mode: 'markers',
+    marker: {{ color: D.ula.ray_markers.map((r, i) => i === 0 ? '#157F5B' : '#C84B28'), size: 8, symbol: 'triangle-down' }},
+    text: D.ula.ray_markers.map(r => `${{r.label}} (${{r.arrival_deg}} deg)`),
+    name: 'Eigenray Angles'
+  }}
+], {{
+  ...LIGHT_LAYOUT,
+  title: '4-Element Hydrophone ULA Elevation Spectrum',
+  xaxis: {{ title: 'Arrival Elevation Angle (deg)', gridcolor: '#E8E5DD' }},
+  yaxis: {{ title: 'Normalized Spatial Power (dB)', range: [-32, 2], gridcolor: '#E8E5DD' }},
+  shapes: ulaAngleShapes,
+  legend: {{ orientation: 'h', y: -0.22 }}
+}}, CFG);
+
+// 4b. Steered Beampattern (Direct Arrival Gain vs Bounce Nulls)
+Plotly.react('plot-ula-beam', [
+  {{ x: D.ula.theta_deg, y: D.ula.resp_das_db, mode: 'lines', line: {{ color: '#C48A14', width: 2.2, dash: 'dash' }}, name: 'DAS Steered to Direct' }},
+  {{ x: D.ula.theta_deg, y: D.ula.resp_mvdr_db, mode: 'lines', line: {{ color: '#1E4D8C', width: 2.8 }}, name: 'MVDR Adaptive Nulling' }}
+], {{
+  ...LIGHT_LAYOUT,
+  title: `Steered Beampattern (Direct = ${{D.ula.direct_deg}} deg, Nulls on Bounces)`,
+  xaxis: {{ title: 'Elevation Angle (deg)', gridcolor: '#E8E5DD' }},
+  yaxis: {{ title: 'Array Gain |w^H a(theta)| (dB)', range: [-35, 3], gridcolor: '#E8E5DD' }},
+  shapes: ulaAngleShapes,
   legend: {{ orientation: 'h', y: -0.22 }}
 }}, CFG);
 </script>

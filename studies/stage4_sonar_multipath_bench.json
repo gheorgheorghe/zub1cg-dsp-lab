@@ -14,6 +14,10 @@
   "evm_dfe_float64_pct": 23.07,
   "evm_dfe_q15_pct": 23.07,
   "snr_out_dfe_db": 12.74,
+  "ula_dmr_single_db": -2.29,
+  "ula_dmr_das_db": -1.19,
+  "ula_dmr_mvdr_db": 0.83,
+  "ula_mvdr_gain_over_single_db": 3.12,
   "environments": {
     "shallow_littoral": {
       "label": "Shallow Littoral (60 m, Mild Negative Gradient)",

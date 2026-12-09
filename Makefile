@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link test-model test-radar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil test-model test-radar-model test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -103,6 +103,8 @@ lint:
 		rtl/common/sv_async_fifo.sv \
 		rtl/common/sv_hil_wire_link.sv \
 		sim/tb_hil_wire_link.sv
+	verilator --lint-only -Wall --sv --top-module sonar_channel_hil \
+		rtl/sonar_dsp/sonar_channel_hil.sv
 
 lint-py:
 	$(VENV)/bin/ruff check host model sim tools
@@ -153,6 +155,14 @@ sim-radar-axis:
 sim-wire-link:
 	@echo "=== Running cocotb: Dual-Board 2-bit SDR Wire Link (+50 ppm drift & CRC-8) ==="
 	$(PY) -m pytest -s sim/test_hil_wire_link.py
+
+sim-sonar-hil:
+	@echo "=== Running cocotb: Stage 4 kHz Sonar Multipath HIL Channel (sonar_channel_hil.sv) ==="
+	PYTHONPATH=. $(PY) -m pytest -s sim/test_sonar_channel_hil.py
+
+test-sonar-model:
+	@echo "=== Running Stage 4 kHz Sonar Multipath & ULA Beamformer pytest suite ==="
+	PYTHONPATH=. $(PY) -m pytest -v model/test_sonar_model.py
 
 test-model:
 	@echo "=== Running Stage 1 DRG/HRG golden model & bit-width study ==="
