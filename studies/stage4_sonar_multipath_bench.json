@@ -1,0 +1,52 @@
+{
+  "primary_environment": "shallow_littoral",
+  "carrier_khz": 10.0,
+  "sample_rate_khz": 64.0,
+  "n_eigenrays": 9,
+  "max_excess_delay_ms": 35.4,
+  "hfm_vs_lfm_doppler_gain_db": 5.59,
+  "comms_eb_n0_db": 15.0,
+  "ber_unequalized": 0.211,
+  "ber_linear_ffe": 0.38809,
+  "ber_dfe_float64": 0.0,
+  "ber_dfe_q15": 0.0,
+  "evm_unequalized_pct": 85.69,
+  "evm_dfe_float64_pct": 23.07,
+  "evm_dfe_q15_pct": 23.07,
+  "snr_out_dfe_db": 12.74,
+  "environments": {
+    "shallow_littoral": {
+      "label": "Shallow Littoral (60 m, Mild Negative Gradient)",
+      "depth_m": 60.0,
+      "range_m": 550.0,
+      "n_eigenrays": 9,
+      "max_delay_ms": 35.4,
+      "rms_delay_ms": 7.12,
+      "ber_uneq": 0.21,
+      "ber_dfe": 0.00146,
+      "evm_dfe_pct": 23.95
+    },
+    "thermocline_duct": {
+      "label": "Seasonal Thermocline (180 m, Downward Refracting)",
+      "depth_m": 180.0,
+      "range_m": 1100.0,
+      "n_eigenrays": 9,
+      "max_delay_ms": 172.43,
+      "rms_delay_ms": 21.92,
+      "ber_uneq": 0.13583,
+      "ber_dfe": 0.0,
+      "evm_dfe_pct": 17.86
+    },
+    "harbor_severe": {
+      "label": "Very Shallow Harbor (28 m, Rocky Bottom)",
+      "depth_m": 28.0,
+      "range_m": 320.0,
+      "n_eigenrays": 9,
+      "max_delay_ms": 13.41,
+      "rms_delay_ms": 3.51,
+      "ber_uneq": 0.25938,
+      "ber_dfe": 0.0,
+      "evm_dfe_pct": 23.52
+    }
+  }
+}

@@ -1,5 +1,5 @@
 # Avnet ZUBoard 1CG Master Project Plan
-**RF · Radar DSP · MEMS Gyro Control & Physics HIL · Tracking · Robotics Control**
+**RF · Radar DSP · MEMS Gyro Control & Physics HIL · Tracking · Robotics Control · kHz Sonar & Multipath DSP**
 
 - **Target Hardware:** Avnet ZUBoard 1CG (AMD Zynq UltraScale+ XCZU1CG)
   - **APU:** Dual-core ARM Cortex-A53 (1 GB LPDDR4, GbE, USB 2.0 Host, MicroSD, QSPI)
@@ -55,7 +55,7 @@ flowchart LR
     subgraph PL["Programmable Logic (100 MHz pl_clk0)"]
         AXIL["AXI-Lite Reg Bank\n(Config, Status, Telemetry)"]
         DMA["AXI-DMA\n(MM2S Stimulus / S2MM Capture)"]
-        SLOT["Swappable AXI4-Stream DSP Slot\nStage 1: MEMS HIL Plant + Controller\nStage 2: Radar 2D FFT + CA-CFAR / RF DDC\nStage 3: IMU SPI Master + PWM/FOC"]
+        SLOT["Swappable AXI4-Stream DSP Slot\nStage 1: MEMS HIL Plant + Controller\nStage 2: Radar 2D FFT + CA-CFAR / RF DDC\nStage 3: IMU SPI Master + PWM/FOC\nStage 4: kHz Sonar Multipath HIL + Equalizer/Beamformer"]
     end
 
     PY <-->|"1 Gbps Ethernet (UDP)"| A53
@@ -78,9 +78,10 @@ zub1cg-dsp-lab/
 │   ├── fixed_point.py        # Quantization & bit-growth helpers
 │   ├── mems_gyro_model.py    # Stage 1: 2-DOF gyro ODE, PLL/AGC/FTR, Bode & ADEV
 │   ├── radar_sim_model.py    # Stage 2: FMCW/Pulse-Doppler echoes, 2D FFT, CFAR, Kalman/IMM
-│   └── robotics_eskf.py      # Stage 3: Error-State EKF & LQR/PID gimbal model
+│   ├── robotics_eskf.py      # Stage 3: Error-State EKF & LQR/PID gimbal model
+│   └── sonar_multipath_model.py # Stage 4: kHz eigenray multipath, wideband Doppler, DFE/OFDM & active sonar
 ├── rtl/
-│   ├── common/               # Reusable AXI & DSP primitives (Stages 0–3)
+│   ├── common/               # Reusable AXI & DSP primitives (Stages 0–4)
 │   │   ├── axil_regfile.sv   # Parameterized AXI4-Lite register bank
 │   │   ├── sv_nco_cordic.sv  # Phase accumulator + sin/cos generator
 │   │   ├── sv_cic_decim.sv   # Cascaded integrator-comb decimator
@@ -89,7 +90,8 @@ zub1cg-dsp-lab/
 │   │   └── sv_pi_ctrl.sv     # Saturated anti-windup PI controller
 │   ├── mems_hil/             # Stage 1: MEMS plant + closed-loop controller
 │   ├── radar_rf/             # Stage 2: Radar echo gen, corner-turn, 2D CA-CFAR, PFB/DDC
-│   └── robotics_io/          # Stage 3: Timestamped SPI IMU master, high-res PWM/QEI
+│   ├── robotics_io/          # Stage 3: Timestamped SPI IMU master, high-res PWM/QEI
+│   └── sonar_dsp/            # Stage 4: Multipath TDL/Farrow HIL channel, matched filter, sparse DFE
 ├── sim/                      # cocotb + Verilator testbenches
 ├── hw/                       # Vivado 2024.2 Tcl scripts & XDC constraints
 │   ├── scripts/
@@ -99,12 +101,13 @@ zub1cg-dsp-lab/
 │       └── zub1cg_base.xdc
 ├── sw/                       # Vitis 2024.2 Unified IDE firmware
 │   ├── a53_net_bridge/       # lwIP UDP <-> AXI-DMA & AXI-Lite bridge
-│   └── r5f_realtime/         # Stage 1 supervisor / Stage 2 tracker / Stage 3 ESKF+control
+│   └── r5f_realtime/         # Stage 1 supervisor / Stage 2 tracker / Stage 3 ESKF / Stage 4 sonar channel & ghost-reject tracker
 └── host/                     # PC visualization & automated hardware test scripts
     ├── zuboard_client.py
     ├── gyro_dashboard.py
     ├── radar_ppi_gui.py
-    └── gimbal_3d_viewer.py
+    ├── gimbal_3d_viewer.py
+    └── sonar_dashboard.py
 ```
 
 ---
@@ -253,13 +256,55 @@ Each module verified in `cocotb` against `model/mems_gyro_model.py`:
 
 ---
 
-## 8. ZU1CG Resource Budget Across All Stages
+## 8. Stage 4: kHz-Band Underwater Sonar Simulation & Multipath Mitigation (Weeks 15+) — *$0 Hardware*
 
-| Resource | ZU1CG Total | Stage 0 + 1 (MEMS HIL) | Stage 2 (Radar/RF) | Stage 3 (Robotics I/O) |
-| :--- | :---: | :---: | :---: | :---: |
-| **LUTs** | ~37,440 (~81K LC) | ~6,000 – 9,000 (~20%) | ~12,000 – 18,000 (~45%) | ~5,000 – 8,000 (~18%) |
-| **DSP48E2 Slices** | 216 | ~24 – 36 (~15%) | ~60 – 110 (~45%) | ~16 – 30 (~12%) |
-| **Block RAM (36Kb)** | 108 (3.8 Mb) | ~12 – 18 (~15%) | ~36 – 64 (~55%) | ~8 – 14 (~10%) |
-| **Clocking** | 100 MHz `pl_clk0` | 100 MHz fabric / 1 MHz HIL | 100–200 MHz streaming | 100 MHz fabric / 1 kHz loop |
+*Goal:* Model the dominant physics bottleneck of ~kHz underwater acoustic sensing and communications—severe, time-varying shallow-water multipath combined with wideband Doppler—and build a reusable Python golden model, PL multipath HIL channel emulator, and adaptive multipath-mitigation receiver on the ZU1CG.  
+*Reuses:* Stage 0 AXI-DMA/GbE shell, Stage 1 `sv_nco_cordic` / `sv_cic_decim` / `sv_fir_mac`, and Stage 2 FFT / matched-filter / CFAR / R5F tracking patterns.  
+*Why ZU1CG fits kHz Sonar well:* At acoustic baseband/passband sample rates ($f_s = 48\text{–}96\text{ kHz}$ for $1\text{–}30\text{ kHz}$ carriers), a `100 MHz` PL clock provides **> 1,000 cycles per sample**, allowing deeply time-multiplexed 32-bit fixed-point (Q1.31) adaptive equalizers, fractional-delay Farrow filters, and multi-element hydrophone beamformers in a small DSP48E2 footprint.
+
+### Step 4.1 — Underwater Multipath & Wideband Doppler Golden Model (`model/sonar_multipath_model.py`)
+Build a physics-grounded kHz acoustic channel and sonar simulator capturing the phenomena that break naive RF/radar receivers:
+- **Acoustic Regime:** Carrier $f_c \in [2, 25]\text{ kHz}$ (baseline $10\text{ kHz}$), bandwidth $B = 2\text{–}6\text{ kHz}$, sample rate $f_s = 64\text{–}96\text{ kHz}$, sound speed $c(z) \approx 1500\text{ m/s}$.
+- **Eigenray Multipath Propagation:**
+  - Depth-dependent Sound Speed Profile (SSP) $c(z)$ (isovelocity, downward-refracting thermocline, shallow littoral waveguide) with image-source / eigenray tracing for direct, surface-bounce, bottom-bounce, and multi-bounce arrivals.
+  - Long delay spreads (**10–100+ ms**, spanning tens to hundreds of symbols or multiple range cells), pressure-release air–water surface phase inversion ($R_s \approx -1$ with sea-state roughness & Doppler spread), and lossy grazing-angle seabed reflection ($R_b(\theta)$).
+- **Wideband Doppler (Time-Scaling):**
+  - Because $v/c \sim 10^{-3}\text{–}10^{-2}$ (platform/target/surface-wave motion of $1\text{–}15\text{ m/s}$ at $c = 1500\text{ m/s}$), model true signal time compression/dilation $s((1+\alpha)t - \tau_k(t))$ per eigenray rather than narrowband frequency shift alone.
+- **Loss, Noise & Clutter:**
+  - Frequency-dependent Thorp acoustic absorption $\alpha(f)$, geometric spreading (spherical $\to$ cylindrical transition in shallow ducts), colored Wenz ambient noise, and surface/bottom reverberation clutter.
+
+### Step 4.2 — Multipath Mitigation & Receiver Algorithms (Active Sonar + Acoustic Comms)
+Benchmark both sensing and link-layer waveforms against the same multipath channel:
+- **Active Sonar Mode (Multipath Ghost & Reverberation Rejection):**
+  - Doppler-tolerant **Hyperbolic FM (HFM)** vs. LFM chirps and Costas sequences.
+  - Wideband Ambiguity Function (delay $\times$ time-scale matched-filter bank) and reverberation-normalized **OS-CFAR / split-window CFAR**.
+  - **Multi-Element Hydrophone Array (ULA, e.g., 4–8 elements):** Delay-and-sum and **MVDR / Capon** elevation beamforming to spatially separate the direct path from surface and bottom bounce angles.
+- **Underwater Acoustic Comms / Equalization Mode:**
+  - Single-carrier BPSK/QPSK with **sparse adaptive Decision-Feedback Equalizer (DFE)** (IPNLMS / RLS, 64–128 feedback taps covering long delay spreads) coupled with an embedded 2nd-order phase-tracking PLL.
+  - Optional **ZP-OFDM** with wideband resampling Doppler compensation + sparse compressed-sensing channel estimation (**OMP**) for direct BER/SNR trade-off comparison against SC-DFE.
+
+### Step 4.3 — PL Multipath Channel HIL Emulator & DSP Slot (`rtl/sonar_dsp/`)
+- **Time-Varying Multipath HIL Channel (`sonar_channel_hil.sv`):** BRAM tapped-delay line supporting up to 100+ ms delay spread, fractional-delay Farrow interpolator for per-path wideband Doppler time-scaling, complex eigenray gain/phase modulation, and colored noise injection—driven live over AXI-Lite/DMA.
+- **PL Receiver Core:** Time-multiplexed Q1.31 matched filter / wideband Doppler bank and sparse adaptive DFE engine verified bit-accurately against `model/sonar_multipath_model.py` in `cocotb` + Verilator.
+
+### Step 4.4 — Cortex-R5F Eigenray / Ghost-Reject Tracker & Host Acoustic Dashboard
+- **Cortex-R5F (`r5f_realtime`):** Estimates sparse eigenray delay/Doppler taps online and runs a multipath-aware target tracker that flags and rejects surface/bottom bounce ghost echoes using delay–elevation consistency.
+- **Host GUI (`host/sonar_dashboard.py`):** Interactive Sound Speed Profile (SSP) & eigenray trace viewer, time-varying Channel Impulse Response (CIR) waterfall, Delay-Doppler scattering function, Range-Doppler / ambiguity map with direct vs. bounce annotations, and live equalizer constellation / EVM / BER curves over GbE.
+
+### Stage 4 Exit Criteria
+- [ ] Python multipath channel model reproduces realistic shallow-water eigenray delay spreads (10–100 ms), surface phase inversion, and wideband Doppler time-scaling across at least 3 acoustic environments (isovelocity, thermocline, rough shallow littoral).
+- [ ] Adaptive sparse DFE + PLL recovers clean constellation ($\text{BER} < 10^{-3}$ at moderate SNR) across severe 50 ms multipath where an unequalized receiver completely collapses, and matches the `cocotb` fixed-point RTL implementation.
+- [ ] Active sonar ULA beamformer + wideband HFM matched filter separates direct target echo from surface/bottom bounce ghosts and suppresses false multipath tracks on Cortex-R5F.
+
+---
+
+## 9. ZU1CG Resource Budget Across All Stages
+
+| Resource | ZU1CG Total | Stage 0 + 1 (MEMS HIL) | Stage 2 (Radar/RF) | Stage 3 (Robotics I/O) | Stage 4 (kHz Sonar HIL + DFE) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **LUTs** | ~37,440 (~81K LC) | ~6,000 – 9,000 (~20%) | ~12,000 – 18,000 (~45%) | ~5,000 – 8,000 (~18%) | ~7,000 – 11,000 (~25%) |
+| **DSP48E2 Slices** | 216 | ~24 – 36 (~15%) | ~60 – 110 (~45%) | ~16 – 30 (~12%) | ~20 – 40 (~15%) |
+| **Block RAM (36Kb)** | 108 (3.8 Mb) | ~12 – 18 (~15%) | ~36 – 64 (~55%) | ~8 – 14 (~10%) | ~24 – 44 (~35%) |
+| **Clocking** | 100 MHz `pl_clk0` | 100 MHz fabric / 1 MHz HIL | 100–200 MHz streaming | 100 MHz fabric / 1 kHz loop | 100 MHz fabric / 64–96 kHz acoustic |
 
 Because the DSP Slot is swappable, each stage fits comfortably inside the ZU1CG with strong timing margin—and Stages 2 + 3 can even be combined into a single capstone bitstream (Radar-Guided Stabilized Tracking Gimbal) well within the 216 DSP slice budget.
