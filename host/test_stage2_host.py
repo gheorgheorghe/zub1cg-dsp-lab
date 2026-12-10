@@ -369,6 +369,10 @@ def test_radar_ppi_gui_headless_snapshot(tmp_path: Path) -> None:
     assert summary["max_p_ca"] > 0.55
 
 
+@pytest.mark.skipif(
+    not Path("/gemini/gpu-dsp-ml-lab/out/zu1cg_tbd_2p1d/zu1cg_tbd_2p1d.c").is_file(),
+    reason="requires local gpu-dsp-ml-lab TBD C99 export outside this repo",
+)
 def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:
     """Verify `run_stage2_radar_hw.py --mock`, metrics.json provenance, and HTML JS syntax."""
     out_json = tmp_path / "metrics.json"
