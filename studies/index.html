@@ -296,7 +296,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">36 / 36</div>
+    <div class="count" id="countBadge">40 / 40</div>
   </div>
 
   <div class="list-hdr">
@@ -430,6 +430,13 @@ const STUDIES = [
     desc: "End-to-end 256×64 II=1 R2SDF + 2D CA-CFAR + Echo Gen SoC sign-off on XCZU1CG: Vivado 2024.2 200 MHz closure (217.37 MHz Fmax, +0.400 ns WNS, 81.92 µs/CPI, 42 DSP / 42.0 BRAM36K), Phase 2B single-bitstream AI+Radar coexistence (PROJECT=stage2_radar_ai @ 100 MHz: +1.433 ns WNS, 113/216 DSP, 75.5/108 BRAM36K, 1.605 W), Vitis 2024.2 R5F zero-float INT8 Split-KalmanNet (0 LSB), and 3 interactive spot-check scenarios.",
     category: "Stage 2 Radar", catClass: "green", date: "2026-12-03", featured: "featured-green",
     keywords: "stage2 radar soc sign-off int8 split-kalmannet r2sdf cfar echo gen vivado 2024.2 vitis r5f a53 wns 200 mhz 217 mhz fmax 81.92 us cpi dsp bram36k 256x64 3d trajectory error vs time ppi xczu1cg phase 2b stage2_radar_ai coexistence track-before-detect hls 1.605w"
+  },
+  {
+    order: 2.842, href: "live/stage2_real_fmcw_hitl_demo.html", thumb: "thumbs/stage2_real_fmcw_hitl.png",
+    title: "Stage 2 Real-Data 77 GHz FMCW Radar HITL Demo (Live ZUBoard MM2S DMA)",
+    desc: "Authentic TI AWR1843 + DCA1000 77 GHz FMCW raw ADC captures (UWCR closing car & walking pedestrian) streamed as Q1.15 I/Q into radar_rf_axis_wrap via CTRL[0] src_sel=1 (MM2S DMA) on live ZUBoard 1CG: 120 CPIs (1.97M RDM bins) with 0-LSB mismatch, 34.5–35.2 dB SQNR, 49.5–55.3 dB mean PL 3-pulse MTI rejection, and 65.3 CPI/s throughput.",
+    category: "Stage 2 · Real Data", catClass: "purple", date: "2026-12-09", featured: "featured-purple",
+    keywords: "stage2 radar real data 77 ghz fmcw hitl awr1843 dca1000 uwcr car pedestrian cms1000 pms1000 q15 iq mm2s dma src_sel=1 radar_rf_axis_wrap live silicon 0 lsb sqnr mti rejection cfar rdm zuboard"
   },
   {
     order: 2.845, href: "tower_clutter_hil_study.html", thumb: "thumbs/tower_clutter_hil.png",
