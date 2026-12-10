@@ -1,0 +1,1161 @@
+{
+  "receipt": {
+    "generated_utc": "2026-12-10T05:38:41.471835+00:00",
+    "command": "host/run_branch_a_torrance_hw.py --live",
+    "git_commit": "d43ecb6",
+    "mode": "live",
+    "hw_host": "192.168.1.10:5000",
+    "hw_version": "0x5A550201",
+    "hw_grid": "256x64",
+    "python_version": "3.12.3",
+    "host_platform": "Linux x86_64",
+    "site_key": "torrance_rooftop",
+    "elevation_deg": 8.0,
+    "seed": 20261203
+  },
+  "week4_reference": {
+    "source": "/home/gheorghe/.gemini/antigravity/scratch/radar-physics-lab/out/clutter_attribution_week4_metrics.json",
+    "torrance_el2_raw_clip_pct": 43.77,
+    "torrance_el2_raw_parity_max_diff_lsb": 5182836,
+    "torrance_el8_stc_agc_atten_db": 17.82,
+    "torrance_el8_stc_pm_fraction_pct": 99.9,
+    "torrance_el8_stc_product_phase_deg": 177.6,
+    "mti_3pulse_post_spur_snr_db_at_75db_cnr": 13.77
+  },
+  "stages": {
+    "stage_a": {
+      "label": "Stage A: Unmitigated Baseline",
+      "provenance": "live-silicon-mm2s",
+      "adc_clip_pct": 61.084,
+      "peak_q15_fs_pct": 100.0,
+      "agc_backoff_db": 0.0,
+      "peak_cnr_db": 74.43,
+      "pm_notch_summary": null,
+      "ampm_at_2p81khz": {
+        "pos_sideband_dbc": -47.44,
+        "neg_sideband_dbc": -47.6,
+        "abs_balance_db": 0.16,
+        "product_phase_deg": -178.47,
+        "am_fraction_pct": 0.0,
+        "pm_fraction_pct": 100.0,
+        "prominence_db": 17.67
+      },
+      "full_precision_mti": {
+        "peak_clutter_bin": 11,
+        "peak_clutter_range_km": 1.718,
+        "pre_mti_spur_pos_snr_db": 25.13,
+        "pre_mti_spur_neg_snr_db": 26.2,
+        "post_mti_spur_pos_snr_db": 8.42,
+        "post_mti_spur_neg_snr_db": 8.59,
+        "post_mti_spur_mean_snr_db": 8.5
+      },
+      "live_pl_mti_off": {
+        "parity": {
+          "mismatched_bins": 1478,
+          "max_abs_diff_lsb": 2075244
+        },
+        "max_spur_pos_u32": 648,
+        "max_spur_neg_u32": 725,
+        "cfar": {
+          "total_detections": 102,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "Inbound-UAS (-58.0 m/s)",
+            "Outbound-Aircraft (+82.0 m/s)"
+          ],
+          "dc_clutter_fa": 28,
+          "pm_spur_fa": 44,
+          "other_fa": 28,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 4240
+            },
+            {
+              "name": "Outbound-Aircraft (+82.0 m/s)",
+              "range_bin": 160,
+              "doppler_bin": 45,
+              "range_km": 3.674,
+              "doppler_khz": -8.906,
+              "cut_power": 6052
+            }
+          ],
+          "spur_dets": [
+            {
+              "range_bin": 11,
+              "doppler_bin": 6,
+              "range_km": 1.718,
+              "doppler_khz": 2.812,
+              "cut_power": 648
+            },
+            {
+              "range_bin": 11,
+              "doppler_bin": 58,
+              "range_km": 1.718,
+              "doppler_khz": -2.812,
+              "cut_power": 725
+            },
+            {
+              "range_bin": 30,
+              "doppler_bin": 6,
+              "range_km": 1.968,
+              "doppler_khz": 2.812,
+              "cut_power": 157
+            },
+            {
+              "range_bin": 30,
+              "doppler_bin": 58,
+              "range_km": 1.968,
+              "doppler_khz": -2.812,
+              "cut_power": 181
+            },
+            {
+              "range_bin": 46,
+              "doppler_bin": 6,
+              "range_km": 2.178,
+              "doppler_khz": 2.812,
+              "cut_power": 244
+            },
+            {
+              "range_bin": 46,
+              "doppler_bin": 58,
+              "range_km": 2.178,
+              "doppler_khz": -2.812,
+              "cut_power": 193
+            },
+            {
+              "range_bin": 53,
+              "doppler_bin": 6,
+              "range_km": 2.27,
+              "doppler_khz": 2.812,
+              "cut_power": 37
+            },
+            {
+              "range_bin": 53,
+              "doppler_bin": 58,
+              "range_km": 2.27,
+              "doppler_khz": -2.812,
+              "cut_power": 41
+            },
+            {
+              "range_bin": 60,
+              "doppler_bin": 58,
+              "range_km": 2.362,
+              "doppler_khz": -2.812,
+              "cut_power": 37
+            },
+            {
+              "range_bin": 67,
+              "doppler_bin": 58,
+              "range_km": 2.453,
+              "doppler_khz": -2.812,
+              "cut_power": 65
+            },
+            {
+              "range_bin": 72,
+              "doppler_bin": 58,
+              "range_km": 2.519,
+              "doppler_khz": -2.812,
+              "cut_power": 109
+            },
+            {
+              "range_bin": 75,
+              "doppler_bin": 6,
+              "range_km": 2.559,
+              "doppler_khz": 2.812,
+              "cut_power": 116
+            },
+            {
+              "range_bin": 85,
+              "doppler_bin": 6,
+              "range_km": 2.69,
+              "doppler_khz": 2.812,
+              "cut_power": 450
+            },
+            {
+              "range_bin": 85,
+              "doppler_bin": 58,
+              "range_km": 2.69,
+              "doppler_khz": -2.812,
+              "cut_power": 353
+            },
+            {
+              "range_bin": 97,
+              "doppler_bin": 6,
+              "range_km": 2.847,
+              "doppler_khz": 2.812,
+              "cut_power": 73
+            },
+            {
+              "range_bin": 97,
+              "doppler_bin": 58,
+              "range_km": 2.847,
+              "doppler_khz": -2.812,
+              "cut_power": 89
+            },
+            {
+              "range_bin": 108,
+              "doppler_bin": 6,
+              "range_km": 2.992,
+              "doppler_khz": 2.812,
+              "cut_power": 58
+            },
+            {
+              "range_bin": 108,
+              "doppler_bin": 58,
+              "range_km": 2.992,
+              "doppler_khz": -2.812,
+              "cut_power": 45
+            },
+            {
+              "range_bin": 113,
+              "doppler_bin": 6,
+              "range_km": 3.057,
+              "doppler_khz": 2.812,
+              "cut_power": 74
+            },
+            {
+              "range_bin": 113,
+              "doppler_bin": 58,
+              "range_km": 3.057,
+              "doppler_khz": -2.812,
+              "cut_power": 89
+            },
+            {
+              "range_bin": 127,
+              "doppler_bin": 6,
+              "range_km": 3.241,
+              "doppler_khz": 2.812,
+              "cut_power": 64
+            },
+            {
+              "range_bin": 127,
+              "doppler_bin": 58,
+              "range_km": 3.241,
+              "doppler_khz": -2.812,
+              "cut_power": 90
+            },
+            {
+              "range_bin": 135,
+              "doppler_bin": 58,
+              "range_km": 3.346,
+              "doppler_khz": -2.812,
+              "cut_power": 85
+            },
+            {
+              "range_bin": 150,
+              "doppler_bin": 6,
+              "range_km": 3.543,
+              "doppler_khz": 2.812,
+              "cut_power": 109
+            },
+            {
+              "range_bin": 150,
+              "doppler_bin": 58,
+              "range_km": 3.543,
+              "doppler_khz": -2.812,
+              "cut_power": 122
+            },
+            {
+              "range_bin": 171,
+              "doppler_bin": 6,
+              "range_km": 3.819,
+              "doppler_khz": 2.812,
+              "cut_power": 45
+            },
+            {
+              "range_bin": 171,
+              "doppler_bin": 58,
+              "range_km": 3.819,
+              "doppler_khz": -2.812,
+              "cut_power": 37
+            },
+            {
+              "range_bin": 177,
+              "doppler_bin": 6,
+              "range_km": 3.898,
+              "doppler_khz": 2.812,
+              "cut_power": 101
+            },
+            {
+              "range_bin": 177,
+              "doppler_bin": 58,
+              "range_km": 3.898,
+              "doppler_khz": -2.812,
+              "cut_power": 153
+            },
+            {
+              "range_bin": 183,
+              "doppler_bin": 6,
+              "range_km": 3.976,
+              "doppler_khz": 2.812,
+              "cut_power": 53
+            },
+            {
+              "range_bin": 201,
+              "doppler_bin": 6,
+              "range_km": 4.213,
+              "doppler_khz": 2.812,
+              "cut_power": 68
+            },
+            {
+              "range_bin": 201,
+              "doppler_bin": 58,
+              "range_km": 4.213,
+              "doppler_khz": -2.812,
+              "cut_power": 65
+            },
+            {
+              "range_bin": 203,
+              "doppler_bin": 6,
+              "range_km": 4.239,
+              "doppler_khz": 2.812,
+              "cut_power": 81
+            },
+            {
+              "range_bin": 203,
+              "doppler_bin": 58,
+              "range_km": 4.239,
+              "doppler_khz": -2.812,
+              "cut_power": 97
+            },
+            {
+              "range_bin": 206,
+              "doppler_bin": 6,
+              "range_km": 4.278,
+              "doppler_khz": 2.812,
+              "cut_power": 81
+            },
+            {
+              "range_bin": 206,
+              "doppler_bin": 58,
+              "range_km": 4.278,
+              "doppler_khz": -2.812,
+              "cut_power": 74
+            },
+            {
+              "range_bin": 213,
+              "doppler_bin": 6,
+              "range_km": 4.37,
+              "doppler_khz": 2.812,
+              "cut_power": 58
+            },
+            {
+              "range_bin": 214,
+              "doppler_bin": 58,
+              "range_km": 4.383,
+              "doppler_khz": -2.812,
+              "cut_power": 80
+            },
+            {
+              "range_bin": 218,
+              "doppler_bin": 6,
+              "range_km": 4.436,
+              "doppler_khz": 2.812,
+              "cut_power": 73
+            },
+            {
+              "range_bin": 223,
+              "doppler_bin": 58,
+              "range_km": 4.501,
+              "doppler_khz": -2.812,
+              "cut_power": 65
+            },
+            {
+              "range_bin": 233,
+              "doppler_bin": 6,
+              "range_km": 4.633,
+              "doppler_khz": 2.812,
+              "cut_power": 68
+            },
+            {
+              "range_bin": 233,
+              "doppler_bin": 58,
+              "range_km": 4.633,
+              "doppler_khz": -2.812,
+              "cut_power": 68
+            },
+            {
+              "range_bin": 242,
+              "doppler_bin": 6,
+              "range_km": 4.751,
+              "doppler_khz": 2.812,
+              "cut_power": 26
+            },
+            {
+              "range_bin": 242,
+              "doppler_bin": 58,
+              "range_km": 4.751,
+              "doppler_khz": -2.812,
+              "cut_power": 36
+            }
+          ]
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 4240,
+          "Outbound-Aircraft (+82.0 m/s)": 6052
+        }
+      },
+      "live_pl_mti_on": {
+        "parity": {
+          "mismatched_bins": 744,
+          "max_abs_diff_lsb": 51
+        },
+        "max_spur_pos_u32": 10,
+        "max_spur_neg_u32": 5,
+        "cfar": {
+          "total_detections": 14,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "Inbound-UAS (-58.0 m/s)",
+            "Outbound-Aircraft (+82.0 m/s)"
+          ],
+          "dc_clutter_fa": 0,
+          "pm_spur_fa": 0,
+          "other_fa": 12,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 653
+            },
+            {
+              "name": "Outbound-Aircraft (+82.0 m/s)",
+              "range_bin": 160,
+              "doppler_bin": 45,
+              "range_km": 3.674,
+              "doppler_khz": -8.906,
+              "cut_power": 2692
+            }
+          ],
+          "spur_dets": []
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 653,
+          "Outbound-Aircraft (+82.0 m/s)": 2692
+        }
+      }
+    },
+    "stage_b": {
+      "label": "Stage B: Auto-STC/AGC Only (<=42% FS)",
+      "provenance": "live-silicon-mm2s",
+      "adc_clip_pct": 0.0,
+      "peak_q15_fs_pct": 36.08,
+      "agc_backoff_db": 17.83,
+      "peak_cnr_db": 74.43,
+      "pm_notch_summary": null,
+      "ampm_at_2p81khz": {
+        "pos_sideband_dbc": -45.09,
+        "neg_sideband_dbc": -45.26,
+        "abs_balance_db": 0.17,
+        "product_phase_deg": -179.06,
+        "am_fraction_pct": 0.0,
+        "pm_fraction_pct": 100.0,
+        "prominence_db": 18.7
+      },
+      "full_precision_mti": {
+        "peak_clutter_bin": 11,
+        "peak_clutter_range_km": 1.718,
+        "pre_mti_spur_pos_snr_db": 29.12,
+        "pre_mti_spur_neg_snr_db": 29.98,
+        "post_mti_spur_pos_snr_db": 12.4,
+        "post_mti_spur_neg_snr_db": 12.41,
+        "post_mti_spur_mean_snr_db": 12.41
+      },
+      "live_pl_mti_off": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 32,
+        "max_spur_neg_u32": 29,
+        "cfar": {
+          "total_detections": 20,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "Inbound-UAS (-58.0 m/s)",
+            "Outbound-Aircraft (+82.0 m/s)"
+          ],
+          "dc_clutter_fa": 14,
+          "pm_spur_fa": 4,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 164
+            },
+            {
+              "name": "Outbound-Aircraft (+82.0 m/s)",
+              "range_bin": 160,
+              "doppler_bin": 45,
+              "range_km": 3.674,
+              "doppler_khz": -8.906,
+              "cut_power": 242
+            }
+          ],
+          "spur_dets": [
+            {
+              "range_bin": 11,
+              "doppler_bin": 6,
+              "range_km": 1.718,
+              "doppler_khz": 2.812,
+              "cut_power": 18
+            },
+            {
+              "range_bin": 11,
+              "doppler_bin": 58,
+              "range_km": 1.718,
+              "doppler_khz": -2.812,
+              "cut_power": 29
+            },
+            {
+              "range_bin": 85,
+              "doppler_bin": 6,
+              "range_km": 2.69,
+              "doppler_khz": 2.812,
+              "cut_power": 32
+            },
+            {
+              "range_bin": 85,
+              "doppler_bin": 58,
+              "range_km": 2.69,
+              "doppler_khz": -2.812,
+              "cut_power": 20
+            }
+          ]
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 164,
+          "Outbound-Aircraft (+82.0 m/s)": 242
+        }
+      },
+      "live_pl_mti_on": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 1,
+        "max_spur_neg_u32": 1,
+        "cfar": {
+          "total_detections": 2,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "Inbound-UAS (-58.0 m/s)",
+            "Outbound-Aircraft (+82.0 m/s)"
+          ],
+          "dc_clutter_fa": 0,
+          "pm_spur_fa": 0,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 29
+            },
+            {
+              "name": "Outbound-Aircraft (+82.0 m/s)",
+              "range_bin": 160,
+              "doppler_bin": 45,
+              "range_km": 3.674,
+              "doppler_khz": -8.906,
+              "cut_power": 106
+            }
+          ],
+          "spur_dets": []
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 29,
+          "Outbound-Aircraft (+82.0 m/s)": 106
+        }
+      }
+    },
+    "stage_c": {
+      "label": "Stage C: Full Branch A (STC + PM Notch)",
+      "provenance": "live-silicon-mm2s",
+      "adc_clip_pct": 0.0,
+      "peak_q15_fs_pct": 36.01,
+      "agc_backoff_db": 17.83,
+      "peak_cnr_db": 74.43,
+      "pm_notch_summary": {
+        "engaged": true,
+        "n_clutter_gates_used": 256,
+        "n_spurs_notched": 1,
+        "spur_suppression_db": 36.56,
+        "detected_spurs": [
+          {
+            "freq_hz": 2868.638,
+            "beta_rad": 0.011069,
+            "balance_db": 0.18,
+            "product_phase_deg": -178.78,
+            "pm_fraction": 0.9998,
+            "prominence_db": 18.51
+          }
+        ]
+      },
+      "ampm_at_2p81khz": {
+        "pos_sideband_dbc": -79.95,
+        "neg_sideband_dbc": -81.04,
+        "abs_balance_db": 1.09,
+        "product_phase_deg": 22.57,
+        "am_fraction_pct": 95.8,
+        "pm_fraction_pct": 4.2,
+        "prominence_db": -17.39
+      },
+      "full_precision_mti": {
+        "peak_clutter_bin": 11,
+        "peak_clutter_range_km": 1.718,
+        "pre_mti_spur_pos_snr_db": -2.47,
+        "pre_mti_spur_neg_snr_db": 12.74,
+        "post_mti_spur_pos_snr_db": -13.44,
+        "post_mti_spur_neg_snr_db": -11.42,
+        "post_mti_spur_mean_snr_db": -12.43
+      },
+      "live_pl_mti_off": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 2,
+        "max_spur_neg_u32": 1,
+        "cfar": {
+          "total_detections": 16,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "Inbound-UAS (-58.0 m/s)",
+            "Outbound-Aircraft (+82.0 m/s)"
+          ],
+          "dc_clutter_fa": 14,
+          "pm_spur_fa": 0,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 164
+            },
+            {
+              "name": "Outbound-Aircraft (+82.0 m/s)",
+              "range_bin": 160,
+              "doppler_bin": 45,
+              "range_km": 3.674,
+              "doppler_khz": -8.906,
+              "cut_power": 242
+            }
+          ],
+          "spur_dets": []
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 164,
+          "Outbound-Aircraft (+82.0 m/s)": 242
+        }
+      },
+      "live_pl_mti_on": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 1,
+        "max_spur_neg_u32": 0,
+        "cfar": {
+          "total_detections": 2,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "Inbound-UAS (-58.0 m/s)",
+            "Outbound-Aircraft (+82.0 m/s)"
+          ],
+          "dc_clutter_fa": 0,
+          "pm_spur_fa": 0,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 34
+            },
+            {
+              "name": "Outbound-Aircraft (+82.0 m/s)",
+              "range_bin": 160,
+              "doppler_bin": 45,
+              "range_km": 3.674,
+              "doppler_khz": -8.906,
+              "cut_power": 106
+            }
+          ],
+          "spur_dets": []
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 34,
+          "Outbound-Aircraft (+82.0 m/s)": 106
+        }
+      }
+    },
+    "stage_d_pre": {
+      "label": "Stage D Pre-Notch Control (Co-Freq Target)",
+      "provenance": "live-silicon-mm2s",
+      "adc_clip_pct": 0.0,
+      "peak_q15_fs_pct": 36.24,
+      "agc_backoff_db": 17.83,
+      "peak_cnr_db": 74.43,
+      "pm_notch_summary": null,
+      "ampm_at_2p81khz": {
+        "pos_sideband_dbc": -45.1,
+        "neg_sideband_dbc": -45.27,
+        "abs_balance_db": 0.16,
+        "product_phase_deg": -178.79,
+        "am_fraction_pct": 0.0,
+        "pm_fraction_pct": 100.0,
+        "prominence_db": 18.63
+      },
+      "full_precision_mti": {
+        "peak_clutter_bin": 11,
+        "peak_clutter_range_km": 1.718,
+        "pre_mti_spur_pos_snr_db": 29.11,
+        "pre_mti_spur_neg_snr_db": 29.99,
+        "post_mti_spur_pos_snr_db": 12.4,
+        "post_mti_spur_neg_snr_db": 12.41,
+        "post_mti_spur_mean_snr_db": 12.41
+      },
+      "live_pl_mti_off": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 32,
+        "max_spur_neg_u32": 29,
+        "cfar": {
+          "total_detections": 20,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+            "Inbound-UAS (-58.0 m/s)"
+          ],
+          "dc_clutter_fa": 14,
+          "pm_spur_fa": 4,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 164
+            },
+            {
+              "name": "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+              "range_bin": 160,
+              "doppler_bin": 6,
+              "range_km": 3.674,
+              "doppler_khz": 2.812,
+              "cut_power": 1940
+            }
+          ],
+          "spur_dets": [
+            {
+              "range_bin": 11,
+              "doppler_bin": 6,
+              "range_km": 1.718,
+              "doppler_khz": 2.812,
+              "cut_power": 18
+            },
+            {
+              "range_bin": 11,
+              "doppler_bin": 58,
+              "range_km": 1.718,
+              "doppler_khz": -2.812,
+              "cut_power": 29
+            },
+            {
+              "range_bin": 85,
+              "doppler_bin": 6,
+              "range_km": 2.69,
+              "doppler_khz": 2.812,
+              "cut_power": 32
+            },
+            {
+              "range_bin": 85,
+              "doppler_bin": 58,
+              "range_km": 2.69,
+              "doppler_khz": -2.812,
+              "cut_power": 20
+            }
+          ]
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 164,
+          "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)": 1940
+        }
+      },
+      "live_pl_mti_on": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 1,
+        "max_spur_neg_u32": 1,
+        "cfar": {
+          "total_detections": 2,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+            "Inbound-UAS (-58.0 m/s)"
+          ],
+          "dc_clutter_fa": 0,
+          "pm_spur_fa": 0,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 29
+            },
+            {
+              "name": "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+              "range_bin": 160,
+              "doppler_bin": 6,
+              "range_km": 3.674,
+              "doppler_khz": 2.812,
+              "cut_power": 20
+            }
+          ],
+          "spur_dets": []
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 29,
+          "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)": 20
+        }
+      }
+    },
+    "stage_d": {
+      "label": "Stage D: Co-Freq Target Safety (+2.81 kHz)",
+      "provenance": "live-silicon-mm2s",
+      "adc_clip_pct": 0.0,
+      "peak_q15_fs_pct": 36.29,
+      "agc_backoff_db": 17.83,
+      "peak_cnr_db": 74.43,
+      "pm_notch_summary": {
+        "engaged": true,
+        "n_clutter_gates_used": 256,
+        "n_spurs_notched": 1,
+        "spur_suppression_db": 36.44,
+        "detected_spurs": [
+          {
+            "freq_hz": 2868.611,
+            "beta_rad": 0.011066,
+            "balance_db": 0.18,
+            "product_phase_deg": -178.75,
+            "pm_fraction": 0.9998,
+            "prominence_db": 18.51
+          }
+        ]
+      },
+      "ampm_at_2p81khz": {
+        "pos_sideband_dbc": -81.39,
+        "neg_sideband_dbc": -83.8,
+        "abs_balance_db": 2.41,
+        "product_phase_deg": 35.48,
+        "am_fraction_pct": 89.2,
+        "pm_fraction_pct": 10.8,
+        "prominence_db": -20.02
+      },
+      "full_precision_mti": {
+        "peak_clutter_bin": 11,
+        "peak_clutter_range_km": 1.718,
+        "pre_mti_spur_pos_snr_db": -2.36,
+        "pre_mti_spur_neg_snr_db": 12.73,
+        "post_mti_spur_pos_snr_db": -13.5,
+        "post_mti_spur_neg_snr_db": -11.46,
+        "post_mti_spur_mean_snr_db": -12.48
+      },
+      "live_pl_mti_off": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 2,
+        "max_spur_neg_u32": 1,
+        "cfar": {
+          "total_detections": 16,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+            "Inbound-UAS (-58.0 m/s)"
+          ],
+          "dc_clutter_fa": 14,
+          "pm_spur_fa": 0,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 164
+            },
+            {
+              "name": "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+              "range_bin": 160,
+              "doppler_bin": 6,
+              "range_km": 3.674,
+              "doppler_khz": 2.812,
+              "cut_power": 2029
+            }
+          ],
+          "spur_dets": []
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 164,
+          "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)": 2029
+        }
+      },
+      "live_pl_mti_on": {
+        "parity": {
+          "mismatched_bins": 0,
+          "max_abs_diff_lsb": 0
+        },
+        "max_spur_pos_u32": 1,
+        "max_spur_neg_u32": 0,
+        "cfar": {
+          "total_detections": 2,
+          "targets_detected": 2,
+          "targets_expected": 2,
+          "matched_target_names": [
+            "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+            "Inbound-UAS (-58.0 m/s)"
+          ],
+          "dc_clutter_fa": 0,
+          "pm_spur_fa": 0,
+          "other_fa": 0,
+          "target_dets": [
+            {
+              "name": "Inbound-UAS (-58.0 m/s)",
+              "range_bin": 67,
+              "doppler_bin": 14,
+              "range_km": 2.453,
+              "doppler_khz": 6.562,
+              "cut_power": 34
+            },
+            {
+              "name": "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+              "range_bin": 160,
+              "doppler_bin": 6,
+              "range_km": 3.674,
+              "doppler_khz": 2.812,
+              "cut_power": 20
+            }
+          ],
+          "spur_dets": []
+        },
+        "target_power_u32": {
+          "Inbound-UAS (-58.0 m/s)": 34,
+          "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)": 20
+        }
+      }
+    }
+  },
+  "stage_d_target_safety": [
+    {
+      "name": "Inbound-UAS (-58.0 m/s)",
+      "is_cofrequency": false,
+      "pl_mti_off_pre_u32": 164,
+      "pl_mti_off_post_u32": 164,
+      "pl_mti_off_delta_db": 0.0,
+      "pl_mti_on_pre_u32": 29,
+      "pl_mti_on_post_u32": 34,
+      "pl_mti_on_delta_db": 0.691,
+      "passed_lt_0p5db_loss": true
+    },
+    {
+      "name": "CoFreq-Aircraft (-25.55 m/s @ +2.81 kHz)",
+      "is_cofrequency": true,
+      "pl_mti_off_pre_u32": 1940,
+      "pl_mti_off_post_u32": 2029,
+      "pl_mti_off_delta_db": 0.195,
+      "pl_mti_on_pre_u32": 20,
+      "pl_mti_on_post_u32": 20,
+      "pl_mti_on_delta_db": 0.0,
+      "passed_lt_0p5db_loss": true
+    }
+  ],
+  "negative_controls": [
+    {
+      "key": "pure_am_spur",
+      "label": "Pure AM Supply Ripple (-40 dBc)",
+      "notch_engaged": false,
+      "abs_balance_db": 0.01,
+      "pm_fraction_pct": 0.0,
+      "am_fraction_pct": 100.0,
+      "product_phase_deg": -0.09,
+      "max_abs_delta": 0.0,
+      "rejection_reasons": [
+        "below_prominence",
+        "incoherent_across_range",
+        "non_pm_or_am_dominant",
+        "product_phase_not_anti_hermitian"
+      ],
+      "passed": true
+    },
+    {
+      "key": "broadband_turbine",
+      "label": "Broadband Wind-Turbine Flash (+/- 68 m/s)",
+      "notch_engaged": false,
+      "abs_balance_db": 0.34,
+      "pm_fraction_pct": 96.7,
+      "am_fraction_pct": 3.3,
+      "product_phase_deg": -159.17,
+      "max_abs_delta": 0.0,
+      "rejection_reasons": [
+        "broadband_plateau",
+        "incoherent_across_range"
+      ],
+      "passed": true
+    },
+    {
+      "key": "one_sided_target",
+      "label": "One-Sided Moving Target Only (+2.81 kHz)",
+      "notch_engaged": false,
+      "abs_balance_db": 6.76,
+      "pm_fraction_pct": 23.7,
+      "am_fraction_pct": 76.3,
+      "product_phase_deg": -46.18,
+      "max_abs_delta": 0.0,
+      "rejection_reasons": [
+        "below_prominence",
+        "incoherent_across_range",
+        "broadband_flat",
+        "asymmetric_one_sided",
+        "non_pm_or_am_dominant",
+        "product_phase_not_anti_hermitian"
+      ],
+      "passed": true
+    },
+    {
+      "key": "thermal_noise_only",
+      "label": "Thermal Noise Floor Only (No Clutter)",
+      "notch_engaged": false,
+      "abs_balance_db": null,
+      "pm_fraction_pct": null,
+      "am_fraction_pct": null,
+      "product_phase_deg": null,
+      "max_abs_delta": 0.0,
+      "rejection_reasons": [
+        "insufficient_clutter"
+      ],
+      "passed": true
+    }
+  ],
+  "hires_1536x1024_crosscheck": {
+    "grid": "1536x1024",
+    "stage_b_spur_pos_db": 29.6,
+    "stage_b_spur_neg_db": 29.54,
+    "stage_c_spur_pos_db": -7.82,
+    "stage_c_spur_neg_db": -12.95,
+    "pm_notch_summary": {
+      "engaged": true,
+      "n_clutter_gates_used": 1536,
+      "n_spurs_notched": 2,
+      "spur_suppression_db": 41.83,
+      "detected_spurs": [
+        {
+          "freq_hz": 2800.256,
+          "beta_rad": 0.012911,
+          "balance_db": 0.08,
+          "product_phase_deg": 179.28,
+          "pm_fraction": 0.9999,
+          "prominence_db": 33.64
+        },
+        {
+          "freq_hz": 5600.002,
+          "beta_rad": 0.00346,
+          "balance_db": 0.11,
+          "product_phase_deg": 179.31,
+          "pm_fraction": 0.9999,
+          "prominence_db": 22.89
+        }
+      ]
+    }
+  },
+  "icm_sway_kdist_live_stress": {
+    "label": "Torrance 8 deg + Billingsley ICM + Mast Sway + K-Dist (Live PL MTI ON)",
+    "provenance": "live-silicon-mm2s",
+    "adc_clip_pct": 0.0,
+    "agc_backoff_db": 18.47,
+    "parity": {
+      "mismatched_bins": 0,
+      "max_abs_diff_lsb": 0
+    },
+    "spur_suppression_db": 42.34,
+    "n_spurs_notched": 2,
+    "cfar_mti_on": {
+      "total_detections": 2,
+      "targets_detected": 2,
+      "targets_expected": 2,
+      "matched_target_names": [
+        "Inbound-UAS (-58.0 m/s)",
+        "Outbound-Aircraft (+82.0 m/s)"
+      ],
+      "dc_clutter_fa": 0,
+      "pm_spur_fa": 0,
+      "other_fa": 0,
+      "target_dets": [
+        {
+          "name": "Inbound-UAS (-58.0 m/s)",
+          "range_bin": 67,
+          "doppler_bin": 14,
+          "range_km": 2.453,
+          "doppler_khz": 6.562,
+          "cut_power": 17
+        },
+        {
+          "name": "Outbound-Aircraft (+82.0 m/s)",
+          "range_bin": 160,
+          "doppler_bin": 45,
+          "range_km": 3.674,
+          "doppler_khz": -8.906,
+          "cut_power": 90
+        }
+      ],
+      "spur_dets": []
+    }
+  },
+  "acceptance_gates": {
+    "stage_a_reproduces_clip_and_parity_fault": true,
+    "stage_b_zero_clip_and_zero_lsb_parity": true,
+    "stage_c_spur_suppressed_gt_20db_zero_spur_fa": true,
+    "stage_d_cofreq_target_safe_and_controls_rejected": true
+  },
+  "all_gates_passed": true
+}

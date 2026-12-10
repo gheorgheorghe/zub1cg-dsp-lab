@@ -274,6 +274,7 @@ class MonostaticRadarConfig:
     enable_stc_agc: bool = False  # Automatic IF/RF attenuation keeping fast-time peak <= 42% Q1.15 FS
     auto_stc_clip_guard: bool = False  # Auto-STC: engages only when fast-time peak would exceed 85% Q1.15 FS
     enable_pre_fft_mti: bool = False  # 3-pulse binomial MTI canceller before Q1.15 packing / Doppler FFT
+    enable_pm_spur_notch: bool = False  # Branch A conjugate-phase clutter-locked PM-spur notch (post-ADC)
     agc_target_peak_frac: float = 0.42  # Headroom fraction of 32767 so 18-bit R2SDF never wraps
 
     @property
@@ -1173,9 +1174,38 @@ def simulate_tower_clutter_cpi(
     # Compute Range-Compressed cube & apply digital post-ADC RX blanking / DDC roll-off mask
     # so top & bottom RX window edges roll off cleanly even when the front-end ADC clips heavily!
     x_rc_q = np.fft.fft(iq_q15, axis=0) / np.sqrt(n_r)
+    reproject_fast = False
     if cfg.enable_post_adc_rolloff and cfg.rolloff_depth_db > 0.0:
         x_rc_q = x_rc_q * env_lin[:, None]
-        # Re-project masked range-compressed baseband back to fast-time Q1.15 for FPGA PL MM2S
+        reproject_fast = True
+
+    pm_notch_diag: dict[str, Any] | None = None
+    if cfg.enable_pm_spur_notch:
+        from model.radar_clutter_mitigation import PmSpurNotchConfig, apply_conjugate_phase_pm_notch
+
+        pm_res = apply_conjugate_phase_pm_notch(x_rc_q, cfg=PmSpurNotchConfig(prf_hz=cfg.prf_hz))
+        x_rc_q = pm_res.x_rc_clean
+        reproject_fast = True
+        pm_notch_diag = {
+            "engaged": pm_res.notch_engaged,
+            "n_clutter_gates_used": pm_res.n_clutter_gates_used,
+            "n_spurs_notched": len(pm_res.detected_spurs),
+            "spur_suppression_db": pm_res.spur_suppression_db,
+            "detected_spurs": [
+                {
+                    "freq_hz": s.freq_hz,
+                    "beta_rad": s.beta_rad,
+                    "balance_db": s.balance_db,
+                    "product_phase_deg": s.product_phase_deg,
+                    "pm_fraction": s.pm_fraction,
+                    "prominence_db": s.prominence_db,
+                }
+                for s in pm_res.detected_spurs
+            ],
+        }
+
+    if reproject_fast:
+        # Re-project mitigated/masked range-compressed baseband back to fast-time Q1.15 for FPGA PL MM2S
         x_fast_post = np.fft.ifft(x_rc_q, axis=0) * np.sqrt(n_r)
         iq_i = np.clip(np.round(x_fast_post.real * scale_lsb), -32768, 32767).astype(np.int16)
         iq_q = np.clip(np.round(x_fast_post.imag * scale_lsb), -32768, 32767).astype(np.int16)
@@ -1244,6 +1274,7 @@ def simulate_tower_clutter_cpi(
         "adc_clip_pct": round(adc_clip_pct, 3),
         "agc_atten_db": agc_atten_db,
         "pre_fft_mti_cancel_db": mti_clutter_cancel_db,
+        "pm_spur_notch": pm_notch_diag,
         "icm_sway_enabled": cfg.enable_icm_sway,
         "k_dist_nu": eff_nu if cfg.enable_k_dist else None,
         "confusers": conf_meta,

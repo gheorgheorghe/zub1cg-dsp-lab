@@ -1,0 +1,251 @@
+"""Unit and falsification tests for Branch A Clutter Mitigation (`model/radar_clutter_mitigation.py`).
+
+Verifies:
+  1. Auto-STC / AGC Clip-Guard enforces <= 42% Q1.15 FS, 0.00% clip, exact calibrated backoff dB,
+     and no-op passthrough on clean low-level inputs.
+  2. Conjugate-phase PM-spur estimator & notch suppresses on-bin and off-bin (2800 Hz on 468.75 Hz
+     grid) PM spurs + 2nd harmonic by > 30 dB.
+  3. Strict falsification negative controls: Pure AM ripple, broadband wind-turbine blade flash,
+     one-sided moving targets, and noise-only CPIs MUST NOT trigger the PM notch (0.0 dB change).
+  4. Moving-target safety: off-spur target AND co-frequency (+2.81 kHz) target (both separate range
+     gate and co-located in the exact same clutter range gate!) suffer < 0.5 dB SNR loss.
+  5. End-to-end Torrance real-DEM integration (`simulate_tower_clutter_cpi` with
+     `enable_stc_agc=True, enable_pm_spur_notch=True`) preserves backwards compatibility when
+     disabled and eliminates live-grid PL CA-CFAR spur false alarms when enabled.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+import numpy as np
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from model.radar_clutter_mitigation import (  # noqa: E402
+    ClipGuardConfig,
+    PmSpurNotchConfig,
+    apply_auto_stc_agc_clip_guard,
+    apply_conjugate_phase_pm_notch,
+    mitigate_branch_a_from_fast_iq,
+    mitigate_branch_a_from_rc,
+)
+from model.radar_dsp_fixed import run_rdm_pipeline_fixed  # noqa: E402
+from model.realistic_clutter import (  # noqa: E402
+    MonostaticRadarConfig,
+    MovingTarget,
+    simulate_tower_clutter_cpi,
+)
+
+
+def _synth_clutter_cube(
+    n_range: int = 64,
+    m_pulses: int = 64,
+    prf_hz: float = 30_000.0,
+    cnr_db: float = 72.0,
+    seed: int = 123,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Synthesize clean stationary clutter (N_r, M) + unit thermal AWGN + time vector."""
+    rng = np.random.default_rng(seed)
+    t_m = np.arange(m_pulses, dtype=np.float64) / prf_hz
+    amp = (10.0 ** (cnr_db / 20.0)) / np.sqrt(m_pulses)
+    ph = rng.uniform(0.0, 2.0 * np.pi, size=(n_range, 1))
+    clut = amp * np.exp(1j * ph) * np.ones((1, m_pulses), dtype=np.complex128)
+    noise = (rng.standard_normal((n_range, m_pulses)) + 1j * rng.standard_normal((n_range, m_pulses))) / np.sqrt(2.0)
+    return clut, noise, t_m
+
+
+def test_auto_stc_agc_clip_guard_prevents_clipping_and_preserves_calibration() -> None:
+    """Heavy over-range baseband is backed off cleanly to <= 42% Q1.15 FS with exact dB receipt."""
+    rng = np.random.default_rng(7)
+    x_over = (rng.standard_normal((256, 64)) + 1j * rng.standard_normal((256, 64))) * 65_000.0
+    res = apply_auto_stc_agc_clip_guard(x_over, scale_lsb=282.84, cfg=ClipGuardConfig(target_peak_frac=0.42))
+
+    assert res.engaged is True
+    assert res.clip_pct_pre > 40.0
+    assert res.clip_pct_post == 0.0
+    assert res.peak_post_fs_pct <= 42.05
+    assert res.agc_backoff_db > 10.0
+    assert np.isclose(res.effective_scale_lsb, 282.84 * res.gain_linear, rtol=1e-9)
+    assert res.iq_i_pulse_major.shape == (64, 256)
+    assert res.iq_packed_u32_pulse_major.shape == (256 * 64,)
+
+
+def test_auto_stc_agc_clip_guard_passthrough_and_range_stc_mode() -> None:
+    """Quiet signals pass through untouched (0 dB backoff); range_stc caps hot gates."""
+    rng = np.random.default_rng(11)
+    x_quiet = (rng.standard_normal((64, 64)) + 1j * rng.standard_normal((64, 64))) * 500.0
+    res_q = apply_auto_stc_agc_clip_guard(x_quiet, scale_lsb=200.0)
+    assert res_q.engaged is False
+    assert res_q.agc_backoff_db == 0.0
+    assert res_q.gain_linear == 1.0
+    assert res_q.clip_pct_post == 0.0
+
+    # Range-STC mode on a spiked fast-time cube
+    x_rc = np.zeros((128, 64), dtype=np.complex128)
+    x_rc += (rng.standard_normal((128, 64)) + 1j * rng.standard_normal((128, 64))) * 100.0
+    x_rc[20, :] += 1.2e6  # Single huge urban tower reflector
+    x_fast = np.fft.ifft(x_rc, axis=0) * np.sqrt(128)
+    res_stc = apply_auto_stc_agc_clip_guard(
+        x_fast,
+        scale_lsb=200.0,
+        cfg=ClipGuardConfig(target_peak_frac=0.42, stc_mode="range_stc", range_stc_cap_cnr_db=60.0),
+    )
+    assert res_stc.clip_pct_post == 0.0
+    assert res_stc.peak_post_fs_pct <= 42.05
+    assert res_stc.range_stc_atten_db is not None
+    assert float(res_stc.range_stc_atten_db[20]) > 10.0
+
+
+@pytest.mark.parametrize("f_mod_hz", [2812.5, 2800.0])
+def test_conjugate_phase_pm_notch_on_bin_and_off_bin(f_mod_hz: float) -> None:
+    """PM spur (both exact-bin 2812.5 Hz and off-bin 2800.0 Hz + 2nd harmonic) cancels by > 30 dB."""
+    prf = 30_000.0
+    clut, noise, t_m = _synth_clutter_cube(n_range=64, m_pulses=64, prf_hz=prf, cnr_db=75.0, seed=101)
+    beta1 = 2.0 * (10.0 ** (-44.0 / 20.0))  # -44 dBc fundamental
+    beta2 = 2.0 * (10.0 ** (-55.0 / 20.0))  # -55 dBc 2nd harmonic
+    pm = beta1 * np.sin(2.0 * np.pi * f_mod_hz * t_m + 0.65) + beta2 * np.sin(2.0 * np.pi * (2.0 * f_mod_hz) * t_m + 1.9)
+    x_rc = clut * np.exp(1j * pm)[None, :] + noise
+
+    res = apply_conjugate_phase_pm_notch(x_rc, cfg=PmSpurNotchConfig(prf_hz=prf))
+    assert res.notch_engaged is True
+    assert len(res.detected_spurs) >= 1
+    sp0 = res.detected_spurs[0]
+    assert abs(sp0.freq_hz - f_mod_hz) < 15.0
+    assert sp0.pm_fraction > 0.98
+    assert abs(sp0.balance_db) < 1.0
+    assert abs(abs(sp0.product_phase_deg) - 180.0) < 8.0
+    assert res.spur_suppression_db > 30.0
+
+
+def test_negative_controls_reject_am_broadband_and_one_sided_targets() -> None:
+    """Pure AM ripple, broadband wind-turbine flash, one-sided moving target, and noise-only MUST NOT notch."""
+    prf = 30_000.0
+    clut, noise, t_m = _synth_clutter_cube(n_range=64, m_pulses=64, prf_hz=prf, cnr_db=72.0, seed=202)
+    cfg = PmSpurNotchConfig(prf_hz=prf)
+
+    # 1) Pure AM spur (-40 dBc -> product_phase ~ 0 deg, PM_frac ~ 0%)
+    x_am = clut * (1.0 + 0.02 * np.cos(2.0 * np.pi * 2800.0 * t_m + 0.4))[None, :] + noise
+    r_am = apply_conjugate_phase_pm_notch(x_am, cfg=cfg)
+    assert r_am.notch_engaged is False
+    assert np.array_equal(r_am.x_rc_clean, x_am)
+    assert any("non_pm_or_am_dominant" in c["reasons"] for c in r_am.rejected_candidates)
+
+    # 2) Broadband wind-turbine blade flash (+/- 68 m/s) across 20 random seeds (0/20 false triggers!)
+    freqs = np.fft.fftfreq(64, d=1.0 / prf)
+    v_grid = np.abs(freqs) * (0.01817 / 2.0)
+    b_psd = (v_grid <= 68.0).astype(np.float64)
+    b_psd /= b_psd.sum()
+    for seed_i in range(303, 323):
+        rng = np.random.default_rng(seed_i)
+        z_b = (rng.standard_normal((64, 64)) + 1j * rng.standard_normal((64, 64))) / np.sqrt(2.0)
+        x_turb = clut + np.fft.ifft(z_b * (64 * np.sqrt(b_psd)[None, :]), axis=1) * 50.0 + noise
+        r_turb = apply_conjugate_phase_pm_notch(x_turb, cfg=cfg)
+        assert r_turb.notch_engaged is False, f"Broadband turbine false-triggered on seed {seed_i}"
+        assert np.array_equal(r_turb.x_rc_clean, x_turb)
+
+    # 3) One-sided moving target in clean clutter (huge |bal| >> 10 dB)
+    x_tgt = clut + noise
+    a_t = (10.0 ** (35.0 / 20.0)) / np.sqrt(64)
+    x_tgt[20, :] += a_t * np.exp(1j * (2.0 * np.pi * 2812.5 * t_m + 0.9))
+    r_tgt = apply_conjugate_phase_pm_notch(x_tgt, cfg=cfg)
+    assert r_tgt.notch_engaged is False
+    assert np.array_equal(r_tgt.x_rc_clean, x_tgt)
+
+    # 4) Thermal noise only (no clutter)
+    r_noise = apply_conjugate_phase_pm_notch(noise, cfg=cfg)
+    assert r_noise.notch_engaged is False
+    assert np.array_equal(r_noise.x_rc_clean, noise)
+
+
+def test_moving_target_safety_including_cofrequency_same_gate() -> None:
+    """Off-spur and co-frequency (+2.81 kHz) targets survive with < 0.5 dB loss — even in same clutter gate!"""
+    prf = 30_000.0
+    clut, noise, t_m = _synth_clutter_cube(n_range=64, m_pulses=64, prf_hz=prf, cnr_db=75.0, seed=404)
+    # Zero clutter in bin 50 to test a clutter-free target bin too
+    clut[50, :] = 0.0
+    beta1 = 2.0 * (10.0 ** (-44.0 / 20.0))
+    pm = beta1 * np.sin(2.0 * np.pi * 2800.0 * t_m + 1.1)
+    x_base = clut * np.exp(1j * pm)[None, :] + noise
+
+    # Inject 3 targets:
+    #   T1 (bin 10, off-spur +6562.5 Hz) inside clutter
+    #   T2 (bin 30, CO-FREQUENCY +2812.5 Hz) inside heavy 75 dB clutter gate!
+    #   T3 (bin 50, CO-FREQUENCY +2812.5 Hz) in clutter-free gate
+    a_t = (10.0 ** (42.0 / 20.0)) / np.sqrt(64)
+    s1 = a_t * np.exp(1j * (2.0 * np.pi * 6562.5 * t_m + 0.3))
+    s2 = a_t * np.exp(1j * (2.0 * np.pi * 2812.5 * t_m + 1.7))
+    s3 = a_t * np.exp(1j * (2.0 * np.pi * 2812.5 * t_m + 2.4))
+
+    x_rc = x_base.copy()
+    x_rc[10, :] += s1
+    x_rc[30, :] += s2
+    x_rc[50, :] += s3
+
+    res = apply_conjugate_phase_pm_notch(x_rc, cfg=PmSpurNotchConfig(prf_hz=prf))
+    assert res.notch_engaged is True
+    assert res.spur_suppression_db > 30.0
+
+    # Measure exact matched-filter target SNR loss against clean truth
+    w = np.hanning(64)
+    def peak_db(row: np.ndarray, bin_idx: int) -> float:
+        spec = np.fft.fft(row * w)
+        return float(10.0 * np.log10(max(abs(spec[bin_idx]) ** 2, 1e-30)))
+
+    # Reference power of each target without PM spur (clean clutter + target + noise)
+    x_clean_ref = clut + noise
+    x_clean_ref[10, :] += s1
+    x_clean_ref[30, :] += s2
+    x_clean_ref[50, :] += s3
+
+    loss_t1 = abs(peak_db(res.x_rc_clean[10], 14) - peak_db(x_clean_ref[10], 14))
+    loss_t2 = abs(peak_db(res.x_rc_clean[30], 6) - peak_db(x_clean_ref[30], 6))
+    loss_t3 = abs(peak_db(res.x_rc_clean[50], 6) - peak_db(x_clean_ref[50], 6))
+    assert loss_t1 < 0.05
+    assert loss_t2 < 0.25
+    assert loss_t3 == 0.0  # Clutter-free gate literally untouched bit-for-bit!
+
+
+def test_branch_a_wrappers_and_torrance_real_dem_integration() -> None:
+    """Verify fast-IQ/RC wrappers and Torrance 8 deg end-to-end mitigation + PL CA-CFAR."""
+    tgts = [
+        MovingTarget("Inbound-UAS (-58 m/s)", 2460.0, -58.0, 44.0),
+        MovingTarget("Outbound-Aircraft (+82 m/s)", 3680.0, +82.0, 44.0),
+    ]
+    cfg_b = MonostaticRadarConfig(n_range=256, m_pulses=64, enable_stc_agc=True, enable_pm_spur_notch=False)
+    cfg_c = MonostaticRadarConfig(n_range=256, m_pulses=64, enable_stc_agc=True, enable_pm_spur_notch=True)
+
+    res_b = simulate_tower_clutter_cpi("torrance_rooftop", 8.0, cfg=cfg_b, targets=tgts, seed=20261203)
+    res_c = simulate_tower_clutter_cpi("torrance_rooftop", 8.0, cfg=cfg_c, targets=tgts, seed=20261203)
+
+    assert res_b.diagnostics["pm_spur_notch"] is None
+    assert res_c.diagnostics["pm_spur_notch"] is not None
+    assert res_c.diagnostics["pm_spur_notch"]["engaged"] is True
+    assert res_c.diagnostics["pm_spur_notch"]["spur_suppression_db"] > 25.0
+    assert res_c.diagnostics["adc_clip_pct"] == 0.0
+
+    # PL fixed-point pipeline check: Stage B has spur false alarms, Stage C eliminates all of them
+    pl_b = run_rdm_pipeline_fixed(res_b.iq_i_pulse_major, res_b.iq_q_pulse_major, win_doppler_en=True, alpha_q8=3200)
+    pl_c = run_rdm_pipeline_fixed(res_c.iq_i_pulse_major, res_c.iq_q_pulse_major, win_doppler_en=True, alpha_q8=3200)
+    spur_fa_b = [d for d in pl_b.detections if d["cut_power"] >= 16 and d["doppler_bin"] in (5, 6, 7, 57, 58, 59)]
+    spur_fa_c = [d for d in pl_c.detections if d["cut_power"] >= 16 and d["doppler_bin"] in (5, 6, 7, 57, 58, 59)]
+    assert len(spur_fa_b) >= 2
+    assert len(spur_fa_c) == 0
+
+    # Also verify standalone fast-IQ and RC wrappers produce 0% clip and > 30 dB suppression
+    clut, noise, t_m = _synth_clutter_cube(n_range=64, m_pulses=64, prf_hz=30_000.0, cnr_db=75.0, seed=505)
+    pm = (2.0 * 10.0 ** (-44.0 / 20.0)) * np.sin(2.0 * np.pi * 2800.0 * t_m + 0.5)
+    x_rc = clut * np.exp(1j * pm)[None, :] + noise
+    out_rc = mitigate_branch_a_from_rc(x_rc, scale_lsb=282.84)
+    assert out_rc.clip_guard.clip_pct_post == 0.0
+    assert out_rc.clip_guard.peak_post_fs_pct <= 42.05
+    assert out_rc.pm_notch.spur_suppression_db > 30.0
+
+    x_fast = np.fft.ifft(x_rc, axis=0) * np.sqrt(64) * 282.84
+    out_fast = mitigate_branch_a_from_fast_iq(x_fast, scale_lsb=282.84)
+    assert out_fast.clip_guard.clip_pct_post == 0.0
+    assert out_fast.pm_notch.spur_suppression_db > 30.0
