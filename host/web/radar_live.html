@@ -158,6 +158,7 @@
       <h1>RadarHOOTL</h1>
       <span id="badgeMode" class="badge">Connecting...</span>
       <span id="badgeGrid" class="badge blue">256&times;2048 &middot; PRF 30.0 kHz</span>
+      <span id="badgeClutter" class="badge">MDV -- m/s</span>
     </div>
     <div class="hdr-actions">
       <button id="btnPause" class="btn primary" title="Pause or Resume live CPIs (hotkey: Space)">Pause</button>
@@ -178,6 +179,21 @@
       <span id="secDutPill" class="sec-pill">MTI:OFF &middot; CA(&alpha;=12.5) &middot; Taylor &middot; M=2048</span>
     </summary>
     <div class="sec-body">
+      <div class="ctrl span2" title="One-click clutter mitigation mode: toggle legacy 3-Pulse MTI vs. No-MTI High-DR (-92 dB Blackman-Harris + Mask-Aware DC-Zoner CFAR).">
+        <label for="selClutterMode">Clutter Mitigation Mode (MTI vs. No-MTI High-DR)</label>
+        <select id="selClutterMode">
+          <option value="standard" selected>Standard (Manual MTI / Window / Zoner)</option>
+          <option value="mti_3pulse">3-Pulse MTI + Taylor (-35 dB) Baseline</option>
+          <option value="nomti_high_dr">No-MTI High-DR (-92 dB BH + Mask-Aware DC Zoner)</option>
+        </select>
+      </div>
+      <div class="ctrl" title="Branch A conjugate-phase clutter-locked PM-spur notch: cancels symmetric switching-ripple spurs (+/-2.81 kHz) without attenuating moving targets.">
+        <label for="selPmNotch">Branch A PM-Spur Notch</label>
+        <select id="selPmNotch">
+          <option value="false" selected>OFF &mdash; Raw Spurs</option>
+          <option value="true">ON &mdash; Conjugate-Phase Notch</option>
+        </select>
+      </div>
       <div class="ctrl" title="3-pulse binomial Moving Target Indicator inside the FPGA: cancels stationary clutter at 0 m/s before the Doppler FFT.">
         <label for="selMti">FPGA 3P-MTI</label>
         <select id="selMti">
@@ -366,6 +382,7 @@
         <select id="selZonerKhz">
           <option value="0.5">0.5 kHz</option>
           <option value="1.0">1.0 kHz</option>
+          <option value="1.2">1.2 kHz (&plusmn;5.5 m/s)</option>
           <option value="2.0" selected>2.0 kHz</option>
           <option value="4.0">4.0 kHz</option>
           <option value="6.0">6.0 kHz</option>
@@ -746,6 +763,7 @@
     <span class="dwell-chip"><span class="dk">Range Ambiguities</span><span id="dwAmb" class="dv">--</span></span>
     <span class="dwell-chip"><span class="dk">P95 DC Clutter</span><span id="dwCnr" class="dv">--</span></span>
     <span class="dwell-chip"><span class="dk">DC Zoner</span><span id="dwZoner" class="dv">--</span></span>
+    <span class="dwell-chip"><span class="dk">Live MDV / Clutter Mode</span><span id="dwMdv" class="dv">--</span></span>
     <span id="dwWarn" class="dwell-warn"></span>
   </div>
 
@@ -1096,7 +1114,7 @@ function findNearestIdx(arr, target) {
   return best;
 }
 
-function computeCfar1D(valsDb, cfarMode, alpha, cmapThresh, nGuard, nRef, wrap) {
+function computeCfar1D(valsDb, cfarMode, alpha, cmapThresh, nGuard, nRef, wrap, excludeMask = null) {
   const n = valsDb.length;
   const p = new Float64Array(n);
   for (let i = 0; i < n; i++) p[i] = Math.pow(10.0, valsDb[i] / 10.0);
@@ -1121,11 +1139,11 @@ function computeCfar1D(valsDb, cfarMode, alpha, cmapThresh, nGuard, nRef, wrap) 
         il = ((il % n) + n) % n;
         ir = ((ir % n) + n) % n;
       }
-      if (il >= 0 && il < n) {
+      if (il >= 0 && il < n && !(excludeMask && excludeMask[il])) {
         sumL += p[il]; cntL++;
         if (osVals) osVals.push(p[il]);
       }
-      if (ir >= 0 && ir < n) {
+      if (ir >= 0 && ir < n && !(excludeMask && excludeMask[ir])) {
         sumR += p[ir]; cntR++;
         if (osVals) osVals.push(p[ir]);
       }
@@ -1187,7 +1205,17 @@ function render1DCuts(d, zRows) {
     dopX = d.rdm.v_mps;
     dopCutDb = Array.from(zRows[rIdx], v => Number(v.toFixed(2)));
   }
-  const dopCfarDb = computeCfar1D(dopCutDb, cfarMode, alpha, cmapThr, 2, Math.max(4, Math.min(10, Math.floor(mD / 32))), true);
+  const cm = d.clutter_mitigation || {};
+  const zHalfXForCfar = useKhz ? (dw.zoner_half_khz || 0) : (dw.zoner_half_mps || 0);
+  const dopExclMask = (cm.mask_aware_cfar && zHalfXForCfar > 0)
+    ? dopX.map(xv => Math.abs(xv) <= zHalfXForCfar)
+    : null;
+  const dopCfarDb = computeCfar1D(
+    dopCutDb, cfarMode, alpha, cmapThr,
+    cm.mask_aware_cfar ? 3 : 2,
+    Math.max(4, Math.min(10, Math.floor(mD / 32))),
+    true, dopExclMask
+  );
 
   const rSelKm = d.rdm.r_km[rIdx];
   const vSelMps = d.rdm.v_mps[dIdx];
@@ -1422,6 +1450,8 @@ function setInputIfNotFocused(id, val) {
 }
 
 function syncDropdowns(cfg) {
+  document.getElementById('selClutterMode').value = String(cfg.clutter_mode || 'standard');
+  document.getElementById('selPmNotch').value = String(Boolean(cfg.pm_spur_notch));
   document.getElementById('selMti').value = String(cfg.pl_mti);
   document.getElementById('selImuMocomp').value = String(cfg.mocomp_mode || (cfg.imu_mocomp_en ? 'taccar' : 'off'));
   document.getElementById('selPlatform').value = String(cfg.platform_mode || 'stationary');
@@ -1491,6 +1521,8 @@ function redrawLocal() {
 }
 
 // Section 1: Radar DUT listeners
+document.getElementById('selClutterMode').onchange = e => postConfig({ clutter_mode: e.target.value });
+document.getElementById('selPmNotch').onchange     = e => postConfig({ pm_spur_notch: e.target.value === 'true' });
 document.getElementById('selMti').onchange         = e => postConfig({ pl_mti: e.target.value === 'true' });
 document.getElementById('selImuMocomp').onchange   = e => postConfig({ mocomp_mode: e.target.value });
 document.getElementById('selCfar').onchange        = e => postConfig({ cfar_mode: Number(e.target.value) });
@@ -1685,20 +1717,29 @@ function renderFrame(d) {
   const prfStr = `PRF ${prfNum < 2.0 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz`;
   const badgeModeEl = document.getElementById('badgeMode');
   const badgeGridEl = document.getElementById('badgeGrid');
+  const badgeClutEl = document.getElementById('badgeClutter');
+  const cm = d.clutter_mitigation || {};
   badgeModeEl.textContent = `${d.mode_label} (${d.hw_version})`;
   badgeModeEl.title = badgeModeEl.textContent;
   badgeGridEl.textContent = `${d.rdm.n_range}×${cohM} · ${prfStr} · MTI ${d.cfg.pl_mti ? 'ON' : 'OFF'} · ${d.cfar_name}`;
   badgeGridEl.title = badgeGridEl.textContent;
+  if (badgeClutEl) {
+    const mdvTxt = cm.mdv_mps != null ? `MDV ${Number(cm.mdv_mps).toFixed(1)} m/s` : 'MDV --';
+    badgeClutEl.textContent = cm.mode_badge ? `${mdvTxt} · ${cm.mode_badge}` : mdvTxt;
+    badgeClutEl.title = badgeClutEl.textContent;
+  }
 
   // Update the 3 collapsible RadarHOOTL section summary pills
   const dw = d.dwell || {};
   const lamM = Number(dw.wavelength_m || 0.018169);
-  const winLabel = dw.doppler_win === 'blackman_harris' ? 'Blackman-Harris' : (dw.doppler_win === 'rect' ? 'Rect' : 'Taylor(-35dB,n̄=6)');
+  const winLabel = dw.doppler_win === 'blackman_harris' ? 'Blackman-Harris (-92 dB)' : (dw.doppler_win === 'rect' ? 'Rect' : 'Taylor(-35dB,n̄=6)');
   const cycPill = (d.mofn && d.mofn.active) ? `Cycle ${d.mofn.m_required}/${d.mofn.n_schedule} (${prfNum.toFixed(1)} kHz)` : `${prfNum < 2 ? prfNum.toFixed(2) : prfNum.toFixed(1)} kHz`;
   const stcMode = String(d.cfg.stc_mode || (d.cfg.stc_agc ? 'on' : 'auto')).toUpperCase();
   const agcStr = dw.agc_atten_db > 0 ? `${stcMode}(-${Number(dw.agc_atten_db).toFixed(1)}dB)` : stcMode;
+  const cmTag = cm.mask_aware_cfar ? 'MaskAware' : (d.cfg.pl_mti ? '3P-MTI' : 'Standard');
+  const pmTag = d.cfg.pm_spur_notch ? (cm.pm_notch_engaged ? ` · BrA(-${Number(cm.spur_suppression_db || 0).toFixed(0)}dB)` : ' · BrA:ARM') : '';
   document.getElementById('secDutPill').textContent =
-    `MTI:${d.cfg.pl_mti ? 'ON' : 'OFF'} · STC:${agcStr} · RO:${Number(d.cfg.rolloff_depth_db ?? 15).toFixed(0)}dB/${Number(d.cfg.rolloff_edge_pct ?? 8.5).toFixed(1)}% · ${d.cfar_name}(α=${d.cfg.cfar_alpha}) · M=${cohM} · ${cycPill}`;
+    `${cmTag}${pmTag} · STC:${agcStr} · ${d.cfar_name}(α=${d.cfg.cfar_alpha}) · M=${cohM} · ${cycPill}`;
   const kLbl = Number(d.cfg.k_dist_nu) < 0 ? 'OFF' : (Number(d.cfg.k_dist_nu) === 0 ? 'Auto' : `ν=${d.cfg.k_dist_nu}`);
   document.getElementById('secStimPill').textContent =
     `${d.site_geo ? d.site_geo.short_label : d.cfg.site} ${d.cfg.el_deg.toFixed(1)}° · ${d.cfg.scenario} · Rain:${d.cfg.rain_mode} · Wind ${Number(d.cfg.wind_mps || 6.5).toFixed(1)} m/s · PN ${d.cfg.lo_pn_dbc_hz} dBc/Hz · K:${kLbl}`;
@@ -1750,6 +1791,14 @@ function renderFrame(d) {
     document.getElementById('dwZoner').textContent = dw.zoner_mode === 'off'
       ? 'OFF (full Doppler)'
       : `${dw.zoner_mode.toUpperCase()} ${dw.zoner_full_khz.toFixed(1)} kHz (±${dw.zoner_half_mps.toFixed(1)} m/s · ${dw.zoner_full_mps.toFixed(1)} m/s full · ${dw.zoner_suppressed} gated)`;
+    const mdvEl = document.getElementById('dwMdv');
+    if (mdvEl) {
+      const mdvVal = cm.mdv_mps != null ? Number(cm.mdv_mps).toFixed(1) : '--';
+      const pmStr = cm.pm_spur_notch
+        ? (cm.pm_notch_engaged ? ` · BrA -${Number(cm.spur_suppression_db || 0).toFixed(1)} dB` : ' · BrA Armed')
+        : '';
+      mdvEl.textContent = `${mdvVal} m/s · ${cm.mode_badge || (d.cfg.pl_mti ? '3P-MTI' : 'No-MTI')}${pmStr}`;
+    }
     const wEl = document.getElementById('dwWarn');
     if (dw.warnings && dw.warnings.length) {
       wEl.textContent = '⚠ ' + dw.warnings.join(' · ');

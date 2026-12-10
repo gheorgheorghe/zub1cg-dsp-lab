@@ -28,11 +28,18 @@ if str(REPO_ROOT) not in sys.path:
 
 from model.radar_clutter_mitigation import (  # noqa: E402
     ClipGuardConfig,
+    NoMtiProcessorConfig,
     PmSpurNotchConfig,
     apply_auto_stc_agc_clip_guard,
     apply_conjugate_phase_pm_notch,
+    build_dc_zone_mask,
+    ca_cfar_2d_mask_aware,
+    compute_mti_vs_nomti_mdv_metrics,
+    get_doppler_window,
+    go_cfar_2d_mask_aware,
     mitigate_branch_a_from_fast_iq,
     mitigate_branch_a_from_rc,
+    process_nomti_high_dr_rdm,
 )
 from model.radar_dsp_fixed import run_rdm_pipeline_fixed  # noqa: E402
 from model.realistic_clutter import (  # noqa: E402
@@ -249,3 +256,141 @@ def test_branch_a_wrappers_and_torrance_real_dem_integration() -> None:
     out_fast = mitigate_branch_a_from_fast_iq(x_fast, scale_lsb=282.84)
     assert out_fast.clip_guard.clip_pct_post == 0.0
     assert out_fast.pm_notch.spur_suppression_db > 30.0
+
+
+def test_deep_doppler_windows_sidelobes_and_metrics() -> None:
+    """Verify -92 dB Blackman-Harris, Taylor(-35 dB), Hann, and Rect spectral figures of merit."""
+    bh = get_doppler_window(1024, "blackman_harris_92")
+    assert bh.name == "blackman_harris_92"
+    assert bh.weights.shape == (1024,)
+    assert bh.peak_sidelobe_db <= -91.5
+    assert 1.95 <= bh.enbw_bins <= 2.05
+    assert 1.80 <= bh.mainlobe_3db_bins <= 2.00
+    assert 0.35 <= bh.coherent_gain <= 0.37
+
+    tay = get_doppler_window(1024, "taylor_35")
+    assert tay.name == "taylor_35"
+    assert -36.0 <= tay.peak_sidelobe_db <= -34.0
+    assert 1.15 <= tay.enbw_bins <= 1.35
+
+    hn = get_doppler_window(1024, "hann")
+    assert hn.peak_sidelobe_db <= -31.0
+    assert 1.45 <= hn.enbw_bins <= 1.55
+
+    rc = get_doppler_window(1024, "rect")
+    assert rc.enbw_bins == pytest.approx(1.0, abs=1e-4)
+    assert rc.peak_sidelobe_db <= -13.0
+
+
+def test_mask_aware_vs_naive_cfar_eliminates_dc_edge_leakage() -> None:
+    """Mask-aware CA/GO-CFAR excludes +75 dB DC clutter from training cells; naive CFAR blinds slow edge target."""
+    rng = np.random.default_rng(777)
+    p = rng.exponential(1.0, size=(64, 128))
+    dc_mask = np.zeros(128, dtype=bool)
+    dc_mask[60:69] = True
+    p[:, 64] = 3.0e7  # +75 dB stationary DC clutter peak inside blanked zone
+    p[32, 70] = 250.0  # +24 dB slow target 2 bins outside DC-zone edge
+
+    naive_ca = ca_cfar_2d_mask_aware(p, dc_mask, alpha=12.5, g_r=1, g_d=2, t_r=3, t_d=4, mask_aware=False)
+    ma_ca = ca_cfar_2d_mask_aware(p, dc_mask, alpha=12.5, g_r=1, g_d=2, t_r=3, t_d=4, mask_aware=True)
+    ma_go = go_cfar_2d_mask_aware(p, dc_mask, alpha=12.5, g_r=1, g_d=2, t_r=3, t_d=4, mask_aware=True)
+
+    # Naive CFAR ingests DC peak into training -> noise_est explodes and target is missed
+    assert naive_ca.noise_est[32, 70] > 1.0e5
+    assert bool(naive_ca.det_mask[32, 70]) is False
+
+    # Mask-aware CA and GO exclude DC bins from training -> clean ~1.0 floor and target detected
+    assert 0.4 <= ma_ca.noise_est[32, 70] <= 2.5
+    assert bool(ma_ca.det_mask[32, 70]) is True
+    assert bool(ma_go.det_mask[32, 70]) is True
+
+    # Zero detections permitted inside the blanked DC zone
+    assert not np.any(ma_ca.det_mask[:, dc_mask])
+    assert not np.any(ma_go.det_mask[:, dc_mask])
+
+
+def test_nomti_high_dr_mdv_reduction_cint32_parity_and_fixed18_cliff() -> None:
+    """Verify No-MTI BH-92 + Mask-Aware + Branch A beats 3P-MTI on slow target, matches cint32, and exposes fixed18 cliff."""
+    m = 512
+    cfg_b = MonostaticRadarConfig(
+        n_range=128,
+        m_pulses=m,
+        prf_hz=30_000.0,
+        lo_pn_10khz_dbc_hz=-102.0,
+        enable_icm_sway=True,
+        enable_k_dist=True,
+        enable_stc_agc=True,
+    )
+    sim = simulate_tower_clutter_cpi("torrance_rooftop", 8.0, cfg=cfg_b, seed=20261203, doppler_window="blackman_harris")
+    x_rc = np.fft.fft(sim.iq_fast_slow_c64.astype(np.complex128), axis=0) / np.sqrt(128.0)
+    t_m = np.arange(m, dtype=np.float64) * cfg_b.pri_s
+    # Apply realistic fractional-bin rooftop sway (0.18 m/s) + inject slow UAS (+8.5 m/s) in peak clutter gate
+    x_rc = x_rc * np.exp(1j * 2.0 * np.pi * (-2.0 * 0.18 / cfg_b.wavelength_m) * t_m)[None, :]
+    pk_r = int(np.argmax(sim.cnr_profile_db))
+    v_slow = 8.5
+    x_rc[pk_r, :] += (np.sqrt(10.0 ** (22.0 / 10.0)) / np.sqrt(m)) * np.exp(
+        1j * (2.0 * np.pi * (-2.0 * v_slow / cfg_b.wavelength_m) * t_m + 0.4)
+    )
+
+    res_mti = process_nomti_high_dr_rdm(
+        x_rc,
+        NoMtiProcessorConfig(
+            enable_mti=True, doppler_window="taylor_35", precision="fp32",
+            enable_pm_notch=False, dc_zone_half_mps=0.0, mask_aware_cfar=False, g_d=3, t_d=8,
+        ),
+    )
+    res_fp32 = process_nomti_high_dr_rdm(
+        x_rc,
+        NoMtiProcessorConfig(
+            enable_mti=False, doppler_window="blackman_harris_92", precision="fp32",
+            enable_pm_notch=True, dc_zone_half_mps=5.5, mask_aware_cfar=True, g_d=3, t_d=8,
+        ),
+    )
+    res_cint32 = process_nomti_high_dr_rdm(
+        x_rc,
+        NoMtiProcessorConfig(
+            enable_mti=False, doppler_window="blackman_harris_92", precision="cint32",
+            enable_pm_notch=True, dc_zone_half_mps=5.5, mask_aware_cfar=True, g_d=3, t_d=8,
+        ),
+    )
+    res_fixed18 = process_nomti_high_dr_rdm(
+        x_rc,
+        NoMtiProcessorConfig(
+            enable_mti=False, doppler_window="blackman_harris_92", precision="fixed18",
+            enable_pm_notch=True, dc_zone_half_mps=5.5, mask_aware_cfar=True, g_d=3, t_d=8,
+        ),
+    )
+
+    d_idx = int(np.argmin(np.abs(res_fp32.vel_axis_mps - v_slow)))
+    assert not bool(res_mti.cfar.det_mask[pk_r, d_idx - 1 : d_idx + 2].any())
+    assert bool(res_fp32.cfar.det_mask[pk_r, d_idx - 1 : d_idx + 2].any())
+    assert bool(res_cint32.cfar.det_mask[pk_r, d_idx - 1 : d_idx + 2].any())
+
+    # Huge slow-target SNR gain vs 3-pulse MTI + >30 dB Branch A PM-spur suppression under fractional sway
+    assert res_fp32.rdm_db_rel_noise[pk_r, d_idx] - res_mti.rdm_db_rel_noise[pk_r, d_idx] > 25.0
+    assert res_fp32.pm_notch is not None and res_fp32.pm_notch.notch_engaged is True
+    assert res_fp32.pm_notch.spur_suppression_db > 30.0
+
+    # Versal cint32 AIE-ML matches FP32 within < 0.05 dB
+    assert abs(float(res_cint32.rdm_db_rel_noise[pk_r, d_idx]) - float(res_fp32.rdm_db_rel_noise[pk_r, d_idx])) < 0.05
+
+    # XCZU1CG 18-bit fixed-point without MTI suffers severe truncation zero-bin collapse
+    assert float(res_fixed18.diagnostics["zero_bin_frac"]) > 0.25
+
+
+def test_compute_mti_vs_nomti_mdv_metrics_and_dc_mask() -> None:
+    """Verify MDV reduction helper and DC-zone mask geometry."""
+    v = np.array([2.0, 5.0, 6.0, 10.0, 20.0, 30.0, 40.0])
+    dc = build_dc_zone_mask(v, 5.5)
+    assert list(dc) == [True, True, False, False, False, False, False]
+
+    pd_mti = np.array([0.0, 0.0, 0.0, 0.0, 0.2, 0.8, 1.0])
+    pd_nomti = np.array([0.0, 0.0, 0.9, 1.0, 1.0, 1.0, 1.0])
+    snr_mti = np.array([-30.0, -25.0, -20.0, -14.0, -2.0, 8.0, 15.0])
+    snr_nomti = np.array([20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0])
+    m = compute_mti_vs_nomti_mdv_metrics(v, pd_mti, pd_nomti, snr_mti, snr_nomti, dc_zone_half_mps=5.5)
+    assert 60.0 <= m["mti_analytic_v_loss_3db_mps"] <= 64.0
+    assert 38.0 <= m["mti_analytic_v_loss_10db_mps"] <= 41.0
+    assert m["mdv50_reduction_factor"] > 4.0
+    assert m["delta_mdv50_mps"] > 18.0
+    assert m["slow_uas_band_3_15_mps"]["snr_gain_db"] > 35.0

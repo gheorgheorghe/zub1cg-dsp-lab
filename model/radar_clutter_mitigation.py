@@ -37,11 +37,13 @@ on live ZUBoard 1CG Torrance urban clutter:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 import math
 from typing import Any
 
 import numpy as np
-from scipy.signal.windows import blackmanharris
+from numpy.lib.stride_tricks import sliding_window_view
+from scipy.signal.windows import blackmanharris, hann as scipy_hann, taylor as scipy_taylor
 
 
 # =============================================================================
@@ -647,8 +649,44 @@ def apply_conjugate_phase_pm_notch(
     w_bh = _periodic_bh(m)
     w_fit = np.maximum(w_bh, 1e-4 * float(np.max(w_bh)))
 
+    # Sub-bin near-DC clutter-carrier centering: on high-resolution CPIs (M=1024/2048), slow
+    # rooftop mast sway (e.g. 0.15-0.28 m/s -> 0.5-1.0 FFT bins) offsets the clutter carrier
+    # slightly off bin 0, breaking +/-k_pos symmetry unless we temporarily de-rotate by f_c_hat.
+    f_c_hat = 0.0
+    if m >= 128 and df < 150.0:
+        s_dc_probe = np.fft.fftshift(np.fft.fft(arr * (w_bh / float(np.sum(w_bh)))[None, :], axis=1), axes=1)
+        p_dc_agg = np.sum(np.abs(s_dc_probe) ** 2, axis=0)
+        z0 = m // 2
+        k_win = min(4, max(2, int(math.ceil(80.0 / max(df, 1e-6)))))
+        sub_p = p_dc_agg[z0 - k_win : z0 + k_win + 1]
+        if sub_p.size >= 3:
+            k_rel = int(np.argmax(sub_p))
+            k_pk = z0 - k_win + k_rel
+            if 1 <= k_pk < m - 1:
+                ym = math.log(max(float(p_dc_agg[k_pk - 1]), 1e-30))
+                y0 = math.log(max(float(p_dc_agg[k_pk]), 1e-30))
+                yp = math.log(max(float(p_dc_agg[k_pk + 1]), 1e-30))
+                denom = ym - 2.0 * y0 + yp
+                delta = 0.5 * (ym - yp) / denom if abs(denom) > 1e-12 else 0.0
+                delta = max(-0.5, min(0.5, delta))
+            else:
+                delta = 0.0
+            f_cand = (float(k_pk - z0) + delta) * df
+            # Only center if clutter dominates near DC and shift is genuinely non-zero (>=0.08 bin)
+            far_med = float(np.median(p_dc_agg[max(0, z0 + k_win + 4) :])) if (z0 + k_win + 4) < m else 1e-30
+            if float(p_dc_agg[k_pk]) > 100.0 * max(far_med, 1e-30) and 0.08 * df <= abs(f_cand) <= min(120.0, 3.0 * df):
+                f_c_hat = f_cand
+
+    if abs(f_c_hat) > 0.0:
+        rot_dn = np.exp(-1j * 2.0 * np.pi * f_c_hat * t_m)
+        rot_up = np.conj(rot_dn)
+        arr_centered = arr * rot_dn[None, :]
+    else:
+        rot_up = None
+        arr_centered = arr
+
     pre_diag = analyze_coherent_ampm_spectrum(
-        arr,
+        arr_centered,
         prf_hz=nc.prf_hz,
         min_clutter_cnr_db=nc.min_clutter_cnr_db,
         min_offset_hz=nc.min_offset_hz,
@@ -675,7 +713,7 @@ def apply_conjugate_phase_pm_notch(
             phi_pm_hat_rad=np.zeros(m, dtype=np.float64),
         )
 
-    work = arr.copy()
+    work = arr_centered.copy()
     detected: list[DetectedPmSpur] = []
     rejected: list[dict[str, Any]] = []
     phi_total = np.zeros(m, dtype=np.float64)
@@ -812,7 +850,15 @@ def apply_conjugate_phase_pm_notch(
     else:
         spur_supp_db = 0.0
 
-    out_arr = work[0] if squeezed else work
+    if not detected:
+        work_final = arr.copy()
+    elif rot_up is not None:
+        work_final = arr.copy()
+        work_final[apply_gate_mask, :] = work[apply_gate_mask, :] * rot_up[None, :]
+    else:
+        work_final = work
+
+    out_arr = work_final[0] if squeezed else work_final
     return PmSpurNotchResult(
         x_rc_clean=out_arr,
         notch_engaged=len(detected) > 0,
@@ -957,3 +1003,811 @@ def mitigate_branch_a_from_fast_iq(
         enable_clip_guard=enable_clip_guard,
         enable_pm_notch=enable_pm_notch,
     )
+
+
+# =============================================================================
+# Stage 3: Deep Doppler Windows, Mask-Aware DC-Zoner 2D CFAR & No-MTI High-DR
+# =============================================================================
+C_MPS = 299_792_458.0
+
+
+@dataclass(frozen=True)
+class DopplerWindowSpec:
+    """Slow-time Doppler window weights and exact spectral figures of merit."""
+
+    name: str
+    weights: np.ndarray  # (M,) float64
+    coherent_gain: float
+    enbw_bins: float
+    processing_loss_db: float
+    mainlobe_3db_bins: float
+    peak_sidelobe_db: float
+
+
+@dataclass
+class MaskAwareCfarResult:
+    """Outputs of Mask-Aware (or Naive) 2D CA/GO-CFAR with DC-zone training exclusion."""
+
+    detections: list[dict[str, Any]]
+    noise_est: np.ndarray  # (N_range, M_pulses) float64
+    threshold_map: np.ndarray  # (N_range, M_pulses) float64
+    score_map: np.ndarray  # (N_range, M_pulses) float64
+    n_ref_valid: np.ndarray  # (N_range, M_pulses) int32
+    det_mask: np.ndarray  # (N_range, M_pulses) bool
+    dc_zone_mask_2d: np.ndarray  # (N_range, M_pulses) bool
+    mode: str
+    n_suppressed_in_dc_zone: int
+
+
+@dataclass(frozen=True)
+class NoMtiProcessorConfig:
+    """Configuration for MTI-less High-DR (or comparative MTI) Range-Doppler Processor."""
+
+    prf_hz: float = 30_000.0
+    fc_hz: float = 16.5e9
+    doppler_window: str = "blackman_harris_92"
+    precision: str = "fp32"  # "fp32", "fp64", "cint32", "fixed18"
+    enable_mti: bool = False
+    enable_clip_guard: bool = True
+    enable_pm_notch: bool = True
+    dc_zone_half_mps: float = 5.5
+    cfar_mode: str = "ca"  # "ca" or "go"
+    mask_aware_cfar: bool = True
+    cfar_alpha: float = 12.5
+    g_r: int = 1
+    g_d: int = 3
+    t_r: int = 3
+    t_d: int = 4
+    min_power_rel_noise: float = 4.0
+    nms_en: bool = True
+    adaptive_pfa: float | None = None
+    scale_lsb: float = 282.842712474619
+
+
+@dataclass
+class NoMtiProcessorResult:
+    """End-to-end output of `process_nomti_high_dr_rdm`."""
+
+    rdm_pow: np.ndarray  # (N_range, M_pulses) float64 linear power (ascending v_r)
+    rdm_db_rel_noise: np.ndarray  # (N_range, M_pulses) float64 dB rel. noise floor
+    vel_axis_mps: np.ndarray  # (M_pulses,) ascending [-v_ua, +v_ua)
+    doppler_axis_hz: np.ndarray  # (M_pulses,) aligned with vel_axis_mps
+    dc_zone_mask: np.ndarray  # (M_pulses,) bool
+    window_spec: DopplerWindowSpec
+    cfar: MaskAwareCfarResult
+    pm_notch: PmSpurNotchResult | None
+    clip_guard: ClipGuardResult | None
+    diagnostics: dict[str, Any] = field(default_factory=dict)
+
+
+def _canonical_window_name(window_name: str) -> str:
+    key = str(window_name).lower().strip().replace("-", "_")
+    if key in ("blackman_harris_92", "blackman_harris", "bh4", "bh92"):
+        return "blackman_harris_92"
+    if key in ("taylor_35", "taylor"):
+        return "taylor_35"
+    if key in ("hann", "hanning"):
+        return "hann"
+    if key in ("rect", "rectangular", "boxcar", "none", "uniform"):
+        return "rect"
+    raise ValueError(
+        f"Unsupported Doppler window '{window_name}'. "
+        "Expected one of: 'blackman_harris_92', 'taylor_35', 'hann', 'rect'."
+    )
+
+
+@lru_cache(maxsize=64)
+def _window_spectral_metrics(canon_name: str, m: int) -> tuple[float, float]:
+    """Measure exact 3-dB mainlobe width (bins) and peak sidelobe level (dB) via oversampled FFT."""
+    if canon_name == "blackman_harris_92":
+        w = blackmanharris(m, sym=False).astype(np.float64)
+    elif canon_name == "taylor_35":
+        w = scipy_taylor(m, nbar=6, sll=35.0, norm=False, sym=False).astype(np.float64)
+    elif canon_name == "hann":
+        w = scipy_hann(m, sym=False).astype(np.float64)
+    else:
+        w = np.ones(m, dtype=np.float64)
+
+    os_factor = 64 if m <= 256 else 32
+    n_fft = int(m * os_factor)
+    spec = np.abs(np.fft.rfft(w, n=n_fft))
+    spec_norm = spec / max(float(spec[0]), 1e-30)
+    spec_db = 20.0 * np.log10(np.maximum(spec_norm, 1e-12))
+
+    # Exact 3-dB half-width by linear interpolation on the mainlobe roll-off
+    target_db = -3.010299956639812
+    below = np.where(spec_db <= target_db)[0]
+    if below.size > 0 and below[0] > 0:
+        i1 = int(below[0])
+        i0 = i1 - 1
+        frac = (spec_db[i0] - target_db) / max(spec_db[i0] - spec_db[i1], 1e-12)
+        half_bins = (i0 + frac) / float(os_factor)
+    else:
+        half_bins = 0.443
+    mainlobe_3db_bins = 2.0 * half_bins
+
+    # Peak sidelobe: find first local minimum after mainlobe (null), then max beyond it
+    diffs = np.diff(spec_norm)
+    nulls = np.where((diffs[:-1] <= 0.0) & (diffs[1:] > 0.0))[0] + 1
+    if nulls.size > 0:
+        first_null = int(nulls[0])
+        psl_db = float(np.max(spec_db[first_null:]))
+    else:
+        psl_db = -13.26
+    return round(float(mainlobe_3db_bins), 4), round(float(psl_db), 2)
+
+
+def get_doppler_window(m: int, window_name: str = "blackman_harris_92") -> DopplerWindowSpec:
+    """Return slow-time Doppler window weights and exact spectral figures of merit.
+
+    Supported windows (plus aliases):
+      - ``'blackman_harris_92'`` (4-term periodic Blackman-Harris, -92.0 dB peak sidelobe)
+      - ``'taylor_35'`` (Taylor nbar=6, -35.0 dB peak sidelobe)
+      - ``'hann'`` (periodic Hann, -31.5 dB peak sidelobe)
+      - ``'rect'`` (uniform rectangular, -13.3 dB peak sidelobe)
+    """
+    n = int(m)
+    if n < 8:
+        raise ValueError(f"Window length M must be >= 8, got {n}")
+    canon = _canonical_window_name(window_name)
+    if canon == "blackman_harris_92":
+        w = blackmanharris(n, sym=False).astype(np.float64)
+    elif canon == "taylor_35":
+        w = scipy_taylor(n, nbar=6, sll=35.0, norm=False, sym=False).astype(np.float64)
+    elif canon == "hann":
+        w = scipy_hann(n, sym=False).astype(np.float64)
+    else:
+        w = np.ones(n, dtype=np.float64)
+
+    w_sum = float(np.sum(w))
+    w_sq_sum = float(np.sum(w * w))
+    coh_gain = w_sum / float(n)
+    enbw_bins = float(n) * w_sq_sum / max(w_sum * w_sum, 1e-30)
+    proc_loss_db = 10.0 * math.log10(max(enbw_bins, 1.0))
+    ml3_bins, psl_db = _window_spectral_metrics(canon, n)
+
+    return DopplerWindowSpec(
+        name=canon,
+        weights=w,
+        coherent_gain=round(coh_gain, 6),
+        enbw_bins=round(enbw_bins, 4),
+        processing_loss_db=round(proc_loss_db, 4),
+        mainlobe_3db_bins=ml3_bins,
+        peak_sidelobe_db=psl_db,
+    )
+
+
+def build_dc_zone_mask(vel_axis_mps: np.ndarray, dc_zone_half_mps: float) -> np.ndarray:
+    """Return 1D boolean mask True for Doppler bins inside ``|v_r| <= dc_zone_half_mps``."""
+    v = np.asarray(vel_axis_mps, dtype=np.float64)
+    half_v = float(dc_zone_half_mps)
+    if half_v <= 0.0:
+        return np.zeros(v.shape, dtype=bool)
+    return np.abs(v) <= half_v
+
+
+def _normalize_dc_mask_2d(
+    shape: tuple[int, int],
+    dc_zone_mask: np.ndarray | None,
+) -> np.ndarray:
+    nr, nd = shape
+    if dc_zone_mask is None:
+        return np.zeros((nr, nd), dtype=bool)
+    m_arr = np.asarray(dc_zone_mask, dtype=bool)
+    if m_arr.ndim == 1:
+        if m_arr.shape[0] != nd:
+            raise ValueError(f"1D dc_zone_mask length {m_arr.shape[0]} != Doppler bins {nd}")
+        return np.broadcast_to(m_arr[None, :], (nr, nd)).copy()
+    if m_arr.shape != (nr, nd):
+        raise ValueError(f"2D dc_zone_mask shape {m_arr.shape} != RDM shape {(nr, nd)}")
+    return m_arr.copy()
+
+
+def _cfar_2d_mask_aware_core(
+    rdm_pow: np.ndarray,
+    dc_zone_mask: np.ndarray | None,
+    *,
+    variant: str,
+    mask_aware: bool,
+    alpha: float,
+    g_r: int,
+    g_d: int,
+    t_r: int,
+    t_d: int,
+    min_power: float,
+    nms_en: bool,
+    adaptive_pfa: float | None,
+) -> MaskAwareCfarResult:
+    p = np.asarray(rdm_pow, dtype=np.float64)
+    if p.ndim != 2:
+        raise ValueError(f"Expected 2D (N_range, M_doppler) RDM power array, got shape {p.shape}")
+    nr, nd = p.shape
+    dc_mask_2d = _normalize_dc_mask_2d((nr, nd), dc_zone_mask)
+
+    hr = int(g_r) + int(t_r)
+    hd = int(g_d) + int(t_d)
+    tr = int(t_r)
+    td = int(t_d)
+    win_h = 2 * hr + 1
+    win_w = 2 * hd + 1
+    n_ref_full = win_h * win_w - (2 * int(g_r) + 1) * (2 * int(g_d) + 1)
+
+    # Global fallback floor computed strictly outside DC zone
+    exo_vals = p[~dc_mask_2d]
+    fallback_floor = float(np.median(exo_vals)) if exo_vals.size > 0 else float(np.median(p))
+    fallback_floor = max(fallback_floor, 1e-12)
+
+    valid_f = (~dc_mask_2d).astype(np.float64) if mask_aware else np.ones((nr, nd), dtype=np.float64)
+    p_valid = p * valid_f
+
+    p_pad = np.pad(p_valid, ((hr, hr), (0, 0)), mode="edge")
+    p_pad = np.pad(p_pad, ((0, 0), (hd, hd)), mode="wrap")
+    v_pad = np.pad(valid_f, ((hr, hr), (0, 0)), mode="edge")
+    v_pad = np.pad(v_pad, ((0, 0), (hd, hd)), mode="wrap")
+
+    # Exact O(N_r * M) 2D summed-area tables (integral images) for box & sector sums
+    sat_p = np.zeros((p_pad.shape[0] + 1, p_pad.shape[1] + 1), dtype=np.float64)
+    sat_v = np.zeros((v_pad.shape[0] + 1, v_pad.shape[1] + 1), dtype=np.float64)
+    np.cumsum(p_pad, axis=0, out=sat_p[1:, 1:])
+    np.cumsum(sat_p[1:, 1:], axis=1, out=sat_p[1:, 1:])
+    np.cumsum(v_pad, axis=0, out=sat_v[1:, 1:])
+    np.cumsum(sat_v[1:, 1:], axis=1, out=sat_v[1:, 1:])
+
+    def _rect_sum(sat: np.ndarray, r0: int, r1: int, c0: int, c1: int) -> np.ndarray:
+        return (
+            sat[r1 : r1 + nr, c1 : c1 + nd]
+            - sat[r0 : r0 + nr, c1 : c1 + nd]
+            - sat[r1 : r1 + nr, c0 : c0 + nd]
+            + sat[r0 : r0 + nr, c0 : c0 + nd]
+        )
+
+    cnt_all = np.maximum(
+        _rect_sum(sat_v, 0, win_h, 0, win_w) - _rect_sum(sat_v, tr, win_h - tr, td, win_w - td),
+        0.0,
+    )
+    n_ref_valid = np.round(cnt_all).astype(np.int32)
+
+    if variant == "ca":
+        sum_all = np.maximum(
+            _rect_sum(sat_p, 0, win_h, 0, win_w) - _rect_sum(sat_p, tr, win_h - tr, td, win_w - td),
+            0.0,
+        )
+        noise_est = np.where(cnt_all > 0.0, sum_all / np.maximum(cnt_all, 1.0), fallback_floor)
+        mode_tag = "ca_mask_aware" if mask_aware else "ca_naive"
+    elif variant == "go":
+        # 4 directional sectors (leading/lagging range, left/right Doppler):
+        # exclude any sector with 0 valid non-masked cells so DC-adjacent cells cleanly
+        # fall back to the surviving one-sided sectors outside the DC zone!
+        sector_boxes = (
+            (0, tr, 0, win_w),
+            (win_h - tr, win_h, 0, win_w),
+            (0, win_h, 0, td),
+            (0, win_h, win_w - td, win_w),
+        )
+        sec_means = []
+        for r0, r1, c0, c1 in sector_boxes:
+            s_cnt = np.maximum(_rect_sum(sat_v, r0, r1, c0, c1), 0.0)
+            s_sum = np.maximum(_rect_sum(sat_p, r0, r1, c0, c1), 0.0)
+            s_mean = np.where(s_cnt > 0.5, s_sum / np.maximum(s_cnt, 1.0), -1.0)
+            sec_means.append(s_mean)
+        go_max = np.maximum(np.maximum(sec_means[0], sec_means[1]), np.maximum(sec_means[2], sec_means[3]))
+        noise_est = np.where(go_max >= 0.0, go_max, fallback_floor)
+        mode_tag = "go_mask_aware" if mask_aware else "go_naive"
+    else:
+        raise ValueError(f"Unsupported CFAR variant '{variant}', expected 'ca' or 'go'.")
+
+    noise_est_safe = np.maximum(noise_est, 1e-12)
+    if adaptive_pfa is not None and 0.0 < float(adaptive_pfa) < 0.5:
+        n_eff = np.maximum(cnt_all, 4.0)
+        alpha_map = n_eff * (float(adaptive_pfa) ** (-1.0 / n_eff) - 1.0)
+    else:
+        alpha_map = np.full((nr, nd), float(alpha), dtype=np.float64)
+
+    threshold_map = alpha_map * noise_est_safe
+    score_map = p / noise_est_safe
+
+    raw_mask = (p >= float(min_power)) & (p > threshold_map)
+    if nms_en:
+        # Mask-aware NMS ignores DC-zone bins when checking 3x3 local maximum so a target
+        # 1 bin outside the DC edge isn't killed by an un-attenuated DC neighbor inside the mask.
+        p_for_nms = np.where(dc_mask_2d, -np.inf, p) if mask_aware else p
+        p_nms = np.pad(p_for_nms, ((1, 1), (0, 0)), mode="edge")
+        p_nms = np.pad(p_nms, ((0, 0), (1, 1)), mode="wrap")
+        win3 = sliding_window_view(p_nms, (3, 3))
+        is_local_max = p >= np.max(win3, axis=(2, 3))
+        raw_mask = raw_mask & is_local_max
+
+    n_suppressed = int(np.sum(raw_mask & dc_mask_2d))
+    det_mask = raw_mask & (~dc_mask_2d)
+
+    rs, ds = np.where(det_mask)
+    dets = [
+        {
+            "range_bin": int(r),
+            "doppler_bin": int(d),
+            "cut_power": float(p[r, d]),
+            "noise_est": float(noise_est_safe[r, d]),
+            "snr_ratio": float(score_map[r, d]),
+            "n_ref_valid": int(n_ref_valid[r, d]) if mask_aware else n_ref_full,
+        }
+        for r, d in zip(rs, ds)
+    ]
+
+    return MaskAwareCfarResult(
+        detections=dets,
+        noise_est=noise_est_safe,
+        threshold_map=threshold_map,
+        score_map=score_map,
+        n_ref_valid=n_ref_valid,
+        det_mask=det_mask,
+        dc_zone_mask_2d=dc_mask_2d,
+        mode=mode_tag,
+        n_suppressed_in_dc_zone=n_suppressed,
+    )
+
+
+def ca_cfar_2d_mask_aware(
+    rdm_pow: np.ndarray,
+    dc_zone_mask: np.ndarray | None = None,
+    *,
+    alpha: float = 12.5,
+    g_r: int = 1,
+    g_d: int = 1,
+    t_r: int = 3,
+    t_d: int = 2,
+    min_power: float = 0.0,
+    nms_en: bool = True,
+    mask_aware: bool = True,
+    adaptive_pfa: float | None = None,
+) -> MaskAwareCfarResult:
+    """2D Cell-Averaging CFAR with DC clutter-zone training exclusion (or naive comparison).
+
+    When ``mask_aware=True`` (default), all bins inside ``dc_zone_mask`` are excluded from
+    both CUT detection AND CFAR reference/training cell averages so un-attenuated +75 dB
+    DC clutter never leaks into adjacent Doppler cells. Setting ``mask_aware=False`` reproduces
+    a naive post-CFAR DC zoner that still allows DC clutter to pollute training cells.
+    """
+    return _cfar_2d_mask_aware_core(
+        rdm_pow,
+        dc_zone_mask,
+        variant="ca",
+        mask_aware=mask_aware,
+        alpha=alpha,
+        g_r=g_r,
+        g_d=g_d,
+        t_r=t_r,
+        t_d=t_d,
+        min_power=min_power,
+        nms_en=nms_en,
+        adaptive_pfa=adaptive_pfa,
+    )
+
+
+def go_cfar_2d_mask_aware(
+    rdm_pow: np.ndarray,
+    dc_zone_mask: np.ndarray | None = None,
+    *,
+    alpha: float = 12.5,
+    g_r: int = 1,
+    g_d: int = 1,
+    t_r: int = 3,
+    t_d: int = 2,
+    min_power: float = 0.0,
+    nms_en: bool = True,
+    mask_aware: bool = True,
+    adaptive_pfa: float | None = None,
+) -> MaskAwareCfarResult:
+    """2D Greatest-Of CFAR with DC clutter-zone training exclusion (falls back to valid sectors)."""
+    return _cfar_2d_mask_aware_core(
+        rdm_pow,
+        dc_zone_mask,
+        variant="go",
+        mask_aware=mask_aware,
+        alpha=alpha,
+        g_r=g_r,
+        g_d=g_d,
+        t_r=t_r,
+        t_d=t_d,
+        min_power=min_power,
+        nms_en=nms_en,
+        adaptive_pfa=adaptive_pfa,
+    )
+
+
+def _radix2_fft_fixed_rows(
+    re_in: np.ndarray,
+    im_in: np.ndarray,
+    *,
+    data_bits: int,
+    twiddle_bits: int,
+    shift_per_stage: int = 1,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized bit-accurate radix-2 DIT FFT along axis=1 for fixed18 (PL) and cint32 (AIE-ML)."""
+    _, m = re_in.shape
+    stages = int(round(math.log2(m)))
+    if (1 << stages) != m:
+        raise ValueError(f"Fixed-point FFT length M must be power of 2, got {m}")
+
+    # Bit-reversal permutation along axis=1
+    idx = np.arange(m, dtype=np.int64)
+    rev = np.zeros(m, dtype=np.int64)
+    for b in range(stages):
+        rev = (rev << 1) | ((idx >> b) & 1)
+    re = re_in[:, rev].astype(np.int64, copy=True)
+    im = im_in[:, rev].astype(np.int64, copy=True)
+
+    tw_scale = float(1 << twiddle_bits)
+    max_val = (1 << (data_bits - 1)) - 1
+    min_val = -(1 << (data_bits - 1))
+
+    for s in range(stages):
+        half = 1 << s
+        step = half << 1
+        k = np.arange(half, dtype=np.float64)
+        ang = -2.0 * np.pi * k / float(step)
+        wr = np.round(np.cos(ang) * tw_scale).astype(np.int64)
+        wi = np.round(np.sin(ang) * tw_scale).astype(np.int64)
+
+        re_v = re.reshape(-1, m // step, step)
+        im_v = im.reshape(-1, m // step, step)
+
+        ar = re_v[:, :, :half]
+        ai = im_v[:, :, :half]
+        br = re_v[:, :, half:]
+        bi = im_v[:, :, half:]
+
+        # Complex twiddle multiply (Q1.twiddle_bits) with arithmetic right shift
+        tr = (br * wr[None, None, :] - bi * wi[None, None, :]) >> twiddle_bits
+        ti = (br * wi[None, None, :] + bi * wr[None, None, :]) >> twiddle_bits
+
+        if shift_per_stage > 0:
+            yr0 = (ar + tr) >> shift_per_stage
+            yi0 = (ai + ti) >> shift_per_stage
+            yr1 = (ar - tr) >> shift_per_stage
+            yi1 = (ai - ti) >> shift_per_stage
+        else:
+            yr0 = ar + tr
+            yi0 = ai + ti
+            yr1 = ar - tr
+            yi1 = ai - ti
+
+        re_v[:, :, :half] = np.clip(yr0, min_val, max_val)
+        im_v[:, :, :half] = np.clip(yi0, min_val, max_val)
+        re_v[:, :, half:] = np.clip(yr1, min_val, max_val)
+        im_v[:, :, half:] = np.clip(yi1, min_val, max_val)
+
+    return re, im
+
+
+def _doppler_fft_with_precision(
+    x_rc: np.ndarray,
+    weights: np.ndarray,
+    precision: str,
+    scale_lsb: float = 282.842712474619,
+    enable_clip_guard: bool = True,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Compute slow-time Doppler FFT (ascending velocity order) in FP32, FP64, cint32, or fixed18."""
+    prec = str(precision).lower().strip()
+    n_r, m = x_rc.shape
+    noise_pow_ref = max(float(np.sum(weights * weights)), 1e-30)
+
+    if prec == "fp64":
+        xw = x_rc.astype(np.complex128) * weights[None, :]
+        spec = np.fft.fftshift(np.fft.fft(xw, axis=1), axes=1)[:, ::-1]
+        rdm_pow = (np.abs(spec) ** 2) / noise_pow_ref
+        return rdm_pow, {"precision": "fp64", "agc_backoff_db": 0.0, "zero_bin_frac": float(np.mean(rdm_pow == 0.0))}
+
+    if prec == "fp32":
+        xw = x_rc.astype(np.complex64) * weights.astype(np.float32)[None, :]
+        spec = np.fft.fftshift(np.fft.fft(xw, axis=1), axes=1)[:, ::-1].astype(np.complex64)
+        rdm_pow = (spec.real.astype(np.float64) ** 2 + spec.imag.astype(np.float64) ** 2) / noise_pow_ref
+        return rdm_pow, {"precision": "fp32", "agc_backoff_db": 0.0, "zero_bin_frac": float(np.mean(rdm_pow == 0.0))}
+
+    if prec == "cint32":
+        # AMD Versal AIE-ML (VE2302 / VEK280) signed 32-bit complex integer (cint32) Doppler FFT:
+        # Auto-scale peak to 42% of int32 full scale (~9.02e8 LSB), apply Q1.30 window & radix-2 FFT
+        # with 1-bit per-stage shift -> ~160+ dB SFDR, matching FP32 to <0.05 dB!
+        peak = float(max(np.max(np.abs(x_rc.real)), np.max(np.abs(x_rc.imag)), 1e-12))
+        target_peak = 0.42 * float((1 << 31) - 1)
+        scale = target_peak / peak
+        re_i = np.clip(np.round(x_rc.real * scale), -(1 << 31), (1 << 31) - 1).astype(np.int64)
+        im_i = np.clip(np.round(x_rc.imag * scale), -(1 << 31), (1 << 31) - 1).astype(np.int64)
+        w_q30 = np.round(weights * float(1 << 30)).astype(np.int64)
+        re_w = (re_i * w_q30[None, :]) >> 30
+        im_w = (im_i * w_q30[None, :]) >> 30
+        stages = int(round(math.log2(m)))
+        out_re, out_im = _radix2_fft_fixed_rows(re_w, im_w, data_bits=32, twiddle_bits=30, shift_per_stage=1)
+        out_c = (out_re.astype(np.float64) + 1j * out_im.astype(np.float64)) * (float(1 << stages) / scale)
+        spec = np.fft.fftshift(out_c, axes=1)[:, ::-1]
+        rdm_pow = (np.abs(spec) ** 2) / noise_pow_ref
+        return rdm_pow, {
+            "precision": "cint32",
+            "agc_backoff_db": 0.0,
+            "cint32_scale_lsb": round(scale, 2),
+            "zero_bin_frac": float(np.mean((out_re == 0) & (out_im == 0))),
+        }
+
+    if prec == "fixed18":
+        # XCZU1CG 18-bit fixed-point R2SDF PL pipeline emulation (matching sv_fft_radix2.sv):
+        # 1) Fast-time Q1.15 ADC quantization with <=42% FS clip-guard (prevents saturation)
+        # 2) 18-bit R2SDF Range FFT (1-bit >>1 per stage, /N_range total)
+        # 3) Q1.15 Doppler windowing + 18-bit R2SDF Doppler FFT (1-bit >>1 per stage, /M_pulses total)
+        x_fast = np.fft.ifft(x_rc, axis=0) * math.sqrt(n_r)
+        x_fast_lsb = x_fast * float(scale_lsb)
+        if enable_clip_guard:
+            cg = apply_auto_stc_agc_clip_guard(x_fast_lsb, scale_lsb=scale_lsb, force=True)
+            iq_i_f = cg.iq_i.astype(np.int64)
+            iq_q_f = cg.iq_q.astype(np.int64)
+            eff_scale = cg.effective_scale_lsb
+            agc_db = cg.agc_backoff_db
+        else:
+            iq_i_f = np.clip(np.round(x_fast_lsb.real), -32768, 32767).astype(np.int64)
+            iq_q_f = np.clip(np.round(x_fast_lsb.imag), -32768, 32767).astype(np.int64)
+            eff_scale = float(scale_lsb)
+            agc_db = 0.0
+
+        # 18-bit Range FFT along fast-time (transpose to (M, N_r), run radix-2 FFT with >>1/stage, transpose back)
+        r_stages = int(round(math.log2(n_r)))
+        if (1 << r_stages) == n_r:
+            r_re_pm, r_im_pm = _radix2_fft_fixed_rows(
+                iq_i_f.T, iq_q_f.T, data_bits=18, twiddle_bits=15, shift_per_stage=1
+            )
+            re_18 = r_re_pm.T
+            im_18 = r_im_pm.T
+        else:
+            x_rc_f = np.fft.fft(iq_i_f.astype(np.float64) + 1j * iq_q_f.astype(np.float64), axis=0) / float(n_r)
+            re_18 = np.clip(np.round(x_rc_f.real), -(1 << 17), (1 << 17) - 1).astype(np.int64)
+            im_18 = np.clip(np.round(x_rc_f.imag), -(1 << 17), (1 << 17) - 1).astype(np.int64)
+
+        w_q15 = np.round(weights * 32767.0).astype(np.int64)
+        re_w = (re_18 * w_q15[None, :]) >> 15
+        im_w = (im_18 * w_q15[None, :]) >> 15
+        stages = int(round(math.log2(m)))
+        out_re, out_im = _radix2_fft_fixed_rows(re_w, im_w, data_bits=18, twiddle_bits=15, shift_per_stage=1)
+        out_raw_pow = out_re.astype(np.float64) ** 2 + out_im.astype(np.float64) ** 2
+        zero_frac = float(np.mean(out_raw_pow == 0.0))
+
+        # Calibrate back to thermal noise units: Range FFT divided by N_r (vs sqrt(N_r) unitary),
+        # Doppler FFT divided by M (vs 1 unnormalized), and input was scaled by eff_scale.
+        total_scale = (math.sqrt(float(n_r)) * float(1 << stages)) / max(eff_scale, 1e-9)
+        out_c = (out_re.astype(np.float64) + 1j * out_im.astype(np.float64)) * total_scale
+        spec = np.fft.fftshift(out_c, axes=1)[:, ::-1]
+        rdm_pow = (np.abs(spec) ** 2) / noise_pow_ref
+        return rdm_pow, {
+            "precision": "fixed18",
+            "agc_backoff_db": round(float(agc_db), 2),
+            "zero_bin_frac": round(zero_frac, 4),
+            "raw_max_pow": float(np.max(out_raw_pow)),
+            "raw_median_pow": float(np.median(out_raw_pow)),
+        }
+
+    raise ValueError(f"Unsupported precision '{precision}'. Expected 'fp32', 'fp64', 'cint32', or 'fixed18'.")
+
+
+def process_nomti_high_dr_rdm(
+    x_in: np.ndarray,
+    cfg: NoMtiProcessorConfig | None = None,
+    *,
+    input_domain: str = "rc",
+) -> NoMtiProcessorResult:
+    """End-to-end MTI-less High-DR (or comparative MTI) Range-Doppler + Mask-Aware CFAR processor.
+
+    Pipeline:
+      1. Optional Fast-Time -> Range-Compressed FFT (if ``input_domain='fast_time'``).
+      2. Optional 3-pulse binomial MTI canceller (if ``cfg.enable_mti=True``).
+      3. Optional Branch A Auto-STC/AGC Clip-Guard & Conjugate-Phase PM-Spur Notch.
+      4. Deep-windowed Doppler FFT (default 4-term Blackman-Harris ``-92 dB``) in FP32, FP64,
+         Versal AIE-ML ``cint32``, or XCZU1CG ``fixed18``.
+      5. Mask-Aware (or Naive) 2D CA/GO-CFAR with DC clutter-zone training exclusion.
+    """
+    pc = cfg or NoMtiProcessorConfig()
+    arr = np.asarray(x_in, dtype=np.complex128)
+    if arr.ndim != 2:
+        raise ValueError(f"Expected 2D (N_range, M_pulses) complex cube, got shape {arr.shape}")
+    n_r, m = arr.shape
+
+    if str(input_domain).lower().strip() == "fast_time":
+        x_rc = np.fft.fft(arr, axis=0) / math.sqrt(n_r)
+    else:
+        x_rc = arr.copy()
+
+    # Optional causal 3-pulse binomial MTI canceller (unit white-noise gain, matches sv_radar_rdm_cfar_top.sv)
+    if pc.enable_mti:
+        y_mti = np.zeros_like(x_rc)
+        if m > 2:
+            y_mti[:, 2:] = (x_rc[:, 2:] - 2.0 * x_rc[:, 1:-1] + x_rc[:, :-2]) / math.sqrt(6.0)
+        x_rc = y_mti
+
+    # Optional Branch A Conjugate-Phase PM-Spur Notch (skip when MTI already removed DC carrier)
+    pm_res: PmSpurNotchResult | None = None
+    if pc.enable_pm_notch:
+        pm_res = apply_conjugate_phase_pm_notch(x_rc, cfg=PmSpurNotchConfig(prf_hz=pc.prf_hz))
+        x_rc = pm_res.x_rc_clean
+
+    # Optional Clip-Guard diagnostic (always measured on fast-time Q1.15 equivalent)
+    cg_res: ClipGuardResult | None = None
+    if pc.enable_clip_guard:
+        x_fast_lsb = np.fft.ifft(x_rc, axis=0) * math.sqrt(n_r) * float(pc.scale_lsb)
+        cg_res = apply_auto_stc_agc_clip_guard(x_fast_lsb, scale_lsb=pc.scale_lsb, force=True)
+
+    win_spec = get_doppler_window(m, pc.doppler_window)
+    rdm_pow, prec_diag = _doppler_fft_with_precision(
+        x_rc,
+        win_spec.weights,
+        precision=pc.precision,
+        scale_lsb=pc.scale_lsb,
+        enable_clip_guard=pc.enable_clip_guard,
+    )
+
+    # Physical Doppler and ascending radial velocity axes (fd = -2 * v_r / lambda)
+    lam_m = C_MPS / float(pc.fc_hz)
+    dop_raw = np.fft.fftshift(np.fft.fftfreq(m, d=1.0 / float(pc.prf_hz)))
+    vel_axis = (-dop_raw * (lam_m / 2.0))[::-1]
+    dop_axis = -vel_axis * (2.0 / lam_m)
+    dc_mask = build_dc_zone_mask(vel_axis, pc.dc_zone_half_mps)
+
+    # Estimate robust thermal noise floor outside DC zone for dB visualization & min_power floor
+    exo_pow = rdm_pow[:, ~dc_mask] if np.any(~dc_mask) else rdm_pow
+    exo_pos = exo_pow[exo_pow > 0.0]
+    noise_floor_lin = max(float(np.median(exo_pos)) if exo_pos.size > 0 else 1.0, 1e-12)
+    rdm_db = 10.0 * np.log10(np.maximum(rdm_pow, 1e-12))
+
+    # Run Mask-Aware (or Naive) 2D CFAR
+    cfar_fn = go_cfar_2d_mask_aware if str(pc.cfar_mode).lower() == "go" else ca_cfar_2d_mask_aware
+    cfar_res = cfar_fn(
+        rdm_pow,
+        dc_zone_mask=dc_mask,
+        alpha=pc.cfar_alpha,
+        g_r=pc.g_r,
+        g_d=pc.g_d,
+        t_r=pc.t_r,
+        t_d=pc.t_d,
+        min_power=float(pc.min_power_rel_noise) * noise_floor_lin,
+        nms_en=pc.nms_en,
+        mask_aware=pc.mask_aware_cfar,
+        adaptive_pfa=pc.adaptive_pfa,
+    )
+
+    diag = {
+        "precision": pc.precision,
+        "doppler_window": win_spec.name,
+        "peak_sidelobe_db": win_spec.peak_sidelobe_db,
+        "enbw_bins": win_spec.enbw_bins,
+        "processing_loss_db": win_spec.processing_loss_db,
+        "mainlobe_3db_bins": win_spec.mainlobe_3db_bins,
+        "enable_mti": bool(pc.enable_mti),
+        "enable_pm_notch": bool(pc.enable_pm_notch),
+        "pm_notch_engaged": bool(pm_res.notch_engaged) if pm_res is not None else False,
+        "spur_suppression_db": float(pm_res.spur_suppression_db) if pm_res is not None else 0.0,
+        "dc_zone_half_mps": float(pc.dc_zone_half_mps),
+        "dc_zone_bins": int(np.sum(dc_mask)),
+        "cfar_mode": cfar_res.mode,
+        "n_detections": len(cfar_res.detections),
+        "n_suppressed_in_dc_zone": cfar_res.n_suppressed_in_dc_zone,
+        "noise_floor_lin": round(noise_floor_lin, 4),
+        **prec_diag,
+    }
+
+    return NoMtiProcessorResult(
+        rdm_pow=rdm_pow,
+        rdm_db_rel_noise=rdm_db,
+        vel_axis_mps=vel_axis,
+        doppler_axis_hz=dop_axis,
+        dc_zone_mask=dc_mask,
+        window_spec=win_spec,
+        cfar=cfar_res,
+        pm_notch=pm_res,
+        clip_guard=cg_res,
+        diagnostics=diag,
+    )
+
+
+def mti_3pulse_power_gain_db(
+    vel_mps: np.ndarray | float,
+    prf_hz: float = 30_000.0,
+    fc_hz: float = 16.5e9,
+) -> np.ndarray:
+    """Exact white-noise-normalized 3-pulse binomial MTI power gain (dB) vs. radial velocity.
+
+    For ``y[m] = (x[m] - 2*x[m-1] + x[m-2]) / sqrt(6)``, white-noise variance is unity and
+    ``|H(v_r)|^2 = (8/3) * sin^4(pi * v_r / (2 * v_ua))`` where ``v_ua = lambda * PRF / 4``.
+    """
+    lam = C_MPS / float(fc_hz)
+    v_ua = lam * float(prf_hz) / 4.0
+    v = np.asarray(vel_mps, dtype=np.float64)
+    theta = np.pi * np.abs(v) / (2.0 * max(v_ua, 1e-9))
+    gain_lin = (8.0 / 3.0) * (np.sin(theta) ** 4)
+    return 10.0 * np.log10(np.maximum(gain_lin, 1e-12))
+
+
+def estimate_mdv_from_pd_curve(
+    velocities_mps: np.ndarray,
+    pd_curve: np.ndarray,
+    target_pd: float = 0.5,
+) -> float:
+    """Return Minimum Detectable Velocity (m/s) where P_d first reaches & stays >= target_pd."""
+    v = np.asarray(velocities_mps, dtype=np.float64)
+    pd = np.asarray(pd_curve, dtype=np.float64)
+    order = np.argsort(v)
+    v = v[order]
+    pd = pd[order]
+    n = v.size
+    if n == 0:
+        return float("nan")
+    # Find earliest index i where pd[i] >= target_pd and the next point (if any) doesn't collapse back
+    for i in range(n):
+        if pd[i] >= target_pd:
+            if i == 0:
+                return float(v[0])
+            p0, p1 = float(pd[i - 1]), float(pd[i])
+            if p1 > p0:
+                frac = (target_pd - p0) / (p1 - p0)
+                return float(v[i - 1] + frac * (v[i] - v[i - 1]))
+            return float(v[i])
+    return float(v[-1])
+
+
+def compute_mti_vs_nomti_mdv_metrics(
+    velocities_mps: np.ndarray,
+    pd_mti: np.ndarray,
+    pd_nomti: np.ndarray,
+    snr_mti_db: np.ndarray,
+    snr_nomti_db: np.ndarray,
+    *,
+    prf_hz: float = 30_000.0,
+    fc_hz: float = 16.5e9,
+    dc_zone_half_mps: float = 5.5,
+    m_pulses: int = 1024,
+    slow_uas_band: tuple[float, float] = (3.0, 15.0),
+    beaming_band: tuple[float, float] = (15.0, 35.0),
+) -> dict[str, Any]:
+    """Compute exact 3-pulse MTI vs. No-MTI MDV reduction (m/s) and slow-target SNR/Pd gains."""
+    v = np.asarray(velocities_mps, dtype=np.float64)
+    pm = np.asarray(pd_mti, dtype=np.float64)
+    pn = np.asarray(pd_nomti, dtype=np.float64)
+    sm = np.asarray(snr_mti_db, dtype=np.float64)
+    sn = np.asarray(snr_nomti_db, dtype=np.float64)
+
+    lam = C_MPS / float(fc_hz)
+    v_ua = lam * float(prf_hz) / 4.0
+    dv_mps = 2.0 * v_ua / float(m_pulses)
+
+    # Analytic 3-pulse MTI -3 dB and -10 dB SNR-loss velocities (rel. to 0 dB unity white-noise gain)
+    mti_v_loss_3db = float((2.0 * v_ua / math.pi) * math.asin((3.0 / 16.0) ** 0.25))
+    mti_v_loss_10db = float((2.0 * v_ua / math.pi) * math.asin((3.0 / 80.0) ** 0.25))
+    # For No-MTI + Mask-Aware DC Zoner, flat 0 dB Doppler passband outside |v_r| <= dc_zone_half_mps
+    nomti_v_edge = float(dc_zone_half_mps) + 0.5 * dv_mps
+
+    mdv50_mti = estimate_mdv_from_pd_curve(v, pm, 0.50)
+    mdv90_mti = estimate_mdv_from_pd_curve(v, pm, 0.90)
+    mdv50_nomti = estimate_mdv_from_pd_curve(v, pn, 0.50)
+    mdv90_nomti = estimate_mdv_from_pd_curve(v, pn, 0.90)
+
+    def _band_stats(lo: float, hi: float) -> dict[str, float]:
+        mask = (v >= lo) & (v <= hi)
+        if not np.any(mask):
+            return {"mti_pd": 0.0, "nomti_pd": 0.0, "pd_gain": 0.0, "snr_gain_db": 0.0}
+        return {
+            "mti_pd": round(float(np.mean(pm[mask])), 4),
+            "nomti_pd": round(float(np.mean(pn[mask])), 4),
+            "pd_gain": round(float(np.mean(pn[mask] - pm[mask])), 4),
+            "snr_gain_db": round(float(np.mean(sn[mask] - sm[mask])), 2),
+        }
+
+    return {
+        "v_ua_mps": round(v_ua, 2),
+        "dv_mps": round(dv_mps, 4),
+        "mti_analytic_v_loss_3db_mps": round(mti_v_loss_3db, 2),
+        "mti_analytic_v_loss_10db_mps": round(mti_v_loss_10db, 2),
+        "nomti_dc_edge_mps": round(nomti_v_edge, 2),
+        "mdv50_mti_mps": round(mdv50_mti, 2),
+        "mdv50_nomti_mps": round(mdv50_nomti, 2),
+        "delta_mdv50_mps": round(mdv50_mti - mdv50_nomti, 2),
+        "mdv50_reduction_factor": round(mdv50_mti / max(mdv50_nomti, 0.1), 2),
+        "mdv90_mti_mps": round(mdv90_mti, 2),
+        "mdv90_nomti_mps": round(mdv90_nomti, 2),
+        "delta_mdv90_mps": round(mdv90_mti - mdv90_nomti, 2),
+        "mdv90_reduction_factor": round(mdv90_mti / max(mdv90_nomti, 0.1), 2),
+        "slow_uas_band_3_15_mps": _band_stats(*slow_uas_band),
+        "beaming_band_15_35_mps": _band_stats(*beaming_band),
+    }

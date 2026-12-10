@@ -82,6 +82,12 @@ from model.prf_disambiguator import (
     UnwrappedMofNTracker,
     compute_blind_zone_map,
 )
+from model.radar_clutter_mitigation import (
+    build_dc_zone_mask,
+    ca_cfar_2d_mask_aware,
+    get_doppler_window,
+    go_cfar_2d_mask_aware,
+)
 from model.realistic_clutter import (
     LINK_BUDGET_PRESETS,
     AdaptiveClutterMapCFAR,
@@ -427,6 +433,19 @@ class LiveRadarSession:
         init_site = "echo_gen" if getattr(args, "source", "real-dem") == "echo-gen" else norm_site
         init_cfar = CFAR_NAME_TO_ID.get(getattr(args, "cfar_mode", "ca"), 0)
         init_mti = getattr(args, "pl_mti", "off") == "on"
+        init_clutter_mode = str(getattr(args, "clutter_mode", "standard"))
+        if init_clutter_mode not in ("standard", "mti_3pulse", "nomti_high_dr"):
+            init_clutter_mode = "standard"
+        init_doppler_win = str(getattr(args, "doppler_win", "taylor"))
+        init_mask_aware = bool(getattr(args, "mask_aware_cfar", False))
+        init_pm_notch = bool(getattr(args, "pm_spur_notch", False))
+        if init_clutter_mode == "nomti_high_dr":
+            init_mti = False
+            init_doppler_win = "blackman_harris"
+            init_mask_aware = True
+        elif init_clutter_mode == "mti_3pulse":
+            init_mti = True
+            init_mask_aware = False
 
         init_map = str(getattr(args, "map_style", "satellite"))
         if init_map == "street":
@@ -437,6 +456,8 @@ class LiveRadarSession:
         init_lam = 299_792_458.0 / (init_fc_ghz * 1e9)
         init_zoner_khz = float(getattr(args, "zoner_width_khz", 2.0))
         init_zoner_mode = str(getattr(args, "zoner_mode", "gate"))
+        if init_clutter_mode == "nomti_high_dr" and init_zoner_mode == "off":
+            init_zoner_mode = "gate"
         init_zoner_half_mps = (0.5 * init_zoner_khz * 1000.0 * init_lam / 2.0) if init_zoner_mode != "off" else 0.0
         init_r5f_notch = init_zoner_half_mps if init_zoner_mode != "off" else float(getattr(args, "mti_notch_mps", 0.0))
         init_lb_preset = str(getattr(args, "lb_preset", "long_range_180km"))
@@ -447,6 +468,9 @@ class LiveRadarSession:
         init_mofn_m = int(getattr(args, "mofn_m", PRF_SCHEDULES[init_prf_cycle]["default_m"] if init_prf_cycle != "off" else 3))
         self.cfg_state: dict[str, Any] = {
             "site": init_site,
+            "clutter_mode": init_clutter_mode,
+            "mask_aware_cfar": bool(init_mask_aware),
+            "pm_spur_notch": bool(init_pm_notch),
             "platform_mode": str(getattr(args, "platform", "stationary")),
             "imu_grade": str(getattr(args, "imu_grade", "industrial_mems")),
             "mocomp_mode": str(getattr(args, "mocomp_mode", "taccar" if bool(getattr(args, "imu_mocomp", False)) else "off")),
@@ -460,7 +484,7 @@ class LiveRadarSession:
             "lfm_bw_mhz": float(getattr(args, "lfm_bw_mhz", 10.0)),
             "fs_mhz": float(getattr(args, "fs_mhz", 67.5)),
             "guard_us": float(getattr(args, "guard_us", 0.93)),
-            "doppler_win": str(getattr(args, "doppler_win", "taylor")),
+            "doppler_win": init_doppler_win,
             "fc_ghz": init_fc_ghz,
             "m_pulses": int(getattr(args, "m_pulses", 2048)),
             "pl_mti": bool(init_mti),
@@ -612,8 +636,36 @@ class LiveRadarSession:
                 self._reset_aux_req = True
                 changed_any = True
 
+            # Handle high-level Clutter Mitigation mode preset expansion before individual overrides
+            if "clutter_mode" in updates:
+                cm_val = str(updates["clutter_mode"]).lower().strip()
+                if cm_val in ("standard", "mti_3pulse", "nomti_high_dr"):
+                    if self.cfg_state.get("clutter_mode") != cm_val:
+                        self.cfg_state["clutter_mode"] = cm_val
+                        changed_any = True
+                        changed_hw = True
+                        self._reset_aux_req = True
+                    if cm_val == "nomti_high_dr":
+                        self.cfg_state["pl_mti"] = False
+                        self.cfg_state["doppler_win"] = "blackman_harris"
+                        self.cfg_state["mask_aware_cfar"] = True
+                        if self.cfg_state.get("zoner_mode") == "off":
+                            self.cfg_state["zoner_mode"] = "gate"
+                        if "zoner_width_khz" not in updates and abs(float(self.cfg_state.get("zoner_width_khz", 2.0)) - 2.0) < 1e-6:
+                            self.cfg_state["zoner_width_khz"] = 1.2
+                        changed_hw = True
+                        changed_any = True
+                        self._reset_aux_req = True
+                    elif cm_val == "mti_3pulse":
+                        self.cfg_state["pl_mti"] = True
+                        self.cfg_state["doppler_win"] = "taylor"
+                        self.cfg_state["mask_aware_cfar"] = False
+                        changed_hw = True
+                        changed_any = True
+                        self._reset_aux_req = True
+
             for k in (
-                "site", "platform_mode", "imu_grade", "mocomp_mode", "imu_mocomp_en",
+                "site", "mask_aware_cfar", "pm_spur_notch", "platform_mode", "imu_grade", "mocomp_mode", "imu_mocomp_en",
                 "el_deg", "mech_tilt_deg", "prf_khz", "prf_cycle_mode", "mofn_m", "tau_tx_us", "lfm_bw_mhz", "fs_mhz",
                 "guard_us", "doppler_win", "fc_ghz", "m_pulses", "pl_mti", "cfar_mode",
                 "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "cmap_beta", "cmap_thresh",
@@ -736,8 +788,8 @@ class LiveRadarSession:
                     elif k == "zoner_width_khz":
                         val = max(0.1, min(30.0, float(raw_v)))
                     elif k in (
-                        "pl_mti", "imu_mocomp_en", "cfar_nms_en", "stc_agc", "enable_road_traffic",
-                        "enable_second_trip", "enable_wind_turbine", "mod_spur_enable", "paused",
+                        "pl_mti", "mask_aware_cfar", "pm_spur_notch", "imu_mocomp_en", "cfar_nms_en", "stc_agc",
+                        "enable_road_traffic", "enable_second_trip", "enable_wind_turbine", "mod_spur_enable", "paused",
                     ):
                         val = bool(raw_v)
                     elif k == "r5f_notch_mps":
@@ -766,7 +818,7 @@ class LiveRadarSession:
                     if k in ("site", "pl_mti", "cfar_mode", "cfar_alpha", "cfar_min_pow", "cfar_nms_en", "r5f_notch_mps"):
                         changed_hw = True
                     if k in (
-                        "site", "platform_mode", "imu_grade", "mocomp_mode", "imu_mocomp_en",
+                        "site", "mask_aware_cfar", "pm_spur_notch", "platform_mode", "imu_grade", "mocomp_mode", "imu_mocomp_en",
                         "el_deg", "prf_khz", "prf_cycle_mode", "tau_tx_us", "lfm_bw_mhz",
                         "guard_us", "doppler_win", "fc_ghz", "pl_mti", "stc_mode", "stc_agc",
                         "rolloff_depth_db", "rolloff_edge_pct",
@@ -776,6 +828,12 @@ class LiveRadarSession:
                         "scenario", "zoner_mode", "zoner_width_khz", "cmap_beta",
                     ):
                         self._reset_aux_req = True
+                    if k == "pl_mti" and "clutter_mode" not in updates:
+                        if val and self.cfg_state.get("clutter_mode") == "nomti_high_dr":
+                            self.cfg_state["clutter_mode"] = "mti_3pulse"
+                            self.cfg_state["mask_aware_cfar"] = False
+                        elif (not val) and self.cfg_state.get("clutter_mode") == "mti_3pulse":
+                            self.cfg_state["clutter_mode"] = "standard"
                     if k == "mocomp_mode":
                         self.cfg_state["imu_mocomp_en"] = (val != "off")
                     elif k == "imu_mocomp_en" and "mocomp_mode" not in updates:
@@ -807,7 +865,7 @@ class LiveRadarSession:
                     if k == "scenario":
                         self._reset_req = True
             # Keep R5F zero-Doppler gate synced to DC-centered zoner half-width (kHz -> m/s)
-            if "zoner_mode" in updates or "zoner_width_khz" in updates or "fc_ghz" in updates:
+            if "zoner_mode" in updates or "zoner_width_khz" in updates or "fc_ghz" in updates or "clutter_mode" in updates:
                 lam_m = 299_792_458.0 / (float(self.cfg_state["fc_ghz"]) * 1e9)
                 half_mps = (
                     0.5 * float(self.cfg_state["zoner_width_khz"]) * 1000.0 * lam_m / 2.0
@@ -1031,6 +1089,11 @@ class LiveRadarSession:
         adc_clip_pct = 0.0
         agc_atten_db = 0.0
         coherent_m = m_hi
+        clutter_mode = str(st.get("clutter_mode", "standard"))
+        mask_aware_cfar = bool(st.get("mask_aware_cfar", False)) or (clutter_mode == "nomti_high_dr")
+        pm_spur_notch_en = bool(st.get("pm_spur_notch", False))
+        pm_notch_diag: dict[str, Any] | None = None
+        mask_aware_active = False
 
         if is_echo:
             # Hardware-native 256x64 PL echo_gen path
@@ -1202,6 +1265,7 @@ class LiveRadarSession:
                 enable_pre_fft_mti=(bool(st["pl_mti"]) if (m_hi > 64 and platform_mode == "stationary") else False),
                 enable_stc_agc=enable_stc_now,
                 auto_stc_clip_guard=auto_clip_guard,
+                enable_pm_spur_notch=pm_spur_notch_en,
                 static_texture_seed=7777,
             )
             dwell_cfg_ref = cfg_hi
@@ -1233,6 +1297,7 @@ class LiveRadarSession:
             first_trip_dom_db = diag.get("first_trip_dominance_db")
             adc_clip_pct = float(diag.get("adc_clip_pct", 0.0))
             agc_atten_db = float(diag.get("agc_atten_db", 0.0))
+            pm_notch_diag = diag.get("pm_spur_notch")
 
             # Build 256x64 coherent sub-aperture for live 150 MHz ZUBoard PL MM2S + 500 MHz R5F tracker
             if m_hi == 64:
@@ -1270,6 +1335,7 @@ class LiveRadarSession:
                     enable_pre_fft_mti=False,
                     enable_stc_agc=enable_stc_now,
                     auto_stc_clip_guard=auto_clip_guard,
+                    enable_pm_spur_notch=pm_spur_notch_en,
                     static_texture_seed=7777,
                 )
                 sim_pl = simulate_tower_clutter_cpi(
@@ -1330,9 +1396,47 @@ class LiveRadarSession:
             if use_clutter_map_cfar:
                 pl_dets = cm_dets
 
-            # Apply DC-Centered Zoner gating (suppresses hits inside |v_r| <= zoner_half_mps)
+            # Apply DC-Centered Zoner gating OR Mask-Aware High-DR DC-Zoner CFAR
             v_ua_disp = float(cfg_hi.v_ua_mps)
-            if zoner_half_mps > 0.0:
+            ma_det_v: list[float] | None = None
+            ma_det_r_km: list[float] | None = None
+            ma_det_pow: list[float] | None = None
+            if mask_aware_cfar and (not use_clutter_map_cfar):
+                mask_aware_active = True
+                # Run Mask-Aware DC-Zoner 2D CFAR on FP32 high-DR RDM (excludes DC-zone bins from training!)
+                rdm_hi_lin = np.power(10.0, sim_hi.rdm_power_db_rel_noise / 10.0)
+                dc_mask_hi = build_dc_zone_mask(sim_hi.vel_axis_mps, zoner_half_mps)
+                g_d_hi = 3 if m_hi >= 512 else 2
+                t_d_hi = 8 if m_hi >= 512 else 4
+                cfar_ma_fn = go_cfar_2d_mask_aware if hw_cfar_mode == 1 else ca_cfar_2d_mask_aware
+                ma_res = cfar_ma_fn(
+                    rdm_hi_lin,
+                    dc_zone_mask=dc_mask_hi,
+                    alpha=cfar_alpha,
+                    g_r=1,
+                    g_d=g_d_hi,
+                    t_r=3,
+                    t_d=t_d_hi,
+                    min_power=4.0,
+                    nms_en=nms_en,
+                    mask_aware=True,
+                )
+                zoner_suppressed = int(ma_res.n_suppressed_in_dc_zone)
+                ma_det_v = [float(sim_hi.vel_axis_mps[d["doppler_bin"]]) for d in ma_res.detections]
+                ma_det_r_km = [float(sim_hi.range_axis_m[d["range_bin"]]) / 1000.0 for d in ma_res.detections]
+                ma_det_pow = [float(d["cut_power"]) for d in ma_res.detections]
+                # Map high-DR mask-aware detections cleanly into 64-bin PL format for R5F tracker continuity
+                dv_pl = 2.0 * v_ua_disp / 64.0
+                pl_dets = [
+                    {
+                        "range_bin": int(d["range_bin"]),
+                        "doppler_bin": int(round(-float(sim_hi.vel_axis_mps[d["doppler_bin"]]) / max(dv_pl, 1e-6))) % 64,
+                        "cut_power": max(min_pow, int(round(min(float(d["cut_power"]) * 100.0, 2_000_000_000.0)))),
+                        "noise_est": max(1, int(round(min(float(d["noise_est"]) * 100.0, 1_000_000_000.0)))),
+                    }
+                    for d in ma_res.detections
+                ]
+            elif zoner_half_mps > 0.0:
                 kept_dets = []
                 for d in pl_dets:
                     vd = -(d["doppler_bin"] if d["doppler_bin"] < 32 else d["doppler_bin"] - 64) * (2.0 * v_ua_disp / 64.0)
@@ -1388,12 +1492,17 @@ class LiveRadarSession:
             zmin_db = round(float(np.percentile(ref_cells, 10)) - 3.0, 1)
             zmax_db = round(max(float(np.percentile(ref_cells, 99.9)), 22.0), 1)
 
-            det_v = [
-                -(d["doppler_bin"] if d["doppler_bin"] < 32 else d["doppler_bin"] - 64) * (2.0 * v_ua_disp / 64.0)
-                for d in pl_dets
-            ]
-            det_r_km = [float(sim_pl.range_axis_m[d["range_bin"]]) / 1000.0 for d in pl_dets]
-            det_pow_list = [float(d.get("cut_power", 1.0)) for d in pl_dets]
+            if ma_det_v is not None and ma_det_r_km is not None and ma_det_pow is not None:
+                det_v = ma_det_v
+                det_r_km = ma_det_r_km
+                det_pow_list = ma_det_pow
+            else:
+                det_v = [
+                    -(d["doppler_bin"] if d["doppler_bin"] < 32 else d["doppler_bin"] - 64) * (2.0 * v_ua_disp / 64.0)
+                    for d in pl_dets
+                ]
+                det_r_km = [float(sim_pl.range_axis_m[d["range_bin"]]) / 1000.0 for d in pl_dets]
+                det_pow_list = [float(d.get("cut_power", 1.0)) for d in pl_dets]
             truth_disp = acs
 
         # Live M-of-N Multi-PRF Range/Doppler Disambiguation + Unwrapped 0-200 km Tracker + Blind-Zone Map
@@ -1930,6 +2039,48 @@ class LiveRadarSession:
             dwell_warnings.append(f"Undersampled LFM (fs {dwell_cfg_ref.fs_hz/1e6:.1f} < BW {dwell_cfg_ref.lfm_bw_hz/1e6:.1f} MHz)")
         if adc_clip_pct > 2.0:
             dwell_warnings.append(f"ADC clipping {adc_clip_pct:.1f}% (enable STC/AGC)")
+        # Live MDV (m/s) & Clutter Mitigation Mode telemetry
+        win_spec_live = get_doppler_window(int(coherent_m), doppler_win)
+        v_ua_live = float(dwell_cfg_ref.v_ua_mps)
+        mti_v_loss_3db = float((2.0 * v_ua_live / math.pi) * math.asin((3.0 / 16.0) ** 0.25))
+        mti_v_loss_10db = float((2.0 * v_ua_live / math.pi) * math.asin((3.0 / 80.0) ** 0.25))
+        # Realistic nominal +22 dB target MDV_50 under 3-pulse MTI (-18 dB notch threshold -> ~25 m/s @ 30 kHz)
+        mti_nominal_mdv_mps = float((2.0 * v_ua_live / math.pi) * math.asin((3.0 / (8.0 * (10.0 ** 1.8))) ** 0.25))
+        nomti_edge_mdv_mps = float(zoner_half_mps) + 0.5 * float(dv_mps)
+        if bool(st["pl_mti"]):
+            live_mdv_mps = max(nomti_edge_mdv_mps, mti_nominal_mdv_mps)
+            mode_badge = f"3P-MTI ({win_spec_live.name}, {win_spec_live.peak_sidelobe_db:.0f} dB SL)"
+        elif mask_aware_active:
+            live_mdv_mps = nomti_edge_mdv_mps
+            mode_badge = (
+                f"No-MTI High-DR ({win_spec_live.peak_sidelobe_db:.0f} dB BH · Mask-Aware"
+                f"{' · Branch A' if pm_spur_notch_en else ''})"
+            )
+        else:
+            # Naive non-mask-aware DC zoner incurs DC-edge training leakage penalty
+            g_d_est = 3 if int(coherent_m) >= 512 else 1
+            t_d_est = 8 if int(coherent_m) >= 512 else 2
+            live_mdv_mps = nomti_edge_mdv_mps + (g_d_est + t_d_est) * float(dv_mps) if zoner_half_mps > 0.0 else 0.0
+            mode_badge = f"No-MTI ({win_spec_live.name}, {win_spec_live.peak_sidelobe_db:.0f} dB SL)"
+
+        pm_notch_engaged = bool(pm_notch_diag and pm_notch_diag.get("engaged"))
+        pm_spur_supp_db = float(pm_notch_diag.get("spur_suppression_db", 0.0)) if pm_notch_diag else 0.0
+        clutter_mit_info = {
+            "clutter_mode": clutter_mode,
+            "mode_badge": mode_badge,
+            "window_name": win_spec_live.name,
+            "window_psl_db": float(win_spec_live.peak_sidelobe_db),
+            "window_enbw_bins": float(win_spec_live.enbw_bins),
+            "mask_aware_cfar": bool(mask_aware_active),
+            "pm_spur_notch": bool(pm_spur_notch_en),
+            "pm_notch_engaged": pm_notch_engaged,
+            "spur_suppression_db": round(pm_spur_supp_db, 2),
+            "mdv_mps": round(live_mdv_mps, 2),
+            "mti_v_loss_3db_mps": round(mti_v_loss_3db, 2),
+            "mti_v_loss_10db_mps": round(mti_v_loss_10db, 2),
+            "nomti_edge_mdv_mps": round(nomti_edge_mdv_mps, 2),
+        }
+
         dwell_info = {
             "prf_khz": round(prf_khz_disp, 2),
             "pri_us": round(dwell_cfg_ref.pri_us, 2),
@@ -1944,6 +2095,11 @@ class LiveRadarSession:
             "wavelength_m": round(dwell_cfg_ref.wavelength_m, 6),
             "coherent_m": int(coherent_m),
             "doppler_win": doppler_win,
+            "clutter_mode": clutter_mode,
+            "mask_aware_cfar": bool(mask_aware_active),
+            "pm_spur_notch": bool(pm_spur_notch_en),
+            "pm_spur_suppression_db": round(pm_spur_supp_db, 2),
+            "mdv_mps": round(live_mdv_mps, 2),
             "cfar_alpha": round(cfar_alpha, 2),
             "cfar_min_pow": int(min_pow),
             "cfar_nms_en": bool(nms_en),
@@ -1995,6 +2151,7 @@ class LiveRadarSession:
                 "measured_peak_clutter_v_mps": mocomp_meta.get("measured_peak_clutter_v_mps", 0.0),
             },
             "dwell": dwell_info,
+            "clutter_mitigation": clutter_mit_info,
             "link_budget": link_budget_info,
             "rdm": {
                 "n_range": 256,
@@ -2109,9 +2266,11 @@ class LiveRadarSession:
         rmse_m = round(float(math.sqrt(sum(e * e for e in errs) / len(errs))), 1) if errs else None
         cfar_lbl = CFAR_ALL_NAMES.get(st["cfar_mode"], "CA")
         cyc_lbl = f" · Cycle:{st['prf_cycle_mode']}(M={st['mofn_m']})" if st.get("prf_cycle_mode", "off") != "off" else ""
+        cm_lbl = " · MaskAware" if st.get("mask_aware_cfar") else ""
+        pm_lbl = " · BrA-PM" if st.get("pm_spur_notch") else ""
         dut_label = (
             f"MTI:{'ON' if st['pl_mti'] else 'OFF'} · {cfar_lbl}(α={st['cfar_alpha']},NMS:{'ON' if st['cfar_nms_en'] else 'OFF'}) · "
-            f"{st['doppler_win']} · STC:{'ON' if st['stc_agc'] else 'OFF'}{cyc_lbl}"
+            f"{st['doppler_win']}{cm_lbl}{pm_lbl} · STC:{'ON' if st['stc_agc'] else 'OFF'}{cyc_lbl}"
         )
         stim_label = f"{st['site']} {st['el_deg']}° · {st['scenario']} · rain:{st['rain_mode']}"
         return {
@@ -2467,6 +2626,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--rain-mode", choices=("off", "light", "heavy_squall"), default="off")
     ap.add_argument("--road-traffic", action="store_true", help="Enable moving highway vehicle confusers")
     ap.add_argument("--pl-mti", choices=("auto", "on", "off"), default="off")
+    ap.add_argument(
+        "--clutter-mode",
+        choices=("standard", "mti_3pulse", "nomti_high_dr"),
+        default="standard",
+        help="Clutter mitigation mode preset (standard, mti_3pulse, or nomti_high_dr)",
+    )
+    ap.add_argument("--mask-aware-cfar", action="store_true", help="Exclude DC-zone bins from CFAR training cells")
+    ap.add_argument("--pm-spur-notch", action="store_true", help="Enable Branch A conjugate-phase PM-spur notch")
     ap.add_argument("--cfar-mode", choices=("auto", "ca", "go", "so", "os-med", "clutter-map"), default="ca")
     ap.add_argument("--overlay", choices=("none", "tbd_2p1d", "clutter_map"), default="none")
     ap.add_argument("--scenario", choices=("nominal", "dim_subcfar", "slow_hover", "high_g", "crossing"), default="nominal")

@@ -428,3 +428,56 @@ def test_run_stage2_radar_hw_and_study_html(tmp_path: Path) -> None:
         js_file.write_text(scripts[0], encoding="utf-8")
         chk = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
         assert chk.returncode == 0, f"node --check failed on {html_path}: {chk.stderr}"
+
+
+def test_radar_live_web_nomti_high_dr_toggle_and_js(tmp_path: Path) -> None:
+    """Verify radar_live_web.py MTI vs. No-MTI High-DR + Branch A toggle on Torrance clutter and HTML JS syntax."""
+    import time
+
+    from host.radar_live_web import INDEX_HTML, LiveRadarSession, build_arg_parser as web_arg_parser
+
+    # 1. Verify embedded JS in host/web/radar_live.html passes node --check and exposes new controls
+    for token in ("selClutterMode", "selPmNotch", "dwMdv", "badgeClutter"):
+        assert token in INDEX_HTML, f"Missing UI control/HUD element '{token}' in radar_live.html"
+    scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", INDEX_HTML, flags=re.S)
+    assert len(scripts) == 1
+    js_file = tmp_path / "radar_live.js"
+    js_file.write_text(scripts[0], encoding="utf-8")
+    chk = subprocess.run(["node", "--check", str(js_file)], capture_output=True, text=True, check=False)
+    assert chk.returncode == 0, f"node --check failed on radar_live.html: {chk.stderr}"
+
+    # 2. Live session toggle check on Torrance 8 deg urban clutter (mock mode)
+    args = web_arg_parser().parse_args(
+        ["--mock", "--site", "torrance_rooftop", "--el", "8.0", "--m-pulses", "1024", "--interval-ms", "80"]
+    )
+    session = LiveRadarSession(args)
+    try:
+        def _wait_frame(min_rev: int) -> dict:
+            for _ in range(100):
+                body = session.get_latest_json()
+                data = json.loads(body.decode("utf-8"))
+                if data.get("seq", 0) > 0 and data.get("cfg_rev", 0) >= min_rev:
+                    return data
+                time.sleep(0.05)
+            raise AssertionError(f"Timed out waiting for frame with cfg_rev >= {min_rev}")
+
+        st_mti = session.update_config({"clutter_mode": "mti_3pulse", "pm_spur_notch": False})
+        fr_mti = _wait_frame(st_mti["cfg_rev"])
+        cm_mti = fr_mti["clutter_mitigation"]
+        assert fr_mti["cfg"]["pl_mti"] is True
+        assert fr_mti["cfg"]["doppler_win"] == "taylor"
+        assert cm_mti["mask_aware_cfar"] is False
+        assert cm_mti["mdv_mps"] > 20.0
+
+        st_nomti = session.update_config({"clutter_mode": "nomti_high_dr", "pm_spur_notch": True})
+        fr_nomti = _wait_frame(st_nomti["cfg_rev"])
+        cm_nomti = fr_nomti["clutter_mitigation"]
+        assert fr_nomti["cfg"]["pl_mti"] is False
+        assert fr_nomti["cfg"]["doppler_win"] == "blackman_harris"
+        assert cm_nomti["mask_aware_cfar"] is True
+        assert cm_nomti["window_psl_db"] <= -91.5
+        assert cm_nomti["pm_notch_engaged"] is True
+        assert cm_nomti["spur_suppression_db"] > 25.0
+        assert cm_nomti["mdv_mps"] < 0.35 * cm_mti["mdv_mps"]
+    finally:
+        session.close()
