@@ -268,18 +268,26 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
                 dest_dir_in_cmp="src",
             )
         else:
+            r5f_stage1_files = [
+                "main.c",
+                "drg_selfcal_gn.h",
+                "drg_selfcal_gn.c",
+                "zu1cg_gyro_tcn.h",
+                "zu1cg_gyro_tcn_weights.h",
+                "zu1cg_gyro_tcn.c",
+                "drg_tcn_comp.h",
+                "drg_tcn_comp.c",
+                "so3_eskf.h",
+                "so3_eskf.c",
+                "ai_imu_cnn.h",
+                "ai_imu_cnn_weights.h",
+                "ai_imu_cnn.c",
+                "imu_nav_runner.h",
+                "imu_nav_runner.c",
+            ]
             app_r5f.import_files(
                 from_loc=str(repo_root / "sw" / "r5f_realtime" / "src"),
-                files=[
-                    "main.c",
-                    "drg_selfcal_gn.h",
-                    "drg_selfcal_gn.c",
-                    "zu1cg_gyro_tcn.h",
-                    "zu1cg_gyro_tcn_weights.h",
-                    "zu1cg_gyro_tcn.c",
-                    "drg_tcn_comp.h",
-                    "drg_tcn_comp.c",
-                ],
+                files=r5f_stage1_files,
                 dest_dir_in_cmp="src",
             )
             app_r5f.import_files(
@@ -313,21 +321,27 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
             "set(USER_COMPILE_OPTIMIZATION_LEVEL -O2)",
             1,
         )
+        r5f_defines: list[str] = []
         if project == "stage2_radar_ai":
+            r5f_defines.append("STAGE2_RADAR_AI=1")
+        if project == "stage1_mems_imu" or os.environ.get("ENABLE_CLICK_IMU") == "1":
+            r5f_defines.append("ENABLE_CLICK_IMU=1")
+        if r5f_defines:
+            defs_block = "\n".join(f'"{d}"' for d in r5f_defines)
             if 'set(USER_COMPILE_DEFINITIONS\n""\n)' in cfg_txt:
                 cfg_txt = cfg_txt.replace(
                     'set(USER_COMPILE_DEFINITIONS\n""\n)',
-                    'set(USER_COMPILE_DEFINITIONS\n"STAGE2_RADAR_AI=1"\n)',
+                    f'set(USER_COMPILE_DEFINITIONS\n{defs_block}\n)',
                     1,
                 )
             elif "set(USER_COMPILE_DEFINITIONS\n)" in cfg_txt:
                 cfg_txt = cfg_txt.replace(
                     "set(USER_COMPILE_DEFINITIONS\n)",
-                    'set(USER_COMPILE_DEFINITIONS\n"STAGE2_RADAR_AI=1"\n)',
+                    f'set(USER_COMPILE_DEFINITIONS\n{defs_block}\n)',
                     1,
                 )
             else:
-                raise RuntimeError("Failed to inject STAGE2_RADAR_AI=1 into R5F UserConfig.cmake")
+                raise RuntimeError(f"Failed to inject {r5f_defines} into R5F UserConfig.cmake")
         r5f_cfg.write_text(cfg_txt)
         app_r5f.build()
 

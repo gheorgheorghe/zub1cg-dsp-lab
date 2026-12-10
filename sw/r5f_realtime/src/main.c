@@ -33,6 +33,7 @@
 #include "ipc_seqlock.h"
 #include "drg_selfcal_gn.h"
 #include "drg_tcn_comp.h"
+#include "imu_nav_runner.h"
 
 /* Must match hw/scripts/create_bd.tcl & sw/common/ipc_seqlock.h */
 #define DSP_SLOT_BASEADDR   ZUB1CG_SLOT_DSP_BASE
@@ -137,6 +138,22 @@ static drg_selfcal_out_t g_selfcal_out;
 static drg_tcn_comp_ctx_t g_tcn_ctx;
 static drg_tcn_comp_out_t g_tcn_out;
 
+/* Static Level 2/3 SO(3) ESKF + Causal INT8 AI-IMU 1D-CNN + Click SPI Runner (R5F DDR .bss) */
+static imu_nav_runner_t g_imu_nav;
+
+static uint32_t r5f_time_us(void) {
+    const uint32_t ticks_per_us = (uint32_t)(COUNTS_PER_SECOND / 1000000ULL);
+    return (ticks_per_us > 0U) ? (get_time_u32() / ticks_per_us) : get_time_u32();
+}
+
+static uint32_t r5f_mmio_rd_cb(uintptr_t base, uint32_t off) {
+    return r5f_reg_rd(base, off);
+}
+
+static void r5f_mmio_wr_cb(uintptr_t base, uint32_t off, uint32_t val) {
+    r5f_reg_wr(base, off, val);
+}
+
 /* Program Stage 1 v4 SelfCal/Dynamics AXI-Lite registers from R5F supervisor output */
 static void apply_selfcal_hw_outputs(uint32_t ctrl_cur, const drg_selfcal_out_t *out) {
     /* Update FTR-setpoint sine dither (0x14, 24-bit signed Q2.22) */
@@ -184,6 +201,29 @@ int main(void) {
     drg_tcn_comp_default_cfg(&tcn_cfg);
     tcn_cfg.loop_hz = LOOP_HZ;
     drg_tcn_comp_init(&g_tcn_ctx, &tcn_cfg);
+
+    /* Initialize Level 2 SO(3) ESKF + Causal INT8 AI-IMU 1D-CNN (+ Level 3 Click SPI if enabled) */
+#ifdef ENABLE_CLICK_IMU
+    const bool enable_click_spi = true;
+#else
+    const bool enable_click_spi = false;
+#endif
+    imu_nav_runner_init(
+        &g_imu_nav,
+        (uintptr_t)IMU_NAV_CMD_ADDR,
+        (uintptr_t)IMU_NAV_MAILBOX_ADDR,
+        (uintptr_t)ZUB1CG_SLOT_IMU_SPI_BASE,
+        enable_click_spi,
+        200000000.0,
+        r5f_time_us,
+        r5f_mmio_rd_cb,
+        r5f_mmio_wr_cb
+    );
+    xil_printf("[R5F-IMU] Level 2 SO(3) ESKF + INT8 AI-IMU CNN online (SPI=%u chip=%s WHO=0x%02X/0x%02X)\r\n",
+               g_imu_nav.spi_hw_present ? 1U : 0U,
+               imu_nav_chip_name(g_imu_nav.spi_chip_type),
+               (unsigned)g_imu_nav.spi_whoami_icm,
+               (unsigned)g_imu_nav.spi_whoami_lsm);
 
     const uint32_t tick_counts = (uint32_t)(COUNTS_PER_SECOND / LOOP_HZ);
     uint32_t next_deadline = get_time_u32();
@@ -457,6 +497,18 @@ int main(void) {
                 break;
         }
 
+        /* Level 2/3 SO(3) ESKF + time-sliced INT8 AI-IMU 1D-CNN + Click SPI tick */
+        (void)imu_nav_runner_tick_1khz(
+            &g_imu_nav,
+            (int32_t)g_tcn_out.bias_comp_mdph,
+            (int32_t)(g_selfcal_out.bias_est_dph * 1000.0),
+            0U,
+            max_exec_us,
+            status,
+            (state == ST_FTR_ACTIVE),
+            g_selfcal_out.slew_blank_active
+        );
+
         t_end = get_time_u32();
         uint32_t exec_us = (uint32_t)(((uint64_t)(t_end - t_start) * 1000000ULL) / COUNTS_PER_SECOND);
         if (exec_us > max_exec_us) {
@@ -490,6 +542,15 @@ int main(void) {
                 xil_printf("[R5F] t=%us %s | DX=%d DY=%d SX=%d SY=%d | PLL=%d FTR=%d | frames=%u | max_us=%u\r\n",
                            tick_ms / 1000U, state_name(state),
                            dx, dy, sx, sy, pll_adj, ftr_adj, fcnt, max_exec_us);
+            }
+            if (g_imu_nav.eskf.step_count > 0U || g_imu_nav.spi_hw_present) {
+                xil_printf("[R5F-IMU] steps=%u ai_evals=%u eskf_max=%uus ai_max=%uus spi=%s seq=%u\r\n",
+                           (unsigned)g_imu_nav.eskf.step_count,
+                           (unsigned)g_imu_nav.ai_eval_count,
+                           (unsigned)g_imu_nav.eskf_max_us,
+                           (unsigned)g_imu_nav.ai_slice_max_us,
+                           imu_nav_chip_name(g_imu_nav.spi_chip_type),
+                           (unsigned)g_imu_nav.spi_last_seq);
             }
             max_exec_us = 0U;
         }

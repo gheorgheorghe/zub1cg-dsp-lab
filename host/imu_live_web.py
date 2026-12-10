@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 from pathlib import Path
+import signal
 import sys
 import threading
 import time
@@ -90,6 +91,16 @@ from host.gyro_dashboard import (
     decode_hw_frames,
     program_cvg_preset,
 )
+from host.imu_client import (
+    IMU_CMD_FLAG_AI_ADAPT,
+    IMU_CMD_FLAG_BARO_VALID,
+    IMU_CMD_FLAG_GNSS_VALID,
+    IMU_CMD_FLAG_ODO_VALID,
+    IMU_CMD_FLAG_RESET,
+    IMU_CMD_FLAG_SPHERICAL,
+    IMU_CMD_FLAG_ZUPT_HINT,
+    ImuNavCmd,
+)
 from host.zuboard_client import ZUBoardClient
 from model.mems_gyro_model import DEG2RAD, PRESETS, RAD2DEG
 
@@ -137,6 +148,7 @@ TIER_LABELS = {
 }
 
 FILTER_LABELS = {
+    "r5f_eskf_ai": "Live R5F SO(3) ESKF + INT8 AI-IMU (IPC)",
     "eskf_ai": "Adaptive AI-IMU ESKF (15-State SO(3))",
     "eskf_fixed": "Fixed-Cov ESKF (15-State SO(3))",
     "strapdown": "Pure Open-Loop Strapdown INS",
@@ -587,6 +599,16 @@ class LiveIMUServerState:
         self.idx = 0
         self.seq = 0
         self.nav: StreamingNavFilter | None = None
+        self.r5f_step_id = 0
+        self.r5f_ready = False
+        self.r5f_last_mb: dict[str, Any] = {
+            "eskf_us": 0,
+            "ai_us": 0,
+            "wcet_us": 0,
+            "p_zupt": 0.0,
+            "steps": 0,
+            "ai_evals": 0,
+        }
         self.ghost_p = np.zeros(3)
         self.ghost_v = np.zeros(3)
         self.ghost_R = np.eye(3)
@@ -696,6 +718,9 @@ class LiveIMUServerState:
         eff_box = self._clamp_boxcar_log2(boxcar_log2, decim)
         ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if notch_2f0_en else 0)
 
+        # Cleanly halt and reset all 3 triad cores + AXI-DMA before reprogramming
+        c.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
+        time.sleep(0.01)
         program_cvg_preset(c, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
         c.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
         c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
@@ -790,6 +815,125 @@ class LiveIMUServerState:
         if not init_mode:
             c.reg_write(0x00, self._ctrl_triad_stream)
 
+    def _reset_r5f_ipc_nav(
+        self,
+        sc: str,
+        p0: np.ndarray,
+        v0: np.ndarray,
+        R0: np.ndarray,
+        f0: np.ndarray,
+        tier_cfg: dict[str, Any],
+    ) -> None:
+        """Reset live Cortex-R5F SO(3) ESKF + INT8 AI-IMU over shared-DDR IPC mailbox."""
+        if self.mock or self.client is None:
+            self.r5f_ready = False
+            return
+        q_xyzw = Rotation.from_matrix(R0).as_quat()
+        q_wxyz = (float(q_xyzw[3]), float(q_xyzw[0]), float(q_xyzw[1]), float(q_xyzw[2]))
+        self.r5f_step_id += 1
+        flags = IMU_CMD_FLAG_RESET | IMU_CMD_FLAG_AI_ADAPT | (IMU_CMD_FLAG_SPHERICAL if sc == "bqm" else 0)
+        sig_a = max(float(tier_cfg.get("accel_noise_mps2", 0.05)), 0.02)
+        sig_g = max(float(tier_cfg.get("arw_deg_sqrth", 0.01)) * DEG2RAD / 60.0, 1e-4)
+        cmd = ImuNavCmd(
+            step_id=self.r5f_step_id,
+            flags=flags,
+            dt_s=1.0 / float(self.truth.get("fs_hz", 100.0)),
+            f_meas_mps2=(float(f0[0]), float(f0[1]), float(f0[2])),
+            gnss_pos_m=(float(p0[0]), float(p0[1]), float(p0[2])),
+            init_vel_mps=(float(v0[0]), float(v0[1]), float(v0[2])),
+            init_quat=q_wxyz,
+            sig_a_nom=sig_a,
+            sig_g_nom=sig_g,
+            sig_bg_rw=1e-5,
+            bg0_std=0.005,
+        )
+        try:
+            self.client.write_imu_cmd(cmd)
+            time.sleep(0.004)
+            mb = self.client.read_imu_nav(strict=True)
+            self.r5f_ready = (mb.last_step_id == self.r5f_step_id)
+        except Exception:
+            self.r5f_ready = False
+
+    def _step_r5f_ipc_nav(
+        self,
+        sc: str,
+        dt: float,
+        w_meas_rads: np.ndarray,
+        f_meas_mps2: np.ndarray,
+        gnss_pos: np.ndarray | None,
+        v_odo_mps: float | None,
+        alt_baro_m: float | None,
+        zupt_hint: bool,
+        p_true: np.ndarray,
+        wait_for_ack: bool,
+    ) -> dict[str, Any]:
+        """Step live Cortex-R5F SO(3) ESKF + INT8 AI-IMU via CMD_IPC_WRITE / CMD_IPC_READ."""
+        assert self.client is not None
+        self.r5f_step_id += 1
+        flags = IMU_CMD_FLAG_AI_ADAPT | (IMU_CMD_FLAG_SPHERICAL if sc == "bqm" else 0)
+        if gnss_pos is not None:
+            flags |= IMU_CMD_FLAG_GNSS_VALID
+        if v_odo_mps is not None:
+            flags |= IMU_CMD_FLAG_ODO_VALID
+        if alt_baro_m is not None:
+            flags |= IMU_CMD_FLAG_BARO_VALID
+        if zupt_hint:
+            flags |= IMU_CMD_FLAG_ZUPT_HINT
+
+        cmd = ImuNavCmd(
+            step_id=self.r5f_step_id,
+            flags=flags,
+            dt_s=float(dt),
+            w_meas_rads=(float(w_meas_rads[0]), float(w_meas_rads[1]), float(w_meas_rads[2])),
+            f_meas_mps2=(float(f_meas_mps2[0]), float(f_meas_mps2[1]), float(f_meas_mps2[2])),
+            gnss_pos_m=(
+                (float(gnss_pos[0]), float(gnss_pos[1]), float(gnss_pos[2]))
+                if gnss_pos is not None
+                else (0.0, 0.0, 0.0)
+            ),
+            v_odo_mps=float(v_odo_mps) if v_odo_mps is not None else 0.0,
+            alt_baro_m=float(alt_baro_m) if alt_baro_m is not None else 0.0,
+        )
+        self.client.write_imu_cmd(cmd)
+        # Pace IPC steps to >= 5 R5F 1 kHz ticks so time-sliced AI-IMU layers (L1..L4+head)
+        # complete cleanly within the 1000 us real-time budget without burst catch-up.
+        deadline = time.perf_counter() + (0.015 if wait_for_ack else 0.005)
+        time.sleep(0.0045)
+        mb = self.client.read_imu_nav(strict=True)
+        while mb.last_step_id != self.r5f_step_id and time.perf_counter() < deadline:
+            time.sleep(0.001)
+            mb = self.client.read_imu_nav(strict=True)
+
+        p_est = np.array(mb.pos_m, dtype=np.float64)
+        q_wxyz = np.array(mb.quat, dtype=np.float64)
+        qn = float(np.linalg.norm(q_wxyz))
+        if qn < 1e-6:
+            R_est = np.eye(3)
+        else:
+            q_wxyz /= qn
+            R_est = Rotation.from_quat([q_wxyz[1], q_wxyz[2], q_wxyz[3], q_wxyz[0]]).as_matrix()
+        p_std = np.maximum(np.array(mb.pos_std_m, dtype=np.float64), 1e-4)
+        dp = p_est - p_true
+        nees_3d = float(np.sum((dp / p_std) ** 2))
+        self.r5f_last_mb = {
+            "eskf_us": int(mb.eskf_max_us),
+            "ai_us": int(mb.ai_slice_max_us),
+            "wcet_us": int(mb.loop_wcet_us),
+            "p_zupt": round(float(mb.p_zupt), 3),
+            "steps": int(mb.total_steps),
+            "ai_evals": int(mb.ai_eval_count),
+        }
+        return {
+            "p": p_est,
+            "v": np.array(mb.vel_mps, dtype=np.float64),
+            "R": R_est,
+            "p_std": p_std,
+            "q_mult": float(mb.q_acc_mult),
+            "r_mult": float(mb.r_nhc_mult),
+            "nees_3d": nees_3d,
+        }
+
     def _reset_mission_locked(self) -> None:
         sc = self.cfg["scenario"]
         self.truth = self._load_scenario(sc)
@@ -811,6 +955,7 @@ class LiveIMUServerState:
         R0 = self.truth["R_wb"][0]
         w0_dps = self.truth["w_b"][0] / DEG2RAD
         self.nav = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+        self._reset_r5f_ipc_nav(sc, p0, v0, R0, self.truth["f_b"][0], TIERS[self.cfg["tier"]])
         self.ghost_p = p0.copy()
         self.ghost_v = v0.copy()
         self.ghost_R = R0.copy()
@@ -845,7 +990,10 @@ class LiveIMUServerState:
                     self.cfg["boxcar_log2"] = bk_val
                     hw_needed = True
             if "filter_mode" in updates and updates["filter_mode"] in FILTER_LABELS:
-                self.cfg["filter_mode"] = updates["filter_mode"]
+                if updates["filter_mode"] != self.cfg["filter_mode"]:
+                    self.cfg["filter_mode"] = updates["filter_mode"]
+                    if updates["filter_mode"] == "r5f_eskf_ai":
+                        reset_needed = True
             if "time_warp" in updates:
                 tw = int(updates["time_warp"])
                 if tw in (1, 3, 6):
@@ -1119,18 +1267,33 @@ class LiveIMUServerState:
             w_nav_dps = w_meas_dps[j] - (w_cmd_dps[j] - w_true_chunk[j])
             w_g_dps = w_ghost_dps[j] - (w_cmd_dps[j] - w_true_chunk[j])
 
-            last_nav = self.nav.step(
-                dt=dt,
-                w_meas_rads=w_nav_dps * DEG2RAD,
-                f_meas_mps2=f_meas_chunk[j],
-                filter_mode=cfg["filter_mode"],
-                tier_cfg=tier_cfg,
-                gnss_pos=gnss_pos,
-                v_odo_mps=v_odo,
-                alt_baro_m=alt_baro,
-                zupt_hint=zupt_hint,
-                p_true=tr["pos_w"][k],
-            )
+            if cfg["filter_mode"] == "r5f_eskf_ai" and not self.mock and self.client is not None and self.r5f_ready:
+                last_nav = self._step_r5f_ipc_nav(
+                    sc=sc,
+                    dt=dt,
+                    w_meas_rads=w_nav_dps * DEG2RAD,
+                    f_meas_mps2=f_meas_chunk[j],
+                    gnss_pos=gnss_pos,
+                    v_odo_mps=v_odo,
+                    alt_baro_m=alt_baro,
+                    zupt_hint=zupt_hint,
+                    p_true=tr["pos_w"][k],
+                    wait_for_ack=(j == cnt - 1),
+                )
+            else:
+                eff_mode = "eskf_ai" if cfg["filter_mode"] == "r5f_eskf_ai" else cfg["filter_mode"]
+                last_nav = self.nav.step(
+                    dt=dt,
+                    w_meas_rads=w_nav_dps * DEG2RAD,
+                    f_meas_mps2=f_meas_chunk[j],
+                    filter_mode=eff_mode,
+                    tier_cfg=tier_cfg,
+                    gnss_pos=gnss_pos,
+                    v_odo_mps=v_odo,
+                    alt_baro_m=alt_baro,
+                    zupt_hint=zupt_hint,
+                    p_true=tr["pos_w"][k],
+                )
 
             # Uncompensated Consumer-MEMS ghost strapdown
             dR_g = _rotvec_to_mat(w_g_dps * DEG2RAD * dt)
@@ -1275,6 +1438,12 @@ class LiveIMUServerState:
                 "q_mult": round(float(last_nav["q_mult"]), 2),
                 "r_mult": round(float(last_nav["r_mult"]), 2),
                 "nees_3d": round(float(last_nav["nees_3d"]), 2),
+                "r5f_eskf_us": self.r5f_last_mb["eskf_us"],
+                "r5f_ai_us": self.r5f_last_mb["ai_us"],
+                "r5f_wcet_us": self.r5f_last_mb["wcet_us"],
+                "r5f_p_zupt": self.r5f_last_mb["p_zupt"],
+                "r5f_steps": self.r5f_last_mb["steps"],
+                "r5f_ai_evals": self.r5f_last_mb["ai_evals"],
             },
             "hist_track": list(self.hist_track),
             "hist_err": list(self.hist_err),
@@ -1358,12 +1527,23 @@ def main() -> None:
     print(f"ZUBoard 1CG Live IMU Cockpit [{mode_tag}] -> {url} (VER=0x{state.hw_version:08X})")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+
+    def _on_sigterm(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _on_sigterm)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down Live IMU Cockpit...")
     finally:
         state.stop_event.set()
+        state.worker.join(timeout=2.0)
+        if not state.mock and state.client is not None:
+            try:
+                state.client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
+            except Exception:
+                pass
         server.server_close()
 
 

@@ -185,6 +185,7 @@
     <div class="ctrl-group">
       <label>Nav Filter</label>
       <select id="selFilter">
+        <option value="r5f_eskf_ai">Live R5F ESKF + AI-IMU (IPC)</option>
         <option value="eskf_ai">Adaptive AI-IMU ESKF</option>
         <option value="eskf_fixed">Fixed-Cov ESKF</option>
         <option value="strapdown">Pure Strapdown INS</option>
@@ -370,7 +371,12 @@ function renderState(d) {
   document.getElementById('kClq').textContent = d.kpi.clq_peak.toFixed(4);
   document.getElementById('kClqSub').textContent = 'STATUS ' + d.status_hex;
   document.getElementById('kQr').textContent = d.kpi.q_mult.toFixed(1) + '× / ' + d.kpi.r_mult.toFixed(1) + '×';
-  document.getElementById('kQrSub').textContent = d.kpi.vib_active ? 'VIB/SHOCK ACTIVE!' : ('3D NEES ' + d.kpi.nees_3d.toFixed(1));
+  if (d.cfg.filter_mode === 'r5f_eskf_ai' && d.kpi.r5f_steps > 0) {
+    document.getElementById('kQrSub').textContent =
+      'R5F WCET ' + d.kpi.r5f_wcet_us + ' µs · ESKF ' + d.kpi.r5f_eskf_us + ' µs · p_ZUPT ' + d.kpi.r5f_p_zupt.toFixed(2);
+  } else {
+    document.getElementById('kQrSub').textContent = d.kpi.vib_active ? 'VIB/SHOCK ACTIVE!' : ('3D NEES ' + d.kpi.nees_3d.toFixed(1));
+  }
 
   // Plot 1: Trajectory Map OR Star-Tracker 2D Pleiades Patch
   const trk = d.hist_track;

@@ -326,3 +326,31 @@ def test_multi_target_crossing_track_custody(filter_mode):
     assert metrics["id_swaps"] == 0, f"{filter_mode} had ID swaps at crossing: {metrics}"
     assert metrics["range_rmse_m"] < 8.0, f"{filter_mode} range RMSE too high: {metrics}"
     assert metrics["vel_rmse_mps"] < 2.5, f"{filter_mode} vel RMSE too high: {metrics}"
+
+
+def test_fast_c99_echo_xorshift_zero_lsb_parity():
+    """Verify compiled C99 xorshift32/echo kernel matches pure Python 0-LSB across multi-CPI state."""
+    from model.radar_dsp_fixed import has_fast_c_backend
+
+    assert has_fast_c_backend(), "Expected compiled C99 _radar_dsp_fast.so backend"
+    cfg = RadarEchoConfig(
+        n_range=128,
+        m_pulses=32,
+        noise_amp=2400,
+        noise_shift=1,
+        clutter_amp=1600,
+        prng_seed=0xDEADBEEF,
+    )
+    tgts = [
+        TargetSpec(range_bin=19, doppler_bin=7, amp_q15=14000, enable=True),
+        TargetSpec(range_bin=73, doppler_bin=24, amp_q15=9500, enable=True),
+    ]
+    st_c = None
+    st_py = None
+    for _ in range(3):
+        ic, qc, st_c = generate_echo_cpi_int16(cfg, tgts, state=st_c, return_state=True, use_c=True)
+        ip, qp, st_py = generate_echo_cpi_int16(cfg, tgts, state=st_py, return_state=True, use_c=False)
+        assert np.array_equal(ic, ip)
+        assert np.array_equal(qc, qp)
+        assert st_c.rng == st_py.rng
+        assert st_c.pulse_phase == st_py.pulse_phase
