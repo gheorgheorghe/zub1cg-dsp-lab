@@ -1,0 +1,2709 @@
+{
+  "timestamp_utc": "2026-12-09T02:25:59.271046+00:00",
+  "provenance": "live-silicon (ZUBoard 1CG stage2_radar_ai 150 MHz PL + 500 MHz Cortex-R5F)",
+  "hw_version": "0x5A550201",
+  "grid": {
+    "n_range": 256,
+    "m_pulses": 64
+  },
+  "physics": {
+    "r_unamb_m": 4996.5409666666665,
+    "v_max_mps": 165.3267231617647,
+    "range_bin_m": 19.517738151041666,
+    "doppler_bin_mps": 5.166460098805147
+  },
+  "captures": {
+    "echogen_clutter_mti_off": {
+      "source": "pl_echo_gen_src0",
+      "pl_mti_en": false,
+      "cfar_mode": "CA",
+      "clutter_amp": 1600,
+      "n_cpis": 8,
+      "cpis": [
+        {
+          "cpi": 1,
+          "hw_cpi_count": 1,
+          "det_raw": 17,
+          "det_clust": 17,
+          "num_active": 8,
+          "num_confirmed": 0,
+          "cfar_recomputed_count": 17,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1385.76,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "TENTATIVE",
+              "r_m": 2752.0,
+              "v_mps": -51.66
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 3727.89,
+              "v_mps": 46.5
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 2185.99,
+              "v_mps": -0.0
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 3981.62,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1678.53,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 1132.03,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 605.05,
+              "v_mps": -0.0
+            }
+          ]
+        },
+        {
+          "cpi": 2,
+          "hw_cpi_count": 2,
+          "det_raw": 10,
+          "det_clust": 10,
+          "num_active": 8,
+          "num_confirmed": 4,
+          "cfar_recomputed_count": 10,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1391.5,
+              "v_mps": 81.15
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2748.47,
+              "v_mps": -50.58
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3731.11,
+              "v_mps": 45.48
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 2185.99,
+              "v_mps": -0.0
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 3981.62,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1678.53,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1132.03,
+              "v_mps": 0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 605.05,
+              "v_mps": -0.0
+            }
+          ]
+        },
+        {
+          "cpi": 3,
+          "hw_cpi_count": 3,
+          "det_raw": 14,
+          "det_clust": 14,
+          "num_active": 8,
+          "num_confirmed": 5,
+          "cfar_recomputed_count": 14,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1401.09,
+              "v_mps": 82.56
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2745.24,
+              "v_mps": -51.02
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3734.17,
+              "v_mps": 45.74
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 3083.8,
+              "v_mps": -0.0
+            },
+            {
+              "id": 5,
+              "status": "CONFIRMED",
+              "r_m": 3981.62,
+              "v_mps": 0.0
+            },
+            {
+              "id": 10,
+              "status": "TENTATIVE",
+              "r_m": 4352.46,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "COASTING",
+              "r_m": 1132.03,
+              "v_mps": 0.0
+            },
+            {
+              "id": 11,
+              "status": "TENTATIVE",
+              "r_m": 1249.14,
+              "v_mps": -0.0
+            }
+          ]
+        },
+        {
+          "cpi": 4,
+          "hw_cpi_count": 4,
+          "det_raw": 12,
+          "det_clust": 12,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 12,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1408.74,
+              "v_mps": 82.51
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2741.88,
+              "v_mps": -51.45
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3737.25,
+              "v_mps": 46.0
+            },
+            {
+              "id": 9,
+              "status": "CONFIRMED",
+              "r_m": 3089.18,
+              "v_mps": 3.11
+            },
+            {
+              "id": 5,
+              "status": "COASTING",
+              "r_m": 3981.62,
+              "v_mps": 0.0
+            },
+            {
+              "id": 10,
+              "status": "TENTATIVE",
+              "r_m": 4352.46,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1132.03,
+              "v_mps": 0.0
+            },
+            {
+              "id": 11,
+              "status": "CONFIRMED",
+              "r_m": 1249.14,
+              "v_mps": 0.0
+            }
+          ]
+        },
+        {
+          "cpi": 5,
+          "hw_cpi_count": 5,
+          "det_raw": 8,
+          "det_clust": 8,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 8,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1415.73,
+              "v_mps": 82.44
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2736.15,
+              "v_mps": -51.69
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3742.6,
+              "v_mps": 46.48
+            },
+            {
+              "id": 9,
+              "status": "CONFIRMED",
+              "r_m": 3087.83,
+              "v_mps": 0.29
+            },
+            {
+              "id": 5,
+              "status": "COASTING",
+              "r_m": 3981.62,
+              "v_mps": 0.0
+            },
+            {
+              "id": 12,
+              "status": "TENTATIVE",
+              "r_m": 936.85,
+              "v_mps": -134.33
+            },
+            {
+              "id": 7,
+              "status": "COASTING",
+              "r_m": 1132.03,
+              "v_mps": 0.0
+            },
+            {
+              "id": 11,
+              "status": "COASTING",
+              "r_m": 1249.14,
+              "v_mps": 0.0
+            }
+          ]
+        },
+        {
+          "cpi": 6,
+          "hw_cpi_count": 6,
+          "det_raw": 9,
+          "det_clust": 9,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 9,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1424.07,
+              "v_mps": 82.57
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2731.16,
+              "v_mps": -51.62
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3747.27,
+              "v_mps": 46.5
+            },
+            {
+              "id": 9,
+              "status": "COASTING",
+              "r_m": 3087.86,
+              "v_mps": 0.29
+            },
+            {
+              "id": 5,
+              "status": "COASTING",
+              "r_m": 3981.62,
+              "v_mps": 0.0
+            },
+            {
+              "id": 12,
+              "status": "TENTATIVE",
+              "r_m": 923.42,
+              "v_mps": -134.33
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1132.03,
+              "v_mps": 0.0
+            },
+            {
+              "id": 11,
+              "status": "CONFIRMED",
+              "r_m": 1249.14,
+              "v_mps": 0.0
+            }
+          ]
+        },
+        {
+          "cpi": 7,
+          "hw_cpi_count": 7,
+          "det_raw": 10,
+          "det_clust": 10,
+          "num_active": 8,
+          "num_confirmed": 8,
+          "cfar_recomputed_count": 10,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1431.66,
+              "v_mps": 82.39
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2726.68,
+              "v_mps": -51.47
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3751.43,
+              "v_mps": 46.29
+            },
+            {
+              "id": 9,
+              "status": "COASTING",
+              "r_m": 3087.89,
+              "v_mps": 0.29
+            },
+            {
+              "id": 5,
+              "status": "COASTING",
+              "r_m": 3981.62,
+              "v_mps": 0.0
+            },
+            {
+              "id": 12,
+              "status": "CONFIRMED",
+              "r_m": 915.92,
+              "v_mps": -141.93
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1132.03,
+              "v_mps": 0.0
+            },
+            {
+              "id": 11,
+              "status": "CONFIRMED",
+              "r_m": 1249.14,
+              "v_mps": 0.0
+            }
+          ]
+        },
+        {
+          "cpi": 8,
+          "hw_cpi_count": 8,
+          "det_raw": 9,
+          "det_clust": 9,
+          "num_active": 8,
+          "num_confirmed": 8,
+          "cfar_recomputed_count": 9,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1440.28,
+              "v_mps": 82.62
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2720.71,
+              "v_mps": -51.69
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3755.25,
+              "v_mps": 46.07
+            },
+            {
+              "id": 9,
+              "status": "CONFIRMED",
+              "r_m": 3087.26,
+              "v_mps": -0.06
+            },
+            {
+              "id": 5,
+              "status": "COASTING",
+              "r_m": 3981.62,
+              "v_mps": 0.0
+            },
+            {
+              "id": 12,
+              "status": "COASTING",
+              "r_m": 901.73,
+              "v_mps": -141.93
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1132.03,
+              "v_mps": 0.0
+            },
+            {
+              "id": 11,
+              "status": "COASTING",
+              "r_m": 1249.14,
+              "v_mps": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    "echogen_clutter_mti_on": {
+      "source": "pl_echo_gen_src0",
+      "pl_mti_en": true,
+      "cfar_mode": "CA",
+      "clutter_amp": 1600,
+      "n_cpis": 8,
+      "cpis": [
+        {
+          "cpi": 1,
+          "hw_cpi_count": 1,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 4,
+          "num_confirmed": 0,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1385.76,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "TENTATIVE",
+              "r_m": 2752.0,
+              "v_mps": -51.66
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 3727.89,
+              "v_mps": 46.5
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 800.23,
+              "v_mps": -98.16
+            }
+          ]
+        },
+        {
+          "cpi": 2,
+          "hw_cpi_count": 2,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 5,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1391.5,
+              "v_mps": 81.15
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2748.47,
+              "v_mps": -50.58
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3731.11,
+              "v_mps": 45.48
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 790.41,
+              "v_mps": -98.16
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 3298.5,
+              "v_mps": 129.16
+            }
+          ]
+        },
+        {
+          "cpi": 3,
+          "hw_cpi_count": 3,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 5,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1401.09,
+              "v_mps": 82.56
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2745.24,
+              "v_mps": -51.02
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3734.17,
+              "v_mps": 45.74
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 234.21,
+              "v_mps": -113.66
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 3311.41,
+              "v_mps": 129.16
+            }
+          ]
+        },
+        {
+          "cpi": 4,
+          "hw_cpi_count": 4,
+          "det_raw": 3,
+          "det_clust": 3,
+          "num_active": 4,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 3,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1408.74,
+              "v_mps": 82.51
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2741.88,
+              "v_mps": -51.45
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3737.25,
+              "v_mps": 46.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 222.85,
+              "v_mps": -113.66
+            }
+          ]
+        },
+        {
+          "cpi": 5,
+          "hw_cpi_count": 5,
+          "det_raw": 6,
+          "det_clust": 6,
+          "num_active": 6,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 6,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1415.73,
+              "v_mps": 82.44
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2736.15,
+              "v_mps": -51.69
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3740.21,
+              "v_mps": 46.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 936.85,
+              "v_mps": -134.33
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 4703.77,
+              "v_mps": -129.16
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 2459.24,
+              "v_mps": 139.49
+            }
+          ]
+        },
+        {
+          "cpi": 6,
+          "hw_cpi_count": 6,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 7,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1424.07,
+              "v_mps": 82.57
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2731.16,
+              "v_mps": -51.62
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3744.76,
+              "v_mps": 42.67
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 923.42,
+              "v_mps": -134.33
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 4690.86,
+              "v_mps": -129.16
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 2473.18,
+              "v_mps": 139.49
+            },
+            {
+              "id": 10,
+              "status": "TENTATIVE",
+              "r_m": 4684.26,
+              "v_mps": 149.83
+            }
+          ]
+        },
+        {
+          "cpi": 7,
+          "hw_cpi_count": 7,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 5,
+          "num_confirmed": 4,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1431.66,
+              "v_mps": 82.39
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2726.68,
+              "v_mps": -51.47
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3749.08,
+              "v_mps": 45.21
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 915.92,
+              "v_mps": -141.93
+            },
+            {
+              "id": 10,
+              "status": "TENTATIVE",
+              "r_m": 4699.24,
+              "v_mps": 149.83
+            }
+          ]
+        },
+        {
+          "cpi": 8,
+          "hw_cpi_count": 8,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 5,
+          "num_confirmed": 4,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1440.28,
+              "v_mps": 82.62
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 2720.71,
+              "v_mps": -51.69
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3753.02,
+              "v_mps": 45.67
+            },
+            {
+              "id": 7,
+              "status": "COASTING",
+              "r_m": 901.73,
+              "v_mps": -141.93
+            },
+            {
+              "id": 11,
+              "status": "TENTATIVE",
+              "r_m": 3239.94,
+              "v_mps": 129.16
+            }
+          ]
+        }
+      ]
+    },
+    "point_mugu_el2_mti_off_ca": {
+      "source": "axi_dma_mm2s_real_dem_src1",
+      "site_key": "point_mugu_hilltop",
+      "el_deg": 2.0,
+      "pl_mti_en": false,
+      "cfar_mode": "CA",
+      "n_cpis": 8,
+      "cpis": [
+        {
+          "cpi": 1,
+          "hw_cpi_count": 7,
+          "det_raw": 38,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 1,
+          "cfar_recomputed_count": 38,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1442.82,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 3791.04,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 644.09,
+              "v_mps": -0.0
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 2752.0,
+              "v_mps": 98.16
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 3259.46,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 2810.55,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 1210.1,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 1424.79,
+              "v_mps": -0.0
+            }
+          ]
+        },
+        {
+          "cpi": 2,
+          "hw_cpi_count": 8,
+          "det_raw": 38,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 5,
+          "cfar_recomputed_count": 38,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1451.09,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 3796.84,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 644.09,
+              "v_mps": -0.0
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 2758.8,
+              "v_mps": 96.39
+            },
+            {
+              "id": 5,
+              "status": "CONFIRMED",
+              "r_m": 3251.7,
+              "v_mps": -2.96
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 2810.55,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1213.68,
+              "v_mps": 1.87
+            },
+            {
+              "id": 8,
+              "status": "CONFIRMED",
+              "r_m": 1428.55,
+              "v_mps": 1.94
+            }
+          ]
+        },
+        {
+          "cpi": 3,
+          "hw_cpi_count": 9,
+          "det_raw": 35,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 6,
+          "cfar_recomputed_count": 35,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1459.35,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 3802.65,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 649.41,
+              "v_mps": 3.05
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 2769.3,
+              "v_mps": 97.91
+            },
+            {
+              "id": 5,
+              "status": "COASTING",
+              "r_m": 3251.4,
+              "v_mps": -2.96
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 4528.12,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "COASTING",
+              "r_m": 1213.87,
+              "v_mps": 1.87
+            },
+            {
+              "id": 8,
+              "status": "COASTING",
+              "r_m": 1428.74,
+              "v_mps": 1.94
+            }
+          ]
+        },
+        {
+          "cpi": 4,
+          "hw_cpi_count": 10,
+          "det_raw": 37,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 37,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1467.62,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 3808.45,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 647.65,
+              "v_mps": 0.07
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 2778.02,
+              "v_mps": 97.89
+            },
+            {
+              "id": 5,
+              "status": "CONFIRMED",
+              "r_m": 3253.67,
+              "v_mps": -0.1
+            },
+            {
+              "id": 9,
+              "status": "CONFIRMED",
+              "r_m": 4535.94,
+              "v_mps": 3.85
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1207.26,
+              "v_mps": -0.03
+            },
+            {
+              "id": 8,
+              "status": "CONFIRMED",
+              "r_m": 1422.65,
+              "v_mps": -0.91
+            }
+          ]
+        },
+        {
+          "cpi": 5,
+          "hw_cpi_count": 11,
+          "det_raw": 40,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 40,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1475.89,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 3814.25,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 645.67,
+              "v_mps": 0.77
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 2788.22,
+              "v_mps": 98.17
+            },
+            {
+              "id": 5,
+              "status": "CONFIRMED",
+              "r_m": 3254.67,
+              "v_mps": 0.2
+            },
+            {
+              "id": 9,
+              "status": "COASTING",
+              "r_m": 4536.32,
+              "v_mps": 3.85
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1203.72,
+              "v_mps": -0.71
+            },
+            {
+              "id": 8,
+              "status": "CONFIRMED",
+              "r_m": 1423.13,
+              "v_mps": -0.1
+            }
+          ]
+        },
+        {
+          "cpi": 6,
+          "hw_cpi_count": 12,
+          "det_raw": 42,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 42,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1484.15,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 3820.05,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "COASTING",
+              "r_m": 645.75,
+              "v_mps": 0.77
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 2799.27,
+              "v_mps": 98.5
+            },
+            {
+              "id": 5,
+              "status": "CONFIRMED",
+              "r_m": 3255.37,
+              "v_mps": 0.29
+            },
+            {
+              "id": 9,
+              "status": "CONFIRMED",
+              "r_m": 4543.91,
+              "v_mps": 1.33
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1201.82,
+              "v_mps": -0.5
+            },
+            {
+              "id": 8,
+              "status": "CONFIRMED",
+              "r_m": 1420.6,
+              "v_mps": 0.12
+            }
+          ]
+        },
+        {
+          "cpi": 7,
+          "hw_cpi_count": 13,
+          "det_raw": 43,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 43,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1492.42,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 3825.85,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 643.27,
+              "v_mps": 0.62
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 2809.23,
+              "v_mps": 98.43
+            },
+            {
+              "id": 5,
+              "status": "CONFIRMED",
+              "r_m": 3252.65,
+              "v_mps": -0.03
+            },
+            {
+              "id": 9,
+              "status": "COASTING",
+              "r_m": 4544.04,
+              "v_mps": 1.33
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1200.49,
+              "v_mps": -0.38
+            },
+            {
+              "id": 8,
+              "status": "CONFIRMED",
+              "r_m": 1422.56,
+              "v_mps": -0.11
+            }
+          ]
+        },
+        {
+          "cpi": 8,
+          "hw_cpi_count": 14,
+          "det_raw": 40,
+          "det_clust": 32,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 40,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1500.68,
+              "v_mps": 82.66
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 3831.65,
+              "v_mps": 58.02
+            },
+            {
+              "id": 3,
+              "status": "COASTING",
+              "r_m": 643.33,
+              "v_mps": 0.62
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 2819.91,
+              "v_mps": 98.65
+            },
+            {
+              "id": 5,
+              "status": "CONFIRMED",
+              "r_m": 3254.65,
+              "v_mps": -0.43
+            },
+            {
+              "id": 9,
+              "status": "COASTING",
+              "r_m": 4544.17,
+              "v_mps": 1.33
+            },
+            {
+              "id": 7,
+              "status": "CONFIRMED",
+              "r_m": 1199.44,
+              "v_mps": -0.3
+            },
+            {
+              "id": 8,
+              "status": "COASTING",
+              "r_m": 1422.55,
+              "v_mps": -0.11
+            }
+          ]
+        }
+      ]
+    },
+    "point_mugu_el2_mti_on_go": {
+      "source": "axi_dma_mm2s_real_dem_src1",
+      "site_key": "point_mugu_hilltop",
+      "el_deg": 2.0,
+      "pl_mti_en": true,
+      "cfar_mode": "GO",
+      "n_cpis": 8,
+      "cpis": [
+        {
+          "cpi": 1,
+          "hw_cpi_count": 7,
+          "det_raw": 3,
+          "det_clust": 3,
+          "num_active": 3,
+          "num_confirmed": 0,
+          "cfar_recomputed_count": 3,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 2752.0,
+              "v_mps": 98.16
+            },
+            {
+              "id": 2,
+              "status": "TENTATIVE",
+              "r_m": 1639.49,
+              "v_mps": -72.33
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 3884.03,
+              "v_mps": 67.16
+            }
+          ]
+        },
+        {
+          "cpi": 2,
+          "hw_cpi_count": 8,
+          "det_raw": 2,
+          "det_clust": 2,
+          "num_active": 8,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 2,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 2758.8,
+              "v_mps": 96.39
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 1634.56,
+              "v_mps": -70.96
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3854.75,
+              "v_mps": 67.16
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3854.75,
+              "v_mps": 46.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 4479.32,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1278.41,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 3308.26,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 3854.75,
+              "v_mps": -20.67
+            }
+          ]
+        },
+        {
+          "cpi": 3,
+          "hw_cpi_count": 9,
+          "det_raw": 3,
+          "det_clust": 3,
+          "num_active": 8,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 3,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 2769.3,
+              "v_mps": 97.91
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 1625.61,
+              "v_mps": -72.17
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3868.06,
+              "v_mps": 70.14
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3859.4,
+              "v_mps": 46.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 4479.32,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1278.41,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 3308.26,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 3852.69,
+              "v_mps": -20.67
+            }
+          ]
+        },
+        {
+          "cpi": 4,
+          "hw_cpi_count": 10,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 8,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 2778.02,
+              "v_mps": 97.89
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 1618.63,
+              "v_mps": -72.24
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3877.07,
+              "v_mps": 67.92
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3864.05,
+              "v_mps": 46.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 4479.32,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1278.41,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 3308.26,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 3850.62,
+              "v_mps": -20.67
+            }
+          ]
+        },
+        {
+          "cpi": 5,
+          "hw_cpi_count": 11,
+          "det_raw": 1,
+          "det_clust": 1,
+          "num_active": 8,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 1,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 2788.22,
+              "v_mps": 98.17
+            },
+            {
+              "id": 2,
+              "status": "COASTING",
+              "r_m": 1611.4,
+              "v_mps": -72.24
+            },
+            {
+              "id": 3,
+              "status": "COASTING",
+              "r_m": 3883.87,
+              "v_mps": 67.92
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3868.7,
+              "v_mps": 46.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 4479.32,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1278.41,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 3308.26,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 3848.55,
+              "v_mps": -20.67
+            }
+          ]
+        },
+        {
+          "cpi": 6,
+          "hw_cpi_count": 12,
+          "det_raw": 5,
+          "det_clust": 5,
+          "num_active": 8,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 5,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 2799.27,
+              "v_mps": 98.5
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 1603.69,
+              "v_mps": -72.38
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3890.46,
+              "v_mps": 76.26
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3873.35,
+              "v_mps": 46.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 4479.32,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1278.41,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 3308.26,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 3846.49,
+              "v_mps": -20.67
+            }
+          ]
+        },
+        {
+          "cpi": 7,
+          "hw_cpi_count": 13,
+          "det_raw": 3,
+          "det_clust": 3,
+          "num_active": 8,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 3,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 2809.23,
+              "v_mps": 98.43
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 1596.92,
+              "v_mps": -72.25
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 3896.31,
+              "v_mps": 76.7
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3878.0,
+              "v_mps": 46.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 4479.32,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1278.41,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 3308.26,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 3844.42,
+              "v_mps": -20.67
+            }
+          ]
+        },
+        {
+          "cpi": 8,
+          "hw_cpi_count": 14,
+          "det_raw": 3,
+          "det_clust": 3,
+          "num_active": 8,
+          "num_confirmed": 3,
+          "cfar_recomputed_count": 3,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 2819.91,
+              "v_mps": 98.65
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 1588.81,
+              "v_mps": -72.45
+            },
+            {
+              "id": 3,
+              "status": "COASTING",
+              "r_m": 3903.98,
+              "v_mps": 76.7
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3882.65,
+              "v_mps": 46.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 4479.32,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 1278.41,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 3308.26,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 3842.35,
+              "v_mps": -20.67
+            }
+          ]
+        }
+      ]
+    },
+    "torrance_el2_mti_off_ca": {
+      "source": "axi_dma_mm2s_real_dem_src1",
+      "site_key": "torrance_rooftop",
+      "el_deg": 2.0,
+      "pl_mti_en": false,
+      "cfar_mode": "CA",
+      "n_cpis": 8,
+      "cpis": [
+        {
+          "cpi": 1,
+          "hw_cpi_count": 7,
+          "det_raw": 12,
+          "det_clust": 12,
+          "num_active": 8,
+          "num_confirmed": 0,
+          "cfar_recomputed_count": 12,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1678.53,
+              "v_mps": -0.0
+            },
+            {
+              "id": 2,
+              "status": "TENTATIVE",
+              "r_m": 897.82,
+              "v_mps": -0.0
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 624.57,
+              "v_mps": -0.0
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 4215.83,
+              "v_mps": -0.0
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 1405.28,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 4098.73,
+              "v_mps": -0.0
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 429.39,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 2303.09,
+              "v_mps": -0.0
+            }
+          ]
+        },
+        {
+          "cpi": 2,
+          "hw_cpi_count": 8,
+          "det_raw": 20,
+          "det_clust": 20,
+          "num_active": 8,
+          "num_confirmed": 4,
+          "cfar_recomputed_count": 20,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1672.18,
+              "v_mps": -2.83
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 897.82,
+              "v_mps": 0.0
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 624.57,
+              "v_mps": -0.0
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 4223.52,
+              "v_mps": 3.65
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 1405.28,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "CONFIRMED",
+              "r_m": 4105.38,
+              "v_mps": 3.09
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 429.39,
+              "v_mps": -0.0
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 2303.09,
+              "v_mps": -0.0
+            }
+          ]
+        },
+        {
+          "cpi": 3,
+          "hw_cpi_count": 9,
+          "det_raw": 10,
+          "det_clust": 10,
+          "num_active": 8,
+          "num_confirmed": 5,
+          "cfar_recomputed_count": 10,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1666.64,
+              "v_mps": -0.52
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 897.82,
+              "v_mps": 0.0
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 627.69,
+              "v_mps": 1.68
+            },
+            {
+              "id": 4,
+              "status": "COASTING",
+              "r_m": 4223.89,
+              "v_mps": 3.65
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 1619.97,
+              "v_mps": -82.66
+            },
+            {
+              "id": 6,
+              "status": "COASTING",
+              "r_m": 4105.69,
+              "v_mps": 3.09
+            },
+            {
+              "id": 10,
+              "status": "TENTATIVE",
+              "r_m": 214.7,
+              "v_mps": -0.0
+            },
+            {
+              "id": 11,
+              "status": "TENTATIVE",
+              "r_m": 2146.95,
+              "v_mps": -0.0
+            }
+          ]
+        },
+        {
+          "cpi": 4,
+          "hw_cpi_count": 10,
+          "det_raw": 20,
+          "det_clust": 20,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 20,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1665.03,
+              "v_mps": -0.47
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 897.82,
+              "v_mps": 0.0
+            },
+            {
+              "id": 3,
+              "status": "COASTING",
+              "r_m": 627.86,
+              "v_mps": 1.68
+            },
+            {
+              "id": 4,
+              "status": "COASTING",
+              "r_m": 4224.25,
+              "v_mps": 3.65
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 1611.71,
+              "v_mps": -82.66
+            },
+            {
+              "id": 6,
+              "status": "CONFIRMED",
+              "r_m": 4099.27,
+              "v_mps": -0.23
+            },
+            {
+              "id": 10,
+              "status": "CONFIRMED",
+              "r_m": 219.51,
+              "v_mps": 2.98
+            },
+            {
+              "id": 11,
+              "status": "CONFIRMED",
+              "r_m": 2153.38,
+              "v_mps": 3.49
+            }
+          ]
+        },
+        {
+          "cpi": 5,
+          "hw_cpi_count": 11,
+          "det_raw": 14,
+          "det_clust": 14,
+          "num_active": 8,
+          "num_confirmed": 7,
+          "cfar_recomputed_count": 14,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1664.1,
+              "v_mps": -0.36
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 897.82,
+              "v_mps": 0.0
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 632.68,
+              "v_mps": 2.08
+            },
+            {
+              "id": 4,
+              "status": "COASTING",
+              "r_m": 4224.62,
+              "v_mps": 3.65
+            },
+            {
+              "id": 12,
+              "status": "TENTATIVE",
+              "r_m": 3474.16,
+              "v_mps": -0.0
+            },
+            {
+              "id": 6,
+              "status": "COASTING",
+              "r_m": 4099.24,
+              "v_mps": -0.23
+            },
+            {
+              "id": 10,
+              "status": "COASTING",
+              "r_m": 219.81,
+              "v_mps": 2.98
+            },
+            {
+              "id": 11,
+              "status": "COASTING",
+              "r_m": 2153.73,
+              "v_mps": 3.49
+            }
+          ]
+        },
+        {
+          "cpi": 6,
+          "hw_cpi_count": 12,
+          "det_raw": 15,
+          "det_clust": 15,
+          "num_active": 8,
+          "num_confirmed": 8,
+          "cfar_recomputed_count": 15,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1665.72,
+              "v_mps": -0.03
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 897.82,
+              "v_mps": 0.0
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 629.41,
+              "v_mps": 1.25
+            },
+            {
+              "id": 4,
+              "status": "CONFIRMED",
+              "r_m": 4217.34,
+              "v_mps": 1.38
+            },
+            {
+              "id": 12,
+              "status": "CONFIRMED",
+              "r_m": 3466.98,
+              "v_mps": -3.26
+            },
+            {
+              "id": 6,
+              "status": "COASTING",
+              "r_m": 4099.22,
+              "v_mps": -0.23
+            },
+            {
+              "id": 10,
+              "status": "CONFIRMED",
+              "r_m": 218.29,
+              "v_mps": 0.2
+            },
+            {
+              "id": 11,
+              "status": "CONFIRMED",
+              "r_m": 2151.65,
+              "v_mps": 0.11
+            }
+          ]
+        },
+        {
+          "cpi": 7,
+          "hw_cpi_count": 13,
+          "det_raw": 18,
+          "det_clust": 18,
+          "num_active": 8,
+          "num_confirmed": 8,
+          "cfar_recomputed_count": 18,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1664.95,
+              "v_mps": -0.16
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 897.82,
+              "v_mps": 0.0
+            },
+            {
+              "id": 3,
+              "status": "CONFIRMED",
+              "r_m": 628.65,
+              "v_mps": 0.3
+            },
+            {
+              "id": 4,
+              "status": "COASTING",
+              "r_m": 4217.47,
+              "v_mps": 1.38
+            },
+            {
+              "id": 12,
+              "status": "CONFIRMED",
+              "r_m": 3468.92,
+              "v_mps": -0.2
+            },
+            {
+              "id": 6,
+              "status": "COASTING",
+              "r_m": 4099.2,
+              "v_mps": -0.23
+            },
+            {
+              "id": 10,
+              "status": "COASTING",
+              "r_m": 218.31,
+              "v_mps": 0.2
+            },
+            {
+              "id": 11,
+              "status": "CONFIRMED",
+              "r_m": 2154.6,
+              "v_mps": -0.39
+            }
+          ]
+        },
+        {
+          "cpi": 8,
+          "hw_cpi_count": 14,
+          "det_raw": 13,
+          "det_clust": 13,
+          "num_active": 8,
+          "num_confirmed": 8,
+          "cfar_recomputed_count": 13,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1666.17,
+              "v_mps": -0.02
+            },
+            {
+              "id": 2,
+              "status": "CONFIRMED",
+              "r_m": 897.82,
+              "v_mps": 0.0
+            },
+            {
+              "id": 3,
+              "status": "COASTING",
+              "r_m": 628.68,
+              "v_mps": 0.3
+            },
+            {
+              "id": 4,
+              "status": "COASTING",
+              "r_m": 4217.61,
+              "v_mps": 1.38
+            },
+            {
+              "id": 12,
+              "status": "CONFIRMED",
+              "r_m": 3469.83,
+              "v_mps": 0.16
+            },
+            {
+              "id": 6,
+              "status": "COASTING",
+              "r_m": 4099.17,
+              "v_mps": -0.23
+            },
+            {
+              "id": 10,
+              "status": "CONFIRMED",
+              "r_m": 215.93,
+              "v_mps": 0.57
+            },
+            {
+              "id": 11,
+              "status": "COASTING",
+              "r_m": 2154.56,
+              "v_mps": -0.39
+            }
+          ]
+        }
+      ]
+    },
+    "torrance_el2_mti_on_osmed": {
+      "source": "axi_dma_mm2s_real_dem_src1",
+      "site_key": "torrance_rooftop",
+      "el_deg": 2.0,
+      "pl_mti_en": true,
+      "cfar_mode": "OS-MED",
+      "n_cpis": 8,
+      "cpis": [
+        {
+          "cpi": 1,
+          "hw_cpi_count": 7,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 4,
+          "num_confirmed": 0,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "TENTATIVE",
+              "r_m": 1346.72,
+              "v_mps": 36.17
+            },
+            {
+              "id": 2,
+              "status": "TENTATIVE",
+              "r_m": 644.09,
+              "v_mps": -25.83
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 4196.31,
+              "v_mps": 41.33
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3181.39,
+              "v_mps": -77.5
+            }
+          ]
+        },
+        {
+          "cpi": 2,
+          "hw_cpi_count": 8,
+          "det_raw": 8,
+          "det_clust": 8,
+          "num_active": 8,
+          "num_confirmed": 1,
+          "cfar_recomputed_count": 8,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "CONFIRMED",
+              "r_m": 1358.66,
+              "v_mps": 42.03
+            },
+            {
+              "id": 2,
+              "status": "TENTATIVE",
+              "r_m": 641.5,
+              "v_mps": -25.83
+            },
+            {
+              "id": 3,
+              "status": "TENTATIVE",
+              "r_m": 4200.45,
+              "v_mps": 41.33
+            },
+            {
+              "id": 4,
+              "status": "TENTATIVE",
+              "r_m": 3173.64,
+              "v_mps": -77.5
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 917.33,
+              "v_mps": -67.16
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 4118.24,
+              "v_mps": 165.33
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 1463.83,
+              "v_mps": 87.83
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 683.12,
+              "v_mps": 56.83
+            }
+          ]
+        },
+        {
+          "cpi": 3,
+          "hw_cpi_count": 9,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 8,
+          "num_confirmed": 1,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "COASTING",
+              "r_m": 1362.87,
+              "v_mps": 42.03
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 1619.97,
+              "v_mps": -82.66
+            },
+            {
+              "id": 10,
+              "status": "TENTATIVE",
+              "r_m": 917.33,
+              "v_mps": -154.99
+            },
+            {
+              "id": 11,
+              "status": "TENTATIVE",
+              "r_m": 3962.1,
+              "v_mps": -129.16
+            },
+            {
+              "id": 5,
+              "status": "TENTATIVE",
+              "r_m": 910.62,
+              "v_mps": -67.16
+            },
+            {
+              "id": 6,
+              "status": "TENTATIVE",
+              "r_m": 4134.78,
+              "v_mps": 165.33
+            },
+            {
+              "id": 7,
+              "status": "TENTATIVE",
+              "r_m": 1472.61,
+              "v_mps": 87.83
+            },
+            {
+              "id": 8,
+              "status": "TENTATIVE",
+              "r_m": 688.8,
+              "v_mps": 56.83
+            }
+          ]
+        },
+        {
+          "cpi": 4,
+          "hw_cpi_count": 10,
+          "det_raw": 7,
+          "det_clust": 7,
+          "num_active": 8,
+          "num_confirmed": 1,
+          "cfar_recomputed_count": 7,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "COASTING",
+              "r_m": 1367.07,
+              "v_mps": 42.03
+            },
+            {
+              "id": 9,
+              "status": "TENTATIVE",
+              "r_m": 1611.71,
+              "v_mps": -82.66
+            },
+            {
+              "id": 10,
+              "status": "TENTATIVE",
+              "r_m": 901.83,
+              "v_mps": -154.99
+            },
+            {
+              "id": 11,
+              "status": "TENTATIVE",
+              "r_m": 3949.18,
+              "v_mps": -129.16
+            },
+            {
+              "id": 12,
+              "status": "TENTATIVE",
+              "r_m": 2869.11,
+              "v_mps": 165.33
+            },
+            {
+              "id": 13,
+              "status": "TENTATIVE",
+              "r_m": 722.16,
+              "v_mps": 118.83
+            },
+            {
+              "id": 14,
+              "status": "TENTATIVE",
+              "r_m": 3259.46,
+              "v_mps": 118.83
+            },
+            {
+              "id": 15,
+              "status": "TENTATIVE",
+              "r_m": 2478.75,
+              "v_mps": 103.33
+            }
+          ]
+        },
+        {
+          "cpi": 5,
+          "hw_cpi_count": 11,
+          "det_raw": 8,
+          "det_clust": 8,
+          "num_active": 8,
+          "num_confirmed": 1,
+          "cfar_recomputed_count": 8,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "COASTING",
+              "r_m": 1371.27,
+              "v_mps": 42.03
+            },
+            {
+              "id": 16,
+              "status": "TENTATIVE",
+              "r_m": 839.26,
+              "v_mps": 160.16
+            },
+            {
+              "id": 17,
+              "status": "TENTATIVE",
+              "r_m": 722.16,
+              "v_mps": -134.33
+            },
+            {
+              "id": 18,
+              "status": "TENTATIVE",
+              "r_m": 4196.31,
+              "v_mps": -144.66
+            },
+            {
+              "id": 12,
+              "status": "TENTATIVE",
+              "r_m": 2885.64,
+              "v_mps": 165.33
+            },
+            {
+              "id": 13,
+              "status": "TENTATIVE",
+              "r_m": 734.04,
+              "v_mps": 118.83
+            },
+            {
+              "id": 14,
+              "status": "TENTATIVE",
+              "r_m": 3271.35,
+              "v_mps": 118.83
+            },
+            {
+              "id": 15,
+              "status": "TENTATIVE",
+              "r_m": 2489.09,
+              "v_mps": 103.33
+            }
+          ]
+        },
+        {
+          "cpi": 6,
+          "hw_cpi_count": 12,
+          "det_raw": 11,
+          "det_clust": 11,
+          "num_active": 8,
+          "num_confirmed": 1,
+          "cfar_recomputed_count": 11,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "COASTING",
+              "r_m": 1375.48,
+              "v_mps": 42.03
+            },
+            {
+              "id": 16,
+              "status": "TENTATIVE",
+              "r_m": 855.28,
+              "v_mps": 160.16
+            },
+            {
+              "id": 17,
+              "status": "TENTATIVE",
+              "r_m": 708.72,
+              "v_mps": -134.33
+            },
+            {
+              "id": 18,
+              "status": "TENTATIVE",
+              "r_m": 4181.85,
+              "v_mps": -144.66
+            },
+            {
+              "id": 19,
+              "status": "TENTATIVE",
+              "r_m": 3454.64,
+              "v_mps": 149.83
+            },
+            {
+              "id": 20,
+              "status": "TENTATIVE",
+              "r_m": 3649.82,
+              "v_mps": 25.83
+            },
+            {
+              "id": 21,
+              "status": "TENTATIVE",
+              "r_m": 4040.17,
+              "v_mps": -87.83
+            },
+            {
+              "id": 22,
+              "status": "TENTATIVE",
+              "r_m": 4196.31,
+              "v_mps": 113.66
+            }
+          ]
+        },
+        {
+          "cpi": 7,
+          "hw_cpi_count": 13,
+          "det_raw": 6,
+          "det_clust": 6,
+          "num_active": 8,
+          "num_confirmed": 1,
+          "cfar_recomputed_count": 6,
+          "tracks": [
+            {
+              "id": 1,
+              "status": "COASTING",
+              "r_m": 1379.68,
+              "v_mps": 42.03
+            },
+            {
+              "id": 23,
+              "status": "TENTATIVE",
+              "r_m": 2322.61,
+              "v_mps": 118.83
+            },
+            {
+              "id": 24,
+              "status": "TENTATIVE",
+              "r_m": 1932.26,
+              "v_mps": 62.0
+            },
+            {
+              "id": 25,
+              "status": "TENTATIVE",
+              "r_m": 1073.48,
+              "v_mps": 20.67
+            },
+            {
+              "id": 19,
+              "status": "TENTATIVE",
+              "r_m": 3469.62,
+              "v_mps": 149.83
+            },
+            {
+              "id": 20,
+              "status": "TENTATIVE",
+              "r_m": 3652.4,
+              "v_mps": 25.83
+            },
+            {
+              "id": 21,
+              "status": "TENTATIVE",
+              "r_m": 4031.39,
+              "v_mps": -87.83
+            },
+            {
+              "id": 22,
+              "status": "TENTATIVE",
+              "r_m": 4207.68,
+              "v_mps": 113.66
+            }
+          ]
+        },
+        {
+          "cpi": 8,
+          "hw_cpi_count": 14,
+          "det_raw": 4,
+          "det_clust": 4,
+          "num_active": 7,
+          "num_confirmed": 0,
+          "cfar_recomputed_count": 4,
+          "tracks": [
+            {
+              "id": 26,
+              "status": "TENTATIVE",
+              "r_m": 4118.24,
+              "v_mps": 87.83
+            },
+            {
+              "id": 23,
+              "status": "TENTATIVE",
+              "r_m": 2334.49,
+              "v_mps": 118.83
+            },
+            {
+              "id": 24,
+              "status": "TENTATIVE",
+              "r_m": 1938.46,
+              "v_mps": 62.0
+            },
+            {
+              "id": 25,
+              "status": "TENTATIVE",
+              "r_m": 1075.54,
+              "v_mps": 20.67
+            },
+            {
+              "id": 27,
+              "status": "TENTATIVE",
+              "r_m": 2556.82,
+              "v_mps": 144.66
+            },
+            {
+              "id": 28,
+              "status": "TENTATIVE",
+              "r_m": 4586.67,
+              "v_mps": 98.16
+            },
+            {
+              "id": 29,
+              "status": "TENTATIVE",
+              "r_m": 4742.81,
+              "v_mps": -118.83
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
