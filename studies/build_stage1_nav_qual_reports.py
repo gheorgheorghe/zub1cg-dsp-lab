@@ -540,47 +540,76 @@ def build_60min_bathtub_report() -> Path | None:
     d = json.loads(src.read_text())
     bx_src = DATA_DIR / "stage1_60min_bathtub_box13_live.json"
     bx = json.loads(bx_src.read_text()) if bx_src.is_file() else None
+    bx4_src = DATA_DIR / "stage1_4hr_bathtub_box13_live.json"
+    bx4 = json.loads(bx4_src.read_text()) if bx4_src.is_file() else None
     fit = d["ieee952_fit"]
     taus = d["taus_s"]
     rms = d["adev_rms_ff_dph"]
     ax_x, ax_y, ax_z = d["adev_axes_ff_dph"]
 
-    pick = [1.0, 10.0, 60.0, 200.0, 600.0, 900.0, 1200.0]
+    pick = [1.0, 10.0, 60.0, 200.0, 600.0, 900.0, 1200.0, 2400.0, 3600.0, 4800.0]
     rows_html = []
     for t_sel in pick:
-        if t_sel in taus:
+        in_1k = t_sel in taus
+        in_4h = bx4 is not None and t_sel in bx4["taus_s"]
+        if not in_1k and not in_4h:
+            continue
+        if in_1k:
             j = taus.index(t_sel)
-            bx_cell = "—"
-            if bx is not None and t_sel in bx["taus_s"]:
-                jb = bx["taus_s"].index(t_sel)
-                bx_cell = f"<strong>{bx['adev_rms_ftr_dph'][jb]:.3f} dph</strong>"
-            rows_html.append(
-                f"<tr>"
-                f"<td>{t_sel:.1f} s</td>"
-                f"<td>{ax_x[j]:.3f}</td>"
-                f"<td>{ax_y[j]:.3f}</td>"
-                f"<td>{ax_z[j]:.3f}</td>"
-                f"<td><strong>{rms[j]:.3f} dph</strong></td>"
-                f"<td>{bx_cell}</td>"
-                f"<td>{fit['fit_curve_dph'][j]:.3f} dph</td>"
-                f"</tr>"
-            )
+            c_x, c_y, c_z = f"{ax_x[j]:.3f}", f"{ax_y[j]:.3f}", f"{ax_z[j]:.3f}"
+            c_1k = f"<strong>{rms[j]:.3f} dph</strong>"
+            c_fit = f"{fit['fit_curve_dph'][j]:.3f} dph"
+        else:
+            c_x = c_y = c_z = c_1k = c_fit = "—"
+        bx_cell = "—"
+        if bx is not None and t_sel in bx["taus_s"]:
+            jb = bx["taus_s"].index(t_sel)
+            bx_cell = f"{bx['adev_rms_ftr_dph'][jb]:.3f} dph"
+        bx4_cell = "—"
+        if in_4h and bx4 is not None:
+            j4 = bx4["taus_s"].index(t_sel)
+            bx4_cell = f"<strong>{bx4['adev_rms_ftr_dph'][j4]:.4f} dph</strong>"
+        rows_html.append(
+            f"<tr>"
+            f"<td>{t_sel:.1f} s</td>"
+            f"<td>{c_x}</td>"
+            f"<td>{c_y}</td>"
+            f"<td>{c_z}</td>"
+            f"<td>{c_1k}</td>"
+            f"<td>{bx_cell}</td>"
+            f"<td>{bx4_cell}</td>"
+            f"<td>{c_fit}</td>"
+            f"</tr>"
+        )
 
     bx_kpi_html = (
         f"""
+    <div class="kpi">
+      <div class="label">4-Hr Boxcar (N=8192) Min</div>
+      <div class="val ok">{bx4['min_adev_dph']:.4f} dph</div>
+      <div class="note">@ τ = {bx4['min_tau_s']:.0f} s · BI {bx4['ieee952_fit']['bi_dph']:.4f} dph · {bx4['udp_retries']} retries</div>
+    </div>"""
+        if bx4 is not None
+        else (
+            f"""
     <div class="kpi">
       <div class="label">100 Hz Boxcar (N=8192) Min</div>
       <div class="val ok">{bx['min_adev_dph']:.3f} dph</div>
       <div class="note">@ τ = {bx['min_tau_s']:.0f} s · {bx['udp_mb']:.1f} MB UDP (10× cut)</div>
     </div>"""
-        if bx is not None
-        else ""
+            if bx is not None
+            else ""
+        )
     )
     bx_meta_rows = (
         f"""
-        <tr><td>100 Hz Boxcar (N=8192) Wall / Speedup</td><td>{bx['wall_s']:.1f} s ({bx['realtime_factor']:.2f}× real time)</td><td>{bx['udp_mb']:.2f} MB UDP (10× cut) · {bx['host_decode_s']:.2f} s decode · {bx['udp_retries']} UDP retry</td></tr>
-        <tr><td>100 Hz Boxcar 1-Hour Min / @1,200 s</td><td>{bx['min_adev_dph']:.4f} dph @ {bx['min_tau_s']:.0f} s ({bx['adev_rms_ftr_dph'][-1]:.4f} dph @ 1,200 s)</td><td>Full BI/RRW parity (0 extra DSPs, mean dy ~3e-8)</td></tr>"""
+        <tr><td>1-Hr 100 Hz Boxcar (N=8192)</td><td>{bx['wall_s']:.1f} s ({bx['realtime_factor']:.2f}× RT) · min {bx['min_adev_dph']:.4f} dph @ {bx['min_tau_s']:.0f} s</td><td>{bx['udp_mb']:.2f} MB UDP (10× cut) · {bx['host_decode_s']:.2f} s decode · {bx['udp_retries']} retry</td></tr>"""
         if bx is not None
+        else ""
+    ) + (
+        f"""
+        <tr><td>4-Hr 100 Hz Boxcar Ultra-Long Soak</td><td>{bx4['wall_s']:.1f} s ({bx4['realtime_factor']:.2f}× RT) · min <strong>{bx4['min_adev_dph']:.4f} dph</strong> @ {bx4['min_tau_s']:.0f} s ({bx4['adev_rms_ftr_dph'][-1]:.4f} @ 4,800 s)</td><td>1.44M frames · {bx4['udp_mb']:.2f} MB UDP · {bx4['host_decode_s']:.2f} s decode · {bx4['udp_retries']} retries</td></tr>"""
+        if bx4 is not None
         else ""
     )
 
@@ -675,7 +704,8 @@ def build_60min_bathtub_report() -> Path | None:
           <th>Axis Y (dph)</th>
           <th>Axis Z (dph)</th>
           <th>1 kHz RMS (dph)</th>
-          <th>100 Hz Boxcar N=8192</th>
+          <th>1-Hr Boxcar (100 Hz)</th>
+          <th>4-Hr Boxcar (100 Hz)</th>
           <th>IEEE 952 Fit (dph)</th>
         </tr>
       </thead>
@@ -689,6 +719,7 @@ def build_60min_bathtub_report() -> Path | None:
 <script>
 const D = {json.dumps(d)};
 const BX = {json.dumps(bx)};
+const BX4 = {json.dumps(bx4)};
 {JS_BASE}
 
 const taus = D.taus_s;
@@ -696,27 +727,33 @@ const arwLine = taus.map(t => (D.ieee952_fit.arw_deg_rt_hr * 60.0) / Math.sqrt(t
 const rrwLine = taus.map(t => (D.ieee952_fit.rrw_deg_hr15 / 60.0) * Math.sqrt(t / 3.0));
 
 const btTraces = [
-  {{ x: taus, y: D.adev_axes_ff_dph[0], name: 'Live Axis X (1 kHz)', mode: 'lines', line: {{ color: 'rgba(30,77,140,0.35)', width: 1.5 }} }},
-  {{ x: taus, y: D.adev_axes_ff_dph[1], name: 'Live Axis Y (1 kHz)', mode: 'lines', line: {{ color: 'rgba(21,127,91,0.35)', width: 1.5 }} }},
-  {{ x: taus, y: D.adev_axes_ff_dph[2], name: 'Live Axis Z (1 kHz)', mode: 'lines', line: {{ color: 'rgba(196,138,20,0.35)', width: 1.5 }} }},
-  {{ x: taus, y: D.adev_rms_ff_dph, name: '1 kHz 3-Axis RMS (345.6 MB)', mode: 'lines+markers',
-     line: {{ color: '#1E4D8C', width: 3.0 }}, marker: {{ size: 6 }} }},
-  {{ x: taus, y: D.ieee952_fit.fit_curve_dph, name: 'IEEE Std 952 3-Term Fit', mode: 'lines',
-     line: {{ color: '#C84B28', width: 2.2, dash: 'dash' }} }},
+  {{ x: taus, y: D.adev_axes_ff_dph[0], name: 'Live Axis X (1 kHz)', mode: 'lines', line: {{ color: 'rgba(30,77,140,0.32)', width: 1.4 }} }},
+  {{ x: taus, y: D.adev_axes_ff_dph[1], name: 'Live Axis Y (1 kHz)', mode: 'lines', line: {{ color: 'rgba(21,127,91,0.32)', width: 1.4 }} }},
+  {{ x: taus, y: D.adev_axes_ff_dph[2], name: 'Live Axis Z (1 kHz)', mode: 'lines', line: {{ color: 'rgba(196,138,20,0.32)', width: 1.4 }} }},
+  {{ x: taus, y: D.adev_rms_ff_dph, name: '1-Hr 1 kHz RMS (345.6 MB)', mode: 'lines+markers',
+     line: {{ color: '#1E4D8C', width: 2.8 }}, marker: {{ size: 6 }} }},
+  {{ x: taus, y: D.ieee952_fit.fit_curve_dph, name: 'IEEE Std 952 3-Term Fit (1-Hr)', mode: 'lines',
+     line: {{ color: '#C84B28', width: 2.0, dash: 'dash' }} }},
   {{ x: taus, y: arwLine, name: 'ARW (-1/2 slope)', mode: 'lines', line: {{ color: '#7A4B94', width: 1.3, dash: 'dot' }} }},
   {{ x: taus, y: rrwLine, name: 'RRW (+1/2 slope)', mode: 'lines', line: {{ color: '#5C6778', width: 1.3, dash: 'dot' }} }}
 ];
 if (BX) {{
   btTraces.splice(4, 0, {{
-    x: BX.taus_s, y: BX.adev_rms_ftr_dph, name: '100 Hz Boxcar N=8192 (34.6 MB · 10× less UDP)',
-    mode: 'lines+markers', line: {{ color: '#157F5B', width: 3.2 }}, marker: {{ size: 7, symbol: 'diamond' }}
+    x: BX.taus_s, y: BX.adev_rms_ftr_dph, name: '1-Hr 100 Hz Boxcar N=8192 (34.6 MB)',
+    mode: 'lines+markers', line: {{ color: '#157F5B', width: 2.6, dash: 'dot' }}, marker: {{ size: 6, symbol: 'diamond' }}
+  }});
+}}
+if (BX4) {{
+  btTraces.splice(5, 0, {{
+    x: BX4.taus_s, y: BX4.adev_rms_ftr_dph, name: '4-Hr 100 Hz Boxcar N=8192 (138.2 MB · τ to 4,800 s)',
+    mode: 'lines+markers', line: {{ color: '#0F6045', width: 3.4 }}, marker: {{ size: 7, symbol: 'square' }}
   }});
 }}
 Plotly.newPlot('plot_bathtub', btTraces, {{
   ...BASE,
   xaxis: {{ ...BASE.xaxis, type: 'log', title: 'Cluster Time τ (s)' }},
   yaxis: {{ ...BASE.yaxis, type: 'log', title: 'Overlapping Allan Deviation (deg/hr)' }},
-  shapes: [{{ type: 'line', x0: 0.1, x1: 1200, y0: 0.14, y1: 0.14, line: {{ color: '#157F5B', width: 1.5, dash: 'dash' }} }}],
+  shapes: [{{ type: 'line', x0: 0.1, x1: 4800, y0: 0.14, y1: 0.14, line: {{ color: '#157F5B', width: 1.5, dash: 'dash' }} }}],
   annotations: [{{ x: Math.log10(0.3), y: Math.log10(0.148), text: '0.14 dph Target Floor', showarrow: false, yanchor: 'bottom', font: {{ size: 11, color: '#157F5B' }} }}]
 }}, CFG);
 

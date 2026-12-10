@@ -986,18 +986,20 @@ def run_triad_on_fpga(
     fs_out_hz: float,
     turbo_div: int = 32,
     fs_hw_min: float = 800.0,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    boxcar_log2: int = 0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
     """Stream all 3 IMU axes (X, Y, Z) simultaneously via 200 MHz Triad + MM2S/S2MM DMA!"""
     p = PRESETS["drg_11khz_q100k"]
     n = len(w_true_dps)
-    # Carrier-incommensurate oversampling: 800 Hz (decim=1250 = 27.5 cycles of 2*f0=22 kHz)
-    # places the 2*f0 lock-in ripple at exact Nyquist anti-phase (+A, -A), so even-OSR
-    # boxcar pre-averaging cancels dy ripple by >70 dB before ftr_aligned projection!
+    # Carrier-incommensurate oversampling (800 Hz) OR zero-DSP hardware boxcar at 100 Hz:
+    # When boxcar_log2 > 0 (REG_DECIM[23:20]), hardware averages 2^K ticks before each frame
+    # so fs_hw_min=100 Hz achieves ARW/BI parity with 800-1000 Hz at ~8-10x less UDP traffic.
     osr = max(1, int(round(fs_hw_min / fs_out_hz))) if fs_out_hz < fs_hw_min else 1
-    if osr > 1 and (osr % 2) == 1:
+    if boxcar_log2 == 0 and osr > 1 and (osr % 2) == 1:
         osr += 1
     fs_hw = fs_out_hz * osr
     decim = int(round(HIL_FS_HZ / fs_hw))
+    eff_boxcar = min(int(boxcar_log2), 14, int(math.floor(math.log2(max(decim, 1))))) if boxcar_log2 > 0 else 0
     n_hw = n * osr
     if osr > 1:
         t_out = np.arange(n, dtype=np.float64)
@@ -1030,7 +1032,7 @@ def run_triad_on_fpga(
         client.reg_write(addr_lo, lo)
         client.reg_write(addr_lo + 4, hi)
     client.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
-    set_turbo_decim(client, decim=decim, lpf_shift=8, tick_div=turbo_div)
+    set_turbo_decim(client, decim=decim, lpf_shift=8, tick_div=turbo_div, boxcar_log2=eff_boxcar)
 
     client.reg_write(REG_NOISE_AMP, ((tier_cfg["adc_noise"] & 0xFFFF) << 16) | (tier_cfg["force_noise"] & 0xFFFF))
     client.reg_write(REG_RRW_STEP, tier_cfg["rrw_step"] & 0xFFFF)
@@ -1116,7 +1118,14 @@ def run_triad_on_fpga(
         w_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
         clq_out[:, ax] = res_ax.clq_adj
 
-    return w_out, clq_out, hold_all
+    meta = {
+        "fs_hw_hz": fs_hw,
+        "osr": osr,
+        "boxcar_log2": eff_boxcar,
+        "n_hw_frames": n_hw,
+        "udp_mb": round((n_hw * 24 * 4) / 1e6, 3),
+    }
+    return w_out, clq_out, hold_all, meta
 
 
 def run_axis_drg_offline_model(
@@ -1253,6 +1262,8 @@ def main() -> None:
     ap.add_argument("--offline-model", action="store_true", help="Use silicon-calibrated closed-loop DRG model when ZUBoard 1CG is offline")
     ap.add_argument("--only", default="all", help="Comma-separated subset of trajectories: walk,auto,st_vib,st_quiet (default: all)")
     ap.add_argument("--tiers", default="all", help="Comma-separated subset of tiers: consumer_mems,tactical_uncal_130,stage1_v4_selfcal")
+    ap.add_argument("--fs-hw-min", type=float, default=800.0, help="Minimum hardware Triad readout rate (Hz); use 100 with --boxcar-log2 13 for ~8-10x lower UDP")
+    ap.add_argument("--boxcar-log2", type=int, default=0, help="Zero-DSP REG_DECIM[23:20] pre-decimation boxcar log2(N) (e.g. 13 for N=8192 @ 100 Hz)")
     args = ap.parse_args()
 
     out_dir = Path(__file__).resolve().parent.parent / "studies" / "hil_datasets"
@@ -1330,12 +1341,14 @@ def main() -> None:
             clq_all = np.zeros((len(tr["t"]), 3))
             hold_all = np.zeros((len(tr["t"]), 3), dtype=int)
 
+            hw_meta: dict = {}
             if (not args.offline_model) and use_triad:
                 assert client is not None
-                w_meas_dps, clq_all, hold_all = run_triad_on_fpga(
+                w_meas_dps, clq_all, hold_all, hw_meta = run_triad_on_fpga(
                     client, tier_cfg, w_true_dps, f_norm_g, fs_hz,
                     turbo_div=turbo_div,
-                    fs_hw_min=800.0,
+                    fs_hw_min=args.fs_hw_min,
+                    boxcar_log2=args.boxcar_log2,
                 )
             else:
                 for ax in range(3):
@@ -1362,13 +1375,17 @@ def main() -> None:
             dt_wall = time.time() - t0
             rms_err_dps = float(np.sqrt(np.mean((w_meas_dps - w_true_dps) ** 2)))
             tag = "DRG MODEL" if args.offline_model else "LIVE SILICON"
-            print(f"  [{tag:12s}] {csv_path.name:36s} | {len(tr['t']):4d}x3 samples | RMS err={rms_err_dps:.4f} dps | {dt_wall:.2f}s wall")
-            manifest["datasets"][name]["tiers"][tier_key] = {
+            hw_str = f" | hw={hw_meta['fs_hw_hz']:.0f}Hz box={hw_meta['boxcar_log2']} UDP={hw_meta['udp_mb']:.2f}MB" if hw_meta else ""
+            print(f"  [{tag:12s}] {csv_path.name:36s} | {len(tr['t']):4d}x3 samples | RMS err={rms_err_dps:.4f} dps | {dt_wall:.2f}s wall{hw_str}")
+            tier_entry = {
                 "csv": csv_path.name,
                 "rms_err_dps": round(rms_err_dps, 5),
                 "wall_s": round(dt_wall, 2),
                 "slew_hold_pct": round(100.0 * float(np.mean(np.max(hold_all, axis=1))), 2),
             }
+            if hw_meta:
+                tier_entry.update(hw_meta)
+            manifest["datasets"][name]["tiers"][tier_key] = tier_entry
 
     manifest_path.write_text(json.dumps(manifest, indent=2))
     print(f"\nDatasets updated ({', '.join(wanted)}) -> {out_dir}")

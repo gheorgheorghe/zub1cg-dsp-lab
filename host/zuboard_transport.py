@@ -328,7 +328,7 @@ class ZUBoardTransport:
             offset = next_off
         return offset
 
-    def dma_stream(self, tx_words: np.ndarray, rx_words: int) -> np.ndarray:
+    def dma_stream(self, tx_words: np.ndarray, rx_words: int, *, retries: int = 5) -> np.ndarray:
         """Bidirectional MM2S stimulus + S2MM capture (supports 3-axis Triad mode)."""
         arr = np.asarray(tx_words, dtype="<u4").ravel()
         if self.mock:
@@ -337,7 +337,8 @@ class ZUBoardTransport:
         n_tx = self.dma_tx_load(arr) if arr.size > 0 else 0
         assert self.sock is not None
         expected_pkts = math.ceil(rx_words / SAMPLES_PER_PKT)
-        for attempt in range(3):
+        n_tries = max(1, int(retries))
+        for attempt in range(n_tries):
             self.sock.sendto(struct.pack("<III", CMD_DMA_STREAM, n_tx, rx_words), (self.host, self.port))
             chunks: dict[int, bytes] = {}
             try:
@@ -350,7 +351,7 @@ class ZUBoardTransport:
                 raw = b"".join(chunks[i] for i in range(expected_pkts))
                 return np.frombuffer(raw[: rx_words * 4], dtype="<i4").copy()
             except (TimeoutError, socket.timeout):
-                if attempt == 2:
+                if attempt + 1 >= n_tries:
                     raise
                 self.udp_retries += 1
                 self._drain_rx()

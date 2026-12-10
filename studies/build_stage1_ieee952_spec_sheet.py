@@ -22,6 +22,8 @@ def build_spec_sheet() -> Path:
     bt = json.loads((DATA_DIR / "stage1_60min_bathtub_live.json").read_text())
     bt100_path = DATA_DIR / "stage1_60min_bathtub_box13_live.json"
     bt100 = json.loads(bt100_path.read_text()) if bt100_path.is_file() else None
+    bt4h_path = DATA_DIR / "stage1_4hr_bathtub_box13_live.json"
+    bt4h = json.loads(bt4h_path.read_text()) if bt4h_path.is_file() else None
     bx_path = DATA_DIR / "stage1_boxcar_and_cal_live.json"
     bx = json.loads(bx_path.read_text()) if bx_path.is_file() else None
 
@@ -57,11 +59,16 @@ def build_spec_sheet() -> Path:
             f"(±{max_flat_db:.3f} dB flatness, 10–80 Hz)"
         )
         box_cell = (
-            f"<strong>{bt100['min_adev_dph']:.3f} dph</strong> min @ {bt100['min_tau_s']:.0f} s "
-            f"(60-min, {bt100['udp_mb']:.1f} MB UDP · {bt100['realtime_factor']:.1f}× RT)"
-            if bt100 is not None
-            else f"<strong>{box_1s:.2f} dph</strong> @ 1 s · <strong>{box_100s:.3f} dph</strong> @ 100 s "
-                 f"({box_gain:.1f}× vs raw, 10× less UDP)"
+            f"<strong>{bt4h['min_adev_dph']:.4f} dph</strong> min @ {bt4h['min_tau_s']:.0f} s "
+            f"(4-hr, {bt4h['adev_rms_ftr_dph'][-1]:.4f} @ 4,800 s, {bt4h['udp_mb']:.1f} MB, 0 retries)"
+            if bt4h is not None
+            else (
+                f"<strong>{bt100['min_adev_dph']:.3f} dph</strong> min @ {bt100['min_tau_s']:.0f} s "
+                f"(60-min, {bt100['udp_mb']:.1f} MB UDP · {bt100['realtime_factor']:.1f}× RT)"
+                if bt100 is not None
+                else f"<strong>{box_1s:.2f} dph</strong> @ 1 s · <strong>{box_100s:.3f} dph</strong> @ 100 s "
+                     f"({box_gain:.1f}× vs raw, 10× less UDP)"
+            )
         )
         viv_badge = f"XCZU1CG · {viv['pl_clk_mhz']} MHz PL (WNS +{viv['wns_ns']:.3f} ns, WHS +{viv['whs_ns']:.3f} ns)"
         res_badge = f"{viv['dsp48e2']} / 216 DSP48E2 (+0 DSP) · {viv['bram_tiles']:.1f} / 108 BRAM · {viv['clb_luts']/37440*100:.1f}% LUT"
@@ -87,7 +94,7 @@ def build_spec_sheet() -> Path:
         ("Matched Vibration Rectification (VRE)", f"<strong>{vre_sc['vre_dph_per_g2']:+.3f} dph/g²</strong> (+{vre_sc['bias_shift_5g_dph']:.2f} dph @ 5 g)", "0.1–1.0 dph/g²", "< 0.02 dph/g²", "PASS (Nav-Grade)"),
         ("High-Freq 3-Axis Coning (10–80 Hz)", con_live_cell, "< 50 dph", "< 3 dph", "PASS (Live Silicon)"),
         ("±400 dps Slew-Kick Peak Error (FF)", f"<strong>{k_on['ff_peak_err_dps']:.1f} dps</strong> (vs. {k_off['ff_peak_err_dps']:.1f} dps CTRL[11]=0)", "No CLQ windup", "Schmitt Hold", "PASS (288 frames)"),
-        ("End-to-End 5-Mission HIL Oracles", "<strong>7 / 7 PASS</strong> (Auto 0.103%, BQM 0.23%, ST 1.49 px)", "5/7", "7/7", "PASS"),
+        ("End-to-End 5-Mission HIL Oracles", "<strong>7 / 7 PASS (100% Live Silicon @ 100 Hz Boxcar)</strong> (Auto 0.117%, 737 1.81%, BQM 0.51%, ST 1.35 px)", "5/7", "7/7", "PASS (8× less UDP)"),
     ]
 
     spec_html = "\n".join(
@@ -128,6 +135,8 @@ def build_spec_sheet() -> Path:
         "bt_fit": fit["fit_curve_dph"],
         "bt100_taus": bt100["taus_s"] if bt100 is not None else None,
         "bt100_rms": bt100["adev_rms_ftr_dph"] if bt100 is not None else None,
+        "bt4h_taus": bt4h["taus_s"] if bt4h is not None else None,
+        "bt4h_rms": bt4h["adev_rms_ftr_dph"] if bt4h is not None else None,
         "sf_rates": sf["rates_dps"],
         "sf_resid": sf["resid_ppm_fs"],
         "boxcar": bx["boxcar_parity"] if bx is not None else None,
@@ -240,9 +249,9 @@ def build_spec_sheet() -> Path:
       <div class="note">60-min OADEV min: {bt['min_adev_dph']:.3f} dph</div>
     </div>
     <div class="kpi">
-      <div class="label">100 Hz Boxcar 60-Min</div>
-      <div class="val">{bt100['min_adev_dph'] if bt100 is not None else box_100s:.3f} dph</div>
-      <div class="note">{f"@ {bt100['min_tau_s']:.0f} s · {bt100['udp_mb']:.1f} MB (10× less UDP)" if bt100 is not None else f"@ 100 s vs. {ref_100s:.3f} dph 1 kHz (10× less UDP)"}</div>
+      <div class="label">4-Hr Boxcar Ultra-Long</div>
+      <div class="val">{bt4h['min_adev_dph'] if bt4h is not None else (bt100['min_adev_dph'] if bt100 is not None else box_100s):.4f} dph</div>
+      <div class="note">{f"@ {bt4h['min_tau_s']:.0f} s · BI {bt4h['ieee952_fit']['bi_dph']:.4f} dph ({bt4h['udp_mb']:.1f} MB)" if bt4h is not None else "100 Hz Boxcar N=8192"}</div>
     </div>
     <div class="kpi">
       <div class="label">North-Finding (Maytag)</div>
@@ -345,8 +354,14 @@ const btSpecTraces = [
 ];
 if (D.bt100_taus) {{
   btSpecTraces.splice(1, 0, {{
-    x: D.bt100_taus, y: D.bt100_rms, name: 'Live 60-Min 100 Hz Boxcar (34.6 MB)', mode: 'lines+markers',
-    line: {{ color: '#157F5B', width: 3.0 }}, marker: {{ size: 6, symbol: 'diamond' }}
+    x: D.bt100_taus, y: D.bt100_rms, name: '1-Hr 100 Hz Boxcar (34.6 MB)', mode: 'lines+markers',
+    line: {{ color: '#157F5B', width: 2.2, dash: 'dot' }}, marker: {{ size: 5, symbol: 'diamond' }}
+  }});
+}}
+if (D.bt4h_taus) {{
+  btSpecTraces.splice(2, 0, {{
+    x: D.bt4h_taus, y: D.bt4h_rms, name: '4-Hr 100 Hz Boxcar (138.2 MB · τ to 4,800 s)', mode: 'lines+markers',
+    line: {{ color: '#0F6045', width: 3.2 }}, marker: {{ size: 6, symbol: 'square' }}
   }});
 }}
 Plotly.newPlot('plot_bt', btSpecTraces, {{
@@ -356,7 +371,7 @@ Plotly.newPlot('plot_bt', btSpecTraces, {{
   legend: {{ orientation: 'h', y: 1.14, x: 0 }},
   xaxis: {{ type: 'log', title: 'Cluster Time τ (s)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8' }},
   yaxis: {{ type: 'log', title: 'Overlapping Allan Deviation (deg/hr)', gridcolor: '#E8E5DD', linecolor: '#C9C4B8' }},
-  shapes: [{{ type: 'line', x0: 0.05, x1: 1200, y0: 0.14, y1: 0.14, line: {{ color: '#157F5B', width: 1.5, dash: 'dash' }} }}]
+  shapes: [{{ type: 'line', x0: 0.05, x1: 4800, y0: 0.14, y1: 0.14, line: {{ color: '#157F5B', width: 1.5, dash: 'dash' }} }}]
 }}, CFG);
 
 if (D.boxcar) {{

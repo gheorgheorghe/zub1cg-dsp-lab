@@ -21,9 +21,14 @@
         },
         "stage1_v4_selfcal": {
           "csv": "walk_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.54215,
-          "wall_s": 23.64,
-          "slew_hold_pct": 0.0
+          "rms_err_dps": 1.92425,
+          "wall_s": 8.35,
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 100.0,
+          "osr": 1,
+          "boxcar_log2": 13,
+          "n_hw_frames": 5000,
+          "udp_mb": 0.48
         }
       }
     },
@@ -46,9 +51,14 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_vib_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.22607,
+          "rms_err_dps": 0.31187,
           "wall_s": 0.63,
-          "slew_hold_pct": 0.0
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 1000.0,
+          "osr": 1,
+          "boxcar_log2": 9,
+          "n_hw_frames": 2000,
+          "udp_mb": 0.192
         }
       }
     },
@@ -71,9 +81,14 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_quiet_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.22494,
+          "rms_err_dps": 0.31018,
           "wall_s": 0.62,
-          "slew_hold_pct": 0.0
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 1000.0,
+          "osr": 1,
+          "boxcar_log2": 9,
+          "n_hw_frames": 2000,
+          "udp_mb": 0.192
         }
       }
     },
@@ -96,16 +111,21 @@
         },
         "stage1_v4_selfcal": {
           "csv": "auto_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.00893,
-          "wall_s": 209.06,
-          "slew_hold_pct": 0.0
+          "rms_err_dps": 0.00993,
+          "wall_s": 144.42,
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 100.0,
+          "osr": 5,
+          "boxcar_log2": 13,
+          "n_hw_frames": 90000,
+          "udp_mb": 8.64
         }
       }
     },
     "flight737": {
       "fs_hz": 5.0,
       "samples": 14400,
-      "source": "calibrated_drg_model",
+      "source": "live_xczu1cg",
       "tiers": {
         "consumer_mems": {
           "csv": "flight737_consumer_mems.csv",
@@ -121,16 +141,21 @@
         },
         "stage1_v4_selfcal": {
           "csv": "flight737_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.00492,
-          "wall_s": 9.05,
-          "slew_hold_pct": 0.0
+          "rms_err_dps": 0.00148,
+          "wall_s": 492.12,
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 100.0,
+          "osr": 20,
+          "boxcar_log2": 13,
+          "n_hw_frames": 288000,
+          "udp_mb": 27.648
         }
       }
     },
     "bqm": {
       "fs_hz": 20.0,
       "samples": 11400,
-      "source": "calibrated_drg_model",
+      "source": "live_xczu1cg",
       "tiers": {
         "consumer_mems": {
           "csv": "bqm_consumer_mems.csv",
@@ -146,9 +171,14 @@
         },
         "stage1_v4_selfcal": {
           "csv": "bqm_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.00982,
-          "wall_s": 1.82,
-          "slew_hold_pct": 0.0
+          "rms_err_dps": 0.00706,
+          "wall_s": 91.58,
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 100.0,
+          "osr": 5,
+          "boxcar_log2": 13,
+          "n_hw_frames": 57000,
+          "udp_mb": 5.472
         }
       }
     },
@@ -196,9 +226,14 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_airplane_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.36184,
+          "rms_err_dps": 0.53346,
           "wall_s": 0.62,
-          "slew_hold_pct": 0.0
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 1000.0,
+          "osr": 1,
+          "boxcar_log2": 9,
+          "n_hw_frames": 2000,
+          "udp_mb": 0.192
         }
       }
     },
@@ -221,9 +256,14 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_heli_stage1_v4_selfcal.csv",
-          "rms_err_dps": 1.00842,
-          "wall_s": 0.62,
-          "slew_hold_pct": 0.0
+          "rms_err_dps": 1.44147,
+          "wall_s": 0.63,
+          "slew_hold_pct": 0.0,
+          "fs_hw_hz": 1000.0,
+          "osr": 1,
+          "boxcar_log2": 9,
+          "n_hw_frames": 2000,
+          "udp_mb": 0.192
         }
       }
     }

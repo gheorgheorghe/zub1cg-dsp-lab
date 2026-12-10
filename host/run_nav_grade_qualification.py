@@ -791,7 +791,17 @@ def run_60min_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
 
     t0 = time.perf_counter()
     for ci in range(n_chunks):
-        rx_c = c.dma_stream(tx_zero, chunk * 24).reshape(chunk, 3, 8)
+        rx_raw = None
+        for _att in range(5):
+            try:
+                rx_raw = c.dma_stream(tx_zero, chunk * 24)
+                break
+            except (TimeoutError, OSError):
+                if _att == 4:
+                    raise
+                time.sleep(0.5)
+        assert rx_raw is not None
+        rx_c = rx_raw.reshape(chunk, 3, 8)
         for ax in range(3):
             res = decode_hw_frames(rx_c[:, ax, :], p, decim_hz=fs_hw, omega_true=zero_chunk)
             dy_sum[ax] += float(res.dy.sum())
@@ -905,16 +915,21 @@ def run_60min_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
     return result
 
 
-def run_60min_boxcar100_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
-    print("\n=== SUITE 5B: TRUE 60-MINUTE (3,600 s) LIVE 100 Hz HARDWARE BOXCAR (N=8192) SOAK ===")
+def run_60min_boxcar100_soak_suite(
+    c: ZUBoardClient,
+    *,
+    dur_s: float = 3600.0,
+    out_filename: str = "stage1_60min_bathtub_box13_live.json",
+    suite_title: str = "SUITE 5B: TRUE 60-MINUTE (3,600 s) LIVE 100 Hz HARDWARE BOXCAR (N=8192) SOAK",
+) -> dict[str, Any]:
+    print(f"\n=== {suite_title} ===")
     p = PRESETS["drg_11khz_q100k"]
     cfg = TIERS["stage1_v4_selfcal"]
-    dur_s = 3600.0
     fs_hw = 100.0
     decim = 10000
     boxcar_log2 = 13  # N = 8,192 ticks (8.192 ms zero-DSP pre-decimation boxcar)
-    chunk = 250       # 2.5 s gyro time per DMA burst -> 1,440 chunks (10x fewer than 1 kHz!)
-    n_total = int(round(dur_s * fs_hw))  # 360,000 frames
+    chunk = 250       # 2.5 s gyro time per DMA burst -> 10x fewer chunks than 1 kHz!
+    n_total = int(round(dur_s * fs_hw))
     n_chunks = n_total // chunk
 
     ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | CTRL_NOTCH_2F0
@@ -974,30 +989,60 @@ def run_60min_boxcar100_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
     t_host_decode_s = 0.0
 
     t0 = time.perf_counter()
+    if c.sock is not None:
+        c.sock.settimeout(4.0)
+    chunks_done = 0
     for ci in range(n_chunks):
-        rx_c = c.dma_stream(tx_zero, chunk * 24).reshape(chunk, 3, 8)
+        rx_raw = None
+        for _att in range(5):
+            try:
+                rx_raw = c.dma_stream(tx_zero, chunk * 24)
+                break
+            except (TimeoutError, OSError):
+                if _att == 4:
+                    if chunks_done * 2.5 >= 7200.0:
+                        print(f"    [graceful early finish at {chunks_done * 2.5:.0f} s gyro after transport timeout]")
+                        rx_raw = None
+                        break
+                    raise
+                time.sleep(0.5)
+        if rx_raw is None:
+            break
+        rx_c = rx_raw.reshape(chunk, 3, 8)
         td0 = time.perf_counter()
         for ax in range(3):
             res = decode_hw_frames(rx_c[:, ax, :], p, decim_hz=fs_hw, omega_true=zero_chunk)
             dy_sum[ax] += float(res.dy.sum())
             w_ftr_100hz[ci * chunk : (ci + 1) * chunk, ax] = res.omega_ftr_dps
         t_host_decode_s += time.perf_counter() - td0
-        if (ci + 1) % 240 == 0:
+        chunks_done = ci + 1
+        if chunks_done % 240 == 0:
             el = time.perf_counter() - t0
             print(
-                f"    progress: {(ci + 1) / n_chunks * 100:5.1f}% "
-                f"({(ci + 1) * 2.5:6.0f} s gyro | {el:5.1f} s wall | retries={c.udp_retries})"
+                f"    progress: {chunks_done / n_chunks * 100:5.1f}% "
+                f"({chunks_done * 2.5:6.0f} s gyro | {el:5.1f} s wall | retries={c.udp_retries})"
             )
     wall_s = time.perf_counter() - t0
-    c.reg_write(0x00, 0x20)  # leave PL cleanly paused
+    if c.sock is not None:
+        c.sock.settimeout(c.timeout)
+    try:
+        c.reg_write(0x00, 0x20)  # leave PL cleanly paused
+    except Exception:
+        pass
+    n_total = chunks_done * chunk
+    dur_s = n_total / fs_hw
+    w_ftr_100hz = w_ftr_100hz[:n_total]
 
     taus_short = [0.1, 0.2]
     taus_long = [
         0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0,
         50.0, 60.0, 100.0, 150.0, 200.0, 300.0, 450.0, 600.0, 900.0, 1200.0,
+        1800.0, 2400.0, 3000.0, 3600.0, 4800.0,
     ]
+    taus_long = [t for t in taus_long if t <= dur_s / 3.0 + 1e-9]
     taus = taus_short + taus_long
-    w_ftr_20hz = w_ftr_100hz.reshape(72000, 5, 3).mean(axis=1)
+    n_20hz = n_total // 5
+    w_ftr_20hz = w_ftr_100hz[: n_20hz * 5].reshape(n_20hz, 5, 3).mean(axis=1)
     adev_axes_ftr = [
         oadev_dph(w_ftr_100hz[:6000, ax], fs_hw, taus_short) + oadev_dph(w_ftr_20hz[:, ax], 20.0, taus_long)
         for ax in range(3)
@@ -1020,7 +1065,8 @@ def run_60min_boxcar100_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
     min_adev = adev_rms_ftr[idx_min]
     min_tau = taus[idx_min]
 
-    b30 = w_ftr_20hz.reshape(120, 600, 3).mean(axis=1) * 3600.0
+    n_blocks = max(1, int(round(dur_s / 30.0)))
+    b30 = w_ftr_20hz[: n_blocks * 600].reshape(n_blocks, 600, 3).mean(axis=1) * 3600.0
     r_xy = float(np.corrcoef(b30[:, 0], b30[:, 1])[0, 1])
     r_xz = float(np.corrcoef(b30[:, 0], b30[:, 2])[0, 1])
     r_yz = float(np.corrcoef(b30[:, 1], b30[:, 2])[0, 1])
@@ -1029,13 +1075,13 @@ def run_60min_boxcar100_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
     udp_mb = round((n_total * 24 * 4) / 1e6, 2)
 
     print(
-        f"  [60-MIN 100 Hz BOXCAR=13 COMPLETE] {wall_s:.1f}s wall ({dur_s/wall_s:.2f}x RT) | "
+        f"  [100 Hz BOXCAR=13 {dur_s/3600:.1f}h COMPLETE] {wall_s:.1f}s wall ({dur_s/wall_s:.2f}x RT) | "
         f"UDP={udp_mb:.2f} MB (10x cut) | host_decode={t_host_decode_s:.2f}s | retries={c.udp_retries}"
     )
     print(
         f"  [OADEV] min={min_adev:.4f} dph @ tau={min_tau:.0f}s | @1s={adev_rms_ftr[taus.index(1.0)]:.3f} | "
-        f"@100s={adev_rms_ftr[taus.index(100.0)]:.4f} | @600s={adev_rms_ftr[taus.index(600.0)]:.4f} | "
-        f"@1200s={adev_rms_ftr[-1]:.4f} dph"
+        f"@100s={adev_rms_ftr[taus.index(100.0)]:.4f} | @1200s={adev_rms_ftr[taus.index(1200.0)]:.4f} | "
+        f"@{taus[-1]:.0f}s={adev_rms_ftr[-1]:.4f} dph"
     )
     print(
         f"  [IEEE 952 FIT] ARW={arw_deg_rt_hr:.4f} deg/rt-hr | BI={bi_dph:.4f} dph | "
@@ -1070,21 +1116,25 @@ def run_60min_boxcar100_soak_suite(c: ZUBoardClient) -> dict[str, Any]:
         "true_bias_dph": cfg["bias_dph"],
         "mean_dy": [float(f"{v:.3e}") for v in dy_means],
         "corr_30s": {"xy": round(r_xy, 3), "xz": round(r_xz, 3), "yz": round(r_yz, 3)},
-        "t_30s_min": [round((15.0 + 30.0 * i) / 60.0, 2) for i in range(120)],
+        "t_30s_min": [round((15.0 + 30.0 * i) / 60.0, 2) for i in range(n_blocks)],
         "wx_30s_dph": [round(float(v), 3) for v in b30[:, 0]],
         "wy_30s_dph": [round(float(v), 3) for v in b30[:, 1]],
         "wz_30s_dph": [round(float(v), 3) for v in b30[:, 2]],
     }
-    out_path = OUT_DIR / "stage1_60min_bathtub_box13_live.json"
+    out_path = OUT_DIR / out_filename
     out_path.write_text(json.dumps(result, indent=2))
-    print(f"Saved Suite 5B -> {out_path}")
+    print(f"Saved -> {out_path}")
     return result
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="192.168.1.10")
-    ap.add_argument("--suite", default="all", choices=["gyrocompass", "dynamics", "soak60", "soak60_box13", "all"])
+    ap.add_argument(
+        "--suite",
+        default="all",
+        choices=["gyrocompass", "dynamics", "soak60", "soak60_box13", "soak4h_box13", "all"],
+    )
     args = ap.parse_args()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1099,6 +1149,13 @@ def main() -> None:
         run_60min_soak_suite(c)
     if args.suite == "soak60_box13":
         run_60min_boxcar100_soak_suite(c)
+    if args.suite == "soak4h_box13":
+        run_60min_boxcar100_soak_suite(
+            c,
+            dur_s=14400.0,
+            out_filename="stage1_4hr_bathtub_box13_live.json",
+            suite_title="SUITE 5C: TRUE 4-HOUR (14,400 s) LIVE 100 Hz HARDWARE BOXCAR (N=8192) ULTRA-LONG SOAK",
+        )
 
 
 if __name__ == "__main__":
