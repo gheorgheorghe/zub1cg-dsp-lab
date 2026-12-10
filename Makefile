@@ -122,7 +122,7 @@ lint-regmap:
 verify-formal:
 	$(PY) tools/verify_split_reg_z3.py
 
-check: lint lint-py lint-regmap verify-formal test-model test-radar-model mock-host
+check: lint lint-py lint-regmap verify-formal test-model test-radar-model test-stage2-host mock-host
 
 sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link
 
@@ -186,6 +186,10 @@ test-model:
 test-radar-model:
 	@echo "=== Running Stage 2 Radar fixed-point golden model pytest suite ==="
 	PYTHONPATH=. $(PY) -m pytest -v model/test_radar_model.py
+
+test-stage2-host:
+	@echo "=== Running Stage 2 C99 R5F Split-KalmanNet E2E + step-latency gate ==="
+	PYTHONPATH=. $(PY) -m pytest -v host/test_stage2_host.py
 
 plot-drg:
 	PYTHONPATH=. $(PY) model/mems_gyro_model.py --preset drg_11khz_q100k

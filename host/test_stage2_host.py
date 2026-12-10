@@ -252,6 +252,34 @@ def test_c99_r5f_tracker_to_client_binary_pipeline() -> None:
     assert abs(trk.range_q10 / 1024.0 - trk.range_m) < 0.01
 
 
+def test_c99_r5f_step_latency_budget() -> None:
+    """Performance gate: real C99 R5F Split-KalmanNet + GNN tracker step time on 4 targets."""
+    import os
+    import time
+
+    tracker = HostR5FRadarTracker(n_range=256, m_pulses=64)
+    dets = [
+        {"range_bin": 40, "doppler_bin": 6, "cut_power": 900_000, "noise_est": 500},
+        {"range_bin": 95, "doppler_bin": 58, "cut_power": 820_000, "noise_est": 500},
+        {"range_bin": 150, "doppler_bin": 14, "cut_power": 760_000, "noise_est": 500},
+        {"range_bin": 210, "doppler_bin": 52, "cut_power": 710_000, "noise_est": 500},
+    ]
+    # Warm up 10 CPIs, then time 100 CPIs
+    for cpi in range(1, 11):
+        tracker.step(cpi, dets, 0.05)
+
+    times_us: list[float] = []
+    for cpi in range(11, 111):
+        t0 = time.perf_counter()
+        tracker.step(cpi, dets, 0.05)
+        times_us.append((time.perf_counter() - t0) * 1e6)
+
+    times_us.sort()
+    median_us = times_us[len(times_us) // 2]
+    budget_us = 2000.0 if os.environ.get("CI") else 500.0
+    assert median_us < budget_us, f"C99 R5F tracker median step {median_us:.1f} us >= {budget_us:.0f} us budget"
+
+
 def test_c99_r5f_mti_clutter_notch_api() -> None:
     """Verify HostR5FRadarTracker.set_mti_notch(mps) rejects zero-Doppler clutter hits."""
     dets = [
