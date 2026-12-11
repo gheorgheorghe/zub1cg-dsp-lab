@@ -447,10 +447,10 @@ const STUDIES = [
   },
   {
     order: 2.8435, href: "ve2302_aieml_cint32_fft_study.html", thumb: "thumbs/ve2302_aieml_cint32_fft.png",
-    title: "Versal AI Edge XCVE2302 AIE-ML cint32 2D Radar FFT: Pre-Purchase Emulation & Tile Sizing",
-    desc: "C++17 bit-exact + AM020/UG1295 model pre-purchase audit (VE2302 ~$1.7k–$1.8k vs. VEK280 ~$7,722): on Torrance 8° clutter (75.2 dB CNR), cint32×cint16 hits 103.3 dB power SQNR (0.0022 dB max target err vs. FP32, 0 overflows, exact MDV match) vs. 39.3 dB on ZUBoard fixed18 PL. 1024×512 ping-pong (8.0 MB, 12/34 tiles, 37.2× RT) fits the 8.5 MB MemTile ceiling, 256×64 runs in 29.0 µs (73.5× RT), and 2048×1024 spills to LPDDR4 NoC (6.3× RT).",
+    title: "Versal AI Edge XCVE2302 AIE-ML cint32 2D Radar FFT: Vitis 2024.2 DSPLib & Tile Sizing",
+    desc: "Real Vitis 2024.2 v++ + DSPLib v2024.2_update3 x86simulator verification across all 3 VE2302 profiles (0 warn/0 err) + AM020/UG1295 cycle sizing: 256×64 Torrance 8° clutter hits 95.2 dB power SQNR (0.0001 dB target err), 1024×512 MemTile ping-pong (8.0 MB, 12/34 kernels) hits 100.1 dB (0.0008 dB err), and 2048×1024 GMIO cascade (16/34 kernels) hits 101.1 dB (+20.0 dB gain from TP_TWIDDLE_MODE=1). Cycle-accurate aiesimulator pending AIEMLbuild license.",
     category: "Stage 2 Radar", catClass: "", date: "2026-12-11", featured: "featured-blue",
-    keywords: "stage2 radar versal ai edge xcve2302 ve2302 vek280 xcve2802 aie-ml cint32 cint16 fft 2d memtile 8.5 mb sram 1024x512 2048x1024 256x64 sqnr 103.3 fixed18 torrance clutter blackman harris am020 ug1295 dsplib bit-exact emulation pre-purchase"
+    keywords: "stage2 radar versal ai edge xcve2302 ve2302 vek280 xcve2802 aie-ml cint32 cint16 fft 2d memtile 8.5 mb sram 1024x512 2048x1024 256x64 sqnr 100.1 95.2 101.1 vitis 2024.2 x86simulator aiecompiler dsplib twiddle_mode aiemlbuild torrance clutter blackman harris am020 ug1295 pre-purchase"
   },
   {
     order: 2.844, href: "live/stage2_branch_a_torrance_mitigation.html", thumb: "thumbs/stage2_branch_a_torrance.png",

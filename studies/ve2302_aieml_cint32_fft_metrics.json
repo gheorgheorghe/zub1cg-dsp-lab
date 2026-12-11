@@ -1,16 +1,22 @@
 {
   "receipt": {
-    "generated_utc": "2026-12-11T20:53:28Z",
+    "generated_utc": "2026-12-11T22:44:03Z",
     "script": "aie_ve2302/run_ve2302_benchmark.py",
     "host_vitis_root": "/tools/Xilinx/Vitis/2024.2",
-    "aietools_installed": false,
+    "vpp_version": "v++ v2024.2 (64-bit)",
+    "dsplib_root": "/tools/Xilinx/Vitis_Libraries/dsp",
+    "dsplib_git_ref": "v2024.2_update3",
+    "aietools_installed": true,
+    "x86simulator_ran": true,
     "aiesimulator_ran": false,
+    "aiesimulator_block_reason": "AIEMLbuild feature license not found !",
     "provenance_legend": {
+      "MEASURED_X86SIM_DSPLIB_2024_2": "Real Vitis 2024.2 v++ (--mode aie --target x86sim) + x86simulator executing AMD Vitis_Libraries/dsp (v2024.2_update3) fft_ifft_dit_1ch_graph, fft_window_graph, adf::shared_buffer MemTile DMA tiling, and GMIO corner-turn on xcve2302-sfva784-1LP-e-S.",
       "SOFTWARE_EMULATED_BIT_EXACT": "Compiled C++17 (g++ -O3) bit-exact AIE-ML cint32 x cint16 mixed-radix-2/4 DIT FFT + Q1.30 -92 dB Blackman-Harris window + MemTile transpose executed locally.",
       "AM020_UG1295_CYCLE_MODEL": "Analytical cycle, compute-tile, and MemTile SRAM model derived from published AMD AM020, DS957, and UG1295 Vitis DSPLib specifications.",
       "MEASURED_ZUBOARD_1CG_SILICON": "Post-route Vivado 2024.2 and live silicon measurements on Avnet ZUBoard 1CG (xczu1cg-sbva484-1-e @ 200 MHz) from studies/stage2_radar_vivado_summary.json."
     },
-    "elapsed_s": 3.16
+    "elapsed_s": 4.0
   },
   "devices": {
     "xcve2302": {
@@ -73,14 +79,261 @@
       "provenance": "MEASURED_ZUBOARD_1CG_SILICON"
     }
   },
+  "vitis_sim_receipts": {
+    "generated_utc": "2026-12-11T22:42:03Z",
+    "environment": {
+      "vitis_root": "/tools/Xilinx/Vitis/2024.2",
+      "dsplib_root": "/tools/Xilinx/Vitis_Libraries/dsp",
+      "aietools_installed": true,
+      "x86simulator_installed": true,
+      "aiesimulator_installed": true,
+      "dsplib_installed": true,
+      "vpp_version": "v++ v2024.2 (64-bit)",
+      "dsplib_git_ref": "v2024.2_update3"
+    },
+    "x86simulator_ran": true,
+    "aiesimulator_ran": false,
+    "hw_compile_status": {
+      "hw_compile_attempted": true,
+      "hw_compile_succeeded": false,
+      "aiesimulator_ran": false,
+      "block_reason": "AIEMLbuild feature license not found !",
+      "device_json_loaded": true
+    },
+    "dsplib_discoveries": {
+      "aieml_rnd_sym_inf_enum": 11,
+      "unscaled_intermediate_stockham_stages": true,
+      "twiddle_mode_0_256x64_power_sqnr_db": 75.16,
+      "twiddle_mode_1_256x64_power_sqnr_db": 95.19,
+      "twiddle_mode_1_gain_db": 20.03
+    },
+    "profiles": {
+      "profile_0": {
+        "profile": 0,
+        "name": "PROFILE_ZUBOARD_PARITY",
+        "grid_label": "256x64",
+        "lanes": 2,
+        "range_shift": 5,
+        "doppler_shift": 0,
+        "twiddle_mode": 1,
+        "rounding_mode": "rnd_sym_inf (11 on AIE-ML)",
+        "aiecompiler_ir": {
+          "schema": "MEGraphSchema-0.5",
+          "profile": 0,
+          "grid_label": "256x64",
+          "compute_kernels_total": 6,
+          "range_fft_kernels": 2,
+          "window_kernels": 2,
+          "doppler_fft_kernels": 2,
+          "plio_ports": 4,
+          "gmio_ports": 0,
+          "shared_buffers": [
+            {
+              "name": "radar_2d_fft_top.memtile_corner_turn",
+              "dimensions": [
+                256,
+                64
+              ],
+              "num_buffers": 2,
+              "bytes_single": 131072,
+              "bytes_total": 262144,
+              "mb_total": 0.25,
+              "memtiles_512kb_min": 1
+            }
+          ],
+          "kernel_classes": [
+            "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 256, 1, 5, 0, 8, 0, 256, 0, 0, 0, 11, 1, 1>",
+            "xf::dsp::aie::fft::windowfn::fft_window<cint32, int, 64, 64, 30, 0, 1, 0, 11, 1>",
+            "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 64, 1, 0, 0, 6, 0, 64, 0, 0, 0, 11, 1, 1>"
+          ]
+        },
+        "x86sim_compile_elapsed": "0h 0m 15s",
+        "x86sim_compile_clean": true,
+        "x86simulator": {
+          "provenance": "MEASURED_X86SIM_DSPLIB_2024_2",
+          "profile": 0,
+          "grid_label": "256x64",
+          "lanes": 2,
+          "niter_expected": 3,
+          "niter_observed": 3,
+          "cpi_bit_exact_repeat": true,
+          "target_info": {
+            "r_bin": 85,
+            "v_mps": 18.0,
+            "scene": "torrance_8deg_pm_notched"
+          },
+          "target_metrics": {
+            "r_bin": 85,
+            "d_bin": 60,
+            "target_dbc_sim": -51.205,
+            "target_dbc_fp32": -51.2049,
+            "target_dbc_fp64": -51.2048,
+            "target_err_vs_fp32_db": 0.0001
+          },
+          "sqnr_vs_fp64_complex_db": 89.27,
+          "sqnr_vs_fp64_power_db": 95.18,
+          "sqnr_vs_fp32_complex_db": 89.27,
+          "sqnr_vs_fp32_power_db": 95.19,
+          "sqnr_vs_cpp_emu_complex_db": 89.51,
+          "sqnr_vs_cpp_emu_power_db": 96.41,
+          "max_lsb_diff_vs_cpp_emu": 1714,
+          "zero_output_bins": 0,
+          "total_bins": 16384,
+          "plio_timing": {}
+        }
+      },
+      "profile_1": {
+        "profile": 1,
+        "name": "PROFILE_MEMTILE_SWEETSPOT",
+        "grid_label": "1024x512",
+        "lanes": 4,
+        "range_shift": 8,
+        "doppler_shift": 0,
+        "twiddle_mode": 1,
+        "rounding_mode": "rnd_sym_inf (11 on AIE-ML)",
+        "aiecompiler_ir": {
+          "schema": "MEGraphSchema-0.5",
+          "profile": 1,
+          "grid_label": "1024x512",
+          "compute_kernels_total": 12,
+          "range_fft_kernels": 4,
+          "window_kernels": 4,
+          "doppler_fft_kernels": 4,
+          "plio_ports": 8,
+          "gmio_ports": 0,
+          "shared_buffers": [
+            {
+              "name": "radar_2d_fft_top.memtile_corner_turn",
+              "dimensions": [
+                1024,
+                512
+              ],
+              "num_buffers": 2,
+              "bytes_single": 4194304,
+              "bytes_total": 8388608,
+              "mb_total": 8.0,
+              "memtiles_512kb_min": 16
+            }
+          ],
+          "kernel_classes": [
+            "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 1024, 1, 8, 0, 10, 0, 1024, 0, 0, 0, 11, 1, 1>",
+            "xf::dsp::aie::fft::windowfn::fft_window<cint32, int, 512, 512, 30, 0, 1, 0, 11, 1>",
+            "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 512, 1, 0, 0, 10, 0, 512, 0, 0, 0, 11, 1, 1>"
+          ]
+        },
+        "x86sim_compile_elapsed": "0h 0m 16s",
+        "x86sim_compile_clean": true,
+        "x86simulator": {
+          "provenance": "MEASURED_X86SIM_DSPLIB_2024_2",
+          "profile": 1,
+          "grid_label": "1024x512",
+          "lanes": 4,
+          "niter_expected": 2,
+          "niter_observed": 2,
+          "cpi_bit_exact_repeat": true,
+          "target_info": {
+            "r_bin": 256,
+            "d_bin": 102,
+            "target_dbc_nom": -60.0,
+            "scene": "synthetic_80db_clutter"
+          },
+          "target_metrics": {
+            "r_bin": 256,
+            "d_bin": 102,
+            "target_dbc_sim": -59.9881,
+            "target_dbc_fp32": -59.9889,
+            "target_dbc_fp64": -59.9889,
+            "target_err_vs_fp32_db": 0.00078
+          },
+          "sqnr_vs_fp64_complex_db": 92.98,
+          "sqnr_vs_fp64_power_db": 100.08,
+          "sqnr_vs_fp32_complex_db": 92.98,
+          "sqnr_vs_fp32_power_db": 100.11,
+          "sqnr_vs_cpp_emu_complex_db": 92.54,
+          "sqnr_vs_cpp_emu_power_db": 103.92,
+          "max_lsb_diff_vs_cpp_emu": 6389,
+          "zero_output_bins": 0,
+          "total_bins": 524288,
+          "plio_timing": {}
+        }
+      },
+      "profile_2": {
+        "profile": 2,
+        "name": "PROFILE_CANONICAL_2048x1024",
+        "grid_label": "2048x1024",
+        "lanes": 4,
+        "range_shift": 9,
+        "doppler_shift": 0,
+        "twiddle_mode": 1,
+        "rounding_mode": "rnd_sym_inf (11 on AIE-ML)",
+        "aiecompiler_ir": {
+          "schema": "MEGraphSchema-0.5",
+          "profile": 2,
+          "grid_label": "2048x1024",
+          "compute_kernels_total": 16,
+          "range_fft_kernels": 8,
+          "window_kernels": 4,
+          "doppler_fft_kernels": 4,
+          "plio_ports": 8,
+          "gmio_ports": 8,
+          "shared_buffers": [],
+          "kernel_classes": [
+            "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 2048, 1, 9, 6, 12, 0, 2048, 0, 0, 0, 11, 1, 1>",
+            "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 2048, 1, 9, 0, 6, 0, 2048, 0, 0, 0, 11, 1, 1>",
+            "xf::dsp::aie::fft::windowfn::fft_window<cint32, int, 1024, 1024, 30, 0, 1, 0, 11, 1>",
+            "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 1024, 1, 0, 0, 10, 0, 1024, 0, 0, 0, 11, 1, 1>"
+          ]
+        },
+        "x86sim_compile_elapsed": "0h 0m 16s",
+        "x86sim_compile_clean": true,
+        "x86simulator": {
+          "provenance": "MEASURED_X86SIM_DSPLIB_2024_2",
+          "profile": 2,
+          "grid_label": "2048x1024",
+          "lanes": 4,
+          "niter_expected": 1,
+          "niter_observed": 1,
+          "cpi_bit_exact_repeat": true,
+          "target_info": {
+            "r_bin": 512,
+            "d_bin": 204,
+            "target_dbc_nom": -60.0,
+            "scene": "synthetic_80db_clutter"
+          },
+          "target_metrics": {
+            "r_bin": 512,
+            "d_bin": 204,
+            "target_dbc_sim": -60.0021,
+            "target_dbc_fp32": -60.0023,
+            "target_dbc_fp64": -60.0023,
+            "target_err_vs_fp32_db": 0.0002
+          },
+          "sqnr_vs_fp64_complex_db": 89.57,
+          "sqnr_vs_fp64_power_db": 101.04,
+          "sqnr_vs_fp32_complex_db": 89.57,
+          "sqnr_vs_fp32_power_db": 101.06,
+          "sqnr_vs_cpp_emu_complex_db": 89.03,
+          "sqnr_vs_cpp_emu_power_db": 96.9,
+          "max_lsb_diff_vs_cpp_emu": 6693,
+          "zero_output_bins": 1,
+          "total_bins": 2097152,
+          "plio_timing": {}
+        }
+      }
+    }
+  },
   "headline": {
     "buy_verdict": "BUY_VE2302_WITH_MEMTILE_AWARENESS",
     "buy_verdict_short": "BUY AES-VE2302-DK-G / TE0950 (~$1,750)",
-    "torrance_cint32_cint16_power_sqnr_db": 103.28,
+    "torrance_cint32_cint16_power_sqnr_db": 103.27,
     "torrance_cint32_cint16_complex_sqnr_db": 95.33,
-    "torrance_max_target_err_db": 0.00222,
+    "torrance_max_target_err_db": 0.00221,
     "torrance_overflows": 0,
     "torrance_mdv_exact_fp32_match": true,
+    "x86sim_256x64_power_sqnr_db": 95.19,
+    "x86sim_1024x512_power_sqnr_db": 100.11,
+    "x86sim_2048x1024_power_sqnr_db": 101.06,
+    "x86sim_max_target_err_db": 0.00078,
     "ve2302_256x64_latency_1ghz_us": 29.01,
     "zuboard_256x64_latency_200mhz_us": 81.92,
     "ve2302_1024x512_ii_1ghz_us": 459.12,
@@ -110,7 +363,7 @@
       "zero_bin_pct": 0.0,
       "memtile_mb_single": 0.125,
       "memtile_mb_pingpong": 0.25,
-      "cpp_wall_time_ms": 1.312,
+      "cpp_wall_time_ms": 1.576,
       "c32_overflow_count": 0
     },
     {
@@ -131,7 +384,7 @@
       "zero_bin_pct": 0.0,
       "memtile_mb_single": 4.0,
       "memtile_mb_pingpong": 8.0,
-      "cpp_wall_time_ms": 53.176,
+      "cpp_wall_time_ms": 61.497,
       "c32_overflow_count": 0
     },
     {
@@ -152,7 +405,7 @@
       "zero_bin_pct": 0.0001,
       "memtile_mb_single": 16.0,
       "memtile_mb_pingpong": 32.0,
-      "cpp_wall_time_ms": 224.397,
+      "cpp_wall_time_ms": 265.501,
       "c32_overflow_count": 0
     }
   ],
@@ -164,28 +417,28 @@
     "peak_clutter_gate": 85,
     "peak_clutter_r_km": 1.659,
     "peak_clutter_cnr_db": 75.18,
-    "branch_a_spur_suppression_db": 38.83,
+    "branch_a_spur_suppression_db": 37.62,
     "cint32_cint16_complex_sqnr_db": 95.33,
-    "cint32_cint16_power_sqnr_db": 103.28,
+    "cint32_cint16_power_sqnr_db": 103.27,
     "cint32_cint32_complex_sqnr_db": 132.3,
     "cint32_cint32_power_sqnr_db": 145.67,
-    "fixed18_power_sqnr_db": 39.34,
-    "max_target_err_vs_fp32_db": 0.00222,
+    "fixed18_power_sqnr_db": 39.36,
+    "max_target_err_vs_fp32_db": 0.00221,
     "median_bin_err_vs_fp32_db": 0.00034,
     "p95_bin_err_vs_fp32_db": 0.00573,
-    "cpp_vs_python_cint32_max_diff_db": 0.15082,
+    "cpp_vs_python_cint32_max_diff_db": 0.38307,
     "cint32_cint16_overflow_count": 0,
     "cint32_cint16_zero_bin_pct": 0.0,
-    "fixed18_zero_bin_pct": 43.81,
+    "fixed18_zero_bin_pct": 43.84,
     "fixed18_agc_backoff_db": 7.13,
-    "cint32_cint16_cpp_wall_ms": 10.018,
+    "cint32_cint16_cpp_wall_ms": 9.546,
     "c32_overflow_count": 0,
     "full_2d_256x64": {
       "complex_sqnr_db": 93.82,
       "power_sqnr_db": 100.25,
       "overflow_count": 0,
       "zero_bin_pct": 0.0,
-      "cpp_wall_time_ms": 0.883
+      "cpp_wall_time_ms": 0.862
     },
     "targets_fp32": [
       {
@@ -222,14 +475,14 @@
         "name": "Medium Helicopter",
         "v_mps": 18.0,
         "power_db": 20.7569,
-        "fp32_diff_db": 0.00222,
+        "fp32_diff_db": 0.00221,
         "detected": true
       },
       {
         "name": "Beaming Aircraft",
         "v_mps": 45.0,
         "power_db": 21.9391,
-        "fp32_diff_db": 0.00078,
+        "fp32_diff_db": 0.00079,
         "detected": true
       }
     ],
@@ -244,14 +497,14 @@
       {
         "name": "Medium Helicopter",
         "v_mps": 18.0,
-        "power_db": 20.7547,
-        "fp32_diff_db": 1e-05,
+        "power_db": 20.7546,
+        "fp32_diff_db": 2e-05,
         "detected": true
       },
       {
         "name": "Beaming Aircraft",
         "v_mps": 45.0,
-        "power_db": 21.94,
+        "power_db": 21.9399,
         "fp32_diff_db": 2e-05,
         "detected": true
       }
@@ -261,21 +514,21 @@
         "name": "Slow UAS (clutter edge)",
         "v_mps": 6.5,
         "power_db": 24.1897,
-        "fp32_diff_db": 0.92193,
-        "detected": true
+        "fp32_diff_db": 0.92188,
+        "detected": false
       },
       {
         "name": "Medium Helicopter",
         "v_mps": 18.0,
         "power_db": 21.1794,
-        "fp32_diff_db": 0.42477,
+        "fp32_diff_db": 0.42471,
         "detected": true
       },
       {
         "name": "Beaming Aircraft",
         "v_mps": 45.0,
         "power_db": 25.1588,
-        "fp32_diff_db": 3.21891,
+        "fp32_diff_db": 3.21886,
         "detected": false
       }
     ],

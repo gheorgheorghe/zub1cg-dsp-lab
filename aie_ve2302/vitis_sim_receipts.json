@@ -1,0 +1,243 @@
+{
+  "generated_utc": "2026-12-11T22:42:03Z",
+  "environment": {
+    "vitis_root": "/tools/Xilinx/Vitis/2024.2",
+    "dsplib_root": "/tools/Xilinx/Vitis_Libraries/dsp",
+    "aietools_installed": true,
+    "x86simulator_installed": true,
+    "aiesimulator_installed": true,
+    "dsplib_installed": true,
+    "vpp_version": "v++ v2024.2 (64-bit)",
+    "dsplib_git_ref": "v2024.2_update3"
+  },
+  "x86simulator_ran": true,
+  "aiesimulator_ran": false,
+  "hw_compile_status": {
+    "hw_compile_attempted": true,
+    "hw_compile_succeeded": false,
+    "aiesimulator_ran": false,
+    "block_reason": "AIEMLbuild feature license not found !",
+    "device_json_loaded": true
+  },
+  "dsplib_discoveries": {
+    "aieml_rnd_sym_inf_enum": 11,
+    "unscaled_intermediate_stockham_stages": true,
+    "twiddle_mode_0_256x64_power_sqnr_db": 75.16,
+    "twiddle_mode_1_256x64_power_sqnr_db": 95.19,
+    "twiddle_mode_1_gain_db": 20.03
+  },
+  "profiles": {
+    "profile_0": {
+      "profile": 0,
+      "name": "PROFILE_ZUBOARD_PARITY",
+      "grid_label": "256x64",
+      "lanes": 2,
+      "range_shift": 5,
+      "doppler_shift": 0,
+      "twiddle_mode": 1,
+      "rounding_mode": "rnd_sym_inf (11 on AIE-ML)",
+      "aiecompiler_ir": {
+        "schema": "MEGraphSchema-0.5",
+        "profile": 0,
+        "grid_label": "256x64",
+        "compute_kernels_total": 6,
+        "range_fft_kernels": 2,
+        "window_kernels": 2,
+        "doppler_fft_kernels": 2,
+        "plio_ports": 4,
+        "gmio_ports": 0,
+        "shared_buffers": [
+          {
+            "name": "radar_2d_fft_top.memtile_corner_turn",
+            "dimensions": [
+              256,
+              64
+            ],
+            "num_buffers": 2,
+            "bytes_single": 131072,
+            "bytes_total": 262144,
+            "mb_total": 0.25,
+            "memtiles_512kb_min": 1
+          }
+        ],
+        "kernel_classes": [
+          "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 256, 1, 5, 0, 8, 0, 256, 0, 0, 0, 11, 1, 1>",
+          "xf::dsp::aie::fft::windowfn::fft_window<cint32, int, 64, 64, 30, 0, 1, 0, 11, 1>",
+          "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 64, 1, 0, 0, 6, 0, 64, 0, 0, 0, 11, 1, 1>"
+        ]
+      },
+      "x86sim_compile_elapsed": "0h 0m 15s",
+      "x86sim_compile_clean": true,
+      "x86simulator": {
+        "provenance": "MEASURED_X86SIM_DSPLIB_2024_2",
+        "profile": 0,
+        "grid_label": "256x64",
+        "lanes": 2,
+        "niter_expected": 3,
+        "niter_observed": 3,
+        "cpi_bit_exact_repeat": true,
+        "target_info": {
+          "r_bin": 85,
+          "v_mps": 18.0,
+          "scene": "torrance_8deg_pm_notched"
+        },
+        "target_metrics": {
+          "r_bin": 85,
+          "d_bin": 60,
+          "target_dbc_sim": -51.205,
+          "target_dbc_fp32": -51.2049,
+          "target_dbc_fp64": -51.2048,
+          "target_err_vs_fp32_db": 0.0001
+        },
+        "sqnr_vs_fp64_complex_db": 89.27,
+        "sqnr_vs_fp64_power_db": 95.18,
+        "sqnr_vs_fp32_complex_db": 89.27,
+        "sqnr_vs_fp32_power_db": 95.19,
+        "sqnr_vs_cpp_emu_complex_db": 89.51,
+        "sqnr_vs_cpp_emu_power_db": 96.41,
+        "max_lsb_diff_vs_cpp_emu": 1714,
+        "zero_output_bins": 0,
+        "total_bins": 16384,
+        "plio_timing": {}
+      }
+    },
+    "profile_1": {
+      "profile": 1,
+      "name": "PROFILE_MEMTILE_SWEETSPOT",
+      "grid_label": "1024x512",
+      "lanes": 4,
+      "range_shift": 8,
+      "doppler_shift": 0,
+      "twiddle_mode": 1,
+      "rounding_mode": "rnd_sym_inf (11 on AIE-ML)",
+      "aiecompiler_ir": {
+        "schema": "MEGraphSchema-0.5",
+        "profile": 1,
+        "grid_label": "1024x512",
+        "compute_kernels_total": 12,
+        "range_fft_kernels": 4,
+        "window_kernels": 4,
+        "doppler_fft_kernels": 4,
+        "plio_ports": 8,
+        "gmio_ports": 0,
+        "shared_buffers": [
+          {
+            "name": "radar_2d_fft_top.memtile_corner_turn",
+            "dimensions": [
+              1024,
+              512
+            ],
+            "num_buffers": 2,
+            "bytes_single": 4194304,
+            "bytes_total": 8388608,
+            "mb_total": 8.0,
+            "memtiles_512kb_min": 16
+          }
+        ],
+        "kernel_classes": [
+          "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 1024, 1, 8, 0, 10, 0, 1024, 0, 0, 0, 11, 1, 1>",
+          "xf::dsp::aie::fft::windowfn::fft_window<cint32, int, 512, 512, 30, 0, 1, 0, 11, 1>",
+          "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 512, 1, 0, 0, 10, 0, 512, 0, 0, 0, 11, 1, 1>"
+        ]
+      },
+      "x86sim_compile_elapsed": "0h 0m 16s",
+      "x86sim_compile_clean": true,
+      "x86simulator": {
+        "provenance": "MEASURED_X86SIM_DSPLIB_2024_2",
+        "profile": 1,
+        "grid_label": "1024x512",
+        "lanes": 4,
+        "niter_expected": 2,
+        "niter_observed": 2,
+        "cpi_bit_exact_repeat": true,
+        "target_info": {
+          "r_bin": 256,
+          "d_bin": 102,
+          "target_dbc_nom": -60.0,
+          "scene": "synthetic_80db_clutter"
+        },
+        "target_metrics": {
+          "r_bin": 256,
+          "d_bin": 102,
+          "target_dbc_sim": -59.9881,
+          "target_dbc_fp32": -59.9889,
+          "target_dbc_fp64": -59.9889,
+          "target_err_vs_fp32_db": 0.00078
+        },
+        "sqnr_vs_fp64_complex_db": 92.98,
+        "sqnr_vs_fp64_power_db": 100.08,
+        "sqnr_vs_fp32_complex_db": 92.98,
+        "sqnr_vs_fp32_power_db": 100.11,
+        "sqnr_vs_cpp_emu_complex_db": 92.54,
+        "sqnr_vs_cpp_emu_power_db": 103.92,
+        "max_lsb_diff_vs_cpp_emu": 6389,
+        "zero_output_bins": 0,
+        "total_bins": 524288,
+        "plio_timing": {}
+      }
+    },
+    "profile_2": {
+      "profile": 2,
+      "name": "PROFILE_CANONICAL_2048x1024",
+      "grid_label": "2048x1024",
+      "lanes": 4,
+      "range_shift": 9,
+      "doppler_shift": 0,
+      "twiddle_mode": 1,
+      "rounding_mode": "rnd_sym_inf (11 on AIE-ML)",
+      "aiecompiler_ir": {
+        "schema": "MEGraphSchema-0.5",
+        "profile": 2,
+        "grid_label": "2048x1024",
+        "compute_kernels_total": 16,
+        "range_fft_kernels": 8,
+        "window_kernels": 4,
+        "doppler_fft_kernels": 4,
+        "plio_ports": 8,
+        "gmio_ports": 8,
+        "shared_buffers": [],
+        "kernel_classes": [
+          "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 2048, 1, 9, 6, 12, 0, 2048, 0, 0, 0, 11, 1, 1>",
+          "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 2048, 1, 9, 0, 6, 0, 2048, 0, 0, 0, 11, 1, 1>",
+          "xf::dsp::aie::fft::windowfn::fft_window<cint32, int, 1024, 1024, 30, 0, 1, 0, 11, 1>",
+          "xf::dsp::aie::fft::dit_1ch::fft_ifft_dit_1ch<cint32, cint32, cint16, 1024, 1, 0, 0, 10, 0, 1024, 0, 0, 0, 11, 1, 1>"
+        ]
+      },
+      "x86sim_compile_elapsed": "0h 0m 16s",
+      "x86sim_compile_clean": true,
+      "x86simulator": {
+        "provenance": "MEASURED_X86SIM_DSPLIB_2024_2",
+        "profile": 2,
+        "grid_label": "2048x1024",
+        "lanes": 4,
+        "niter_expected": 1,
+        "niter_observed": 1,
+        "cpi_bit_exact_repeat": true,
+        "target_info": {
+          "r_bin": 512,
+          "d_bin": 204,
+          "target_dbc_nom": -60.0,
+          "scene": "synthetic_80db_clutter"
+        },
+        "target_metrics": {
+          "r_bin": 512,
+          "d_bin": 204,
+          "target_dbc_sim": -60.0021,
+          "target_dbc_fp32": -60.0023,
+          "target_dbc_fp64": -60.0023,
+          "target_err_vs_fp32_db": 0.0002
+        },
+        "sqnr_vs_fp64_complex_db": 89.57,
+        "sqnr_vs_fp64_power_db": 101.04,
+        "sqnr_vs_fp32_complex_db": 89.57,
+        "sqnr_vs_fp32_power_db": 101.06,
+        "sqnr_vs_cpp_emu_complex_db": 89.03,
+        "sqnr_vs_cpp_emu_power_db": 96.9,
+        "max_lsb_diff_vs_cpp_emu": 6693,
+        "zero_output_bins": 1,
+        "total_bins": 2097152,
+        "plio_timing": {}
+      }
+    }
+  }
+}

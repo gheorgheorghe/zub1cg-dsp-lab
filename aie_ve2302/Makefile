@@ -24,13 +24,14 @@ DSPLIB_ROOT ?= /tools/Xilinx/Vitis_Libraries/dsp
 PART        ?= xcve2302-sfva784-1LP-e-S
 # 0 = 256x64 (ZUBoard parity), 1 = 1024x512 (MemTile sweetspot), 2 = 2048x1024 (DDR4 NoC)
 PROFILE     ?= 1
+NITER       ?= 2
 
 BUILD_DIR   := build
 EMU_SRC     := emu/aieml_cint32_2dfft_emu.cpp
 EMU_SO      := $(BUILD_DIR)/libaieml_cint32_emu.so
 EMU_BIN     := $(BUILD_DIR)/aieml_cint32_emu_cli
 
-.PHONY: all emu test report lint aie-preflight aie-x86sim aie-sim clean
+.PHONY: all emu test report lint aie-preflight aie-x86sim aie-sim aie-parse clean
 
 all: emu test
 
@@ -52,7 +53,7 @@ report: emu
 	$(PYTHON) run_ve2302_benchmark.py
 
 lint:
-	$(RUFF) check run_ve2302_benchmark.py test_ve2302_aie_emu.py
+	$(RUFF) check run_ve2302_benchmark.py test_ve2302_aie_emu.py gen_plio_stimulus.py parse_aiesim_reports.py
 
 # -----------------------------------------------------------------------------
 # Vitis 2024.2 AIE-ML Compiler / Simulator Preflight & Targets
@@ -76,31 +77,47 @@ aie-preflight:
 		exit 1; \
 	fi
 
-aie-x86sim: aie-preflight | $(BUILD_DIR)
+aie-x86sim: aie-preflight emu | $(BUILD_DIR)
+	$(PYTHON) gen_plio_stimulus.py gen --profile $(PROFILE) --niter $(NITER)
 	source $(VITIS_ROOT)/settings64.sh && \
 	v++ -c --mode aie --target x86sim \
 		--part $(PART) \
 		--work_dir $(BUILD_DIR)/Work_x86sim_p$(PROFILE) \
+		-o $(BUILD_DIR)/libadf_x86sim_p$(PROFILE).a \
 		--include src \
 		--include $(DSPLIB_ROOT)/L2/include/aie \
 		--include $(DSPLIB_ROOT)/L1/include/aie \
 		--include $(DSPLIB_ROOT)/L1/src/aie \
-		--aie.Xpreproc="-DRADAR_PROFILE=$(PROFILE)" \
+		--aie.Xpreproc=-DRADAR_PROFILE=$(PROFILE) \
+		--aie.Xpreproc=-DRADAR_NITER=$(NITER) \
 		src/radar_2d_fft_graph.cpp && \
-	x86simulator --pkg-dir=$(BUILD_DIR)/Work_x86sim_p$(PROFILE)
+	x86simulator --pkg-dir=$(BUILD_DIR)/Work_x86sim_p$(PROFILE) --output-dir=$(BUILD_DIR)/x86sim_out_p$(PROFILE)
+	$(PYTHON) gen_plio_stimulus.py verify --profile $(PROFILE) --out-dir $(BUILD_DIR)/x86sim_out_p$(PROFILE)/data
+	$(PYTHON) parse_aiesim_reports.py
 
-aie-sim: aie-preflight | $(BUILD_DIR)
+aie-sim: aie-preflight emu | $(BUILD_DIR)
+	$(PYTHON) gen_plio_stimulus.py gen --profile $(PROFILE) --niter $(NITER)
 	source $(VITIS_ROOT)/settings64.sh && \
 	v++ -c --mode aie --target hw \
 		--part $(PART) \
 		--work_dir $(BUILD_DIR)/Work_hw_p$(PROFILE) \
+		-o $(BUILD_DIR)/libadf_hw_p$(PROFILE).a \
 		--include src \
 		--include $(DSPLIB_ROOT)/L2/include/aie \
 		--include $(DSPLIB_ROOT)/L1/include/aie \
 		--include $(DSPLIB_ROOT)/L1/src/aie \
-		--aie.Xpreproc="-DRADAR_PROFILE=$(PROFILE)" \
+		--aie.Xpreproc=-DRADAR_PROFILE=$(PROFILE) \
+		--aie.Xpreproc=-DRADAR_NITER=$(NITER) \
+		--aie.Xchess=llvm.xargs="-std=c++2a" \
+		--aie.Xchess=main:backend.mist2.xargs="+NOdra" \
+		--aie.Xchess=main:backend.mist2.pnll="off" \
 		src/radar_2d_fft_graph.cpp && \
-	aiesimulator --pkg-dir=$(BUILD_DIR)/Work_hw_p$(PROFILE) --profile
+	aiesimulator --pkg-dir=$(BUILD_DIR)/Work_hw_p$(PROFILE) --output-dir=$(BUILD_DIR)/aiesim_out_p$(PROFILE) --profile --graph-latency
+	$(PYTHON) gen_plio_stimulus.py verify --profile $(PROFILE) --out-dir $(BUILD_DIR)/aiesim_out_p$(PROFILE)/data
+	$(PYTHON) parse_aiesim_reports.py
+
+aie-parse:
+	$(PYTHON) parse_aiesim_reports.py
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -156,8 +156,48 @@ def test_metrics_manifest_provenance_integrity() -> None:
     assert html_path.exists()
 
     manifest = json.loads(json_path.read_text(encoding="utf-8"))
-    assert manifest["receipt"]["aiesimulator_ran"] is False
-    assert "SOFTWARE_EMULATED_BIT_EXACT" in manifest["receipt"]["provenance_legend"]
-    assert "AM020_UG1295_CYCLE_MODEL" in manifest["receipt"]["provenance_legend"]
+    rcpt = manifest["receipt"]
+    assert rcpt["x86simulator_ran"] is True
+    assert "MEASURED_X86SIM_DSPLIB_2024_2" in rcpt["provenance_legend"]
+    assert "SOFTWARE_EMULATED_BIT_EXACT" in rcpt["provenance_legend"]
+    assert "AM020_UG1295_CYCLE_MODEL" in rcpt["provenance_legend"]
     assert manifest["torrance_verification"]["provenance"] == "SOFTWARE_EMULATED_BIT_EXACT"
     assert all(r["provenance"] == "AM020_UG1295_CYCLE_MODEL" for r in manifest["ve2302_recommended_grid_table"])
+    if not rcpt["aiesimulator_ran"]:
+        assert rcpt["aiesimulator_block_reason"] and "AIEMLbuild" in rcpt["aiesimulator_block_reason"]
+
+
+def test_vitis_2024_2_x86sim_receipts_all_three_profiles() -> None:
+    """Validate parsed Vitis 2024.2 aiecompiler IR & x86simulator numeric parity across all 3 profiles."""
+    receipts_path = AIE_DIR / "vitis_sim_receipts.json"
+    assert receipts_path.exists()
+    rec = json.loads(receipts_path.read_text(encoding="utf-8"))
+    assert rec["x86simulator_ran"] is True
+    assert rec["environment"]["aietools_installed"] is True
+    assert rec["environment"]["dsplib_installed"] is True
+    assert rec["dsplib_discoveries"]["twiddle_mode_1_gain_db"] > 15.0
+
+    expected = {
+        "profile_0": {"grid": "256x64", "kernels": 6, "memtiles_min": 1, "gmio": 0},
+        "profile_1": {"grid": "1024x512", "kernels": 12, "memtiles_min": 16, "gmio": 0},
+        "profile_2": {"grid": "2048x1024", "kernels": 16, "memtiles_min": 0, "gmio": 8},
+    }
+    for key, exp in expected.items():
+        pe = rec["profiles"][key]
+        assert pe["grid_label"] == exp["grid"]
+        assert pe["x86sim_compile_clean"] is True
+        ir = pe["aiecompiler_ir"]
+        assert ir["compute_kernels_total"] == exp["kernels"]
+        assert ir["compute_kernels_total"] <= 34
+        assert ir["gmio_ports"] == exp["gmio"]
+        if exp["memtiles_min"] > 0:
+            sb = ir["shared_buffers"][0]
+            assert sb["memtiles_512kb_min"] == exp["memtiles_min"]
+            assert sb["memtiles_512kb_min"] <= 17
+        xs = pe["x86simulator"]
+        assert xs["provenance"] == "MEASURED_X86SIM_DSPLIB_2024_2"
+        assert xs["cpi_bit_exact_repeat"] is True
+        assert xs["sqnr_vs_fp32_power_db"] > 95.0
+        assert xs["sqnr_vs_cpp_emu_power_db"] > 95.0
+        assert xs["target_metrics"]["target_err_vs_fp32_db"] < 0.005
+        assert xs["zero_output_bins"] / xs["total_bins"] < 1e-5

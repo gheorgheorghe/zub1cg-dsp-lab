@@ -575,40 +575,42 @@ def make_ve2302_aieml_cint32_fft_thumb() -> None:
     rt_margins = [float(rec_by_grid[g]["timing_1lp_1ghz"]["rt_margin_x"]) for g in grid_keys]
     fits_pp = [bool(rec_by_grid[g]["fits_onchip_pingpong"]) for g in grid_keys]
 
+    hl = data.get("headline", {})
+    x86_sqnr = float(hl.get("x86sim_1024x512_power_sqnr_db") or tv["cint32_cint16_power_sqnr_db"])
+    x86_err = float(hl.get("x86sim_max_target_err_db") or tv["max_target_err_vs_fp32_db"])
     sqnr_vals = [
         float(tv["fixed18_power_sqnr_db"]),
+        x86_sqnr,
         float(tv["cint32_cint16_power_sqnr_db"]),
-        float(tv["cint32_cint32_power_sqnr_db"]),
     ]
-    sqnr_labels = ["fix18", "c32×16", "c32×32"]
+    sqnr_labels = ["fix18", "x86sim", "c32×16"]
     sqnr_colors = ["#C84B28", "#157F5B", "#1E4D8C"]
-    max_fp32_err = float(tv["max_target_err_vs_fp32_db"])
 
     fig = plt.figure(figsize=(TW / 100.0, TH / 100.0), dpi=200, facecolor="#FFFFFF")
-    fig.suptitle("XCVE2302 AIE-ML cint32 2D FFT", color="#1E4D8C", fontsize=7.6, fontweight="bold", y=0.955)
+    fig.suptitle("XCVE2302 AIE-ML · Vitis 2024.2 x86sim", color="#1E4D8C", fontsize=7.3, fontweight="bold", y=0.955)
 
     ax1 = fig.add_axes([0.06, 0.20, 0.40, 0.60], facecolor="#FAF9F6")
     ax2 = fig.add_axes([0.53, 0.20, 0.43, 0.60], facecolor="#FAF9F6")
 
-    # Left: Torrance 8° Power SQNR (dB) comparing fixed18 PL vs AIE-ML cint32xcint16 vs AIE1 ref
+    # Left: Power SQNR (dB) comparing fixed18 PL vs real Vitis 2024.2 x86sim vs C++17 emu
     x1 = np.arange(len(sqnr_vals))
     bars1 = ax1.bar(x1, sqnr_vals, width=0.58, color=sqnr_colors, alpha=0.92, edgecolor=sqnr_colors, lw=0.6, zorder=2)
     for bar, val, col in zip(bars1, sqnr_vals, sqnr_colors):
         ax1.text(
             bar.get_x() + bar.get_width() / 2.0,
-            val + 4.0,
+            val + 3.5,
             f"{val:.1f}",
             ha="center",
             va="bottom",
-            fontsize=5.2,
+            fontsize=5.1,
             fontweight="bold",
             color=col,
         )
     ax1.text(
         -0.46,
-        154.0,
-        f"ΔFP32 ≤ {max_fp32_err:.3f} dB",
-        fontsize=4.4,
+        132.0,
+        f"ΔFP32 ≤ {x86_err:.4f} dB",
+        fontsize=4.2,
         fontweight="bold",
         color="#0F5132",
         ha="left",
@@ -617,7 +619,7 @@ def make_ve2302_aieml_cint32_fft_thumb() -> None:
     )
     ax1.set_title("Power SQNR (dB)", fontsize=6.1, fontweight="bold", color="#161B22", pad=2.5)
     ax1.set_xlim(-0.55, 2.55)
-    ax1.set_ylim(0, 174)
+    ax1.set_ylim(0, 150)
     ax1.set_xticks(x1)
     ax1.set_xticklabels(sqnr_labels, fontsize=4.8, color="#364152")
     ax1.set_yticks([0, 50, 100, 150])

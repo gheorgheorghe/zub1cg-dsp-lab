@@ -210,6 +210,13 @@ public:
             noc_corner_rd[lane] = adf::input_gmio::create(
                 "gmio_corner_rd_" + std::to_string(lane), 256, 4000
             );
+            for (unsigned int c = 0; c < kRangeCascLen; ++c) {
+                adf::repetition_count(range_fft[lane].getKernels()[c]) = kRowsPerLane;
+            }
+            adf::repetition_count(doppler_win[lane].getKernels()[0]) = kColsPerLane;
+            for (unsigned int c = 0; c < kDopplerCascLen; ++c) {
+                adf::repetition_count(doppler_fft[lane].getKernels()[c]) = kColsPerLane;
+            }
             adf::connect<>(range_fft[lane].out[0], noc_corner_wr[lane].in[0]);
             adf::connect<>(noc_corner_rd[lane].out[0], doppler_win[lane].in[0]);
             adf::connect<>(doppler_win[lane].out[0], doppler_fft[lane].in[0]);

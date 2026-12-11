@@ -52,10 +52,14 @@ constexpr unsigned int kAieMlCint32xCint16MacsCyc = 8;              // AM020 Tab
 // -----------------------------------------------------------------------------
 #if RADAR_PROFILE == PROFILE_ZUBOARD_PARITY
     // Direct apples-to-apples parity against ZUBoard 1CG PL (81.92 us @ 200 MHz)
+    // DSPLib fft_ifft_dit_1ch_graph applies TP_SHIFT only on the final radix-4 rank
+    // (intermediate Stockham stages are unscaled). Using kRangeShift = 5 (BH-92 Doppler
+    // coherent gain <= 0.36 * 64 = 23x < 2^5) and kDopplerShift = 0 preserves full
+    // 30-bit output dynamic range with zero intermediate overflow.
     constexpr unsigned int kNRange             = 256;
     constexpr unsigned int kMPulses            = 64;
-    constexpr unsigned int kRangeShift         = 8;    // log2(256)
-    constexpr unsigned int kDopplerShift       = 6;    // log2(64)
+    constexpr unsigned int kRangeShift         = 5;    // Headroom for 64-pt BH-92 Doppler FFT
+    constexpr unsigned int kDopplerShift       = 0;    // Retain full 32-bit RDM output precision
     constexpr unsigned int kRangeCascLen       = 1;    // Fits in 1 tile (64 KB local RAM)
     constexpr unsigned int kDopplerCascLen     = 1;    // Fits in 1 tile
     constexpr unsigned int kParallelLanes      = 2;    // 2 parallel range + 2 Doppler lanes
@@ -68,8 +72,8 @@ constexpr unsigned int kAieMlCint32xCint16MacsCyc = 8;              // AM020 Tab
     // (8.0 MB) fits 100% on-chip inside XCVE2302's 8.5 MB (17 x 512 KB) MemTiles!
     constexpr unsigned int kNRange             = 1024;
     constexpr unsigned int kMPulses            = 512;
-    constexpr unsigned int kRangeShift         = 10;   // log2(1024)
-    constexpr unsigned int kDopplerShift       = 9;    // log2(512)
+    constexpr unsigned int kRangeShift         = 8;    // Headroom for 512-pt BH-92 Doppler (0.36*512=184 < 2^8)
+    constexpr unsigned int kDopplerShift       = 0;    // Retain full 32-bit RDM output precision
     constexpr unsigned int kRangeCascLen       = 1;    // Max single-tile cint32 point size = 1024
     constexpr unsigned int kDopplerCascLen     = 1;    // 512-pt cint32 fits in 1 tile
     constexpr unsigned int kParallelLanes      = 4;    // 4 lanes x (1 rng + 1 win + 1 dop) = 12/34 tiles
@@ -87,8 +91,8 @@ constexpr unsigned int kAieMlCint32xCint16MacsCyc = 8;              // AM020 Tab
     //   (GMIO / PL-DDR corner-turn) on XCVE2302, OR stepping up to XCVE2802 (19 MB).
     constexpr unsigned int kNRange             = 2048;
     constexpr unsigned int kMPulses            = 1024;
-    constexpr unsigned int kRangeShift         = 11;   // log2(2048)
-    constexpr unsigned int kDopplerShift       = 10;   // log2(1024)
+    constexpr unsigned int kRangeShift         = 9;    // Headroom for 1024-pt BH-92 Doppler (0.36*1024=368 < 2^9)
+    constexpr unsigned int kDopplerShift       = 0;    // Retain full 32-bit RDM output precision
     constexpr unsigned int kRangeCascLen       = 2;    // Required: 2048-pt cint32 > 64 KB tile RAM
     constexpr unsigned int kDopplerCascLen     = 1;    // 1024-pt cint32 fits in 1 tile
     constexpr unsigned int kParallelLanes      = 4;    // 4 lanes x (2 rng + 1 win + 1 dop) = 16/34 tiles
@@ -111,17 +115,26 @@ constexpr std::uint64_t kCubeBytesCornerTurn  =
 constexpr bool          kFitsInVe2302MemTiles =
     (kCubeBytesCornerTurn <= kVe2302TotalMemTileBytes);
 
-// Vitis DSPLib fixed-point arithmetic settings (UG1295):
+// Vitis DSPLib fixed-point arithmetic settings (UG1295 / device_defs.h):
 //   TP_TWIDDLE = cint16 (only twiddle width supported on AIE-ML for cint32 data)
-//   TP_RND     = 2 (rnd_sym_inf: symmetric round half away from zero)
+//   TP_RND     = rnd_sym_inf = 11 on AIE-ML (__AIE_ARCH__==20; 4 on AIE1)
 //   TP_SAT     = 1 (saturate to [INT32_MIN, INT32_MAX] rather than wrap)
 //   Window     = 4-term -92 dB Blackman-Harris (int32 Q1.30, TP_SHIFT = 30)
 constexpr unsigned int kWindowCoeffShift      = 30;
-constexpr unsigned int kDspLibRndSymInf       = 2;  // aie::rounding_mode::symmetric_inf
+#ifdef rnd_sym_inf
+constexpr unsigned int kDspLibRndSymInf       = rnd_sym_inf;
+#else
+constexpr unsigned int kDspLibRndSymInf       = 11; // AIE-ML rnd_sym_inf (AM020 / DSPLib device_defs.h)
+#endif
 constexpr unsigned int kDspLibSatEnable       = 1;
-constexpr unsigned int kDspLibTwiddleMode     = 0;  // Max amplitude 32767 (Q1.15)
+constexpr unsigned int kDspLibTwiddleMode     = 1;  // 0.5 amplitude (16384/2^14 = 1.0 exact, avoids 32767/32768 bias)
 constexpr unsigned int kPlioBitWidth          = 128;
 constexpr unsigned int kPlioClockMhz          = 500;
+
+#ifndef RADAR_NITER
+#define RADAR_NITER 1
+#endif
+constexpr unsigned int kRadarNumCpis          = RADAR_NITER;
 
 // Compile-time guard: never accidentally allocate >8.5 MB inside XCVE2302 MemTiles
 static_assert(
