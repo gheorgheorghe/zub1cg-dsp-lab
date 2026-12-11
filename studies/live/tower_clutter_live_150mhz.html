@@ -58,7 +58,28 @@
   th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); background: var(--surface-alt); }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .note { background: var(--surface-alt); border-left: 3.5px solid var(--accent); padding: 11px 14px; border-radius: 6px; font-size: 13.5px; color: var(--ink-secondary); margin-top: 12px; }
-  @media (max-width: 900px) { .plot-grid { grid-template-columns: 1fr; } .plot-box { height: 390px; } }
+  .phys-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 12px 0 16px; }
+  .phys-box { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .phys-box h3 { margin: 0 0 6px; font-size: 15px; color: var(--ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .phys-box p { font-size: 13.5px; margin: 0 0 8px; }
+  .phys-box ul { margin: 4px 0 6px 18px; padding: 0; font-size: 13.2px; color: var(--ink-secondary); }
+  .phys-box li { margin-bottom: 4px; }
+  .eq-box { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; color: var(--ink); overflow-x: auto; margin: 6px 0 8px; }
+  .hw-preset-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .hw-knob-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .hw-group { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; }
+  .hw-group-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-bottom: 8px; }
+  .hw-row { margin-bottom: 8px; }
+  .hw-row:last-child { margin-bottom: 0; }
+  .hw-row-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 12px; color: var(--ink-secondary); margin-bottom: 2px; }
+  .hw-val { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 11.8px; font-weight: 700; color: var(--ink); }
+  .hw-row input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 0; }
+  .hw-row select { width: 100%; background: var(--surface); color: var(--ink); border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 7px; font-size: 12px; }
+  .pass-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(21,127,91,0.14); color: var(--ok); border: 1px solid rgba(21,127,91,0.38); }
+  .fail-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(200,75,40,0.14); color: var(--accent-2); border: 1px solid rgba(200,75,40,0.38); }
+  @media (max-width: 1040px) { .hw-knob-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 900px) { .plot-grid, .phys-grid { grid-template-columns: 1fr; } .plot-box { height: 390px; } }
+  @media (max-width: 600px) { .hw-knob-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -145,6 +166,237 @@
             <td class="num"><span data-metric="sites.point_mugu_beach.elevations.8.0.r5f_mti_on.target_custody_pct">100%</span> @ 8&deg; (<span data-metric="sites.point_mugu_beach.elevations.8.0.r5f_mti_on.max_false_confirmed_tracks">0</span> vs <span data-metric="sites.point_mugu_beach.elevations.8.0.r5f_mti_off.max_false_confirmed_tracks">6</span> false)</td>
           </tr>
         </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" id="hardwarePhysicsSection">
+    <h2>1B. Physics of the Four Hardware Clutter Artifacts &amp; Interactive Requirements Workbench</h2>
+    <p>
+      In the range-Doppler maps below, bright nearby buildings and terrain do not stay neatly confined to zero velocity.
+      Four hardware imperfections spread stationary clutter power across Doppler, raise the detector noise floor, and spawn false moving tracks.
+      Understanding where each signature comes from lets you translate target detection goals directly into component specifications.
+    </p>
+
+    <div class="phys-grid">
+      <div class="phys-box">
+        <h3>1. Hazy Horizontal Phase-Noise Stripes <span class="badge">Oscillator &amp; STALO</span></h3>
+        <p>
+          Every pulse transmits with random phase jitter from the master oscillator and down-converts with the same oscillator one round-trip delay later.
+          Because a bright reflector acts like a strong carrier at fixed range, that differential phase noise convolves across every Doppler bin in that range row.
+        </p>
+        <div class="eq-box">S_&Delta;&phi;(f) = &Sigma;_n |W_R(f_n) H_c(f_n)|&sup2; [ 4 sin&sup2;(&pi; f_n &tau;) S_LO(f_n) + S_nc(f_n) ] ,  f_n = f + n&middot;PRF</div>
+        <ul>
+          <li><strong>Monostatic range correlation:</strong> Common-path local oscillator noise cancels as <code>4 sin&sup2;(&pi; f &tau;)</code> at short range, where round-trip delay <code>&tau; = 2R/c</code> is small.</li>
+          <li><strong>Non-common transmit or receive noise:</strong> Noise from a separate transmit exciter or receiver branch loses that cancellation and lifts the Doppler floor at every range.</li>
+          <li><strong>Pulse-rate folding:</strong> Wideband noise inside the matched filter folds across multiple Nyquist zones unless a narrow oscillator clock filter <code>H_c(f)</code> rolls it off first.</li>
+        </ul>
+      </div>
+
+      <div class="phys-box">
+        <h3>2. Widened DC Skirt Around <code>v_r = 0</code> <span class="badge purple">4 Separable Causes</span></h3>
+        <p>
+          A fat central clutter ridge around zero velocity rarely has just one cause.
+          Four physical mechanisms broaden that ridge with different range and frequency scaling, so fixing the wrong part wastes budget.
+        </p>
+        <div class="eq-box">Close-in flicker: (1/f&sup3;) &times; 4 sin&sup2;(&pi; f &tau;) &prop; R&sup2; / f   |   Vibration: 3 (g_s f_c / f)&sup2; |H_vib(f)|&sup2; G_vib(f) / 2</div>
+        <ul>
+          <li><strong>Close-in oscillator flicker:</strong> Steep flicker noise below corner <code>f_c</code> beats against range correlation, leaving a residual skirt that grows as range squared.</li>
+          <li><strong>Platform vibration:</strong> Acceleration shaking the crystal quartz shifts carrier frequency through crystal g-sensitivity unless a mechanical shock mount isolates high frequencies.</li>
+          <li><strong>Doppler window sidelobes:</strong> Whenever reflector clutter exceeds window sidelobe depth, deterministic spectral leakage widens the ridge even with an ideal oscillator.</li>
+          <li><strong>Wind motion and mast sway:</strong> Blowing trees, ocean waves, and swaying towers broaden the true echo spectrum itself.</li>
+        </ul>
+      </div>
+
+      <div class="phys-box">
+        <h3>3. Symmetric Modulation Copies Flanking <code>v_r = 0</code> <span class="badge warn">PSU &amp; HPA Spurs</span></h3>
+        <p>
+          Periodic voltage ripple on a high-power amplifier drain rail or synthesizer supply modulates carrier phase at switching frequency <code>f_sw</code>.
+          By the Jacobi-Anger identity, sinusoidal phase modulation creates matched upper and lower ghost copies at equal distance from zero velocity.
+        </p>
+        <div class="eq-box">&beta;_1 = (&pi;/180) K_&phi; (V_pp / 2) 10^(-PSRR/20)  &rarr;  Spur_dBc = 20 log_10 |J_1(&beta;_1) / J_0(&beta;_1)|  @  &plusmn;wrap(f_sw, PRF)</div>
+        <ul>
+          <li><strong>Hardware origin:</strong> Peak ripple <code>V_pp</code> after power-supply rejection pushes amplifier phase by <code>K_&phi;</code> degrees per volt, setting sideband depth directly.</li>
+          <li><strong>Pulse-rate aliasing:</strong> A switching tone above half the pulse rate aliases modulo the pulse rate; changing the pulse rate slides ghosts into or out of the velocity notch.</li>
+          <li><strong>Common vs. amplifier path:</strong> A synthesizer reference spur cancels with range correlation, whereas an amplifier drain ripple hits the transmit path alone with zero cancellation.</li>
+        </ul>
+      </div>
+
+      <div class="phys-box">
+        <h3>4. STC vs. AGC, Converter SFDR &amp; Clipping Splatter <span class="badge ok">Front-End Dynamic Range</span></h3>
+        <p>
+          Echo power falls as the fourth power of range, so a close building can arrive far louder than distant aircraft and slam into converter full scale.
+          <strong>Sensitivity Time Control (STC)</strong> sweeps an analog attenuator open across every receive pulse, whereas <strong>Automatic Gain Control (AGC)</strong> holds one fixed attenuation everywhere.
+        </p>
+        <div class="eq-box">&alpha; = erf(V_FS / (&radic;2 &sigma;_I))  |  SNR loss = &minus;10 log_10(&alpha;)  |  Splatter = ((1&minus;&alpha;)/&alpha;)(K_eff/N_r) P_AC(f)</div>
+        <ul>
+          <li><strong>Why STC beats fixed AGC:</strong> STC attenuates close clutter before the converter while dropping to zero attenuation at long range, keeping distant targets visible.</li>
+          <li><strong>Intermediate-frequency noise trade-off:</strong> Placing STC after the low-noise amplifier limits short-range noise-figure loss via the Friis cascade until attenuation exceeds amplifier gain.</li>
+          <li><strong>Linear converter SFDR vs. hard clipping:</strong> Below full scale, converter nonlinearity sets static and third-order harmonic spurs; above full scale, hard clipping compresses target gain by <code>&alpha;&sup2;</code> and scatters clutter phase noise across every range bin.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Interactive Hardware-Requirements Workbench (Closed-Form Doerry + Jacobi-Anger + Bussgang Model)</h3>
+    <p>
+      Drag any hardware knob below to watch each artifact decompose live on a target-referred Doppler cut, and read off the inverted component specs needed to meet your floor-lift and headroom targets.
+    </p>
+
+    <div class="hw-preset-bar">
+      <span class="ctrl-lbl">Presets:</span>
+      <button type="button" class="pill-btn hw-preset-btn active" data-preset="torrance_8_raw">Torrance 8&deg; Raw</button>
+      <button type="button" class="pill-btn hw-preset-btn" data-preset="torrance_2_clip">Torrance 2&deg; Heavy Clip</button>
+      <button type="button" class="pill-btn hw-preset-btn" data-preset="hw_clean_fix">Full Hardware Fix (All PASS)</button>
+      <button type="button" class="pill-btn hw-preset-btn" data-preset="airborne_vib">Airborne Vibration (2 g RMS)</button>
+      <button type="button" class="pill-btn hw-preset-btn" data-preset="noncommon_tx">Non-Common TX Branch</button>
+      <button type="button" class="pill-btn hw-preset-btn" data-preset="fixed_agc_trap">Fixed AGC Far-Range Trap</button>
+    </div>
+
+    <div class="hw-knob-grid">
+      <div class="hw-group">
+        <div class="hw-group-title">Scene &amp; Waveform</div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Reflector Peak CNR</span><span class="hw-val" id="valCnr">75 dB</span></div>
+          <input type="range" id="knCnr" min="45" max="95" step="1" value="75" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Reflector Slant Range R</span><span class="hw-val" id="valRange">2.0 km</span></div>
+          <input type="range" id="knRange" min="1.6" max="15.0" step="0.2" value="2.0" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Pulse Repetition Freq (PRF)</span><span class="hw-val" id="valPrf">30 kHz</span></div>
+          <input type="range" id="knPrf" min="20" max="40" step="1" value="30" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Slow-Time Doppler Window</span><span class="hw-val" id="valWin">BH4 (-92 dB)</span></div>
+          <select id="knWin">
+            <option value="blackman_harris" selected>Blackman-Harris (-92 dB SLL)</option>
+            <option value="taylor">Taylor (-35 dB SLL)</option>
+            <option value="hann">Hann (-31.5 dB, PL default)</option>
+            <option value="rect">Rectangular (-13.3 dB SLL)</option>
+          </select>
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Target Max Haze Lift</span><span class="hw-val" id="valReqHaze">1.0 dB</span></div>
+          <input type="range" id="knReqHaze" min="0.5" max="6.0" step="0.5" value="1.0" />
+        </div>
+      </div>
+
+      <div class="hw-group">
+        <div class="hw-group-title">Oscillator &amp; Vibration</div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Master STALO L(10 kHz)</span><span class="hw-val" id="valPn">-92 dBc/Hz</span></div>
+          <input type="range" id="knPn" min="-120" max="-75" step="1" value="-92" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>1/f&sup3; Flicker Corner f_c</span><span class="hw-val" id="valCorner">1.5 kHz</span></div>
+          <input type="range" id="knCorner" min="200" max="5000" step="100" value="1500" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>STALO Filter BW H_c(f)</span><span class="hw-val" id="valStaloBw">20 kHz</span></div>
+          <input type="range" id="knStaloBw" min="5" max="200" step="5" value="20" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Non-Common TX Noise</span><span class="hw-val" id="valTxNc">Off</span></div>
+          <input type="range" id="knTxNc" min="-200" max="-80" step="2" value="-200" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Vibration RMS / Shock Mount</span><span class="hw-val" id="valVib">0.0 g (Rigid)</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <input type="range" id="knVibG" min="0" max="3.0" step="0.2" value="0" />
+            <input type="range" id="knIsoFn" min="0" max="100" step="5" value="0" title="Shock-mount isolator f_n (0=Rigid)" />
+          </div>
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Wind ICM Spread</span><span class="hw-val" id="valWind">0.0 m/s</span></div>
+          <input type="range" id="knWind" min="0" max="15" step="0.5" value="0" />
+        </div>
+      </div>
+
+      <div class="hw-group">
+        <div class="hw-group-title">PSU / HPA Symmetric Spurs</div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>PSU Switching Freq f_sw</span><span class="hw-val" id="valFsw">62.8 kHz</span></div>
+          <input type="range" id="knFsw" min="20" max="100" step="0.2" value="62.8" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Drain Ripple V_pp</span><span class="hw-val" id="valVpp">50 mVpp</span></div>
+          <input type="range" id="knVpp" min="0" max="150" step="1" value="50" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Regulator PSRR</span><span class="hw-val" id="valPsrr">6 dB</span></div>
+          <input type="range" id="knPsrr" min="0" max="45" step="1" value="6" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>HPA Phase Pushing K_&phi;</span><span class="hw-val" id="valKphi">58 deg/V</span></div>
+          <input type="range" id="knKphi" min="5" max="120" step="1" value="58" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Spur Injection Path</span><span class="hw-val" id="valModPath">HPA (No RC)</span></div>
+          <select id="knModPath">
+            <option value="hpa_noncommon" selected>TX HPA Drain (No RC Cancel)</option>
+            <option value="stalo_common">Common STALO / LO (4 sin&sup2; RC)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="hw-group">
+        <div class="hw-group-title">STC vs. AGC &amp; ADC SFDR / Clip</div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Front-End Gain Mode</span><span class="hw-val" id="valStcMode">Manual STC</span></div>
+          <select id="knStcMode">
+            <option value="off">OFF (Raw Unattenuated)</option>
+            <option value="manual" selected>Manual IF STC (Range-Swept)</option>
+            <option value="auto_stc">Auto-STC (Hold 42% FS)</option>
+            <option value="fixed_agc">Fixed AGC (Flat Across Range)</option>
+          </select>
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>STC / AGC Attenuation</span><span class="hw-val" id="valStcDb">0 dB</span></div>
+          <input type="range" id="knStcDb" min="0" max="42" step="1" value="0" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>ADC Resolution &amp; SFDR</span><span class="hw-val" id="valSfdr">16b / 78 dBc</span></div>
+          <div style="display:grid;grid-template-columns:82px 1fr;gap:6px;align-items:center;">
+            <select id="knAdcBits">
+              <option value="12">12-bit</option>
+              <option value="14">14-bit</option>
+              <option value="16" selected>16-bit</option>
+            </select>
+            <input type="range" id="knSfdr" min="55" max="98" step="1" value="78" />
+          </div>
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Pre-STC ADC Noise Load</span><span class="hw-val" id="valAdcN">200 LSB</span></div>
+          <input type="range" id="knAdcN" min="10" max="400" step="10" value="200" />
+        </div>
+        <div class="hw-row">
+          <div class="hw-row-top"><span>Min ADC Headroom Target</span><span class="hw-val" id="valReqHdrm">6.0 dB</span></div>
+          <input type="range" id="knReqHdrm" min="2" max="15" step="1" value="6" />
+        </div>
+      </div>
+    </div>
+
+    <div id="hwKpis" class="kpi-grid"></div>
+    <div class="plot-grid">
+      <div><div id="plotHwDopplerCut" style="width:100%;height:440px;"></div></div>
+      <div style="border:1px solid var(--border-strong);border-radius:8px;overflow:hidden;"><div id="plotHwMiniRdm" style="width:100%;height:440px;"></div></div>
+    </div>
+
+    <h3 style="margin-top:14px;">Inverted Hardware Requirements Allocation (Live Pass / Fail Margin)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Hardware Specification</th>
+            <th class="num">Current Knob</th>
+            <th class="num">Required Limit</th>
+            <th class="num">Margin</th>
+            <th class="num">Status</th>
+            <th>Engineering Trade-Off</th>
+          </tr>
+        </thead>
+        <tbody id="hwReqBody"></tbody>
       </table>
     </div>
   </div>
@@ -894,14 +1146,923 @@ document.getElementById('btnTheme').onclick = () => {
   const nxt = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', nxt);
   document.getElementById('btnTheme').textContent = nxt === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+  renderHwWorkbench();
   renderAll();
   renderP24();
   renderPlMti();
   renderRoc();
 };
 
+// === RF_BUDGET_ENGINE_START ===
+const RF_C_MPS = 299792458.0;
+
+function rfErf(x) {
+  const sign = x < 0 ? -1.0 : 1.0;
+  const ax = Math.abs(x);
+  const t = 1.0 / (1.0 + 0.3275911 * ax);
+  const y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+  return sign * y;
+}
+
+function rfBesselJn(n, x) {
+  const half = 0.5 * x;
+  let total = 0.0;
+  let factR = 1.0;
+  let factRN = 1.0;
+  for (let i = 2; i <= n; i++) factRN *= i;
+  for (let r = 0; r < 16; r++) {
+    if (r > 0) {
+      factR *= r;
+      factRN *= (r + n);
+    }
+    const term = ((r % 2 === 0) ? 1.0 : -1.0) * Math.pow(half, 2 * r + n) / (factR * factRN);
+    total += term;
+    if (Math.abs(term) < 1e-16 * Math.max(1.0, Math.abs(total))) break;
+  }
+  return total;
+}
+
+function rfMakeWindow(m, name) {
+  const w = String(name || 'taylor').toLowerCase().trim();
+  const out = new Float64Array(m);
+  const denom = Math.max(m - 1, 1);
+  if (w === 'blackman_harris' || w === 'blackman-harris' || w === 'bh4') {
+    for (let i = 0; i < m; i++) {
+      const a = 2.0 * Math.PI * i / denom;
+      out[i] = 0.35875 - 0.48829 * Math.cos(a) + 0.14128 * Math.cos(2.0 * a) - 0.01168 * Math.cos(3.0 * a);
+    }
+    return out;
+  }
+  if (w === 'hann') {
+    for (let i = 0; i < m; i++) out[i] = 0.5 - 0.5 * Math.cos(2.0 * Math.PI * i / denom);
+    return out;
+  }
+  if (w === 'hamming') {
+    for (let i = 0; i < m; i++) out[i] = 0.54 - 0.46 * Math.cos(2.0 * Math.PI * i / denom);
+    return out;
+  }
+  if (w === 'rect' || w === 'rectangular' || w === 'boxcar' || w === 'none') {
+    out.fill(1.0);
+    return out;
+  }
+  const nbar = 6;
+  const sll = 35.0;
+  const b = Math.pow(10.0, sll / 20.0);
+  const a = Math.acosh(b) / Math.PI;
+  const s2 = (nbar * nbar) / (a * a + (nbar - 0.5) * (nbar - 0.5));
+  const fm = new Float64Array(nbar - 1);
+  for (let k = 1; k < nbar; k++) {
+    let num = 1.0, den = 1.0;
+    for (let j = 1; j < nbar; j++) {
+      num *= 1.0 - (k * k) / (s2 * (a * a + (j - 0.5) * (j - 0.5)));
+      if (j !== k) den *= 1.0 - (k * k) / (j * j);
+    }
+    fm[k - 1] = (((k + 1) % 2 === 0) ? 1.0 : -1.0) * num / (2.0 * den);
+  }
+  for (let i = 0; i < m; i++) {
+    let val = 1.0;
+    for (let k = 1; k < nbar; k++) {
+      val += 2.0 * fm[k - 1] * Math.cos(2.0 * Math.PI * k * (i - 0.5 * (m - 1)) / m);
+    }
+    out[i] = val;
+  }
+  return out;
+}
+
+function rfWrapPrfSigned(freqHz, prfHz) {
+  let x = (freqHz + 0.5 * prfHz) % prfHz;
+  if (x < 0) x += prfHz;
+  return x - 0.5 * prfHz;
+}
+
+function rfEvalLeesonScalar(fa, pn10k, cornerHz, whiteOffDb, fMinHz) {
+  const fEff = Math.max(Math.abs(fa), Math.max(fMinHz, 1.0));
+  const l10k = Math.pow(10.0, pn10k / 10.0);
+  const wFrac = Math.pow(10.0, whiteOffDb / 10.0);
+  const sFrac = Math.max(0.05, 1.0 - wFrac);
+  const cap = Math.pow(10.0, -42.0 / 10.0);
+  const raw = l10k * (wFrac + sFrac * Math.pow(10000.0 / fEff, 2) + 0.12 * Math.pow(cornerHz / fEff, 3));
+  return Math.min(raw, cap);
+}
+
+function rfEvalVibPsdScalar(fa, fcHz, vibG, gSensPpb, isoFnHz, isoQ) {
+  if (vibG <= 0.0 || gSensPpb <= 0.0 || fa <= 0.0) return 0.0;
+  const f1 = 20.0, f2 = 150.0, f3 = 600.0, f4 = 2000.0;
+  let shape = 0.0;
+  if (fa >= f1 && fa < f2) shape = fa / f2;
+  else if (fa >= f2 && fa <= f3) shape = 1.0;
+  else if (fa > f3 && fa <= f4) shape = Math.pow(f3 / fa, 2);
+  if (shape <= 0.0) return 0.0;
+  const area = 0.5 * (f2 * f2 - f1 * f1) / f2 + (f3 - f2) + (f3 * f3) * (1.0 / f3 - 1.0 / f4);
+  const gVib = (vibG * vibG / area) * shape;
+  let hVib2 = 1.0;
+  if (isoFnHz > 0.0) {
+    const r = fa / isoFnHz;
+    const qEff = Math.max(isoQ, 0.25);
+    const d = Math.pow(r / qEff, 2);
+    hVib2 = (1.0 + d) / (Math.pow(1.0 - r * r, 2) + d);
+  }
+  const gs = gSensPpb * 1e-9;
+  const fSafe = Math.max(fa, 1e-3);
+  return 3.0 * Math.pow(gs * fcHz / fSafe, 2) * hVib2 * (0.5 * gVib);
+}
+
+function rfMedian(arr) {
+  const s = arr.slice().sort((a, b) => a - b);
+  const n = s.length;
+  if (n === 0) return 0.0;
+  return (n % 2 === 1) ? s[(n - 1) >> 1] : 0.5 * (s[(n >> 1) - 1] + s[n >> 1]);
+}
+
+function evalRfArtifactBudgetJS(p) {
+  const fcHz = p.fc_hz ?? 16.5e9;
+  const prfHz = p.prf_hz ?? 30000.0;
+  const tauTxUs = p.tau_tx_us ?? 10.0;
+  const m = p.m_pulses ?? 128;
+  const nR = p.n_range ?? 256;
+  const rangeKm = p.range_km ?? 2.0;
+  const peakCnrDb = p.peak_cnr_db ?? 75.0;
+  const winName = p.doppler_window ?? 'blackman_harris';
+
+  const pn10k = p.lo_pn_10khz_dbc_hz ?? -92.0;
+  const cornerHz = p.lo_pn_corner_hz ?? 1500.0;
+  const whiteOffDb = p.lo_pn_white_floor_offset_db ?? -3.0;
+  const staloBwHz = p.lo_stalo_filter_bw_hz ?? 20000.0;
+  const staloOrd = Math.max(1, Math.round(p.lo_stalo_filter_order ?? 2));
+  const txNcDb = p.lo_pn_tx_unique_10khz_dbc_hz ?? -200.0;
+  const hasNc = txNcDb > -190.0;
+
+  const vibG = p.lo_vib_g_rms ?? 0.0;
+  const gSens = p.lo_g_sens_ppb_per_g ?? 0.91;
+  const isoFn = p.lo_vib_isolator_fn_hz ?? 0.0;
+  const isoQ = p.lo_vib_isolator_q ?? 2.0;
+  const windMps = p.wind_mps ?? 0.0;
+  const swayMps = p.mast_sway_mps ?? 0.0;
+
+  const modFreqHz = p.mod_freq_hz ?? 62800.0;
+  const vppMv = p.psu_ripple_mv_pp ?? 50.0;
+  const psrrDb = p.psu_psrr_db ?? 6.0;
+  const kPhi = p.hpa_phase_push_deg_per_v ?? 57.7;
+  const harm2RatioDb = p.mod_2nd_harmonic_ratio_db ?? -11.0;
+  const modPath = String(p.mod_path ?? 'hpa_noncommon').toLowerCase().trim();
+
+  const adcBits = Math.max(8, Math.round(p.adc_bits ?? 16));
+  const adcNoiseLsb = p.adc_noise_rms_lsb ?? 200.0;
+  const adcSfdrDbc = p.adc_sfdr_dbc ?? 78.0;
+  const stcMode = String(p.stc_mode ?? 'manual').toLowerCase().trim();
+  const stcAttenIn = p.stc_atten_db ?? 0.0;
+  const lnaGainDb = p.lna_gain_db ?? 22.0;
+  const lnaNfDb = p.lna_nf_db ?? 2.5;
+  const kEff = Math.max(1.0, p.clutter_wall_bins_eff ?? 12.0);
+  const mtiNotchMps = p.mti_notch_mps ?? 8.0;
+  const cfarThreshDb = p.cfar_thresh_db ?? 13.0;
+
+  const df = prfHz / m;
+  const lam = RF_C_MPS / fcHz;
+  const tauS = 2.0 * (rangeKm * 1000.0) / RF_C_MPS;
+  const tauTxS = Math.max(tauTxUs * 1e-6, 1e-9);
+  const fMin = Math.max(df, 10.0);
+
+  const win = rfMakeWindow(m, winName);
+  let wSum = 0.0, wSum2 = 0.0;
+  for (let i = 0; i < m; i++) { wSum += win[i]; wSum2 += win[i] * win[i]; }
+  const gCoh = (wSum * wSum) / Math.max(wSum2, 1e-12);
+  const enbwHz = (m / gCoh) * df;
+
+  // Window power spectrum |W[k]|^2 / |W[0]|^2 via exact DFT
+  const wNorm2 = new Float64Array(m);
+  const w0Sq = Math.max(wSum * wSum, 1e-24);
+  for (let k = 0; k < m; k++) {
+    let re = 0.0, im = 0.0;
+    const step = -2.0 * Math.PI * k / m;
+    for (let j = 0; j < m; j++) {
+      const a = step * j;
+      re += win[j] * Math.cos(a);
+      im += win[j] * Math.sin(a);
+    }
+    wNorm2[k] = (re * re + im * im) / w0Sq;
+  }
+
+  function circConvW(spec) {
+    const out = new Float64Array(m);
+    for (let k = 0; k < m; k++) {
+      let acc = 0.0;
+      for (let q = 0; q < m; q++) {
+        let idx = k - q;
+        if (idx < 0) idx += m;
+        acc += spec[q] * wNorm2[idx];
+      }
+      out[k] = acc;
+    }
+    return out;
+  }
+
+  function winAtFreq(fTarget) {
+    const out = new Float64Array(m);
+    const omega = 2.0 * Math.PI * (fTarget / prfHz);
+    for (let k = 0; k < m; k++) {
+      let re = 0.0, im = 0.0;
+      const step = omega - 2.0 * Math.PI * k / m;
+      for (let j = 0; j < m; j++) {
+        const a = step * j;
+        re += win[j] * Math.cos(a);
+        im += win[j] * Math.sin(a);
+      }
+      out[k] = (re * re + im * im) / w0Sq;
+    }
+    return out;
+  }
+
+  // Unshifted FFT frequency grid
+  const freqs = new Float64Array(m);
+  const halfM = Math.floor((m - 1) / 2);
+  for (let k = 0; k < m; k++) {
+    freqs[k] = (k <= halfM ? k : k - m) * df;
+  }
+
+  // PRF fold blocks matching _num_fold_blocks
+  const duty = prfHz * tauTxS;
+  const nWr = Math.ceil(0.5 / Math.max(duty, 1e-5) + 0.5);
+  const nMax = Math.max(1, Math.min(nWr, 64)) + 1;
+
+  const l10kLin = Math.pow(10.0, pn10k / 10.0);
+  const wFrac = Math.pow(10.0, whiteOffDb / 10.0);
+  const sFrac = Math.max(0.05, 1.0 - wFrac);
+  const capLin = Math.pow(10.0, -42.0 / 10.0);
+
+  const psdLoBroad = new Float64Array(m);
+  const psdLoFlick = new Float64Array(m);
+  const psdLoNc = new Float64Array(m);
+  const psdVib = new Float64Array(m);
+  const wrCut = 0.5 / tauTxS + 1e-9;
+
+  for (let n = -nMax; n <= nMax; n++) {
+    for (let k = 1; k < m; k++) {
+      const fa = Math.abs(freqs[k] + n * prfHz);
+      if (fa > wrCut) continue;
+      const hc2 = (staloBwHz > 0.0) ? (1.0 / (1.0 + Math.pow(fa / staloBwHz, 2 * staloOrd))) : 1.0;
+      if (hc2 <= 1e-12) continue;
+      const sRc = Math.sin(Math.PI * fa * tauS);
+      const rc4 = 4.0 * sRc * sRc;
+      const fEff = Math.max(fa, Math.max(fMin, 1.0));
+      const sUncap = l10kLin * (wFrac + sFrac * Math.pow(10000.0 / fEff, 2) + 0.12 * Math.pow(cornerHz / fEff, 3));
+      const sTot = Math.min(sUncap, capLin);
+      const sFlRaw = l10kLin * 0.12 * Math.pow(cornerHz / fEff, 3);
+      const flRatio = sUncap > 0.0 ? (sFlRaw / sUncap) : 0.0;
+      const sFl = sTot * flRatio;
+      const sBr = sTot * (1.0 - flRatio);
+      if (n === 0) {
+        psdLoFlick[k] += hc2 * rc4 * sFl;
+        psdLoBroad[k] += hc2 * rc4 * sBr;
+      } else {
+        psdLoBroad[k] += hc2 * rc4 * sTot;
+      }
+      psdVib[k] += hc2 * rc4 * rfEvalVibPsdScalar(fa, fcHz, vibG, gSens, isoFn, isoQ);
+      if (hasNc) {
+        psdLoNc[k] += hc2 * rfEvalLeesonScalar(fa, txNcDb, cornerHz, whiteOffDb, fMin);
+      }
+    }
+  }
+
+  let sumPsd = 0.0;
+  for (let k = 1; k < m; k++) sumPsd += psdLoBroad[k] + psdLoFlick[k] + psdLoNc[k] + psdVib[k];
+  const sigmaPhiRad = Math.sqrt(Math.max(0.0, sumPsd * df));
+
+  // Clutter carrier, STC/AGC, Friis NF & Bussgang clipping
+  const cnrLin = Math.pow(10.0, peakCnrDb / 10.0);
+  const aC = Math.sqrt(cnrLin / gCoh);
+  const varCFastPre = 1.0 + (kEff / nR) * (aC * aC);
+  const scaleLsbBase = adcNoiseLsb * Math.sqrt(2.0);
+  const vFs = (1 << (adcBits - 1)) - 1;
+  const sigmaAxisPre = Math.sqrt(0.5 * varCFastPre) * scaleLsbBase;
+  const peakEstPre = 3.0 * sigmaAxisPre;
+
+  let attenDb = 0.0;
+  if (stcMode === 'off') attenDb = 0.0;
+  else if (stcMode === 'auto_stc') {
+    attenDb = Math.max(0.0, 20.0 * Math.log10(Math.max(peakEstPre, 1e-9) / (0.42 * vFs)));
+  } else {
+    attenDb = Math.max(0.0, stcAttenIn);
+  }
+  const gAtten = Math.pow(10.0, -attenDb / 20.0);
+  const fLna = Math.pow(10.0, lnaNfDb / 10.0);
+  const gLna = Math.pow(10.0, lnaGainDb / 10.0);
+  const lStc = Math.pow(10.0, attenDb / 10.0);
+  const fEffRatio = 1.0 + (lStc - 1.0) / Math.max(gLna * fLna, 1e-6);
+  const stcNfPenDb = 10.0 * Math.log10(fEffRatio);
+  const farRangeAgcPenDb = (stcMode === 'fixed_agc') ? stcNfPenDb : 0.0;
+
+  const noiseRmsPost = adcNoiseLsb * gAtten * Math.sqrt(fEffRatio);
+  const sigmaAxisPost = Math.sqrt(
+    noiseRmsPost * noiseRmsPost + 0.5 * (kEff / nR) * (aC * aC) * Math.pow(scaleLsbBase * gAtten, 2)
+  );
+  const peakEstPost = 3.0 * sigmaAxisPost;
+  const adcLoadDbfs = 20.0 * Math.log10(Math.max(peakEstPost, 1e-9) / vFs);
+  const adcHdrmDb = -adcLoadDbfs;
+
+  const zClip = (vFs / Math.max(sigmaAxisPost, 1e-9)) / Math.sqrt(2.0);
+  const alpha = rfErf(zClip);
+  const erfcZ = 1.0 - alpha;
+  const adcClipPct = (1.0 - Math.pow(1.0 - erfcZ, 2)) * 100.0;
+  const alphaSafe = Math.max(alpha, 1e-4);
+
+  const quantRatio = (1.0 / 12.0) / Math.max(noiseRmsPost * noiseRmsPost, 1e-12);
+  const thermalEffLin = (fEffRatio / alphaSafe) * (1.0 + quantRatio);
+  const clipSnrLossDb = -10.0 * Math.log10(alphaSafe);
+  const quantFloorDb = 10.0 * Math.log10(Math.max(quantRatio * fEffRatio / alphaSafe, 1e-12));
+
+  // Symmetric modulation copies
+  const vEffPk = (0.5 * vppMv * 1e-3) * Math.pow(10.0, -psrrDb / 20.0);
+  const beta1Raw = (Math.PI / 180.0) * kPhi * vEffPk;
+  const rcMod1 = (modPath === 'stalo_common') ? Math.abs(2.0 * Math.sin(Math.PI * modFreqHz * tauS)) : 1.0;
+  const rcMod2 = (modPath === 'stalo_common') ? Math.abs(2.0 * Math.sin(Math.PI * 2.0 * modFreqHz * tauS)) : 1.0;
+  const beta1 = beta1Raw * rcMod1;
+  const beta2 = beta1Raw * Math.pow(10.0, harm2RatioDb / 20.0) * rcMod2;
+
+  const j0b1 = rfBesselJn(0, beta1);
+  const j1b1 = rfBesselJn(1, beta1);
+  const j2b1 = rfBesselJn(2, beta1);
+  const j1b2 = rfBesselJn(1, beta2);
+  const spur1Lin = Math.pow(j1b1 / Math.max(Math.abs(j0b1), 1e-12), 2);
+  const spur2Lin = Math.pow((Math.abs(j2b1) + Math.abs(j1b2)) / Math.max(Math.abs(j0b1), 1e-12), 2);
+  const spur1Dbc = 10.0 * Math.log10(Math.max(spur1Lin, 1e-20));
+  const spur2Dbc = 10.0 * Math.log10(Math.max(spur2Lin, 1e-20));
+  const carrierAttn = (j0b1 * j0b1) * Math.exp(-Math.min(sigmaPhiRad * sigmaPhiRad, 10.0));
+
+  const fAlias1 = Math.abs(rfWrapPrfSigned(modFreqHz, prfHz));
+  const fAlias2 = Math.abs(rfWrapPrfSigned(2.0 * modFreqHz, prfHz));
+  const fAlias3 = Math.abs(rfWrapPrfSigned(3.0 * modFreqHz, prfHz));
+  const vAlias1 = 0.5 * lam * fAlias1;
+  const vAlias2 = 0.5 * lam * fAlias2;
+
+  const wSp1P = winAtFreq(fAlias1), wSp1N = winAtFreq(-fAlias1);
+  const wSp2P = winAtFreq(fAlias2), wSp2N = winAtFreq(-fAlias2);
+  const wSp3P = winAtFreq(fAlias3), wSp3N = winAtFreq(-fAlias3);
+  const pModSpurs = new Float64Array(m);
+  for (let k = 0; k < m; k++) {
+    pModSpurs[k] = cnrLin * (j0b1 * j0b1) * (
+      spur1Lin * (wSp1P[k] + wSp1N[k]) + spur2Lin * (wSp2P[k] + wSp2N[k])
+    );
+  }
+
+  // Phase noise + ICM + sway convolved with window
+  const sHazeDf = new Float64Array(m);
+  const sSkirtDf = new Float64Array(m);
+  const sBroadOnlyDf = new Float64Array(m);
+  const sNcOnlyDf = new Float64Array(m);
+  for (let k = 0; k < m; k++) {
+    sHazeDf[k] = (psdLoBroad[k] + psdLoNc[k]) * df;
+    sSkirtDf[k] = (psdLoFlick[k] + psdVib[k]) * df;
+    sBroadOnlyDf[k] = psdLoBroad[k] * df;
+    sNcOnlyDf[k] = psdLoNc[k] * df;
+  }
+  const pLoHaze = circConvW(sHazeDf);
+  const pSkirtPn = circConvW(sSkirtDf);
+  const pBroadOnly = circConvW(sBroadOnlyDf);
+  const pNcOnly = circConvW(sNcOnlyDf);
+  for (let k = 0; k < m; k++) {
+    pLoHaze[k] *= cnrLin;
+    pSkirtPn[k] *= cnrLin;
+    pBroadOnly[k] *= cnrLin;
+    pNcOnly[k] *= cnrLin;
+  }
+
+  const pIcmSway = new Float64Array(m);
+  if (windMps > 0.0) {
+    const rDc = 10.0;
+    const betaIcm = Math.max(0.35, 3.8 / (1.0 + 0.14 * Math.max(0.5, windMps)));
+    const icmPsd = new Float64Array(m);
+    let sIcm = 0.0;
+    for (let k = 1; k < m; k++) {
+      icmPsd[k] = Math.exp(-betaIcm * Math.abs(freqs[k]) * (0.5 * lam));
+      sIcm += icmPsd[k];
+    }
+    if (sIcm > 0.0) {
+      for (let k = 1; k < m; k++) icmPsd[k] = (icmPsd[k] / sIcm) * (1.0 / (rDc + 1.0));
+    }
+    const convIcm = circConvW(icmPsd);
+    for (let k = 0; k < m; k++) pIcmSway[k] += cnrLin * convIcm[k];
+  }
+  if (swayMps > 0.0) {
+    const betaSw = (2.0 * swayMps / lam) / 180.0;
+    const swRatio = Math.pow(rfBesselJn(1, betaSw) / Math.max(Math.abs(rfBesselJn(0, betaSw)), 1e-12), 2);
+    const wSwP = winAtFreq(180.0), wSwN = winAtFreq(-180.0);
+    for (let k = 0; k < m; k++) pIcmSway[k] += cnrLin * swRatio * (wSwP[k] + wSwN[k]);
+  }
+
+  const pDcSkirt = new Float64Array(m);
+  for (let k = 0; k < m; k++) pDcSkirt[k] = pSkirtPn[k] + pIcmSway[k];
+
+  // ADC SFDR + frequency-resolved Bussgang binary-gate clipping splatter
+  const fsBinPowLin = Math.pow(vFs / Math.max(scaleLsbBase * gAtten, 1e-9), 2) * gCoh;
+  const backoffDb = Math.max(0.0, adcHdrmDb);
+  const hd3Dbc = -adcSfdrDbc - 2.0 * backoffDb;
+  const sfdrStaticPow = (fsBinPowLin * Math.pow(10.0, -adcSfdrDbc / 10.0)) / (nR * alphaSafe * alphaSafe);
+  const hd3SpurLin = Math.max(Math.pow(10.0, hd3Dbc / 10.0), Math.pow(1.0 - alpha, 2) * 0.15) * spur1Lin;
+  const pAdcClipSfdr = new Float64Array(m);
+  const pWindow = new Float64Array(m);
+  const pTotal = new Float64Array(m);
+  const clipGain = ((1.0 - alpha) / alphaSafe) * (kEff / nR);
+  for (let k = 0; k < m; k++) {
+    const pHd3 = cnrLin * hd3SpurLin * (wSp3P[k] + wSp3N[k]) / Math.max(alphaSafe, 0.05);
+    pAdcClipSfdr[k] = clipGain * (pLoHaze[k] + pDcSkirt[k] + pModSpurs[k]) + sfdrStaticPow + pHd3;
+    pWindow[k] = cnrLin * carrierAttn * wNorm2[k];
+    pTotal[k] = thermalEffLin + pWindow[k] + pLoHaze[k] + pDcSkirt[k] + pModSpurs[k] + pAdcClipSfdr[k];
+  }
+
+  // Shift to ascending radial velocity v_r = -f_d * lambda / 2 (fftshift then reverse)
+  const shiftIdx = new Int32Array(m);
+  const mid = Math.floor(m / 2);
+  for (let i = 0; i < m; i++) {
+    const sh = (i + mid) % m;
+    shiftIdx[m - 1 - i] = sh;
+  }
+  const velOrd = [], dopOrd = [], totDb = [], thDb = [], winDb = [], hazeDb = [], skirtDb = [], spurDb = [], adcDb = [];
+  const farHazeLo = [], farTotDb = [], farBroad = [], farNc = [];
+  const farCut = Math.min(6000.0, 0.25 * prfHz);
+  let maxAdcDb = -120.0;
+  for (let i = 0; i < m; i++) {
+    const idx = shiftIdx[i];
+    const fH = freqs[idx];
+    const vM = -0.5 * lam * fH;
+    dopOrd.push(fH);
+    velOrd.push(vM);
+    const tD = 10.0 * Math.log10(Math.max(pTotal[idx], 1e-12));
+    const aD = 10.0 * Math.log10(Math.max(pAdcClipSfdr[idx], 1e-12));
+    if (aD > maxAdcDb) maxAdcDb = aD;
+    totDb.push(tD);
+    thDb.push(10.0 * Math.log10(Math.max(thermalEffLin, 1e-12)));
+    winDb.push(10.0 * Math.log10(Math.max(pWindow[idx], 1e-12)));
+    hazeDb.push(10.0 * Math.log10(Math.max(pLoHaze[idx], 1e-12)));
+    skirtDb.push(10.0 * Math.log10(Math.max(pDcSkirt[idx], 1e-12)));
+    spurDb.push(10.0 * Math.log10(Math.max(pModSpurs[idx], 1e-12)));
+    adcDb.push(aD);
+    const af = Math.abs(fH);
+    const isFar = af >= farCut;
+    const isSpur = (Math.abs(af - fAlias1) <= 2.5 * df) || (Math.abs(af - fAlias2) <= 2.5 * df);
+    if (isFar && !isSpur) {
+      farHazeLo.push(pLoHaze[idx]);
+      farTotDb.push(tD);
+      farBroad.push(pBroadOnly[idx]);
+      farNc.push(pNcOnly[idx]);
+    }
+  }
+
+  const hazeLiftLoDb = 10.0 * Math.log10(1.0 + rfMedian(farHazeLo));
+  const totalFloorDb = rfMedian(farTotDb);
+  const loBroadFloorDb = 10.0 * Math.log10(Math.max(rfMedian(farBroad), 1e-12));
+  const loNcFloorDb = 10.0 * Math.log10(Math.max(rfMedian(farNc), 1e-12));
+  const spur1PeakDb = 10.0 * Math.log10(Math.max(cnrLin * j0b1 * j0b1 * spur1Lin, 1e-12));
+  const spur1AboveFloorDb = spur1PeakDb - totalFloorDb;
+
+  let centerIdx = 0, minAbsV = 1e18;
+  for (let i = 0; i < m; i++) {
+    if (Math.abs(velOrd[i]) < minAbsV) { minAbsV = Math.abs(velOrd[i]); centerIdx = i; }
+  }
+  let skirtHalfBins = 0;
+  for (let step = 1; step < (m >> 1); step++) {
+    const ip = Math.min(m - 1, centerIdx + step);
+    const im = Math.max(0, centerIdx - step);
+    const dp = 10.0 * Math.log10(Math.max(pWindow[shiftIdx[ip]] + pDcSkirt[shiftIdx[ip]], 1e-12));
+    const dm = 10.0 * Math.log10(Math.max(pWindow[shiftIdx[im]] + pDcSkirt[shiftIdx[im]], 1e-12));
+    if (Math.max(dp, dm) > 10.0) skirtHalfBins = step;
+    else break;
+  }
+
+  return {
+    vel_mps: velOrd, dop_hz: dopOrd, total_db: totDb, thermal_db: thDb, window_db: winDb,
+    lo_haze_db: hazeDb, dc_skirt_db: skirtDb, mod_spurs_db: spurDb, adc_clip_sfdr_db: adcDb,
+    kpis: {
+      enbw_hz: enbwHz, g_coh_db: 10.0 * Math.log10(gCoh), sigma_phi_mrad: sigmaPhiRad * 1e3,
+      haze_lift_lo_only_db: hazeLiftLoDb, haze_lift_total_db: totalFloorDb,
+      lo_broad_floor_db: loBroadFloorDb, lo_noncommon_floor_db: loNcFloorDb,
+      dc_skirt_halfwidth_10db_mps: skirtHalfBins * (0.5 * lam * df),
+      beta1_mrad: beta1 * 1e3, spur1_dbc: spur1Dbc, spur2_dbc: spur2Dbc,
+      spur1_alias_hz: fAlias1, spur1_alias_mps: vAlias1, spur2_alias_mps: vAlias2,
+      spur1_peak_db: spur1PeakDb, spur1_above_floor_db: spur1AboveFloorDb,
+      spur1_escapes_mti: (vAlias1 > mtiNotchMps && spur1AboveFloorDb >= cfarThreshDb),
+      stc_atten_applied_db: attenDb, stc_nf_penalty_db: stcNfPenDb, far_range_agc_penalty_db: farRangeAgcPenDb,
+      adc_loading_dbfs: adcLoadDbfs, adc_headroom_db: adcHdrmDb, adc_clip_pct: adcClipPct,
+      bussgang_alpha: alpha, clip_snr_loss_db: clipSnrLossDb, quant_floor_db: quantFloorDb,
+      sfdr_spur_peak_db: maxAdcDb
+    }
+  };
+}
+
+function invertRfHardwareReqsJS(p, ev) {
+  const k = ev.kpis;
+  const reqMaxHaze = p.req_max_haze_lift_db ?? 1.0;
+  const reqMaxSpur = p.req_max_spur_above_floor_db ?? 10.0;
+  const reqMinHdrm = p.req_min_adc_headroom_db ?? 6.0;
+  const mtiNotch = p.mti_notch_mps ?? 8.0;
+
+  const allowLoLin = Math.max(Math.pow(10.0, reqMaxHaze / 10.0) - 1.0, 1e-4);
+  const curLoBroadLin = Math.pow(10.0, k.lo_broad_floor_db / 10.0);
+  const reqLo10k = p.lo_pn_10khz_dbc_hz + 10.0 * Math.log10(allowLoLin / Math.max(curLoBroadLin, 1e-12));
+  const loMargin = reqLo10k - p.lo_pn_10khz_dbc_hz;
+
+  const reqSpurDbc = reqMaxSpur - p.peak_cnr_db;
+  const spurOutMti = k.spur1_alias_mps > mtiNotch;
+  const reqBeta1 = 2.0 * Math.pow(10.0, reqSpurDbc / 20.0);
+  const tauS = 2.0 * (p.range_km * 1000.0) / RF_C_MPS;
+  const rcMod1 = (p.mod_path === 'stalo_common') ? Math.abs(2.0 * Math.sin(Math.PI * p.mod_freq_hz * tauS)) : 1.0;
+  const denom = Math.max((Math.PI / 180.0) * p.hpa_phase_push_deg_per_v * 0.5 * 1e-3 * Math.pow(10.0, -p.psu_psrr_db / 20.0) * Math.max(rcMod1, 1e-6), 1e-12);
+  const reqVppMv = reqBeta1 / denom;
+  const spurMargin = reqSpurDbc - k.spur1_dbc;
+  const spurPass = (!spurOutMti) || (k.spur1_dbc <= reqSpurDbc);
+
+  const reqStcDb = Math.max(0.0, k.stc_atten_applied_db + (reqMinHdrm - k.adc_headroom_db));
+  const stcMargin = k.adc_headroom_db - reqMinHdrm;
+  const stcPass = k.adc_headroom_db >= reqMinHdrm;
+
+  const sllMap = { rect: -13.3, hann: -31.5, hamming: -42.7, taylor: -35.0, blackman_harris: -92.0 };
+  const curWinSll = sllMap[p.doppler_window] ?? -35.0;
+  const reqWinSll = -(p.peak_cnr_db + 3.0);
+  const winMargin = reqWinSll - curWinSll;
+  const winPass = curWinSll <= reqWinSll;
+
+  const vFs = (1 << (Math.max(8, Math.round(p.adc_bits)) - 1)) - 1;
+  const stcForSfdr = Math.max(k.stc_atten_applied_db, reqStcDb);
+  const gAtten = Math.pow(10.0, -stcForSfdr / 20.0);
+  const gCoh = Math.pow(10.0, k.g_coh_db / 10.0);
+  const fsBinPow = Math.pow(vFs / Math.max(p.adc_noise_rms_lsb * Math.sqrt(2.0) * gAtten, 1e-9), 2) * gCoh;
+  const reqSfdr = 10.0 * Math.log10(Math.max(fsBinPow / Math.max(p.n_range ?? 256, 1), 1.0));
+  const sfdrMargin = p.adc_sfdr_dbc - reqSfdr;
+  const sfdrPass = sfdrMargin >= 0.0;
+
+  return {
+    req_lo_10khz_dbc_hz: reqLo10k, req_spur_dbc: reqSpurDbc, req_vpp_mv: reqVppMv,
+    req_stc_atten_db: reqStcDb, req_win_sll_db: reqWinSll, req_adc_sfdr_dbc: reqSfdr,
+    rows: [
+      {
+        parameter: 'Master STALO L(10 kHz)',
+        current: `${p.lo_pn_10khz_dbc_hz.toFixed(1)} dBc/Hz`,
+        required: `&le; ${reqLo10k.toFixed(1)} dBc/Hz`,
+        margin_db: loMargin, passed: loMargin >= 0.0,
+        note: `Holds LO haze &le; +${reqMaxHaze.toFixed(1)} dB @ ${p.peak_cnr_db.toFixed(0)} dB CNR, R=${p.range_km.toFixed(1)} km`
+      },
+      {
+        parameter: 'PSU / HPA Spur &amp; Drain Ripple',
+        current: `${k.spur1_dbc.toFixed(1)} dBc (${p.psu_ripple_mv_pp.toFixed(0)} mVpp)`,
+        required: spurOutMti ? `&le; ${reqSpurDbc.toFixed(1)} dBc (&le; ${reqVppMv.toFixed(1)} mVpp)` : `Notched (|v|=${k.spur1_alias_mps.toFixed(1)} &le; ${mtiNotch.toFixed(0)} m/s)`,
+        margin_db: spurMargin, passed: spurPass,
+        note: `Aliases to &plusmn;${k.spur1_alias_mps.toFixed(1)} m/s (${p.mod_path === 'stalo_common' ? 'Common STALO 4 sin² RC' : 'TX HPA non-common'})`
+      },
+      {
+        parameter: 'Pre-ADC STC Attenuation',
+        current: `${k.stc_atten_applied_db.toFixed(1)} dB (${k.adc_headroom_db >= 0 ? '+' : ''}${k.adc_headroom_db.toFixed(1)} dB hdrm)`,
+        required: `&ge; ${reqStcDb.toFixed(1)} dB (&ge; +${reqMinHdrm.toFixed(0)} dB hdrm)`,
+        margin_db: stcMargin, passed: stcPass,
+        note: `Clip ${k.adc_clip_pct.toFixed(1)}% &middot; IF NF +${k.stc_nf_penalty_db.toFixed(2)} dB &middot; Far-range loss ${k.far_range_agc_penalty_db.toFixed(2)} dB`
+      },
+      {
+        parameter: 'Slow-Time Window SLL',
+        current: `${curWinSll.toFixed(1)} dB (${p.doppler_window})`,
+        required: `&le; ${reqWinSll.toFixed(1)} dB (or pre-FFT MTI)`,
+        margin_db: winMargin, passed: winPass,
+        note: 'Prevents deterministic window sidelobes from forming a fake DC skirt'
+      },
+      {
+        parameter: 'ADC Linear SFDR',
+        current: `${p.adc_sfdr_dbc.toFixed(1)} dBc (${p.adc_bits}-bit)`,
+        required: `&ge; ${reqSfdr.toFixed(1)} dBc`,
+        margin_db: sfdrMargin, passed: sfdrPass,
+        note: 'Keeps static INL/DNL &amp; HD3 spurs below post-STC thermal noise'
+      }
+    ]
+  };
+}
+// === RF_BUDGET_ENGINE_END ===
+
+const HW_PRESETS = {
+  torrance_8_raw: { cnr: 75, range: 2.0, prf: 30, win: 'blackman_harris', pn: -92, corner: 1500, staloBw: 20, txNc: -200, vibG: 0, isoFn: 0, wind: 0, fsw: 62.8, vpp: 50, psrr: 6, kphi: 58, modPath: 'hpa_noncommon', stcMode: 'off', stcDb: 0, adcBits: 16, sfdr: 78, adcN: 200 },
+  torrance_2_clip: { cnr: 88, range: 2.0, prf: 30, win: 'blackman_harris', pn: -92, corner: 1500, staloBw: 20, txNc: -200, vibG: 0, isoFn: 0, wind: 4.5, fsw: 62.8, vpp: 50, psrr: 6, kphi: 58, modPath: 'hpa_noncommon', stcMode: 'off', stcDb: 0, adcBits: 16, sfdr: 78, adcN: 200 },
+  hw_clean_fix: { cnr: 78, range: 2.0, prf: 30, win: 'blackman_harris', pn: -114, corner: 1000, staloBw: 15, txNc: -200, vibG: 0, isoFn: 0, wind: 0, fsw: 62.8, vpp: 12, psrr: 28, kphi: 45, modPath: 'hpa_noncommon', stcMode: 'auto_stc', stcDb: 18, adcBits: 16, sfdr: 86, adcN: 200 },
+  airborne_vib: { cnr: 80, range: 6.0, prf: 30, win: 'blackman_harris', pn: -102, corner: 1500, staloBw: 20, txNc: -200, vibG: 2.2, isoFn: 0, wind: 0, fsw: 62.8, vpp: 15, psrr: 20, kphi: 40, modPath: 'hpa_noncommon', stcMode: 'auto_stc', stcDb: 18, adcBits: 16, sfdr: 82, adcN: 200 },
+  noncommon_tx: { cnr: 76, range: 2.0, prf: 30, win: 'blackman_harris', pn: -112, corner: 1500, staloBw: 20, txNc: -92, vibG: 0, isoFn: 0, wind: 0, fsw: 62.8, vpp: 50, psrr: 6, kphi: 58, modPath: 'hpa_noncommon', stcMode: 'auto_stc', stcDb: 14, adcBits: 16, sfdr: 80, adcN: 200 },
+  fixed_agc_trap: { cnr: 86, range: 2.0, prf: 30, win: 'blackman_harris', pn: -108, corner: 1500, staloBw: 20, txNc: -200, vibG: 0, isoFn: 0, wind: 0, fsw: 62.8, vpp: 15, psrr: 20, kphi: 45, modPath: 'hpa_noncommon', stcMode: 'fixed_agc', stcDb: 30, adcBits: 16, sfdr: 84, adcN: 200 }
+};
+
+function readHwParamsFromDom() {
+  return {
+    fc_hz: 16.5e9,
+    prf_hz: parseFloat(document.getElementById('knPrf').value) * 1000.0,
+    tau_tx_us: 10.0,
+    m_pulses: 128,
+    n_range: 256,
+    range_km: parseFloat(document.getElementById('knRange').value),
+    peak_cnr_db: parseFloat(document.getElementById('knCnr').value),
+    doppler_window: document.getElementById('knWin').value,
+    lo_pn_10khz_dbc_hz: parseFloat(document.getElementById('knPn').value),
+    lo_pn_corner_hz: parseFloat(document.getElementById('knCorner').value),
+    lo_pn_white_floor_offset_db: -3.0,
+    lo_stalo_filter_bw_hz: parseFloat(document.getElementById('knStaloBw').value) * 1000.0,
+    lo_stalo_filter_order: 2,
+    lo_pn_tx_unique_10khz_dbc_hz: parseFloat(document.getElementById('knTxNc').value),
+    lo_vib_g_rms: parseFloat(document.getElementById('knVibG').value),
+    lo_g_sens_ppb_per_g: 0.91,
+    lo_vib_isolator_fn_hz: parseFloat(document.getElementById('knIsoFn').value),
+    lo_vib_isolator_q: 2.0,
+    wind_mps: parseFloat(document.getElementById('knWind').value),
+    mast_sway_mps: 0.0,
+    mod_freq_hz: parseFloat(document.getElementById('knFsw').value) * 1000.0,
+    psu_ripple_mv_pp: parseFloat(document.getElementById('knVpp').value),
+    psu_psrr_db: parseFloat(document.getElementById('knPsrr').value),
+    hpa_phase_push_deg_per_v: parseFloat(document.getElementById('knKphi').value),
+    mod_2nd_harmonic_ratio_db: -11.0,
+    mod_path: document.getElementById('knModPath').value,
+    adc_bits: parseInt(document.getElementById('knAdcBits').value, 10),
+    adc_noise_rms_lsb: parseFloat(document.getElementById('knAdcN').value),
+    adc_sfdr_dbc: parseFloat(document.getElementById('knSfdr').value),
+    stc_mode: document.getElementById('knStcMode').value,
+    stc_atten_db: parseFloat(document.getElementById('knStcDb').value),
+    lna_gain_db: 22.0,
+    lna_nf_db: 2.5,
+    clutter_wall_bins_eff: 12.0,
+    mti_notch_mps: 8.0,
+    cfar_thresh_db: 13.0,
+    req_max_haze_lift_db: parseFloat(document.getElementById('knReqHaze').value),
+    req_max_spur_above_floor_db: 10.0,
+    req_min_adc_headroom_db: parseFloat(document.getElementById('knReqHdrm').value)
+  };
+}
+
+function applyHwPreset(key) {
+  const pr = HW_PRESETS[key];
+  if (!pr) return;
+  document.getElementById('knCnr').value = pr.cnr;
+  document.getElementById('knRange').value = pr.range;
+  document.getElementById('knPrf').value = pr.prf;
+  document.getElementById('knWin').value = pr.win;
+  document.getElementById('knPn').value = pr.pn;
+  document.getElementById('knCorner').value = pr.corner;
+  document.getElementById('knStaloBw').value = pr.staloBw;
+  document.getElementById('knTxNc').value = pr.txNc;
+  document.getElementById('knVibG').value = pr.vibG;
+  document.getElementById('knIsoFn').value = pr.isoFn;
+  document.getElementById('knWind').value = pr.wind;
+  document.getElementById('knFsw').value = pr.fsw;
+  document.getElementById('knVpp').value = pr.vpp;
+  document.getElementById('knPsrr').value = pr.psrr;
+  document.getElementById('knKphi').value = pr.kphi;
+  document.getElementById('knModPath').value = pr.modPath;
+  document.getElementById('knStcMode').value = pr.stcMode;
+  document.getElementById('knStcDb').value = pr.stcDb;
+  document.getElementById('knAdcBits').value = pr.adcBits;
+  document.getElementById('knSfdr').value = pr.sfdr;
+  document.getElementById('knAdcN').value = pr.adcN;
+  document.querySelectorAll('.hw-preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === key));
+  renderHwWorkbench();
+}
+
+function renderHwWorkbench() {
+  const p = readHwParamsFromDom();
+  const ev = evalRfArtifactBudgetJS(p);
+  const inv = invertRfHardwareReqsJS(p, ev);
+  const k = ev.kpis;
+  const tc = themeColors();
+
+  // Update knob value readouts
+  document.getElementById('valCnr').textContent = `${p.peak_cnr_db.toFixed(0)} dB`;
+  document.getElementById('valRange').textContent = `${p.range_km.toFixed(1)} km`;
+  document.getElementById('valPrf').textContent = `${(p.prf_hz / 1000).toFixed(0)} kHz`;
+  const winLabels = { blackman_harris: 'BH4 (-92 dB)', taylor: 'Taylor (-35 dB)', hann: 'Hann (-31.5 dB)', rect: 'Rect (-13.3 dB)' };
+  document.getElementById('valWin').textContent = winLabels[p.doppler_window] || p.doppler_window;
+  document.getElementById('valReqHaze').textContent = `${p.req_max_haze_lift_db.toFixed(1)} dB`;
+  document.getElementById('valPn').textContent = `${p.lo_pn_10khz_dbc_hz.toFixed(0)} dBc/Hz`;
+  document.getElementById('valCorner').textContent = `${(p.lo_pn_corner_hz / 1000).toFixed(1)} kHz`;
+  document.getElementById('valStaloBw').textContent = `${(p.lo_stalo_filter_bw_hz / 1000).toFixed(0)} kHz`;
+  document.getElementById('valTxNc').textContent = p.lo_pn_tx_unique_10khz_dbc_hz <= -190 ? 'Off' : `${p.lo_pn_tx_unique_10khz_dbc_hz.toFixed(0)} dBc/Hz`;
+  document.getElementById('valVib').textContent = `${p.lo_vib_g_rms.toFixed(1)} g (${p.lo_vib_isolator_fn_hz > 0 ? p.lo_vib_isolator_fn_hz + ' Hz iso' : 'Rigid'})`;
+  document.getElementById('valWind').textContent = `${p.wind_mps.toFixed(1)} m/s`;
+  document.getElementById('valFsw').textContent = `${(p.mod_freq_hz / 1000).toFixed(1)} kHz`;
+  document.getElementById('valVpp').textContent = `${p.psu_ripple_mv_pp.toFixed(0)} mVpp`;
+  document.getElementById('valPsrr').textContent = `${p.psu_psrr_db.toFixed(0)} dB`;
+  document.getElementById('valKphi').textContent = `${p.hpa_phase_push_deg_per_v.toFixed(0)} deg/V`;
+  document.getElementById('valModPath').textContent = p.mod_path === 'stalo_common' ? 'Common STALO' : 'HPA (No RC)';
+  const stcNames = { off: 'OFF', manual: 'Manual STC', auto_stc: 'Auto-STC', fixed_agc: 'Fixed AGC' };
+  document.getElementById('valStcMode').textContent = stcNames[p.stc_mode] || p.stc_mode;
+  document.getElementById('valStcDb').textContent = `${k.stc_atten_applied_db.toFixed(1)} dB`;
+  document.getElementById('valSfdr').textContent = `${p.adc_bits}b / ${p.adc_sfdr_dbc.toFixed(0)} dBc`;
+  document.getElementById('valAdcN').textContent = `${p.adc_noise_rms_lsb.toFixed(0)} LSB`;
+  document.getElementById('valReqHdrm').textContent = `${p.req_min_adc_headroom_db.toFixed(1)} dB`;
+
+  // Live KPI strip
+  const hazeColor = k.haze_lift_total_db <= p.req_max_haze_lift_db ? 'var(--ok)' : 'var(--accent-2)';
+  const spurColor = k.spur1_escapes_mti ? 'var(--accent-2)' : 'var(--ok)';
+  const clipColor = k.adc_clip_pct > 1.0 ? 'var(--accent-2)' : 'var(--ok)';
+  const agcColor = k.far_range_agc_penalty_db > 0.5 ? 'var(--accent-2)' : 'var(--ok)';
+  document.getElementById('hwKpis').innerHTML = `
+    <div class="stat">
+      <div class="lbl">Total Doppler Floor Lift</div>
+      <div class="val" style="color:${hazeColor};">${k.haze_lift_total_db >= 0 ? '+' : ''}${k.haze_lift_total_db.toFixed(1)} dB</div>
+      <div class="sub">LO-only haze: +${k.haze_lift_lo_only_db.toFixed(1)} dB &middot; &sigma;_&phi; = ${k.sigma_phi_mrad.toFixed(2)} mrad</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">DC Skirt Half-Width (&gt;+10 dB)</div>
+      <div class="val">&plusmn;${k.dc_skirt_halfwidth_10db_mps.toFixed(1)} m/s</div>
+      <div class="sub">Window SLL + 1/f&sup3; + Vib (${p.lo_vib_g_rms.toFixed(1)} g) + ICM</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">Symmetric Spur (&plusmn;f_alias)</div>
+      <div class="val" style="color:${spurColor};">&plusmn;${k.spur1_alias_mps.toFixed(1)} m/s</div>
+      <div class="sub">${k.spur1_dbc.toFixed(1)} dBc (&beta;=${k.beta1_mrad.toFixed(1)} mrad) &middot; ${k.spur1_escapes_mti ? 'ESCAPES MTI!' : 'Safe / Notched'}</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">ADC Loading &amp; Clip Loss</div>
+      <div class="val" style="color:${clipColor};">${k.adc_loading_dbfs >= 0 ? '+' : ''}${k.adc_loading_dbfs.toFixed(1)} dBFS</div>
+      <div class="sub">Clip ${k.adc_clip_pct.toFixed(1)}% &middot; &alpha;=${k.bussgang_alpha.toFixed(2)} (SNR &minus;${k.clip_snr_loss_db.toFixed(1)} dB)</div>
+    </div>
+    <div class="stat">
+      <div class="lbl">STC vs. AGC Far-Range Cost</div>
+      <div class="val" style="color:${agcColor};">&minus;${k.far_range_agc_penalty_db.toFixed(2)} dB</div>
+      <div class="sub">Near IF NF: +${k.stc_nf_penalty_db.toFixed(2)} dB &middot; Quant floor: ${k.quant_floor_db.toFixed(1)} dB</div>
+    </div>
+  `;
+
+  // Live decomposed 1D Doppler cut
+  const vMin = ev.vel_mps[0], vMax = ev.vel_mps[ev.vel_mps.length - 1];
+  const cfarY = k.haze_lift_total_db + p.cfar_thresh_db;
+  const traces = [
+    { type: 'scatter', mode: 'lines', name: 'Total Target-Referred Cut', x: ev.vel_mps, y: ev.total_db, line: { color: tc.ink, width: 2.5 } },
+    { type: 'scatter', mode: 'lines', name: 'Folded LO Haze (Stripes)', x: ev.vel_mps, y: ev.lo_haze_db, line: { color: '#4DA3FF', width: 1.9 } },
+    { type: 'scatter', mode: 'lines', name: 'Close-In DC Skirt (1/f³+Vib+ICM)', x: ev.vel_mps, y: ev.dc_skirt_db, line: { color: '#B084F5', width: 1.8 } },
+    { type: 'scatter', mode: 'lines', name: 'Symmetric ±f_alias Spurs', x: ev.vel_mps, y: ev.mod_spurs_db, line: { color: '#F06A50', width: 1.9 } },
+    { type: 'scatter', mode: 'lines', name: 'ADC Clip Splatter + SFDR/HD3', x: ev.vel_mps, y: ev.adc_clip_sfdr_db, line: { color: '#E8B339', width: 1.8, dash: 'dash' } },
+    { type: 'scatter', mode: 'lines', name: 'Slow-Time Window Sidelobes', x: ev.vel_mps, y: ev.window_db, line: { color: '#2EC492', width: 1.4, dash: 'dot' } },
+    { type: 'scatter', mode: 'lines', name: 'Thermal + STC NF + 1/α Floor', x: ev.vel_mps, y: ev.thermal_db, line: { color: '#969EA9', width: 1.3, dash: 'dashdot' } },
+    { type: 'scatter', mode: 'lines', name: `CFAR Threshold (+${p.cfar_thresh_db} dB)`, x: [vMin, vMax], y: [cfarY, cfarY], line: { color: '#C84B28', width: 1.2, dash: 'longdash' } }
+  ];
+  const yTop = Math.max(45, Math.min(100, p.peak_cnr_db + 6));
+  Plotly.react('plotHwDopplerCut', traces, {
+    title: { text: `1D Decomposed Cut (CNR=${p.peak_cnr_db} dB, R=${p.range_km.toFixed(1)} km, PRF=${(p.prf_hz/1000).toFixed(0)} kHz)`, font: { size: 12.5, color: tc.ink } },
+    paper_bgcolor: tc.paper, plot_bgcolor: tc.plot, font: { color: tc.ink },
+    xaxis: { title: 'Radial Velocity v_r (m/s)', gridcolor: tc.grid, range: [vMin, vMax] },
+    yaxis: { title: 'Target-Referred Power (dB rel. ideal thermal)', gridcolor: tc.grid, range: [-15, yTop] },
+    shapes: [
+      { type: 'rect', xref: 'x', yref: 'paper', x0: -p.mti_notch_mps, x1: p.mti_notch_mps, y0: 0, y1: 1, fillcolor: 'rgba(56,189,248,0.14)', line: { color: 'rgba(56,189,248,0.5)', width: 1, dash: 'dot' } }
+    ],
+    annotations: [
+      { x: 0, y: 0.96, xref: 'x', yref: 'paper', text: `±${p.mti_notch_mps} m/s MTI`, showarrow: false, font: { size: 10, color: tc.muted } }
+    ],
+    margin: { l: 58, r: 12, t: 42, b: 108 },
+    legend: { orientation: 'h', y: -0.31, x: 0, font: { size: 10.2 } }
+  }, { responsive: true, displaylogo: false });
+
+  // Live 2D Mini-RDM preview (48 Range rows x 128 Doppler bins, Y=Range ascending, Parula)
+  const nMiniR = 48;
+  const rMinKm = 1.574, rMaxKm = 4.922;
+  if (!window._hwMiniSpeckle) {
+    let seed = 20261211 >>> 0;
+    const nextU = () => {
+      seed ^= (seed << 13) >>> 0;
+      seed ^= (seed >>> 17) >>> 0;
+      seed ^= (seed << 5) >>> 0;
+      return ((seed >>> 0) + 1) / 4294967297.0;
+    };
+    window._hwMiniSpeckle = Array.from({ length: nMiniR }, () =>
+      Array.from({ length: ev.vel_mps.length }, () => -Math.log(nextU()))
+    );
+  }
+  const rAxisMini = Array.from({ length: nMiniR }, (_, i) => rMinKm + (rMaxKm - rMinKm) * i / (nMiniR - 1));
+  const rClutKm = Math.max(1.85, Math.min(4.45, p.range_km));
+  const clutRowIdx = Math.round((rClutKm - rMinKm) / (rMaxKm - rMinKm) * (nMiniR - 1));
+  // Realistic 4-reflector terrain wall (primary at rClutKm + 3 secondary ridges) + faint ground floor
+  const wallOffsets = [
+    [clutRowIdx, 0.0],
+    [Math.max(3, Math.min(nMiniR - 4, clutRowIdx - 5)), -9.0],
+    [Math.max(3, Math.min(nMiniR - 4, clutRowIdx + 7)), -13.0],
+    [Math.max(3, Math.min(nMiniR - 4, clutRowIdx + 16)), -19.0]
+  ];
+  const mLen = ev.vel_mps.length;
+  const onBinClutLin = new Float64Array(mLen);
+  const globalClipLin = new Float64Array(mLen);
+  const thNearLin = Math.pow(10.0, ev.thermal_db[0] / 10.0);
+  // Far-range thermal floor: STC drops to 0 dB at long range, whereas Fixed AGC keeps stc_nf_penalty_db!
+  const alphaSafeRdm = Math.max(k.bussgang_alpha, 1e-4);
+  const thFarLin = (p.stc_mode === 'fixed_agc') ? thNearLin : (1.0 / alphaSafeRdm);
+  for (let c = 0; c < mLen; c++) {
+    const pWin = Math.pow(10.0, ev.window_db[c] / 10.0);
+    const pHz = Math.pow(10.0, ev.lo_haze_db[c] / 10.0);
+    const pSk = Math.pow(10.0, ev.dc_skirt_db[c] / 10.0);
+    const pSp = Math.pow(10.0, ev.mod_spurs_db[c] / 10.0);
+    onBinClutLin[c] = pWin + pHz + pSk + pSp;
+    globalClipLin[c] = Math.pow(10.0, ev.adc_clip_sfdr_db[c] / 10.0);
+  }
+
+  // Two moving test targets: Near (-58 m/s, 2.48 km, 23 dB) & Far (+82 m/s, 4.42 km, 21 dB)
+  const tgtNearR = 2.48, tgtNearV = -58.0, tgtNearPow = Math.pow(10.0, 23.0 / 10.0);
+  const tgtFarR = 4.42, tgtFarV = 82.0, tgtFarPow = Math.pow(10.0, 21.0 / 10.0);
+  const rTgtNear = Math.round((tgtNearR - rMinKm) / (rMaxKm - rMinKm) * (nMiniR - 1));
+  const rTgtFar = Math.round((tgtFarR - rMinKm) / (rMaxKm - rMinKm) * (nMiniR - 1));
+  let cTgtNear = 0, cTgtFar = 0, dBestN = 1e9, dBestF = 1e9;
+  for (let c = 0; c < mLen; c++) {
+    if (Math.abs(ev.vel_mps[c] - tgtNearV) < dBestN) { dBestN = Math.abs(ev.vel_mps[c] - tgtNearV); cTgtNear = c; }
+    if (Math.abs(ev.vel_mps[c] - tgtFarV) < dBestF) { dBestF = Math.abs(ev.vel_mps[c] - tgtFarV); cTgtFar = c; }
+  }
+
+  const zMini = [];
+  const cleanSamples = [];
+  for (let r = 0; r < nMiniR; r++) {
+    // Smooth STC ramp from near-range NF to far-range NF
+    const fracR = r / (nMiniR - 1);
+    const rowTh = thNearLin * (1.0 - fracR) + thFarLin * fracR;
+    // Reflector scale for this row (max across 4 terrain wall ridges + faint -30 dB continuous ground)
+    let rowClutScale = Math.pow(10.0, -30.0 / 10.0);
+    for (const [rIdx, relDb] of wallOffsets) {
+      const dr = Math.abs(r - rIdx);
+      if (dr <= 1) {
+        const s = Math.pow(10.0, (relDb - dr * 9.0) / 10.0);
+        if (s > rowClutScale) rowClutScale = s;
+      }
+    }
+    // Edge TX/RX roll-off bands (bottom 3 rows, top 3 rows)
+    const edgeAtt = (r < 3 || r >= nMiniR - 3) ? Math.pow(10.0, -10.0 / 10.0) : 1.0;
+    const row = new Array(mLen);
+    const spRow = window._hwMiniSpeckle[r];
+    for (let c = 0; c < mLen; c++) {
+      // Coherent carrier / spurs stay deterministic; stochastic noise + haze get speckle
+      const stoch = (rowTh + globalClipLin[c] + rowClutScale * Math.pow(10.0, ev.lo_haze_db[c] / 10.0)) * (0.35 + 0.65 * spRow[c]);
+      const det = rowClutScale * (Math.pow(10.0, ev.window_db[c] / 10.0) + Math.pow(10.0, ev.dc_skirt_db[c] / 10.0) + Math.pow(10.0, ev.mod_spurs_db[c] / 10.0));
+      let cell = (stoch + det) * edgeAtt;
+      // Inject near & far moving test targets (2D PSF kernel)
+      const drN = Math.abs(r - rTgtNear), dcN = Math.abs(c - cTgtNear);
+      if (drN <= 1 && dcN <= 1) cell += tgtNearPow * Math.exp(-1.4 * (drN * drN + dcN * dcN));
+      const drF = Math.abs(r - rTgtFar), dcF = Math.abs(c - cTgtFar);
+      if (drF <= 1 && dcF <= 1) cell += tgtFarPow * Math.exp(-1.4 * (drF * drF + dcF * dcF));
+      const valDb = 10.0 * Math.log10(Math.max(cell, 1e-6));
+      row[c] = valDb;
+      if (r >= 6 && r <= nMiniR - 6 && Math.abs(ev.vel_mps[c]) > 35.0) cleanSamples.push(valDb);
+    }
+    zMini.push(row);
+  }
+  cleanSamples.sort((a, b) => a - b);
+  const nfMini = cleanSamples[Math.floor(cleanSamples.length * 0.20)] ?? 0.0;
+  const zMinMini = nfMini - 3.5;
+  const zMaxMini = Math.max(zMinMini + 36.0, Math.min(p.peak_cnr_db, zMinMini + 54.0));
+
+  Plotly.react('plotHwMiniRdm', [
+    {
+      type: 'heatmap', x: ev.vel_mps, y: rAxisMini, z: zMini,
+      colorscale: PARULA, zmin: zMinMini, zmax: zMaxMini,
+      colorbar: { title: 'dB', thickness: 12, tickfont: { size: 10 } }
+    },
+    {
+      type: 'scatter', mode: 'markers+text', name: 'Test Targets',
+      x: [tgtNearV, tgtFarV], y: [tgtNearR, tgtFarR],
+      text: ['Near Tgt', 'Far Tgt'], textposition: 'top center',
+      textfont: { color: '#FFFFFF', size: 10 },
+      marker: { symbol: 'circle-open', size: 12, color: '#FFFFFF', line: { width: 1.8, color: '#FFFFFF' } },
+      showlegend: false
+    }
+  ], {
+    title: { text: `Live 2D Mini-RDM (Stripes, Skirt, ±${k.spur1_alias_mps.toFixed(0)} m/s Ghosts, Clip)`, font: { size: 12.5, color: tc.ink } },
+    paper_bgcolor: tc.paper, plot_bgcolor: tc.plot, font: { color: tc.ink },
+    xaxis: { title: 'Radial Velocity v_r (m/s)', gridcolor: tc.grid, range: [vMin, vMax] },
+    yaxis: { title: 'Range (km) [ascending]', gridcolor: tc.grid, range: [rMinKm, rMaxKm] },
+    shapes: [
+      { type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: rClutKm, y1: rClutKm, line: { color: 'rgba(255,255,255,0.55)', width: 1.1, dash: 'dot' } },
+      { type: 'rect', xref: 'x', yref: 'paper', x0: -p.mti_notch_mps, x1: p.mti_notch_mps, y0: 0, y1: 1, fillcolor: 'rgba(56,189,248,0.08)', line: { color: 'rgba(56,189,248,0.45)', width: 1, dash: 'dot' } }
+    ],
+    annotations: [
+      { x: 0.98, y: rClutKm, xref: 'paper', yref: 'y', xanchor: 'right', yshift: 8, text: '1D Cut Row', showarrow: false, font: { size: 9.5, color: '#FFFFFF' }, bgcolor: 'rgba(13,17,23,0.6)', borderpad: 2 }
+    ],
+    margin: { l: 56, r: 10, t: 42, b: 54 }
+  }, { responsive: true, displaylogo: false });
+
+  // Requirements allocation table
+  document.getElementById('hwReqBody').innerHTML = inv.rows.map(r => `
+    <tr>
+      <td><strong>${r.parameter}</strong></td>
+      <td class="num">${r.current}</td>
+      <td class="num">${r.required}</td>
+      <td class="num" style="font-weight:700;color:${r.passed ? 'var(--ok)' : 'var(--accent-2)'};">${r.margin_db >= 0 ? '+' : ''}${r.margin_db.toFixed(1)} dB</td>
+      <td class="num"><span class="${r.passed ? 'pass-pill' : 'fail-pill'}">${r.passed ? 'PASS' : 'FAIL'}</span></td>
+      <td>${r.note}</td>
+    </tr>
+  `).join('');
+}
+
+document.querySelectorAll('.hw-preset-btn').forEach(btn => {
+  btn.onclick = () => applyHwPreset(btn.dataset.preset);
+});
+['knCnr','knRange','knPrf','knWin','knReqHaze','knPn','knCorner','knStaloBw','knTxNc','knVibG','knIsoFn','knWind','knFsw','knVpp','knPsrr','knKphi','knModPath','knStcMode','knStcDb','knAdcBits','knSfdr','knAdcN','knReqHdrm'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener('input', () => {
+      document.querySelectorAll('.hw-preset-btn').forEach(b => b.classList.remove('active'));
+      renderHwWorkbench();
+    });
+    el.addEventListener('change', () => {
+      document.querySelectorAll('.hw-preset-btn').forEach(b => b.classList.remove('active'));
+      renderHwWorkbench();
+    });
+  }
+});
+
 // Sync initial active button for curP24Mode='full_stc_mti'
 document.querySelectorAll('.p24-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.p24mode === curP24Mode));
+applyHwPreset('torrance_8_raw');
 renderAll();
 renderP24();
 renderPlMti();

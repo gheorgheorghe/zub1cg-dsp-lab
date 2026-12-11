@@ -10,8 +10,10 @@ Composable Physics Phases:
         with bottom/top eclipsing & DDC roll-off bands (-15 dB).
       * Real DEM terrain elevation, 4/3-Earth LOS masking, grazing angle psi(r),
         2x2-tile two-way elevation gain, and discrete high-RCS reflectors.
-      * Parametric Leeson LO phase noise (-92 dBc/Hz @ 10 kHz default) with
-        range-correlation -> hazy horizontal stripes for CNR > ~65 dB + DC skirt.
+      * Doerry SAND2018-3614 Fig. 10 / Fig. 12 (Eqs. 51, 73, 84) + Sec. 2.10 (Eqs. 86, 88)
+        LO phase noise (-92 dBc/Hz @ 10 kHz default) with explicit STALO clock filter H_c(f),
+        PRF-zone folding across matched-filter bandwidth 1/tau_tx, exact 4*sin^2(pi*tau*f)
+        range correlation, optional non-common TX/LO paths, and g-sensitivity vibration PSD.
       * Symmetric center-stripe AM/PM modulation copies (+/- 2.8 kHz).
   - Phase 2 (Intrinsic Clutter Motion & Mast Sway):
       * Billingsley empirical exponential Doppler tails for wind-blown foliage
@@ -232,10 +234,28 @@ class MonostaticRadarConfig:
     # 2x2-tile phased array elevation pattern parameters
     el_beamwidth_deg: float = 4.6
     el_sidelobe_floor_db: float = -36.0
-    # Phase 1: Parametric RF front-end impairments
-    lo_pn_10khz_dbc_hz: float = -92.0  # -92 dBc/Hz @ 10 kHz -> hazy stripe at CNR > ~65 dB
+    # Phase 1: Parametric RF front-end impairments (Doerry SAND2018-3614 Figs. 10 & 12 + Sec. 2.10)
+    lo_pn_10khz_dbc_hz: float = -92.0  # RF-referred master LO phase noise @ 10 kHz offset (dBc/Hz)
     lo_pn_corner_hz: float = 1_500.0  # 1/f^3 -> 1/f^2 corner frequency (close-in DC skirt)
     lo_pn_white_floor_offset_db: float = -3.0  # Broadband phase-noise floor relative to 10 kHz
+    lo_pn_model: str = "doerry_fig10"  # "doerry_fig10" (Eq. 73+51), "doerry_fig12" (Eq. 84), or "legacy"
+    lo_stalo_filter_bw_hz: float = 20_000.0  # STALO clock filter H_c(f) 3-dB half-BW (Hz); <=0 disables
+    lo_stalo_filter_order: int = 2  # Butterworth order N: |H_c(f)|^2 = 1 / (1 + (|f|/f_bw)^(2N))
+    lo_pn_range_filter: str = "rect"  # Matched-filter range IPR W_R(f): "rect" (Eq. 48) or "sinc"
+    lo_pn_max_fold_zones: int = 64  # Safety cap on |n| PRF-folding zones for very low duty cycles
+    # Doerry Fig. 12 (Eq. 84) derivative / non-common STALO phase-noise paths (RF-referred @ 10 kHz)
+    # Leave None (or <= -200 dBc/Hz) to disable individual paths (Fig. 12 reduces exactly to Fig. 10).
+    lo_pn_phi1_10khz_dbc_hz: float | None = None  # Common derivative source phi_1(t) (e.g., shared IF/COHO)
+    lo_pn_m1t: float = 1.0  # TX-chain multiplier M_1T on phi_1(t)
+    lo_pn_m1l: float = 1.0  # LO-chain multiplier M_1L on phi_1(t)
+    lo_pn_tx_unique_10khz_dbc_hz: float | None = None  # Unique TX-path source M_2T*phi_2T(t) (no RC cancel)
+    lo_pn_lo_unique_10khz_dbc_hz: float | None = None  # Unique LO-path source M_2L*phi_2L(t) (no RC cancel)
+    # Doerry Section 2.10 (Eqs. 85-89, Figs. 13-14) vibration-induced oscillator phase noise
+    lo_vib_g_rms: float = 0.0  # Per-axis random vibration RMS (g); 0.0 disables vibration PSD
+    lo_g_sens_ppb_per_g: float = 0.91  # Oscillator g-sensitivity (ppb/g; Doerry Fig. 14 = 0.91 ppb/g)
+    lo_vib_profile_hz: tuple[float, float, float, float] = (20.0, 150.0, 600.0, 2000.0)  # Fig. 13 breakpoints
+    lo_vib_isolator_fn_hz: float | None = None  # Eq. 88 shock-mount natural freq f_n (Hz); None = rigid (Eq. 86)
+    lo_vib_isolator_q: float = 2.0  # Shock-mount resonance quality factor Q
     # Symmetric center-stripe modulation (T/R PSU / HPA switching ripple, PRF-aliased)
     # Fixed 62.8 kHz switching ripple aliases to +/- 2.8 kHz (~ +/- 25.4 m/s) at PRF=30 kHz,
     # and shifts naturally as PRF varies across 20-40 kHz.
@@ -539,47 +559,417 @@ def compute_site_cnr_profile(
     return cnr_db, clut_vel_mps, reflector_meta
 
 
-def _synthesize_leeson_phase_noise(
-    ranges_m: np.ndarray,
-    cfg: MonostaticRadarConfig,
-    rng: np.random.Generator,
+def eval_leeson_psd(
+    f_hz: np.ndarray,
+    pn_10khz_dbc_hz: float,
+    corner_hz: float = 1_500.0,
+    white_floor_offset_db: float = -3.0,
+    f_min_hz: float = 10.0,
+    cap_dbc_hz: float = -42.0,
 ) -> np.ndarray:
-    """Synthesize slow-time range-correlated LO phase noise phi_lo[r, m] (radians)."""
-    m = cfg.m_pulses
-    freqs = np.fft.fftfreq(m, d=cfg.pri_s)
-    f_abs = np.abs(freqs)
-    f_min = max(cfg.prf_hz / m, 10.0)
-    f_eff = np.maximum(f_abs, f_min)
+    """Two-sided RF-referred Leeson phase-noise PSD S_phi(f) = L(|f|) (rad^2/Hz).
 
-    l_10k_lin = 10.0 ** (cfg.lo_pn_10khz_dbc_hz / 10.0)
-    white_frac = 10.0 ** (cfg.lo_pn_white_floor_offset_db / 10.0)
+    Follows Doerry SAND2018-3614 p. 13 convention: two-sided phase-noise PSD S_phi(f)
+    equals single-sideband L(|f|) (IEEE Std. 1139) for f != 0.
+    """
+    f_abs = np.abs(np.asarray(f_hz, dtype=np.float64))
+    f_eff = np.maximum(f_abs, max(float(f_min_hz), 1.0))
+    l_10k_lin = 10.0 ** (float(pn_10khz_dbc_hz) / 10.0)
+    white_frac = 10.0 ** (float(white_floor_offset_db) / 10.0)
     slope_frac = max(0.05, 1.0 - white_frac)
     l_f = l_10k_lin * (
         white_frac
         + slope_frac * (10_000.0 / f_eff) ** 2
-        + 0.12 * (cfg.lo_pn_corner_hz / f_eff) ** 3
+        + 0.12 * (float(corner_hz) / f_eff) ** 3
     )
-    l_f = np.minimum(l_f, 10.0 ** (-42.0 / 10.0))
+    return np.minimum(l_f, 10.0 ** (float(cap_dbc_hz) / 10.0))
 
-    df = cfg.prf_hz / m
-    z_re = rng.standard_normal(m)
-    z_im = rng.standard_normal(m)
-    spec_base = (z_re + 1j * z_im) / np.sqrt(2.0)
-    spec_base[0] = 0.0
-    if m % 2 == 0:
-        spec_base[m // 2] = rng.standard_normal()
-        spec_base[m // 2 + 1 :] = np.conj(spec_base[1 : m // 2][::-1])
+
+def eval_stalo_filter_h2(
+    f_hz: np.ndarray,
+    bw_hz: float | None,
+    order: int = 2,
+) -> np.ndarray:
+    """Doerry Fig. 10 (Eq. 74) STALO clock-filter power response |H_c(f)|^2."""
+    f_abs = np.abs(np.asarray(f_hz, dtype=np.float64))
+    if bw_hz is None or bw_hz <= 0.0:
+        return np.ones_like(f_abs, dtype=np.float64)
+    n_ord = max(1, int(order))
+    return 1.0 / (1.0 + (f_abs / float(bw_hz)) ** (2 * n_ord))
+
+
+def eval_range_matched_filter_w(
+    f_hz: np.ndarray,
+    tau_tx_s: float,
+    filter_type: str = "rect",
+) -> np.ndarray:
+    """Doerry Eqs. (31), (39), (48) range matched-filter amplitude envelope W_R(f).
+
+    - "rect": ideal brick-wall rect(f / Delta_f_R) with Delta_f_R = 1 / tau_tx_s (Eq. 48).
+    - "sinc": rectangular-pulse matched-filter sinc(f * tau_tx_s) with identical 1/tau_tx_s ENBW.
+    """
+    f_abs = np.abs(np.asarray(f_hz, dtype=np.float64))
+    t_tx = max(float(tau_tx_s), 1e-9)
+    if str(filter_type).lower() == "sinc":
+        return np.sinc(f_abs * t_tx)
+    return (f_abs <= (0.5 / t_tx) + 1e-9).astype(np.float64)
+
+
+def eval_vibration_accel_psd(
+    f_hz: np.ndarray,
+    vib_g_rms: float,
+    breakpoints_hz: tuple[float, float, float, float] = (20.0, 150.0, 600.0, 2000.0),
+) -> np.ndarray:
+    """Doerry Section 2.10 Fig. 13 one-sided random vibration acceleration PSD G_vib(f) (g^2/Hz).
+
+    Trapezoidal log-log profile (+3 dB/oct from f1..f2, flat plateau f2..f3, -6 dB/oct
+    from f3..f4) normalized analytically so integral_{f1}^{f4} G_vib(f) df = vib_g_rms^2.
+    """
+    f_abs = np.abs(np.asarray(f_hz, dtype=np.float64))
+    if vib_g_rms <= 0.0:
+        return np.zeros_like(f_abs, dtype=np.float64)
+    f1, f2, f3, f4 = (float(x) for x in breakpoints_hz)
+    f1 = max(f1, 0.1)
+    f2 = max(f2, f1 + 0.1)
+    f3 = max(f3, f2)
+    f4 = max(f4, f3 + 0.1)
+
+    shape = np.zeros_like(f_abs, dtype=np.float64)
+    m_ramp = (f_abs >= f1) & (f_abs < f2)
+    m_flat = (f_abs >= f2) & (f_abs <= f3)
+    m_roll = (f_abs > f3) & (f_abs <= f4)
+    shape[m_ramp] = f_abs[m_ramp] / f2
+    shape[m_flat] = 1.0
+    shape[m_roll] = (f3 / f_abs[m_roll]) ** 2
+
+    # Exact analytic integral of unscaled shape over [f1, f4]
+    area_hz = (
+        0.5 * (f2 * f2 - f1 * f1) / f2
+        + (f3 - f2)
+        + (f3 * f3) * (1.0 / f3 - 1.0 / f4)
+    )
+    g0 = (float(vib_g_rms) ** 2) / max(area_hz, 1e-12)
+    return g0 * shape
+
+
+def eval_vibration_isolator_h2(
+    f_hz: np.ndarray,
+    fn_hz: float | None,
+    q: float = 2.0,
+) -> np.ndarray:
+    """Doerry Eq. (88)-(89) 2nd-order mechanical shock-mount transmissibility |H_vib(f)|^2.
+
+    Returns 1.0 (rigid coupling, Eq. 86) when fn_hz is None or <= 0.
+    """
+    f_abs = np.abs(np.asarray(f_hz, dtype=np.float64))
+    if fn_hz is None or fn_hz <= 0.0:
+        return np.ones_like(f_abs, dtype=np.float64)
+    r = f_abs / float(fn_hz)
+    q_eff = max(float(q), 0.25)
+    damp_term = (r / q_eff) ** 2
+    return (1.0 + damp_term) / ((1.0 - r * r) ** 2 + damp_term)
+
+
+def eval_vibration_phase_noise_psd(
+    f_hz: np.ndarray,
+    cfg: MonostaticRadarConfig,
+    vib_g_rms: float | None = None,
+    isolator_fn_hz: float | None = None,
+) -> np.ndarray:
+    """Doerry Section 2.10 Eq. (86)/(88) RF-referred two-sided vibration phase-noise PSD (rad^2/Hz).
+
+        S_{phi_RF, vib}(f) = 3 * (g_sens * fc_hz / |f|)^2 * |H_vib(f)|^2 * G_vib(|f|) / 2
+
+    Because M_c * f_c = f_RF, the crystal multiplier M_c scales fractional g-sensitivity
+    directly to cfg.fc_hz. The factor of 3 accounts for non-coherent 3-axis vibration.
+    """
+    f_abs = np.abs(np.asarray(f_hz, dtype=np.float64))
+    g_rms = cfg.lo_vib_g_rms if vib_g_rms is None else float(vib_g_rms)
+    if g_rms <= 0.0 or cfg.lo_g_sens_ppb_per_g <= 0.0:
+        return np.zeros_like(f_abs, dtype=np.float64)
+    g_vib = eval_vibration_accel_psd(f_abs, g_rms, cfg.lo_vib_profile_hz)
+    fn = cfg.lo_vib_isolator_fn_hz if isolator_fn_hz is None else isolator_fn_hz
+    h_vib2 = eval_vibration_isolator_h2(f_abs, fn, cfg.lo_vib_isolator_q)
+    g_sens = float(cfg.lo_g_sens_ppb_per_g) * 1e-9  # ppb/g -> g^-1
+    f_safe = np.maximum(f_abs, 1e-3)
+    s_vib = 3.0 * ((g_sens * cfg.fc_hz / f_safe) ** 2) * h_vib2 * (0.5 * g_vib)
+    return np.where(f_abs > 0.0, s_vib, 0.0)
+
+
+def _num_fold_blocks(cfg: MonostaticRadarConfig) -> int:
+    """Compute number of positive PRF zone blocks B (covering f < B * PRF) for folding."""
+    tau_tx_s = max(cfg.tau_tx_us * 1e-6, 1e-9)
+    duty = cfg.prf_hz * tau_tx_s
+    # Doerry Eq. (43): N_max = 1 / d -> |f| <= 1/(2*tau_tx) requires |n| <= ceil(1/(2d) + 0.5)
+    n_wr = int(math.ceil(0.5 / max(duty, 1e-5) + 0.5))
+    if str(cfg.lo_pn_range_filter).lower() == "sinc":
+        if cfg.lo_stalo_filter_bw_hz and cfg.lo_stalo_filter_bw_hz > 0.0:
+            n_hc = int(math.ceil(4.5 * cfg.lo_stalo_filter_bw_hz / max(cfg.prf_hz, 1.0)))
+            n_zones = max(n_wr, n_hc)
+        else:
+            n_zones = max(n_wr, 8)
     else:
-        spec_base[(m + 1) // 2 :] = np.conj(spec_base[1 : (m + 1) // 2][::-1])
+        n_zones = n_wr
+    n_zones = max(1, min(n_zones, max(1, int(cfg.lo_pn_max_fold_zones))))
+    # Block b covers q = b*m .. (b+1)*m - 1 -> B = n_zones + 1 covers all |f| <= (n_zones + 0.5)*PRF
+    return n_zones + 1
 
-    tau_s = 2.0 * ranges_m[:, None] / C_MPS
-    h_rc_exact = np.abs(2.0 * np.sin(np.pi * f_abs[None, :] * tau_s)) / np.sqrt(2.0)
-    pulse_decorr = np.minimum(1.0, (f_abs[None, :] * cfg.tau_tx_us * 1e-6) * 2.5)
-    h_rc = np.sqrt((1.0 - 0.5 * pulse_decorr) * (h_rc_exact ** 2) + (0.5 * pulse_decorr) * 1.0)
-    h_rc[:, 0] = 0.0
 
-    amp_spec = m * np.sqrt(l_f[None, :] * df) * h_rc
-    return np.fft.ifft(amp_spec * spec_base[None, :], axis=1).real
+def compute_doerry_folded_video_psd(
+    ranges_m: np.ndarray,
+    cfg: MonostaticRadarConfig,
+    include_breakdown: bool = False,
+) -> np.ndarray | tuple[np.ndarray, dict[str, Any]]:
+    """Compute exact analytical folded two-sided video phase-noise PSD S_{phi_V,folded}[r, k].
+
+    Implements Doerry SAND2018-3614:
+      - "legacy": original k=0 baseband model with 2*sin^2 + pulse_decorr heuristic.
+      - "doerry_fig10": Eqs. (48)+(50)+(51)+(73) + optional Sec. 2.10 Eq. (86)/(88) vibration.
+      - "doerry_fig12": Eq. (84) multi-source STALO (master phi_c + common derivative phi_1
+        + unique TX phi_2T + unique LO phi_2L) + PRF folding + Sec. 2.10 vibration.
+    """
+    ranges_arr = np.asarray(ranges_m, dtype=np.float64)
+    m = cfg.m_pulses
+    freqs = np.fft.fftfreq(m, d=cfg.pri_s)
+    f_abs = np.abs(freqs)
+    f_min = max(cfg.prf_hz / m, 10.0)
+    tau_s = 2.0 * ranges_arr[:, None] / C_MPS
+    tau_tx_s = max(cfg.tau_tx_us * 1e-6, 1e-9)
+    model = str(cfg.lo_pn_model).lower()
+
+    if model == "legacy":
+        l_f = eval_leeson_psd(
+            f_abs, cfg.lo_pn_10khz_dbc_hz, cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+        )
+        h_rc_exact = np.abs(2.0 * np.sin(np.pi * f_abs[None, :] * tau_s)) / np.sqrt(2.0)
+        pulse_decorr = np.minimum(1.0, (f_abs[None, :] * tau_tx_s) * 2.5)
+        h_rc2 = (1.0 - 0.5 * pulse_decorr) * (h_rc_exact ** 2) + (0.5 * pulse_decorr) * 1.0
+        h_rc2[:, 0] = 0.0
+        psd = l_f[None, :] * h_rc2
+        if not include_breakdown:
+            return psd
+        return psd, {"model": "legacy", "zones": {0: psd.copy()}}
+
+    n_blocks = _num_fold_blocks(cfg)
+    n_max = n_blocks
+    use_fig12 = model == "doerry_fig12"
+    has_phi1 = use_fig12 and (cfg.lo_pn_phi1_10khz_dbc_hz is not None) and (cfg.lo_pn_phi1_10khz_dbc_hz > -200.0)
+    has_tx2 = use_fig12 and (cfg.lo_pn_tx_unique_10khz_dbc_hz is not None) and (cfg.lo_pn_tx_unique_10khz_dbc_hz > -200.0)
+    has_lo2 = use_fig12 and (cfg.lo_pn_lo_unique_10khz_dbc_hz is not None) and (cfg.lo_pn_lo_unique_10khz_dbc_hz > -200.0)
+
+    psd_tot = np.zeros((ranges_arr.size, m), dtype=np.float64)
+    psd_master = np.zeros_like(psd_tot)
+    psd_vib = np.zeros_like(psd_tot)
+    psd_phi1 = np.zeros_like(psd_tot)
+    psd_noncommon = np.zeros_like(psd_tot)
+    zones_dict: dict[int, np.ndarray] = {}
+
+    for n in range(-n_max, n_max + 1):
+        fn = freqs + n * cfg.prf_hz
+        fa = np.abs(fn)
+        wr2 = eval_range_matched_filter_w(fa, tau_tx_s, cfg.lo_pn_range_filter) ** 2
+        if not np.any(wr2 > 0.0):
+            continue
+        hc2 = eval_stalo_filter_h2(fa, cfg.lo_stalo_filter_bw_hz, cfg.lo_stalo_filter_order)
+        filt2 = wr2 * hc2
+        if not np.any(filt2 > 1e-12):
+            continue
+
+        sin2_rc = np.sin(np.pi * fa[None, :] * tau_s) ** 2
+        rc4 = 4.0 * sin2_rc
+
+        s_c_static = eval_leeson_psd(
+            fa, cfg.lo_pn_10khz_dbc_hz, cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+        )
+        s_c_vib = eval_vibration_phase_noise_psd(fa, cfg)
+
+        c_master = filt2[None, :] * rc4 * s_c_static[None, :]
+        c_vib = filt2[None, :] * rc4 * s_c_vib[None, :]
+        c_zone = c_master + c_vib
+
+        if has_phi1:
+            s_1 = eval_leeson_psd(
+                fa, float(cfg.lo_pn_phi1_10khz_dbc_hz), cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+            )
+            m1_gain = (cfg.lo_pn_m1l - cfg.lo_pn_m1t) ** 2 + 4.0 * cfg.lo_pn_m1l * cfg.lo_pn_m1t * sin2_rc
+            c_p1 = filt2[None, :] * m1_gain * s_1[None, :]
+            c_zone = c_zone + c_p1
+            psd_phi1 += c_p1
+
+        if has_tx2 or has_lo2:
+            s_nc = np.zeros_like(fa)
+            if has_tx2:
+                s_nc += eval_leeson_psd(
+                    fa, float(cfg.lo_pn_tx_unique_10khz_dbc_hz), cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+                )
+            if has_lo2:
+                s_nc += eval_leeson_psd(
+                    fa, float(cfg.lo_pn_lo_unique_10khz_dbc_hz), cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+                )
+            c_nc = filt2[None, :] * s_nc[None, :]
+            c_zone = c_zone + c_nc
+            psd_noncommon += c_nc
+
+        c_zone[:, 0] = 0.0
+        psd_master += c_master
+        psd_vib += c_vib
+        psd_tot += c_zone
+        if include_breakdown:
+            zones_dict[n] = c_zone
+
+    psd_tot[:, 0] = 0.0
+    psd_master[:, 0] = 0.0
+    psd_vib[:, 0] = 0.0
+    psd_phi1[:, 0] = 0.0
+    psd_noncommon[:, 0] = 0.0
+
+    if not include_breakdown:
+        return psd_tot
+    return psd_tot, {
+        "model": model,
+        "zones": zones_dict,
+        "master_static": psd_master,
+        "vibration": psd_vib,
+        "phi1_common": psd_phi1,
+        "tx_lo_noncommon": psd_noncommon,
+    }
+
+
+def _synthesize_leeson_phase_noise(
+    ranges_m: np.ndarray,
+    cfg: MonostaticRadarConfig,
+    rng: np.random.Generator,
+    *,
+    vibration_only: bool = False,
+) -> np.ndarray:
+    """Synthesize slow-time range-correlated LO phase noise phi_lo[r, m] (radians).
+
+    Supports three modes via `cfg.lo_pn_model`:
+      - "doerry_fig10" (default): Doerry SAND2018-3614 Fig. 10 (Eq. 73 + Eq. 51) with explicit
+        STALO clock filter H_c(f), PRF-zone folding across matched-filter bandwidth Delta_f_R = 1/tau_tx,
+        exact monostatic range correlation (1 - exp(-j 2*pi*f*tau) -> 4*sin^2(pi*tau*f)),
+        and optional Section 2.10 (Eqs. 86/88) vibration-induced phase noise.
+      - "doerry_fig12": Full Doerry Fig. 12 (Eq. 84) multi-source STALO adding independent
+        common-derivative phi_1(t) (with M_1L, M_1T), unique TX phi_2T(t), and unique LO phi_2L(t).
+      - "legacy": Original k=0 baseband model (2*sin^2 + pulse_decorr heuristic) for A/B audit.
+
+    When `vibration_only=True`, synthesizes only the incremental Section 2.10 vibration
+    phase noise (useful when layering platform vibration onto a static-LO CPI).
+    """
+    ranges_arr = np.asarray(ranges_m, dtype=np.float64)
+    m = cfg.m_pulses
+    df = cfg.prf_hz / m
+    f_min = max(df, 10.0)
+    tau_s = 2.0 * ranges_arr[:, None] / C_MPS
+    tau_tx_s = max(cfg.tau_tx_us * 1e-6, 1e-9)
+    model = str(cfg.lo_pn_model).lower()
+
+    if model == "legacy" and not vibration_only:
+        freqs = np.fft.fftfreq(m, d=cfg.pri_s)
+        f_abs = np.abs(freqs)
+        l_f = eval_leeson_psd(
+            f_abs, cfg.lo_pn_10khz_dbc_hz, cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+        )
+        z_re = rng.standard_normal(m)
+        z_im = rng.standard_normal(m)
+        spec_base = (z_re + 1j * z_im) / np.sqrt(2.0)
+        spec_base[0] = 0.0
+        if m % 2 == 0:
+            spec_base[m // 2] = rng.standard_normal()
+            spec_base[m // 2 + 1 :] = np.conj(spec_base[1 : m // 2][::-1])
+        else:
+            spec_base[(m + 1) // 2 :] = np.conj(spec_base[1 : (m + 1) // 2][::-1])
+
+        h_rc_exact = np.abs(2.0 * np.sin(np.pi * f_abs[None, :] * tau_s)) / np.sqrt(2.0)
+        pulse_decorr = np.minimum(1.0, (f_abs[None, :] * tau_tx_s) * 2.5)
+        h_rc = np.sqrt((1.0 - 0.5 * pulse_decorr) * (h_rc_exact ** 2) + (0.5 * pulse_decorr) * 1.0)
+        h_rc[:, 0] = 0.0
+        amp_spec = m * np.sqrt(l_f[None, :] * df) * h_rc
+        return np.fft.ifft(amp_spec * spec_base[None, :], axis=1).real
+
+    if vibration_only and (cfg.lo_vib_g_rms <= 0.0 or cfg.lo_g_sens_ppb_per_g <= 0.0):
+        return np.zeros((ranges_arr.size, m), dtype=np.float64)
+
+    use_fig12 = (model == "doerry_fig12") and (not vibration_only)
+    has_phi1 = use_fig12 and (cfg.lo_pn_phi1_10khz_dbc_hz is not None) and (cfg.lo_pn_phi1_10khz_dbc_hz > -200.0)
+    has_tx2 = use_fig12 and (cfg.lo_pn_tx_unique_10khz_dbc_hz is not None) and (cfg.lo_pn_tx_unique_10khz_dbc_hz > -200.0)
+    has_lo2 = use_fig12 and (cfg.lo_pn_lo_unique_10khz_dbc_hz is not None) and (cfg.lo_pn_lo_unique_10khz_dbc_hz > -200.0)
+
+    n_blocks = _num_fold_blocks(cfg)
+    k_idx = np.arange(m, dtype=np.int64)
+    folded = np.zeros((ranges_arr.size, m), dtype=np.complex128)
+    inv_sqrt2 = 1.0 / math.sqrt(2.0)
+
+    # Vectorized exact PRF-zone folding:
+    # Block b covers positive unfolded indices q = b*m + k (k = 0..m-1).
+    # Non-DC indices k = 1..m-1 fold +q directly into bin k and -q (conjugate) into bin m-k,
+    # guaranteeing exact Hermitian symmetry (including Nyquist k=m/2) and Parseval power parity.
+    for b in range(n_blocks):
+        q_blk = b * m + k_idx
+        f_blk = q_blk * df
+        w_r = eval_range_matched_filter_w(f_blk, tau_tx_s, cfg.lo_pn_range_filter)
+        w_r[0] = 0.0  # q = b*m aliases to DC bin k=0 (constant CPI phase offset)
+        if not np.any(w_r != 0.0):
+            continue
+        h_c = np.sqrt(eval_stalo_filter_h2(f_blk, cfg.lo_stalo_filter_bw_hz, cfg.lo_stalo_filter_order))
+        filt = w_r * h_c
+        if not np.any(np.abs(filt) > 1e-6):
+            continue
+
+        # Complex delay factor exp(-j 2*pi*f*tau) shared by all STALO paths in this block
+        delay_ph = np.exp(-1j * 2.0 * np.pi * tau_s * f_blk[None, :])
+        sp_blk = np.zeros((ranges_arr.size, m), dtype=np.complex128)
+
+        # 1. Master oscillator phi_c(t) (static Leeson + Sec. 2.10 vibration PSD)
+        s_vib = eval_vibration_phase_noise_psd(f_blk, cfg)
+        if vibration_only:
+            s_c = s_vib
+        else:
+            s_static = eval_leeson_psd(
+                f_blk, cfg.lo_pn_10khz_dbc_hz, cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+            )
+            s_c = s_static + s_vib
+
+        if np.any(s_c > 0.0):
+            z_c = (rng.standard_normal(m) + 1j * rng.standard_normal(m)) * inv_sqrt2
+            base_c = m * np.sqrt(s_c * df) * filt * z_c
+            # Exact monostatic round-trip transfer function: (1 - exp(-j 2*pi*f*tau)), |.|^2 = 4*sin^2(pi*tau*f)
+            sp_blk += (1.0 - delay_ph) * base_c[None, :]
+
+        # 2. Doerry Fig. 12 (Eq. 83-84) common derivative source phi_1(t) with M_1L and M_1T
+        if has_phi1:
+            s_1 = eval_leeson_psd(
+                f_blk, float(cfg.lo_pn_phi1_10khz_dbc_hz), cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+            )
+            z_1 = (rng.standard_normal(m) + 1j * rng.standard_normal(m)) * inv_sqrt2
+            base_1 = m * np.sqrt(s_1 * df) * filt * z_1
+            # |M_1L - M_1T * exp(-j 2*pi*f*tau)|^2 = (M_1L - M_1T)^2 + 4*M_1L*M_1T*sin^2(pi*tau*f)
+            sp_blk += (float(cfg.lo_pn_m1l) - float(cfg.lo_pn_m1t) * delay_ph) * base_1[None, :]
+
+        # 3. Doerry Fig. 12 unique TX-path source M_2T * phi_2T(t) (delayed by tau, no RC cancel)
+        if has_tx2:
+            s_2t = eval_leeson_psd(
+                f_blk, float(cfg.lo_pn_tx_unique_10khz_dbc_hz), cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+            )
+            z_2t = (rng.standard_normal(m) + 1j * rng.standard_normal(m)) * inv_sqrt2
+            base_2t = m * np.sqrt(s_2t * df) * filt * z_2t
+            sp_blk += (-delay_ph) * base_2t[None, :]
+
+        # 4. Doerry Fig. 12 unique LO-path source M_2L * phi_2L(t) (undelayed, no RC cancel)
+        if has_lo2:
+            s_2l = eval_leeson_psd(
+                f_blk, float(cfg.lo_pn_lo_unique_10khz_dbc_hz), cfg.lo_pn_corner_hz, cfg.lo_pn_white_floor_offset_db, f_min_hz=f_min
+            )
+            z_2l = (rng.standard_normal(m) + 1j * rng.standard_normal(m)) * inv_sqrt2
+            base_2l = m * np.sqrt(s_2l * df) * filt * z_2l
+            sp_blk += base_2l[None, :]
+
+        # Fold +q into bins 1..m-1 and -q (exact conjugate) into bins m-1..1
+        folded[:, 1:] += sp_blk[:, 1:]
+        folded[:, 1:] += np.conj(sp_blk[:, m - 1 : 0 : -1])
+
+    folded[:, 0] = 0.0
+    return np.fft.ifft(folded, axis=1).real
 
 
 def _apply_symmetric_modulation(
@@ -1262,6 +1652,10 @@ def simulate_tower_clutter_cpi(
         "n_target_ambiguities_180km": int(n_tgt_amb_180),
         "first_trip_dominance_db": first_trip_dom_db,
         "lo_pn_10khz_dbc_hz": cfg.lo_pn_10khz_dbc_hz,
+        "lo_pn_model": cfg.lo_pn_model,
+        "lo_stalo_filter_bw_hz": cfg.lo_stalo_filter_bw_hz,
+        "lo_vib_g_rms": cfg.lo_vib_g_rms,
+        "lo_rms_phase_mrad": round(float(np.std(phi_lo[peak_clut_bin])) * 1e3, 3),
         "peak_cnr_db": round(peak_cnr_db, 2),
         "peak_clutter_range_km": round(float(ranges_m[peak_clut_bin]) / 1e3, 3),
         "bins_above_65db_cnr": bins_gt_65db,
@@ -1297,6 +1691,697 @@ def simulate_tower_clutter_cpi(
         iq_packed_u32_pulse_major=packed_u32,
         diagnostics=diagnostics,
     )
+
+
+# ---------------------------------------------------------------------------
+# Analytical RF / Oscillator / PSU-HPA / STC-ADC Artifact Budget & Inverter
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class RfHardwareBudgetParams:
+    """Physical RF, oscillator, PSU/HPA, vibration & STC/ADC hardware knobs.
+
+    Maps 1:1 to `MonostaticRadarConfig` and datasheet parameters so engineers can
+    diagnose the three canonical RDM clutter artifacts (horizontal phase-noise
+    stripes, widened DC skirt, symmetric modulation copies) plus ADC SFDR /
+    clipping splatter, and invert target performance into hardware requirements.
+    """
+
+    # Waveform & clutter reflector geometry
+    fc_hz: float = 16.5e9
+    prf_hz: float = 30_000.0
+    tau_tx_us: float = 10.0
+    m_pulses: int = 128
+    n_range: int = 256
+    range_km: float = 2.0
+    peak_cnr_db: float = 75.0
+    doppler_window: str = "blackman_harris"  # "blackman_harris", "hann", "taylor", "rect"
+
+    # Master STALO / LO phase noise (Doerry SAND2018-3614 Figs. 10 & 12)
+    lo_pn_10khz_dbc_hz: float = -92.0
+    lo_pn_corner_hz: float = 1_500.0
+    lo_pn_white_floor_offset_db: float = -3.0
+    lo_stalo_filter_bw_hz: float = 20_000.0
+    lo_stalo_filter_order: int = 2
+    lo_pn_tx_unique_10khz_dbc_hz: float = -200.0  # <= -190 disables non-common TX/LO branch
+
+    # Platform vibration & mechanical / intrinsic clutter motion (DC skirt)
+    lo_vib_g_rms: float = 0.0
+    lo_g_sens_ppb_per_g: float = 0.91
+    lo_vib_isolator_fn_hz: float = 0.0  # <= 0 means rigid mount (Eq. 86)
+    lo_vib_isolator_q: float = 2.0
+    wind_mps: float = 0.0
+    mast_sway_mps: float = 0.0
+
+    # Symmetric modulation copies (PSU/HPA switching ripple or PLL reference spur)
+    mod_freq_hz: float = 62_800.0
+    psu_ripple_mv_pp: float = 50.0  # Drain supply ripple before regulator PSRR (mV pp)
+    psu_psrr_db: float = 6.0  # Regulator / filter PSRR at mod_freq_hz (dB)
+    hpa_phase_push_deg_per_v: float = 57.7  # HPA phase-pushing sensitivity (deg/V) -> -44.0 dBc default
+    mod_2nd_harmonic_ratio_db: float = -11.0  # 2nd harmonic relative to fundamental (-55.0 dBc default)
+    mod_path: str = "hpa_noncommon"  # "hpa_noncommon" (no RC cancel) or "stalo_common" (4*sin^2 cancel)
+
+    # STC vs. AGC & ADC dynamic range / SFDR / hard clipping
+    adc_bits: int = 16
+    adc_noise_rms_lsb: float = 200.0  # Pre-STC per-axis thermal noise loading at ADC (Q1.15 LSB RMS)
+    adc_sfdr_dbc: float = 78.0  # Linear ADC datasheet SFDR below full scale (dBc)
+    stc_mode: str = "manual"  # "off", "manual", "auto_stc", "fixed_agc"
+    stc_atten_db: float = 0.0  # Manual STC or Fixed AGC attenuation before ADC (dB)
+    lna_gain_db: float = 22.0  # LNA gain ahead of IF STC attenuator (dB)
+    lna_nf_db: float = 2.5  # LNA noise figure (dB)
+    clutter_wall_bins_eff: float = 12.0  # Equivalent bright clutter bins summing in fast time
+
+    # Detection & requirements targets
+    mti_notch_mps: float = 8.0
+    cfar_thresh_db: float = 13.0
+    req_max_haze_lift_db: float = 1.0
+    req_max_spur_above_floor_db: float = 10.0
+    req_min_adc_headroom_db: float = 6.0
+
+
+def _bessel_jn_series(n: int, x: float) -> float:
+    """Exact converging power series for Bessel J_n(x), matching client-side JS."""
+    half = 0.5 * float(x)
+    total = 0.0
+    for r in range(16):
+        term = ((-1.0) ** r) * (half ** (2 * r + n)) / (math.factorial(r) * math.factorial(r + n))
+        total += term
+        if abs(term) < 1e-16 * max(1.0, abs(total)):
+            break
+    return total
+
+
+def _make_window_exact(m: int, window_name: str) -> np.ndarray:
+    """Deterministic closed-form window matching client-side JS bit-for-bit."""
+    w = str(window_name).lower().strip()
+    n = int(m)
+    idx = np.arange(n, dtype=np.float64)
+    if w in ("blackman_harris", "blackman-harris", "bh4"):
+        ang = 2.0 * np.pi * idx / max(n - 1, 1)
+        return 0.35875 - 0.48829 * np.cos(ang) + 0.14128 * np.cos(2.0 * ang) - 0.01168 * np.cos(3.0 * ang)
+    if w == "hann":
+        ang = 2.0 * np.pi * idx / max(n - 1, 1)
+        return 0.5 - 0.5 * np.cos(ang)
+    if w == "hamming":
+        ang = 2.0 * np.pi * idx / max(n - 1, 1)
+        return 0.54 - 0.46 * np.cos(ang)
+    if w in ("rect", "rectangular", "boxcar", "none"):
+        return np.ones(n, dtype=np.float64)
+    # Default: Taylor(nbar=6, sll=35.0) closed-form cosine series matching scipy.signal.windows.taylor
+    nbar = 6
+    sll = 35.0
+    b = 10.0 ** (sll / 20.0)
+    a = math.acosh(b) / math.pi
+    s2 = (nbar ** 2) / (a * a + (nbar - 0.5) ** 2)
+    fm = np.zeros(nbar - 1, dtype=np.float64)
+    for k in range(1, nbar):
+        num = 1.0
+        den = 1.0
+        for j in range(1, nbar):
+            num *= 1.0 - (k * k) / (s2 * (a * a + (j - 0.5) ** 2))
+            if j != k:
+                den *= 1.0 - (k * k) / (j * j)
+        fm[k - 1] = ((-1.0) ** (k + 1)) * num / (2.0 * den)
+    win = np.ones(n, dtype=np.float64)
+    for k in range(1, nbar):
+        win += 2.0 * fm[k - 1] * np.cos(2.0 * np.pi * k * (idx - 0.5 * (n - 1)) / n)
+    return win
+
+
+def _wrap_prf_signed(freq_hz: float, prf_hz: float) -> float:
+    """Wrap continuous frequency into [-PRF/2, +PRF/2)."""
+    return ((float(freq_hz) + 0.5 * prf_hz) % prf_hz) - 0.5 * prf_hz
+
+
+def _build_budget_cfg(p: RfHardwareBudgetParams) -> MonostaticRadarConfig:
+    """Construct matching MonostaticRadarConfig from RfHardwareBudgetParams."""
+    has_nc = p.lo_pn_tx_unique_10khz_dbc_hz > -190.0
+    return MonostaticRadarConfig(
+        fc_hz=p.fc_hz,
+        prf_hz=p.prf_hz,
+        tau_tx_us=p.tau_tx_us,
+        n_range=p.n_range,
+        m_pulses=p.m_pulses,
+        lo_pn_10khz_dbc_hz=p.lo_pn_10khz_dbc_hz,
+        lo_pn_corner_hz=p.lo_pn_corner_hz,
+        lo_pn_white_floor_offset_db=p.lo_pn_white_floor_offset_db,
+        lo_pn_model="doerry_fig12" if has_nc else "doerry_fig10",
+        lo_stalo_filter_bw_hz=p.lo_stalo_filter_bw_hz,
+        lo_stalo_filter_order=p.lo_stalo_filter_order,
+        lo_pn_tx_unique_10khz_dbc_hz=p.lo_pn_tx_unique_10khz_dbc_hz if has_nc else None,
+        lo_vib_g_rms=p.lo_vib_g_rms,
+        lo_g_sens_ppb_per_g=p.lo_g_sens_ppb_per_g,
+        lo_vib_isolator_fn_hz=p.lo_vib_isolator_fn_hz if p.lo_vib_isolator_fn_hz > 0.0 else None,
+        lo_vib_isolator_q=p.lo_vib_isolator_q,
+        mod_spur_enable=True,
+        mod_freq_hz=p.mod_freq_hz,
+        adc_noise_rms_lsb=p.adc_noise_rms_lsb,
+        wind_mps=p.wind_mps,
+        mast_sway_mps=p.mast_sway_mps,
+        enable_icm_sway=(p.wind_mps > 0.0 or p.mast_sway_mps > 0.0),
+    )
+
+
+def evaluate_rf_artifact_budget(params: RfHardwareBudgetParams) -> dict[str, Any]:
+    """Evaluate exact closed-form 1D Doppler artifact budget & hardware KPIs.
+
+    All spectral curves are returned in **target-referred dB relative to ideal
+    unclipped thermal noise (0 dB)** so STC NF penalties, Bussgang ADC clipping
+    compression (1/alpha), clipping splatter, phase-noise haze, DC skirt, window
+    leakage, symmetric spurs, and ADC SFDR spurs sit on one consistent scale.
+    """
+    p = params
+    cfg = _build_budget_cfg(p)
+    m = int(p.m_pulses)
+    df = p.prf_hz / m
+    lam = C_MPS / p.fc_hz
+    tau_s = 2.0 * (p.range_km * 1000.0) / C_MPS
+    tau_tx_s = max(p.tau_tx_us * 1e-6, 1e-9)
+    f_min = max(df, 10.0)
+
+    # 1. Slow-time window DFT |W[k]|^2 / |W[0]|^2 (unshifted FFT order k = 0..M-1)
+    win = _make_window_exact(m, p.doppler_window)
+    w_sum = float(np.sum(win))
+    w_sum2 = float(np.sum(win ** 2))
+    g_coh = (w_sum * w_sum) / max(w_sum2, 1e-12)
+    enbw_bins = m / g_coh
+    enbw_hz = enbw_bins * df
+    w_fft = np.fft.fft(win)
+    w_norm2 = (np.abs(w_fft) ** 2) / max(float(np.abs(w_fft[0]) ** 2), 1e-24)
+
+    def _circ_conv_w(spec_unshifted: np.ndarray) -> np.ndarray:
+        """Exact circular convolution sum_q spec[q] * |W[(k - q) mod M]|^2 / |W[0]|^2."""
+        return np.fft.ifft(np.fft.fft(spec_unshifted) * np.fft.fft(w_norm2)).real
+
+    # 2. Decomposed Doerry SAND2018-3614 folded video phase-noise PSD (rad^2/Hz)
+    freqs = np.fft.fftfreq(m, d=1.0 / p.prf_hz)
+    n_max = _num_fold_blocks(cfg)
+    l_10k_lin = 10.0 ** (p.lo_pn_10khz_dbc_hz / 10.0)
+    white_frac = 10.0 ** (p.lo_pn_white_floor_offset_db / 10.0)
+    slope_frac = max(0.05, 1.0 - white_frac)
+    cap_lin = 10.0 ** (-42.0 / 10.0)
+    has_nc = p.lo_pn_tx_unique_10khz_dbc_hz > -190.0
+
+    psd_lo_broad = np.zeros(m, dtype=np.float64)  # Broadband (1/f^2 + white + n!=0 folded)
+    psd_lo_flicker = np.zeros(m, dtype=np.float64)  # Close-in n=0 1/f^3 flicker skirt
+    psd_lo_nc = np.zeros(m, dtype=np.float64)  # Non-common TX/LO (no 4*sin^2 cancel!)
+    psd_vib = np.zeros(m, dtype=np.float64)  # Doerry Sec. 2.10 vibration skirt
+
+    for n in range(-n_max, n_max + 1):
+        fn = freqs + n * p.prf_hz
+        fa = np.abs(fn)
+        wr2 = eval_range_matched_filter_w(fa, tau_tx_s, "rect") ** 2
+        if not np.any(wr2 > 0.0):
+            continue
+        hc2 = eval_stalo_filter_h2(fa, p.lo_stalo_filter_bw_hz, p.lo_stalo_filter_order)
+        filt2 = wr2 * hc2
+        if not np.any(filt2 > 1e-12):
+            continue
+        rc4 = 4.0 * (np.sin(np.pi * fa * tau_s) ** 2)
+        f_eff = np.maximum(fa, max(f_min, 1.0))
+
+        # Exact split of eval_leeson_psd into broadband (white + 1/f^2) vs 1/f^3 flicker
+        s_total_uncap = l_10k_lin * (
+            white_frac + slope_frac * (10_000.0 / f_eff) ** 2 + 0.12 * (p.lo_pn_corner_hz / f_eff) ** 3
+        )
+        s_total = np.minimum(s_total_uncap, cap_lin)
+        s_flick_raw = l_10k_lin * 0.12 * (p.lo_pn_corner_hz / f_eff) ** 3
+        flick_ratio = np.where(s_total_uncap > 0.0, s_flick_raw / s_total_uncap, 0.0)
+        s_flick = s_total * flick_ratio
+        s_broad = s_total * (1.0 - flick_ratio)
+
+        if n == 0:
+            psd_lo_flicker += filt2 * rc4 * s_flick
+            psd_lo_broad += filt2 * rc4 * s_broad
+        else:
+            # All folded higher-Nyquist zones land as wideband horizontal haze
+            psd_lo_broad += filt2 * rc4 * s_total
+
+        s_v = eval_vibration_phase_noise_psd(fa, cfg)
+        psd_vib += filt2 * rc4 * s_v
+
+        if has_nc:
+            s_nc = eval_leeson_psd(
+                fa,
+                p.lo_pn_tx_unique_10khz_dbc_hz,
+                p.lo_pn_corner_hz,
+                p.lo_pn_white_floor_offset_db,
+                f_min_hz=f_min,
+            )
+            psd_lo_nc += filt2 * s_nc
+
+    psd_lo_broad[0] = 0.0
+    psd_lo_flicker[0] = 0.0
+    psd_lo_nc[0] = 0.0
+    psd_vib[0] = 0.0
+    psd_pn_total = psd_lo_broad + psd_lo_flicker + psd_lo_nc + psd_vib
+    sigma_phi_rad = math.sqrt(max(0.0, float(np.sum(psd_pn_total) * df)))
+
+    # 3. Clutter carrier power & STC / AGC / ADC loading + Friis NF + Bussgang clipping
+    cnr_lin = 10.0 ** (p.peak_cnr_db / 10.0)
+    a_c = math.sqrt(cnr_lin / g_coh)  # Range-compressed clutter amplitude (noise std = 1)
+    # Fast-time complex variance before ADC (1.0 thermal + K_eff/N_r * a_c^2 clutter wall)
+    k_eff = max(1.0, float(p.clutter_wall_bins_eff))
+    n_r = max(16, int(p.n_range))
+    var_c_fast_pre = 1.0 + (k_eff / n_r) * (a_c ** 2)
+    scale_lsb_base = float(p.adc_noise_rms_lsb) * math.sqrt(2.0)
+    v_fs = float((1 << (max(8, int(p.adc_bits)) - 1)) - 1)
+    # Nominal 3-sigma fast-time peak before STC (for Auto-STC & headroom calculation)
+    sigma_axis_pre = math.sqrt(0.5 * var_c_fast_pre) * scale_lsb_base
+    peak_est_pre = 3.0 * sigma_axis_pre
+
+    stc_mode = str(p.stc_mode).lower().strip()
+    if stc_mode == "off":
+        atten_db = 0.0
+    elif stc_mode == "auto_stc":
+        # Keep peak <= 42% full scale (-7.5 dBFS), matching MonostaticRadarConfig.agc_target_peak_frac
+        target_pk = 0.42 * v_fs
+        atten_db = max(0.0, 20.0 * math.log10(max(peak_est_pre, 1e-9) / target_pk))
+    else:
+        atten_db = max(0.0, float(p.stc_atten_db))
+
+    g_atten = 10.0 ** (-atten_db / 20.0)
+    # Friis noise-figure shift when STC/AGC sits after the LNA (IF STC)
+    f_lna = 10.0 ** (p.lna_nf_db / 10.0)
+    g_lna = 10.0 ** (p.lna_gain_db / 10.0)
+    l_stc = 10.0 ** (atten_db / 10.0)
+    f_eff_ratio = 1.0 + (l_stc - 1.0) / max(g_lna * f_lna, 1e-6)
+    stc_nf_penalty_db = 10.0 * math.log10(f_eff_ratio)
+    # Far-range sensitivity penalty: STC drops to 0 dB at long range, whereas Fixed AGC keeps atten_db everywhere!
+    far_range_agc_penalty_db = stc_nf_penalty_db if stc_mode == "fixed_agc" else 0.0
+
+    # Post-STC ADC per-axis signal + thermal RMS
+    noise_rms_post = float(p.adc_noise_rms_lsb) * g_atten * math.sqrt(f_eff_ratio)
+    sigma_axis_post = math.sqrt(
+        (noise_rms_post ** 2) + 0.5 * (k_eff / n_r) * (a_c ** 2) * (scale_lsb_base * g_atten) ** 2
+    )
+    peak_est_post = 3.0 * sigma_axis_post
+    adc_loading_dbfs = 20.0 * math.log10(max(peak_est_post, 1e-9) / v_fs)
+    adc_headroom_db = -adc_loading_dbfs
+
+    # Exact Bussgang binary-gate hard-clipping stats (verified <= 0.22 dB vs Monte Carlo!)
+    z_clip = (v_fs / max(sigma_axis_post, 1e-9)) / math.sqrt(2.0)
+    bussgang_alpha = math.erf(z_clip)
+    erfc_z = math.erfc(z_clip)
+    adc_clip_pct = (1.0 - (1.0 - erfc_z) ** 2) * 100.0
+    alpha_safe = max(bussgang_alpha, 1e-4)
+
+    # Quantization floor relative to post-STC thermal noise per axis (sigma_q^2 = 1/12 LSB^2)
+    quant_ratio = (1.0 / 12.0) / max(noise_rms_post ** 2, 1e-12)
+    # Target-referred effective thermal + quantization floor (divided by alpha^2 -> 1/alpha compression!)
+    thermal_eff_lin = (f_eff_ratio / alpha_safe) * (1.0 + quant_ratio)
+    clip_snr_loss_db = -10.0 * math.log10(alpha_safe)
+    quant_floor_db = 10.0 * math.log10(max(quant_ratio * f_eff_ratio / alpha_safe, 1e-12))
+
+    # 4. Symmetric modulation copies (PSU/HPA ripple -> Jacobi-Anger J_k(beta))
+    v_eff_pk = (0.5 * p.psu_ripple_mv_pp * 1e-3) * (10.0 ** (-p.psu_psrr_db / 20.0))
+    beta1_raw = (math.pi / 180.0) * p.hpa_phase_push_deg_per_v * v_eff_pk
+    if str(p.mod_path).lower().strip() == "stalo_common":
+        rc_mod1 = abs(2.0 * math.sin(math.pi * p.mod_freq_hz * tau_s))
+        rc_mod2 = abs(2.0 * math.sin(math.pi * 2.0 * p.mod_freq_hz * tau_s))
+    else:
+        rc_mod1 = 1.0
+        rc_mod2 = 1.0
+    beta1 = beta1_raw * rc_mod1
+    beta2_raw = beta1_raw * (10.0 ** (p.mod_2nd_harmonic_ratio_db / 20.0))
+    beta2 = beta2_raw * rc_mod2
+
+    j0_b1 = _bessel_jn_series(0, beta1)
+    j1_b1 = _bessel_jn_series(1, beta1)
+    j2_b1 = _bessel_jn_series(2, beta1)
+    j1_b2 = _bessel_jn_series(1, beta2)
+    spur1_lin = (j1_b1 / max(abs(j0_b1), 1e-12)) ** 2
+    # 2nd harmonic combines Bessel J_2(beta1) + direct 2nd-harmonic PSU ripple J_1(beta2)
+    spur2_lin = ((abs(j2_b1) + abs(j1_b2)) / max(abs(j0_b1), 1e-12)) ** 2
+    spur1_dbc = 10.0 * math.log10(max(spur1_lin, 1e-20))
+    spur2_dbc = 10.0 * math.log10(max(spur2_lin, 1e-20))
+    carrier_attn = (j0_b1 ** 2) * math.exp(-min(sigma_phi_rad ** 2, 10.0))
+
+    # Aliased spur frequencies & fractional-bin windowed Dirichlet response
+    f_alias1 = abs(_wrap_prf_signed(p.mod_freq_hz, p.prf_hz))
+    f_alias2 = abs(_wrap_prf_signed(2.0 * p.mod_freq_hz, p.prf_hz))
+    f_alias3 = abs(_wrap_prf_signed(3.0 * p.mod_freq_hz, p.prf_hz))
+    v_alias1 = 0.5 * lam * f_alias1
+    v_alias2 = 0.5 * lam * f_alias2
+
+    def _window_at_freq(f_target_hz: float) -> np.ndarray:
+        """Exact |W(f - f_target)|^2 / |W(0)|^2 evaluated at all FFT bins (unshifted)."""
+        m_idx = np.arange(m, dtype=np.float64)
+        tone = np.exp(1j * 2.0 * np.pi * (f_target_hz / p.prf_hz) * m_idx)
+        sp = np.fft.fft(win * tone)
+        return (np.abs(sp) ** 2) / max(w_sum * w_sum, 1e-24)
+
+    p_spur1 = cnr_lin * (j0_b1 ** 2) * spur1_lin * (_window_at_freq(f_alias1) + _window_at_freq(-f_alias1))
+    p_spur2 = cnr_lin * (j0_b1 ** 2) * spur2_lin * (_window_at_freq(f_alias2) + _window_at_freq(-f_alias2))
+    p_mod_spurs = p_spur1 + p_spur2
+
+    # 6. Phase-noise + ICM/sway + deterministic window sidelobe curves (all target-referred!)
+    p_lo_haze = cnr_lin * _circ_conv_w((psd_lo_broad + psd_lo_nc) * df)
+    p_skirt_pn = cnr_lin * _circ_conv_w((psd_lo_flicker + psd_vib) * df)
+
+    # Optional Billingsley urban ICM + 180 Hz mast sway contribution to DC skirt
+    p_icm_sway = np.zeros(m, dtype=np.float64)
+    if p.wind_mps > 0.0:
+        v_abs_unsh = np.abs(freqs) * (0.5 * lam)
+        r_dc = 10.0
+        beta_icm = max(0.35, 3.8 / (1.0 + 0.14 * max(0.5, p.wind_mps)))
+        icm_psd = np.exp(-beta_icm * v_abs_unsh)
+        icm_psd[0] = 0.0
+        s_icm = float(np.sum(icm_psd))
+        if s_icm > 0.0:
+            icm_psd = (icm_psd / s_icm) * (1.0 / (r_dc + 1.0))
+        p_icm_sway += cnr_lin * _circ_conv_w(icm_psd)
+    if p.mast_sway_mps > 0.0:
+        beta_sw = (2.0 * p.mast_sway_mps / lam) / 180.0
+        j1_sw = _bessel_jn_series(1, beta_sw)
+        j0_sw = max(abs(_bessel_jn_series(0, beta_sw)), 1e-12)
+        p_icm_sway += cnr_lin * ((j1_sw / j0_sw) ** 2) * (_window_at_freq(180.0) + _window_at_freq(-180.0))
+
+    p_dc_skirt = p_skirt_pn + p_icm_sway
+
+    # 5. Linear ADC SFDR spurs + Bussgang cross-range hard-clipping splatter (frequency-resolved!)
+    # Full-scale post-FFT power reference on one bin (input-referred relative to thermal noise = 1)
+    fs_bin_pow_lin = ((v_fs / max(scale_lsb_base * g_atten, 1e-9)) ** 2) * g_coh
+    backoff_db = max(0.0, adc_headroom_db)
+    hd3_dbc = -p.adc_sfdr_dbc - 2.0 * backoff_db
+    # Linear ADC SFDR static spur floor (DNL / interleaving), target-referred (/ alpha^2)
+    sfdr_static_pow = (fs_bin_pow_lin * (10.0 ** (-p.adc_sfdr_dbc / 10.0))) / (n_r * (alpha_safe ** 2))
+    # 3rd-order IMD/HD3 spur at +/- 3*f_alias from cubic ADC INL + hard-clip odd harmonic when clipping
+    hd3_spur_lin = max(10.0 ** (hd3_dbc / 10.0), (1.0 - bussgang_alpha) ** 2 * 0.15) * spur1_lin
+    p_adc_hd3 = cnr_lin * hd3_spur_lin * (_window_at_freq(f_alias3) + _window_at_freq(-f_alias3)) / max(alpha_safe, 0.05)
+
+    # Exact frequency-resolved binary-gate cross-range clipping splatter:
+    # Fast-time gate (g[n] - alpha) is static in slow time, preserving the Doppler shape of
+    # clutter phase noise + spurs + ICM while scattering (1 - alpha)/alpha * (K_eff / N_r) across all range bins!
+    clip_splatter_vec = ((1.0 - bussgang_alpha) / alpha_safe) * (k_eff / n_r) * (
+        p_lo_haze + p_dc_skirt + p_mod_spurs
+    )
+    p_adc_clip_sfdr = clip_splatter_vec + sfdr_static_pow + p_adc_hd3
+    p_window = cnr_lin * carrier_attn * w_norm2
+    p_thermal = np.full(m, thermal_eff_lin, dtype=np.float64)
+    p_total = p_thermal + p_window + p_lo_haze + p_dc_skirt + p_mod_spurs + p_adc_clip_sfdr
+
+    # 7. Shift to ascending radial velocity axis v_r = -f_d * lambda / 2 (matching RDM convention!)
+    def _to_vel_order(arr: np.ndarray) -> np.ndarray:
+        return np.fft.fftshift(arr)[::-1]
+
+    dop_hz_ord = _to_vel_order(freqs)
+    vel_mps_ord = -0.5 * lam * dop_hz_ord
+
+    def _to_db(arr: np.ndarray) -> np.ndarray:
+        return 10.0 * np.log10(np.maximum(_to_vel_order(arr), 1e-12))
+
+    tot_db = _to_db(p_total)
+    th_db = _to_db(p_thermal)
+    win_db = _to_db(p_window)
+    haze_db = _to_db(p_lo_haze)
+    skirt_db = _to_db(p_dc_skirt)
+    spur_db = _to_db(p_mod_spurs)
+    adc_db = _to_db(p_adc_clip_sfdr)
+
+    # 8. Summary KPIs
+    far_mask = np.abs(dop_hz_ord) >= min(6_000.0, 0.25 * p.prf_hz)
+    # Exclude bins within 2 bins of +/- f_alias1 and +/- f_alias2 when measuring broadband haze floor
+    spur_excl = (np.abs(np.abs(dop_hz_ord) - f_alias1) <= 2.5 * df) | (
+        np.abs(np.abs(dop_hz_ord) - f_alias2) <= 2.5 * df
+    )
+    haze_eval_mask = far_mask & (~spur_excl)
+    if not np.any(haze_eval_mask):
+        haze_eval_mask = far_mask
+    # Pure LO haze lift above ideal 0 dB thermal floor (and total floor lift including clipping/STC)
+    lo_haze_median_lin = float(np.median(_to_vel_order(p_lo_haze)[haze_eval_mask]))
+    haze_lift_lo_only_db = 10.0 * math.log10(1.0 + lo_haze_median_lin)
+    total_floor_db = float(np.median(tot_db[haze_eval_mask]))
+    haze_lift_total_db = total_floor_db  # relative to ideal 0 dB thermal floor
+
+    # Peak level of fundamental symmetric spur relative to ideal 0 dB thermal floor & local floor
+    spur1_peak_db = 10.0 * math.log10(max(cnr_lin * (j0_b1 ** 2) * spur1_lin, 1e-12))
+    spur1_above_floor_db = spur1_peak_db - total_floor_db
+    spur1_escapes_mti = bool(v_alias1 > p.mti_notch_mps and spur1_above_floor_db >= p.cfar_thresh_db)
+
+    # DC skirt half-width where (window + close-in PN/vib/ICM) stays > +10 dB above ideal thermal floor
+    dc_plus_win_db = 10.0 * np.log10(np.maximum(_to_vel_order(p_window + p_dc_skirt), 1e-12))
+    # Contiguous half-width around v_r = 0 (excluding distant window floor if Taylor)
+    center_idx = int(np.argmin(np.abs(vel_mps_ord)))
+    skirt_half_bins = 0
+    for step in range(1, m // 2):
+        i_pos = min(m - 1, center_idx + step)
+        i_neg = max(0, center_idx - step)
+        if max(dc_plus_win_db[i_pos], dc_plus_win_db[i_neg]) > 10.0:
+            skirt_half_bins = step
+        else:
+            break
+    dc_skirt_halfwidth_mps = float(skirt_half_bins * (0.5 * lam * df))
+
+    sfdr_spur_peak_db = 10.0 * math.log10(max(float(np.max(_to_vel_order(p_adc_clip_sfdr))), 1e-12))
+
+    # Dominant haze contributor (common folded LO vs non-common TX/LO)
+    lo_broad_med = float(np.median(_to_vel_order(cnr_lin * _circ_conv_w(psd_lo_broad * df))[haze_eval_mask]))
+    lo_nc_med = float(np.median(_to_vel_order(cnr_lin * _circ_conv_w(psd_lo_nc * df))[haze_eval_mask]))
+
+    return {
+        "vel_mps": vel_mps_ord.tolist(),
+        "dop_hz": dop_hz_ord.tolist(),
+        "total_db": tot_db.tolist(),
+        "thermal_db": th_db.tolist(),
+        "window_db": win_db.tolist(),
+        "lo_haze_db": haze_db.tolist(),
+        "dc_skirt_db": skirt_db.tolist(),
+        "mod_spurs_db": spur_db.tolist(),
+        "adc_clip_sfdr_db": adc_db.tolist(),
+        "kpis": {
+            "enbw_hz": round(enbw_hz, 1),
+            "g_coh_db": round(10.0 * math.log10(g_coh), 2),
+            "sigma_phi_mrad": round(sigma_phi_rad * 1e3, 3),
+            "haze_lift_lo_only_db": round(haze_lift_lo_only_db, 2),
+            "haze_lift_total_db": round(haze_lift_total_db, 2),
+            "lo_broad_floor_db": round(10.0 * math.log10(max(lo_broad_med, 1e-12)), 2),
+            "lo_noncommon_floor_db": round(10.0 * math.log10(max(lo_nc_med, 1e-12)), 2),
+            "dc_skirt_halfwidth_10db_mps": round(dc_skirt_halfwidth_mps, 2),
+            "beta1_mrad": round(beta1 * 1e3, 3),
+            "spur1_dbc": round(spur1_dbc, 2),
+            "spur2_dbc": round(spur2_dbc, 2),
+            "spur1_alias_hz": round(f_alias1, 1),
+            "spur1_alias_mps": round(v_alias1, 2),
+            "spur2_alias_mps": round(v_alias2, 2),
+            "spur1_peak_db": round(spur1_peak_db, 2),
+            "spur1_above_floor_db": round(spur1_above_floor_db, 2),
+            "spur1_escapes_mti": spur1_escapes_mti,
+            "stc_atten_applied_db": round(atten_db, 2),
+            "stc_nf_penalty_db": round(stc_nf_penalty_db, 2),
+            "far_range_agc_penalty_db": round(far_range_agc_penalty_db, 2),
+            "adc_loading_dbfs": round(adc_loading_dbfs, 2),
+            "adc_headroom_db": round(adc_headroom_db, 2),
+            "adc_clip_pct": round(adc_clip_pct, 2),
+            "bussgang_alpha": round(bussgang_alpha, 4),
+            "clip_snr_loss_db": round(clip_snr_loss_db, 2),
+            "quant_floor_db": round(quant_floor_db, 2),
+            "sfdr_spur_peak_db": round(sfdr_spur_peak_db, 2),
+        },
+    }
+
+
+def invert_rf_hardware_requirements(params: RfHardwareBudgetParams) -> dict[str, Any]:
+    """Invert target detection & SCV limits into concrete RF/PSU/STALO/STC/ADC specs."""
+    p = params
+    ev = evaluate_rf_artifact_budget(p)
+    k = ev["kpis"]
+
+    # 1. Required master STALO L(10 kHz) to keep LO-only haze lift <= req_max_haze_lift_db
+    # Allowed LO haze power linear = 10^(req/10) - 1
+    allow_lo_lin = max(10.0 ** (p.req_max_haze_lift_db / 10.0) - 1.0, 1e-4)
+    cur_lo_broad_lin = 10.0 ** (k["lo_broad_floor_db"] / 10.0)
+    delta_lo_db = 10.0 * math.log10(allow_lo_lin / max(cur_lo_broad_lin, 1e-12))
+    req_lo_10khz_dbc_hz = p.lo_pn_10khz_dbc_hz + delta_lo_db
+    lo_margin_db = req_lo_10khz_dbc_hz - p.lo_pn_10khz_dbc_hz  # positive = PASS (quieter than required)
+
+    # 2. Required PSU/HPA spur dBc and max drain ripple V_pp (mV) if spur lands outside MTI notch
+    # Keep spur1_peak_db <= req_max_spur_above_floor_db (relative to 0 dB floor)
+    req_spur_dbc = p.req_max_spur_above_floor_db - p.peak_cnr_db
+    spur_outside_mti = k["spur1_alias_mps"] > p.mti_notch_mps
+    # Convert req_spur_dbc -> max beta1 -> max V_pp (mV)
+    req_beta1 = 2.0 * (10.0 ** (req_spur_dbc / 20.0))
+    rc_mod1 = (
+        abs(2.0 * math.sin(math.pi * p.mod_freq_hz * (2.0 * p.range_km * 1000.0 / C_MPS)))
+        if str(p.mod_path).lower().strip() == "stalo_common"
+        else 1.0
+    )
+    denom = max((math.pi / 180.0) * p.hpa_phase_push_deg_per_v * 0.5 * 1e-3 * (10.0 ** (-p.psu_psrr_db / 20.0)) * max(rc_mod1, 1e-6), 1e-12)
+    req_vpp_mv = req_beta1 / denom
+    spur_pass = (not spur_outside_mti) or (k["spur1_dbc"] <= req_spur_dbc)
+    spur_margin_db = req_spur_dbc - k["spur1_dbc"]
+
+    # 3. Required Pre-ADC STC attenuation to hold >= req_min_adc_headroom_db below 0 dBFS
+    req_stc_atten_db = max(0.0, k["stc_atten_applied_db"] + (p.req_min_adc_headroom_db - k["adc_headroom_db"]))
+    stc_margin_db = k["adc_headroom_db"] - p.req_min_adc_headroom_db
+    stc_pass = k["adc_headroom_db"] >= p.req_min_adc_headroom_db
+
+    # 4. Required slow-time window sidelobe level (SLL) so deterministic sidelobes stay below thermal floor
+    win_sll_map = {"rect": -13.3, "hann": -31.5, "hamming": -42.7, "taylor": -35.0, "blackman_harris": -92.0}
+    cur_win_sll_db = win_sll_map.get(str(p.doppler_window).lower().strip(), -35.0)
+    req_win_sll_db = -(p.peak_cnr_db + 3.0)
+    win_margin_db = req_win_sll_db - cur_win_sll_db  # positive = PASS (more negative SLL than required)
+    win_pass = cur_win_sll_db <= req_win_sll_db
+
+    # 5. Required ADC SFDR (dBc) so static SFDR floor stays <= 0 dB thermal floor
+    # Evaluate at max(applied STC, required STC) so engaging STC doesn't uncover static ADC spurs!
+    v_fs = float((1 << (max(8, int(p.adc_bits)) - 1)) - 1)
+    stc_for_sfdr_db = max(k["stc_atten_applied_db"], req_stc_atten_db)
+    g_atten = 10.0 ** (-stc_for_sfdr_db / 20.0)
+    scale_lsb_base = float(p.adc_noise_rms_lsb) * math.sqrt(2.0)
+    g_coh = 10.0 ** (k["g_coh_db"] / 10.0)
+    fs_bin_pow_lin = ((v_fs / max(scale_lsb_base * g_atten, 1e-9)) ** 2) * g_coh
+    req_adc_sfdr_dbc = 10.0 * math.log10(max(fs_bin_pow_lin / max(p.n_range, 1), 1.0))
+    sfdr_margin_db = p.adc_sfdr_dbc - req_adc_sfdr_dbc
+    sfdr_pass = sfdr_margin_db >= 0.0
+
+    rows = [
+        {
+            "parameter": "Master STALO L(10 kHz)",
+            "current": f"{p.lo_pn_10khz_dbc_hz:.1f} dBc/Hz",
+            "required": f"<= {req_lo_10khz_dbc_hz:.1f} dBc/Hz",
+            "margin_db": round(lo_margin_db, 1),
+            "passed": bool(lo_margin_db >= 0.0),
+            "note": f"For <= +{p.req_max_haze_lift_db:.1f} dB haze @ {p.peak_cnr_db:.0f} dB CNR, R={p.range_km:.1f} km",
+        },
+        {
+            "parameter": "PSU/HPA Spur & Drain Ripple",
+            "current": f"{k['spur1_dbc']:.1f} dBc ({p.psu_ripple_mv_pp:.0f} mVpp)",
+            "required": (
+                f"<= {req_spur_dbc:.1f} dBc (<= {req_vpp_mv:.1f} mVpp)"
+                if spur_outside_mti
+                else f"Notched (|v|={k['spur1_alias_mps']:.1f} <= {p.mti_notch_mps:.0f} m/s)"
+            ),
+            "margin_db": round(spur_margin_db, 1),
+            "passed": bool(spur_pass),
+            "note": f"Aliases to +/-{k['spur1_alias_mps']:.1f} m/s ({p.mod_path})",
+        },
+        {
+            "parameter": "Pre-ADC STC Attenuation",
+            "current": f"{k['stc_atten_applied_db']:.1f} dB ({k['adc_headroom_db']:+.1f} dB hdrm)",
+            "required": f">= {req_stc_atten_db:.1f} dB (>= +{p.req_min_adc_headroom_db:.0f} dB hdrm)",
+            "margin_db": round(stc_margin_db, 1),
+            "passed": bool(stc_pass),
+            "note": f"Clip {k['adc_clip_pct']:.1f}% | IF NF +{k['stc_nf_penalty_db']:.2f} dB",
+        },
+        {
+            "parameter": "Slow-Time Window SLL",
+            "current": f"{cur_win_sll_db:.1f} dB ({p.doppler_window})",
+            "required": f"<= {req_win_sll_db:.1f} dB (or pre-FFT MTI)",
+            "margin_db": round(win_margin_db, 1),
+            "passed": bool(win_pass),
+            "note": "Must exceed peak CNR to avoid DC sidelobe skirt",
+        },
+        {
+            "parameter": "ADC Linear SFDR",
+            "current": f"{p.adc_sfdr_dbc:.1f} dBc ({p.adc_bits}-bit)",
+            "required": f">= {req_adc_sfdr_dbc:.1f} dBc",
+            "margin_db": round(sfdr_margin_db, 1),
+            "passed": bool(sfdr_pass),
+            "note": "Keeps static INL/DNL spurs below thermal noise",
+        },
+    ]
+
+    return {
+        "rows": rows,
+        "all_passed": all(r["passed"] for r in rows),
+        "req_lo_10khz_dbc_hz": round(req_lo_10khz_dbc_hz, 2),
+        "req_spur_dbc": round(req_spur_dbc, 2),
+        "req_vpp_mv": round(req_vpp_mv, 2),
+        "req_stc_atten_db": round(req_stc_atten_db, 2),
+        "req_win_sll_db": round(req_win_sll_db, 2),
+        "req_adc_sfdr_dbc": round(req_adc_sfdr_dbc, 2),
+    }
+
+
+def simulate_rf_budget_mc(
+    params: RfHardwareBudgetParams,
+    n_mc: int = 80,
+    seed: int = 20261211,
+    include_adc_clip: bool = False,
+) -> dict[str, Any]:
+    """Full time-domain Monte Carlo CPI verification oracle for `evaluate_rf_artifact_budget`.
+
+    Synthesizes real complex baseband I/Q frames using `_synthesize_leeson_phase_noise`,
+    exact `exp(j * beta * sin(2*pi*f_sw*t))` modulation, thermal AWGN, optional Q1.15
+    hard-clipping & rounding, and windowed slow-time FFT to cross-check the closed-form
+    analytical budget equations independently.
+    """
+    p = params
+    cfg = _build_budget_cfg(p)
+    rng = np.random.default_rng(seed)
+    m = int(p.m_pulses)
+    lam = C_MPS / p.fc_hz
+    tau_s = 2.0 * (p.range_km * 1000.0) / C_MPS
+    ranges_arr = np.array([p.range_km * 1000.0], dtype=np.float64)
+
+    win = _make_window_exact(m, p.doppler_window)
+    g_coh = float((np.sum(win) ** 2) / max(float(np.sum(win ** 2)), 1e-12))
+    noise_ref = float(np.sum(win ** 2))
+    cnr_lin = 10.0 ** (p.peak_cnr_db / 10.0)
+    a_c = math.sqrt(cnr_lin / g_coh)
+
+    v_eff_pk = (0.5 * p.psu_ripple_mv_pp * 1e-3) * (10.0 ** (-p.psu_psrr_db / 20.0))
+    beta1_raw = (math.pi / 180.0) * p.hpa_phase_push_deg_per_v * v_eff_pk
+    rc_mod1 = abs(2.0 * math.sin(math.pi * p.mod_freq_hz * tau_s)) if p.mod_path == "stalo_common" else 1.0
+    rc_mod2 = abs(2.0 * math.sin(math.pi * 2.0 * p.mod_freq_hz * tau_s)) if p.mod_path == "stalo_common" else 1.0
+    beta1 = beta1_raw * rc_mod1
+    beta2 = beta1_raw * (10.0 ** (p.mod_2nd_harmonic_ratio_db / 20.0)) * rc_mod2
+    t_m = np.arange(m, dtype=np.float64) / p.prf_hz
+
+    pow_acc = np.zeros(m, dtype=np.float64)
+    clean_clip_acc = 0.0
+    for _ in range(n_mc):
+        phi_lo = _synthesize_leeson_phase_noise(ranges_arr, cfg, rng)[0]
+        ph1 = float(rng.uniform(0.0, 2.0 * math.pi))
+        ph2 = float(rng.uniform(0.0, 2.0 * math.pi))
+        pm_mod = beta1 * np.sin(2.0 * np.pi * p.mod_freq_hz * t_m + ph1) + beta2 * np.sin(
+            2.0 * np.pi * (2.0 * p.mod_freq_hz) * t_m + ph2
+        )
+        ph0 = float(rng.uniform(0.0, 2.0 * math.pi))
+        clut = a_c * np.exp(1j * (ph0 + phi_lo + pm_mod))
+        noise = (rng.standard_normal(m) + 1j * rng.standard_normal(m)) / math.sqrt(2.0)
+
+        if not include_adc_clip:
+            sig = clut + noise
+            spec = np.fft.fftshift(np.fft.fft(sig * win))[::-1]
+            pow_acc += (np.abs(spec) ** 2) / noise_ref
+        else:
+            # Full N_r x M fast-time IFFT -> Q1.15 clip/round -> FFT to verify clipping splatter
+            n_r = int(p.n_range)
+            k_bins = max(1, int(round(p.clutter_wall_bins_eff)))
+            x_rc = (rng.standard_normal((n_r, m)) + 1j * rng.standard_normal((n_r, m))) / math.sqrt(2.0)
+            bins = rng.choice(n_r, size=k_bins, replace=False)
+            for bi in bins:
+                phi_b = _synthesize_leeson_phase_noise(ranges_arr, cfg, rng)[0]
+                ph_b0 = float(rng.uniform(0.0, 2.0 * math.pi))
+                x_rc[bi, :] += a_c * np.exp(1j * (ph_b0 + phi_b + pm_mod))
+            v_fs = float((1 << (max(8, int(p.adc_bits)) - 1)) - 1)
+            scale_lsb = float(p.adc_noise_rms_lsb) * math.sqrt(2.0) * (10.0 ** (-p.stc_atten_db / 20.0))
+            x_fast_lsb = np.fft.ifft(x_rc, axis=0) * math.sqrt(n_r) * scale_lsb
+            iq_i = np.clip(np.round(x_fast_lsb.real), -v_fs - 1.0, v_fs)
+            iq_q = np.clip(np.round(x_fast_lsb.imag), -v_fs - 1.0, v_fs)
+            x_rc_q = np.fft.fft((iq_i + 1j * iq_q) / max(scale_lsb, 1e-9), axis=0) / math.sqrt(n_r)
+            rdm_c = np.fft.fftshift(np.fft.fft(x_rc_q * win[None, :], axis=1), axes=1)[:, ::-1]
+            rdm_p = (np.abs(rdm_c) ** 2) / noise_ref
+            pow_acc += rdm_p[bins[0], :]
+            dop_tmp = np.fft.fftshift(np.fft.fftfreq(m, d=1.0 / p.prf_hz))[::-1]
+            far_tmp = np.abs(dop_tmp) >= min(6_000.0, 0.25 * p.prf_hz)
+            clean_mask = np.ones(n_r, dtype=bool)
+            clean_mask[bins] = False
+            clean_clip_acc += float(np.mean(rdm_p[clean_mask, :][:, far_tmp]))
+
+    pow_mean = pow_acc / n_mc
+    dop_hz = np.fft.fftshift(np.fft.fftfreq(m, d=1.0 / p.prf_hz))[::-1]
+    vel_mps = -0.5 * lam * dop_hz
+    return {
+        "dop_hz": dop_hz,
+        "vel_mps": vel_mps,
+        "mean_pow_lin": pow_mean,
+        "mean_pow_db": 10.0 * np.log10(np.maximum(pow_mean, 1e-12)),
+        "clean_bin_mean_pow_lin": clean_clip_acc / n_mc if include_adc_clip else 1.0,
+    }
 
 
 if __name__ == "__main__":
