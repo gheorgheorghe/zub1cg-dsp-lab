@@ -70,8 +70,13 @@
     .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; align-items: center; }
     button.fault { border-color: #E3A799; background: #FFF6F4; color: #9E3014; font-weight: 600; }
     button.fault:hover { background: #FDEAE5; }
+    button.fault.active { border-color: #C84B28; background: #C84B28; color: #FFFFFF; }
     button.primary { border-color: #1E4D8C; background: #1E4D8C; color: #FFFFFF; font-weight: 600; }
     button.primary:hover { background: #163B6C; }
+    button.primary:disabled { opacity: 0.72; cursor: wait; }
+    button.mini { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; }
+    .card-map { position: relative; }
+    .map-tools { position: absolute; bottom: 10px; right: 12px; z-index: 5; display: flex; gap: 6px; }
     .kpis {
       display: grid;
       grid-template-columns: repeat(6, minmax(135px, 1fr));
@@ -242,7 +247,10 @@
   </div>
 
   <div class="grid">
-    <div class="card">
+    <div class="card card-map">
+      <div class="map-tools">
+        <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds (or double-click plot)">Reset Zoom</button>
+      </div>
       <div id="plotMap" class="plot-main"></div>
     </div>
     <div class="right-col">
@@ -271,15 +279,40 @@ const C = {
   ink: '#161B22'
 };
 
-let cfgSynced = false;
+let cfgInFlight = 0;
 let pausedLocal = false;
+let lastResetGen = -1;
+let awaitingResetGen = null;
+let mapZoomRev = 0;
+let lastState = null;
 
 async function postCfg(body) {
-  await fetch('/api/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
+  cfgInFlight += 1;
+  try {
+    const opts = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    };
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+      opts.signal = AbortSignal.timeout(4000);
+    }
+    const r = await fetch('/api/config', opts);
+    if (r.ok) {
+      const res = await r.json();
+      if (res && res.cfg) {
+        syncDropdowns(res.cfg, true);
+      }
+      return res;
+    }
+  } catch (e) {
+    const pm = document.getElementById('pillMode');
+    pm.textContent = 'CMD RETRY: ' + (e && e.name ? e.name : 'network');
+    pm.className = 'pill warn';
+  } finally {
+    cfgInFlight = Math.max(0, cfgInFlight - 1);
+  }
+  return null;
 }
 
 document.getElementById('selScenario').addEventListener('change', e => postCfg({ scenario: e.target.value }));
@@ -294,25 +327,49 @@ document.getElementById('selWarp').addEventListener('change', e => postCfg({ tim
 document.getElementById('btnThermal').addEventListener('click', () => postCfg({ action: 'thermal_shock' }));
 document.getElementById('btnVib').addEventListener('click', () => postCfg({ action: 'vib_burst' }));
 document.getElementById('btnJam').addEventListener('click', () => postCfg({ action: 'jam_gnss' }));
-document.getElementById('btnReset').addEventListener('click', () => postCfg({ action: 'reset' }));
+document.getElementById('btnReset').addEventListener('click', async () => {
+  const btn = document.getElementById('btnReset');
+  btn.disabled = true;
+  btn.textContent = 'Resetting…';
+  awaitingResetGen = lastResetGen;
+  mapZoomRev += 1;
+  await postCfg({ action: 'reset' });
+  setTimeout(() => {
+    btn.disabled = false;
+    btn.textContent = 'Reset';
+  }, 1500);
+});
+document.getElementById('btnResetZoom').addEventListener('click', () => {
+  mapZoomRev += 1;
+  if (lastState) renderState(lastState);
+});
 document.getElementById('btnPause').addEventListener('click', () => {
   pausedLocal = !pausedLocal;
   document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
   postCfg({ paused: pausedLocal });
 });
 
-function syncDropdowns(cfg) {
-  document.getElementById('selScenario').value = cfg.scenario;
-  document.getElementById('selTier').value = cfg.tier;
-  document.getElementById('selTempco').value = String(cfg.tempco);
-  document.getElementById('selSlew').value = String(cfg.slew_freeze);
-  document.getElementById('selNotch').value = String(cfg.notch_2f0);
-  document.getElementById('selBoxcar').value = String(cfg.boxcar_log2 ?? 13);
-  document.getElementById('selTcn').value = String(cfg.tcn_comp);
-  document.getElementById('selFilter').value = cfg.filter_mode;
-  document.getElementById('selWarp').value = String(cfg.time_warp);
-  pausedLocal = !!cfg.paused;
-  document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
+function setSelectSafe(id, val, force) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!force && (cfgInFlight > 0 || document.activeElement === el)) return;
+  if (el.value !== val) el.value = val;
+}
+
+function syncDropdowns(cfg, force = false) {
+  setSelectSafe('selScenario', cfg.scenario, force);
+  setSelectSafe('selTier', cfg.tier, force);
+  setSelectSafe('selTempco', String(cfg.tempco), force);
+  setSelectSafe('selSlew', String(cfg.slew_freeze), force);
+  setSelectSafe('selNotch', String(cfg.notch_2f0), force);
+  setSelectSafe('selBoxcar', String(cfg.boxcar_log2 ?? 13), force);
+  setSelectSafe('selTcn', String(cfg.tcn_comp), force);
+  setSelectSafe('selFilter', cfg.filter_mode, force);
+  setSelectSafe('selWarp', String(cfg.time_warp), force);
+  if (force || cfgInFlight === 0) {
+    pausedLocal = !!cfg.paused;
+    document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
+  }
 }
 
 function renderState(d) {
@@ -323,7 +380,37 @@ function renderState(d) {
     }
     return;
   }
-  syncDropdowns(d.cfg);
+  if (d.cfg) syncDropdowns(d.cfg);
+  if (!d.kpi || !d.plan) return;
+
+  lastState = d;
+  const rgen = Number(d.reset_gen ?? 0);
+  if (awaitingResetGen !== null && rgen > awaitingResetGen) {
+    awaitingResetGen = null;
+    const btn = document.getElementById('btnReset');
+    btn.disabled = false;
+    btn.textContent = 'Reset';
+  }
+  lastResetGen = rgen;
+
+  const faults = d.faults || { thermal_rem_s: 0, vib_rem_s: 0, jam_rem_s: 0 };
+  const btnTh = document.getElementById('btnThermal');
+  btnTh.classList.toggle('active', faults.thermal_rem_s > 0);
+  btnTh.textContent = faults.thermal_rem_s > 0
+    ? ('Thermal Shock (' + Math.ceil(faults.thermal_rem_s) + ' s)')
+    : '+30 °C Thermal Shock';
+
+  const btnVb = document.getElementById('btnVib');
+  btnVb.classList.toggle('active', faults.vib_rem_s > 0);
+  btnVb.textContent = faults.vib_rem_s > 0
+    ? ('Shock / Vib (' + Math.ceil(faults.vib_rem_s) + ' s)')
+    : 'Inject Shock / Vib';
+
+  const btnJm = document.getElementById('btnJam');
+  btnJm.classList.toggle('active', faults.jam_rem_s > 0);
+  btnJm.textContent = faults.jam_rem_s > 0
+    ? ('GNSS Jammed (' + Math.ceil(faults.jam_rem_s) + ' s)')
+    : 'Jam GNSS (30 s)';
 
   const isMock = d.mode_label.startsWith('MOCK');
   const pm = document.getElementById('pillMode');
@@ -380,7 +467,9 @@ function renderState(d) {
 
   // Plot 1: Trajectory Map OR Star-Tracker 2D Pleiades Patch
   const trk = d.hist_track;
-  const plotCfg = { responsive: true, displaylogo: false };
+  const plotCfg = { responsive: true, displaylogo: false, scrollZoom: true };
+  const mapUiRev = d.cfg.scenario + ':' + rgen + ':' + mapZoomRev;
+  const subUiRev = d.cfg.scenario + ':' + rgen;
   if (d.cfg.scenario === 'startracker' && d.startracker) {
     const st = d.startracker;
     const traces = [];
@@ -408,6 +497,7 @@ function renderState(d) {
       textfont: { size: 11, color: C.ink }
     });
     Plotly.react('plotMap', traces, {
+      uirevision: mapUiRev,
       title: { text: 'Live 64-Frame Star-Tracker Exposure (Pleiades M45 · 52 arcsec/px)', font: { size: 14, color: C.ink }, x: 0.02 },
       paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
       margin: { l: 50, r: 20, t: 44, b: 46 },
@@ -455,11 +545,13 @@ function renderState(d) {
       });
     }
     Plotly.react('plotMap', traces, {
+      uirevision: mapUiRev,
+      dragmode: 'zoom',
       title: { text: d.scenario_meta.label, font: { size: 14, color: C.ink }, x: 0.02 },
       paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
       margin: { l: 54, r: 20, t: 44, b: 48 },
       xaxis: { title: 'East (' + u + ')', gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
-      yaxis: { title: 'North (' + u + ')', scaleanchor: 'x', gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
+      yaxis: { title: 'North (' + u + ')', scaleanchor: 'x', scaleratio: 1, gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
       legend: { orientation: 'h', y: -0.12, font: { size: 11.5 } }
     }, plotCfg);
   }
@@ -473,6 +565,7 @@ function renderState(d) {
     { x: tPl, y: pl.map(p => p.wz_err), mode: 'lines', name: 'ωz Err (dps)', line: { color: C.coral, width: 1.9 } },
     { x: tPl, y: pl.map(p => p.clq_peak), mode: 'lines', name: '|CLQ| Peak', yaxis: 'y2', line: { color: C.purple, width: 1.7, dash: 'dot' } }
   ], {
+    uirevision: subUiRev,
     title: { text: 'Live PL 3-Axis Gyro Residual & CLQ Quadrature Loop', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
     margin: { l: 50, r: 54, t: 66, b: 36 },
@@ -491,6 +584,7 @@ function renderState(d) {
     { x: tEr, y: er.map(p => p.ghost_err_m), mode: 'lines', name: 'Uncomp Ghost Err (m)', line: { color: C.coral, width: 1.6, dash: 'dot' } },
     { x: tEr, y: er.map(p => p.att_err_deg), mode: 'lines', name: '3D Att Err (°)', yaxis: 'y2', line: { color: C.green, width: 1.6 } }
   ], {
+    uirevision: subUiRev,
     title: { text: 'Navigation Error, 3σ Uncertainty & 3D Attitude Drift', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
     margin: { l: 50, r: 54, t: 66, b: 38 },
@@ -505,8 +599,10 @@ function renderState(d) {
     ' · Filter: ' + d.filter_label +
     ' · Tier: ' + d.tier_label +
     ' · PL Tempco: ' + (d.cfg.tempco ? 'ON' : 'OFF') +
-    ' · PL CLQ Slew-Freeze: ' + (d.cfg.slew_freeze ? 'ON' : 'OFF') +
-    ' · TCN Comp: ' + (d.cfg.tcn_comp ? 'ON' : 'OFF');
+    ' · PL SlewFreeze: ' + (d.cfg.slew_freeze ? 'ON' : 'OFF') +
+    ' · CTRL[10] Notch: ' + (d.cfg.notch_2f0 ? 'ON' : 'OFF') +
+    ' · Boxcar: ' + (bk > 0 ? ('N=' + (1 << bk)) : 'OFF') +
+    ' · TCN: ' + (d.cfg.tcn_comp ? 'ON' : 'OFF');
 }
 
 async function poll() {

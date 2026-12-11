@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-stage1-host test-stage2-host test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -122,7 +122,7 @@ lint-regmap:
 verify-formal:
 	$(PY) tools/verify_split_reg_z3.py
 
-check: lint lint-py lint-regmap verify-formal test-model test-radar-model test-stage2-host mock-host
+check: lint lint-py lint-regmap verify-formal test-model test-radar-model test-stage1-host test-stage2-host mock-host
 
 sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link
 
@@ -186,6 +186,10 @@ test-model:
 test-radar-model:
 	@echo "=== Running Stage 2 Radar fixed-point golden model pytest suite ==="
 	PYTHONPATH=. $(PY) -m pytest -v model/test_radar_model.py
+
+test-stage1-host:
+	@echo "=== Running Stage 1 decoder group-delay & live IMU cockpit QA pytest suite ==="
+	PYTHONPATH=. $(PY) -m pytest -v host/test_decode_hw_frames.py host/test_imu_live_web.py
 
 test-stage2-host:
 	@echo "=== Running Stage 2 C99 R5F Split-KalmanNet E2E + step-latency gate ==="

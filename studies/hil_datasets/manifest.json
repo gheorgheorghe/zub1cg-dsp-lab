@@ -141,8 +141,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "flight737_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.00148,
-          "wall_s": 492.12,
+          "rms_err_dps": 0.00146,
+          "wall_s": 461.33,
           "slew_hold_pct": 0.0,
           "fs_hw_hz": 100.0,
           "osr": 20,

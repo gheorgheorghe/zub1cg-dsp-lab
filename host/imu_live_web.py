@@ -623,6 +623,9 @@ class LiveIMUServerState:
 
         self._hw_dirty = True
         self._reset_mission_flag = True
+        self._force_one_chunk = True
+        self._need_r5f_reset = False
+        self.reset_gen = 0
         self.latest_payload: dict[str, Any] = {}
         self._last_df_hw = 0.0
         self._ctrl_triad_stream = 0
@@ -942,6 +945,7 @@ class LiveIMUServerState:
         self.thermal_temp_c = 25.0
         self.vib_burst_rem_s = 0.0
         self.gnss_jam_rem_s = 0.0
+        self.cfg["gnss_jammed"] = False
         self.hyst_state_live = 0.0
         self.last_temp_live = 25.0
         self.hist_track.clear()
@@ -955,7 +959,8 @@ class LiveIMUServerState:
         R0 = self.truth["R_wb"][0]
         w0_dps = self.truth["w_b"][0] / DEG2RAD
         self.nav = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
-        self._reset_r5f_ipc_nav(sc, p0, v0, R0, self.truth["f_b"][0], TIERS[self.cfg["tier"]])
+        # Defer any R5F IPC mailbox I/O outside self.lock so HTTP /api/state & /api/config never stall.
+        self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
         self.ghost_p = p0.copy()
         self.ghost_v = v0.copy()
         self.ghost_R = R0.copy()
@@ -963,6 +968,8 @@ class LiveIMUServerState:
         self.ghost_triad.reset(TIERS["consumer_mems"], w0_dps)
         self._reset_mission_flag = False
         self._hw_dirty = True
+        self._force_one_chunk = True
+        self.reset_gen += 1
 
     def update_config(self, updates: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
@@ -1000,6 +1007,8 @@ class LiveIMUServerState:
                     self.cfg["time_warp"] = tw
             if updates.get("action") == "reset":
                 reset_needed = True
+                self.cfg["paused"] = False
+                self.cfg["gnss_jammed"] = False
             elif updates.get("action") == "thermal_shock":
                 self.thermal_shock_rem_s = 18.0
             elif updates.get("action") == "vib_burst":
@@ -1010,6 +1019,7 @@ class LiveIMUServerState:
 
             if reset_needed:
                 self._reset_mission_flag = True
+                self._force_one_chunk = True
             if hw_needed:
                 self._hw_dirty = True
             return dict(self.cfg)
@@ -1024,13 +1034,32 @@ class LiveIMUServerState:
                     cfg = dict(self.cfg)
                     need_hw_reinit = self._hw_dirty
                     self._hw_dirty = False
+                    force_one = self._force_one_chunk
+                    self._force_one_chunk = False
+                    need_r5f_reset = self._need_r5f_reset
+                    self._need_r5f_reset = False
+                    reset_gen_start = self.reset_gen
 
-                if cfg["paused"] and self.latest_payload:
-                    time.sleep(0.08)
+                if cfg["paused"] and self.latest_payload and not force_one:
+                    time.sleep(0.05)
                     continue
+
+                if need_r5f_reset:
+                    tr0 = self.truth
+                    self._reset_r5f_ipc_nav(
+                        cfg["scenario"],
+                        tr0["pos_w"][0],
+                        tr0["vel_w"][0],
+                        tr0["R_wb"][0],
+                        tr0["f_b"][0],
+                        TIERS[cfg["tier"]],
+                    )
 
                 payload = self._acquire_chunk(cfg, need_hw_reinit)
                 with self.lock:
+                    # Drop stale in-flight chunk if a reset or scenario switch happened mid-DMA.
+                    if self._reset_mission_flag or self.reset_gen != reset_gen_start:
+                        continue
                     self.latest_payload = payload
             except Exception as exc:
                 with self.lock:
@@ -1039,6 +1068,7 @@ class LiveIMUServerState:
                     self.latest_payload = {
                         "error": str(exc),
                         "seq": self.seq,
+                        "reset_gen": self.reset_gen,
                         "cfg": dict(self.cfg),
                         "mode_label": "MOCK" if self.mock else f"LIVE ZUBoard 1CG ({self.host}:{self.port})",
                     }
@@ -1408,6 +1438,12 @@ class LiveIMUServerState:
         frame_ms = (time.perf_counter() - t0) * 1000.0
         return {
             "seq": self.seq,
+            "reset_gen": self.reset_gen,
+            "faults": {
+                "thermal_rem_s": round(self.thermal_shock_rem_s, 1),
+                "vib_rem_s": round(self.vib_burst_rem_s, 1),
+                "jam_rem_s": round(self.gnss_jam_rem_s, 1),
+            },
             "t_s": round(t_cur, 2),
             "duration_s": round(float(tr["t"][-1]), 1),
             "progress_pct": round(100.0 * self.idx / max(n_total, 1), 1),
@@ -1485,14 +1521,33 @@ def make_handler(state: LiveIMUServerState):
         def do_GET(self) -> None:
             if self.path in ("/", "/index.html"):
                 raw = HTML_PAGE.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(raw)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
             elif self.path.startswith("/api/state"):
                 with state.lock:
-                    payload = state.latest_payload or {"seq": 0, "cfg": dict(state.cfg)}
+                    if state.latest_payload:
+                        payload = dict(state.latest_payload)
+                        payload["cfg"] = dict(state.cfg)
+                        payload["reset_gen"] = state.reset_gen
+                        payload["faults"] = {
+                            "thermal_rem_s": round(state.thermal_shock_rem_s, 1),
+                            "vib_rem_s": round(state.vib_burst_rem_s, 1),
+                            "jam_rem_s": round(state.gnss_jam_rem_s, 1),
+                        }
+                    else:
+                        payload = {
+                            "seq": 0,
+                            "reset_gen": state.reset_gen,
+                            "cfg": dict(state.cfg),
+                            "faults": {"thermal_rem_s": 0.0, "vib_rem_s": 0.0, "jam_rem_s": 0.0},
+                        }
                 self._send_json(payload)
             else:
                 self.send_error(404)
@@ -1507,7 +1562,9 @@ def make_handler(state: LiveIMUServerState):
                     self._send_json({"error": "invalid json"}, code=400)
                     return
                 cfg = state.update_config(updates)
-                self._send_json({"ok": True, "cfg": cfg})
+                with state.lock:
+                    rgen = state.reset_gen
+                self._send_json({"ok": True, "cfg": cfg, "reset_gen": rgen})
             else:
                 self.send_error(404)
 
