@@ -1,0 +1,19 @@
+#### Vitis 2024.2 Batch Add Config — Versal AI Edge (XCVE2302) + AI Engine Tools ####
+# Usage (requires one-time AMD account login via AuthTokenGen):
+#   /tools/Xilinx/.xinstall/Vivado_2024.2/xsetup -b AuthTokenGen
+#   /tools/Xilinx/.xinstall/Vivado_2024.2/xsetup -b Add \
+#       -a XilinxEULA,3rdPartyEULA \
+#       -c /gemini/zub1cg-dsp-lab/aie_ve2302/xsetup_add_ve2302.txt
+#
+# Or interactively via GUI:
+#   /tools/Xilinx/xic  ->  Add Design Tools or Devices  ->  Versal AI Edge Series
+Edition=Vitis Unified Software Platform
+Product=Vitis
+Destination=/tools/Xilinx
+Modules=Versal AI Edge Series:1,Zynq UltraScale+ MPSoC:1,DocNav:0,Vitis IP Cache (Enable faster on-boarding for new users):0,Versal AI Edge Series ES1:0,Zynq-7000:0,Virtex UltraScale+ 58G:0,Versal Gen 2 AI Edge Series:0,Artix UltraScale+:0,Spartan-7:0,Install devices for Alveo and edge acceleration platforms:0,Spartan UltraScale+:0,Vitis Networking P4:0,Kintex UltraScale+:0,Versal AI RF Series ES1:0,Artix-7:0,Versal HBM Series:0,Virtex UltraScale+:0,Kintex-7:0,Versal AI Core Series:0,Virtex UltraScale+ HBM:0,Kintex UltraScale:0,Versal Gen 2 Prime Series:0,Versal Premium Series:0,Virtex UltraScale:0,Zynq UltraScale+ RFSoC:0,Power Design Manager (PDM):0,Versal AI Core Series ES1:0,Versal Prime Series:0,Virtex-7:0,Install Devices for Kria SOMs and Starter Kits:0,Engineering Sample Devices for Custom Platforms:0
+InstallOptions=
+CreateProgramGroupShortcuts=0
+CreateShortcutsForAllUsers=0
+CreateDesktopShortcuts=0
+CreateFileAssociation=0
+EnableDiskUsageOptimization=1

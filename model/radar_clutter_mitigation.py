@@ -102,6 +102,16 @@ class PmSpurNotchConfig:
     refine_subbin_freq: bool = True
     cancellation_mode: str = "clutter_locked"  # "clutter_locked" or "demod"
     dc_lowpass_max_hz: float = 350.0  # Track slow mast sway / ICM inside +/-350 Hz
+    # Targeted harmonic-locked PM-spur checks (2*f_m, 3*f_m, folded via Nyquist) run ONLY
+    # after a primary fundamental f_m passes ALL strict conjugate-phase PM gates above.
+    enable_harmonics: bool = True
+    max_harmonic_order: int = 3
+    harmonic_max_balance_db: float = 3.0
+    harmonic_min_pm_fraction: float = 0.72
+    harmonic_max_product_phase_err_deg: float = 35.0
+    harmonic_min_prominence_db: float = 6.0
+    harmonic_min_local_prominence_db: float = 5.5
+    harmonic_min_range_coherence: float = 0.35
 
 
 @dataclass(frozen=True)
@@ -121,6 +131,10 @@ class DetectedPmSpur:
     pm_fraction: float
     prominence_db: float
     spectral_flatness: float
+    harmonic_order: int = 1
+    parent_freq_hz: float | None = None
+    post_sideband_dbc: float | None = None
+    suppression_db: float = 0.0
 
 
 @dataclass
@@ -136,6 +150,8 @@ class PmSpurNotchResult:
     post_diagnostics: dict[str, Any]
     spur_suppression_db: float
     phi_pm_hat_rad: np.ndarray  # (M_pulses,) estimated real phase modulation (rad)
+    harmonic_suppression_db: dict[int, float] = field(default_factory=dict)
+    total_spur_suppression_db: float = 0.0
 
 
 @dataclass
@@ -183,6 +199,7 @@ def analyze_coherent_ampm_spectrum(
     min_clutter_cnr_db: float = 20.0,
     min_offset_hz: float = 1_200.0,
     search_freq_hz: float | None = None,
+    search_half_width_bins: int = 0,
 ) -> dict[str, Any]:
     """Compute robust clutter-coherent carrier-normalized AM/PM spectrum diagnostics.
 
@@ -300,7 +317,15 @@ def analyze_coherent_ampm_spectrum(
         valid_pos = np.ones_like(pos_freqs, dtype=bool)
 
     if search_freq_hz is not None:
-        pk_i = int(np.argmin(np.abs(pos_freqs - abs(float(search_freq_hz)))))
+        c_i = int(np.argmin(np.abs(pos_freqs - abs(float(search_freq_hz)))))
+        hw = max(0, int(search_half_width_bins))
+        if hw > 0:
+            lo_i = max(0, c_i - hw)
+            hi_i = min(len(pos_freqs), c_i + hw + 1)
+            pair_sub = np.where(valid_pos[lo_i:hi_i], p_pos[lo_i:hi_i] + p_neg[lo_i:hi_i], -1.0)
+            pk_i = lo_i + int(np.argmax(pair_sub)) if np.any(pair_sub >= 0.0) else c_i
+        else:
+            pk_i = c_i
     else:
         # Rank by pair energy (max of symmetric pair power and total pair power)
         pair_pow = np.where(valid_pos, p_pos + p_neg, -1.0)
@@ -541,10 +566,12 @@ def _refine_pm_tone_freq(
     f_init_hz: float,
     df_hz: float,
     prf_hz: float,
+    half_span_bins: float = 0.65,
 ) -> tuple[float, float, float]:
     """Refine narrowband PM tone frequency via coarse scan + golden-section maximization."""
-    f_lo = max(0.5 * df_hz, f_init_hz - 0.65 * df_hz)
-    f_hi = min(0.495 * prf_hz, f_init_hz + 0.65 * df_hz)
+    span_hz = max(0.15, float(half_span_bins)) * df_hz
+    f_lo = max(0.5 * df_hz, f_init_hz - span_hz)
+    f_hi = min(0.495 * prf_hz, f_init_hz + span_hz)
 
     grid = np.linspace(f_lo, f_hi, 21)
     best_f = f_init_hz
@@ -721,6 +748,44 @@ def apply_conjugate_phase_pm_notch(
     # Identify range gates eligible for clutter-locked subtraction (clutter-free gates untouched!)
     cnr_all = pre_diag["cnr_db_per_gate"]
     apply_gate_mask = cnr_all >= float(nc.clutter_gate_min_cnr_db)
+    use_demod = str(nc.cancellation_mode).lower() == "demod"
+    w_bh_sum = max(float(np.sum(w_bh)), 1e-30)
+
+    # Pre-compute low-pass clutter carrier envelope ONCE on arr_centered so joint multi-harmonic
+    # subtraction ``c_true * (exp(j*(phi_1 + phi_2 + ...)) - 1)`` cancels fundamental, harmonics,
+    # and Bessel cross-terms simultaneously with zero moving-target leakage.
+    c_env_orig = (
+        _estimate_clutter_carrier(
+            arr_centered[apply_gate_mask, :],
+            prf_hz=nc.prf_hz,
+            dc_lowpass_max_hz=nc.dc_lowpass_max_hz,
+        )
+        if (not use_demod and np.any(apply_gate_mask))
+        else None
+    )
+
+    def _apply_phi_total_to_work(phi_vec: np.ndarray) -> None:
+        if not np.any(apply_gate_mask):
+            return
+        if use_demod:
+            work[apply_gate_mask, :] = arr_centered[apply_gate_mask, :] * np.exp(-1j * phi_vec)[None, :]
+        else:
+            exp_phi = np.exp(1j * phi_vec)
+            j0_scale = complex(np.dot(w_bh, exp_phi) / w_bh_sum)
+            c_true = c_env_orig / (j0_scale if abs(j0_scale) > 0.5 else 1.0)
+            work[apply_gate_mask, :] = arr_centered[apply_gate_mask, :] - c_true * (exp_phi - 1.0)[None, :]
+
+    def _extract_coherent_y_pm(cur_diag: dict[str, Any]) -> np.ndarray:
+        inlier_gates = cur_diag["inlier_gates"]
+        inlier_w = cur_diag["inlier_weights"]
+        c_dc_in = np.sum(work[inlier_gates, :] * w_bh[None, :], axis=1) / w_bh_sum
+        u_mat = work[inlier_gates, :] / np.where(np.abs(c_dc_in) > 1e-30, c_dc_in, 1.0)[:, None]
+        w_norm = inlier_w / max(float(np.sum(inlier_w)), 1e-30)
+        u_coh = np.sum(w_norm[:, None] * u_mat, axis=0)
+        y_pm_raw = np.imag(u_coh)
+        return y_pm_raw - float(np.dot(w_bh, y_pm_raw)) / w_bh_sum
+
+    eff_min_off = max(float(nc.min_offset_hz), 3.5 * df)
 
     for _ in range(max(1, int(nc.max_spurs))):
         cur = analyze_coherent_ampm_spectrum(
@@ -744,7 +809,7 @@ def apply_conjugate_phase_pm_notch(
         pm_prom_db = float(cur["pm_prominence_db"])
         flatness = float(cur["spectral_flatness"])
 
-        # Strict conjugate-phase PM acceptance gates
+        # Strict conjugate-phase PM acceptance gates (never lowered for standalone unknown tones)
         reasons: list[str] = []
         if prom_db < float(nc.min_prominence_db) or pm_prom_db < float(nc.min_prominence_db):
             reasons.append("below_prominence")
@@ -779,15 +844,7 @@ def apply_conjugate_phase_pm_notch(
             break
 
         # Extract clutter-coherent carrier-normalized imaginary (pure PM) slow-time residual
-        inlier_gates = cur["inlier_gates"]
-        inlier_w = cur["inlier_weights"]
-        c_dc_in = np.sum(work[inlier_gates, :] * w_bh[None, :], axis=1) / float(np.sum(w_bh))
-        u_mat = work[inlier_gates, :] / np.where(np.abs(c_dc_in) > 1e-30, c_dc_in, 1.0)[:, None]
-        w_norm = inlier_w / max(float(np.sum(inlier_w)), 1e-30)
-        u_coh = np.sum(w_norm[:, None] * u_mat, axis=0)
-        # Pure PM time-domain signal: Im(u_coh) = sin(phi_pm(t)) ≈ phi_pm(t) (remove tiny BH-weighted DC)
-        y_pm_raw = np.imag(u_coh)
-        y_pm = y_pm_raw - float(np.dot(w_bh, y_pm_raw)) / max(float(np.sum(w_bh)), 1e-30)
+        y_pm = _extract_coherent_y_pm(cur)
 
         if nc.refine_subbin_freq:
             f_hat, a_hat, b_hat = _refine_pm_tone_freq(y_pm, t_m, w_fit, f_pk, df, nc.prf_hz)
@@ -803,17 +860,7 @@ def apply_conjugate_phase_pm_notch(
 
         phi_tone = a_hat * np.cos(2.0 * np.pi * f_hat * t_m) + b_hat * np.sin(2.0 * np.pi * f_hat * t_m)
         phi_total += phi_tone
-
-        # Cancel ONLY the estimated pure-PM component on clutter-bearing range gates
-        if str(nc.cancellation_mode).lower() == "demod":
-            work[apply_gate_mask, :] = work[apply_gate_mask, :] * np.exp(-1j * phi_tone)[None, :]
-        else:
-            c_env = _estimate_clutter_carrier(
-                work[apply_gate_mask, :],
-                prf_hz=nc.prf_hz,
-                dc_lowpass_max_hz=nc.dc_lowpass_max_hz,
-            )
-            work[apply_gate_mask, :] = work[apply_gate_mask, :] - c_env * (np.exp(1j * phi_tone) - 1.0)[None, :]
+        _apply_phi_total_to_work(phi_total)
 
         detected.append(
             DetectedPmSpur(
@@ -830,10 +877,119 @@ def apply_conjugate_phase_pm_notch(
                 pm_fraction=pm_frac,
                 prominence_db=prom_db,
                 spectral_flatness=flatness,
+                harmonic_order=1,
+                parent_freq_hz=None,
             )
         )
 
-    # Measure post-notch diagnostics at the primary spur frequency (if any)
+        # Targeted harmonic-locked PM-spur cancellation (2*f_m, 3*f_m, Nyquist-folded) on the
+        # post-fundamental residual. Runs ONLY after primary f_m passed all strict gates above,
+        # avoiding global spectral-flatness dilution on long CPIs (M=256..2048) while enforcing
+        # strict clutter-coherent symmetric anti-Hermitian PM verification at h * f_hat.
+        if nc.enable_harmonics and int(nc.max_harmonic_order) >= 2:
+            for h_ord in range(2, int(nc.max_harmonic_order) + 1):
+                f_signed_h = ((float(h_ord) * f_hat + 0.5 * nc.prf_hz) % nc.prf_hz) - 0.5 * nc.prf_hz
+                f_h_target = abs(f_signed_h)
+                if f_h_target < eff_min_off or f_h_target > 0.48 * nc.prf_hz:
+                    continue
+                if any(abs(f_h_target - sp.freq_hz) < 2.5 * df for sp in detected):
+                    continue
+
+                cur_h = analyze_coherent_ampm_spectrum(
+                    work,
+                    prf_hz=nc.prf_hz,
+                    min_clutter_cnr_db=nc.min_clutter_cnr_db,
+                    min_offset_hz=nc.min_offset_hz,
+                    search_freq_hz=f_h_target,
+                    search_half_width_bins=1,
+                )
+                if not cur_h.get("valid", False):
+                    continue
+
+                f_pk_h = float(cur_h["peak_offset_hz"])
+                abs_bal_h = float(cur_h["abs_balance_db"])
+                pm_frac_h = float(cur_h["pm_fraction"])
+                am_frac_h = float(cur_h["am_fraction"])
+                prod_phase_h = float(cur_h["product_phase_deg"])
+                phase_err_h = _phase_dist_from_180_deg(prod_phase_h)
+                prom_db_h = float(cur_h["prominence_db"])
+                loc_prom_db_h = float(cur_h["local_prominence_db"])
+                range_coh_h = float(cur_h["range_coherence"])
+                pm_prom_db_h = float(cur_h["pm_prominence_db"])
+                flatness_h = float(cur_h["spectral_flatness"])
+
+                h_reasons: list[str] = []
+                if prom_db_h < float(nc.harmonic_min_prominence_db) or pm_prom_db_h < float(nc.harmonic_min_prominence_db):
+                    h_reasons.append("harmonic_below_prominence")
+                if loc_prom_db_h < float(nc.harmonic_min_local_prominence_db):
+                    h_reasons.append("harmonic_broadband_plateau")
+                if cur_h["n_clutter_gates"] >= 4 and range_coh_h < float(nc.harmonic_min_range_coherence):
+                    h_reasons.append("harmonic_incoherent_across_range")
+                if abs_bal_h > float(nc.harmonic_max_balance_db):
+                    h_reasons.append("harmonic_asymmetric_one_sided")
+                if pm_frac_h < float(nc.harmonic_min_pm_fraction):
+                    h_reasons.append("harmonic_non_pm_or_am_dominant")
+                if phase_err_h > float(nc.harmonic_max_product_phase_err_deg):
+                    h_reasons.append("harmonic_product_phase_not_anti_hermitian")
+
+                if h_reasons:
+                    rejected.append(
+                        {
+                            "freq_hz": round(f_h_target, 3),
+                            "harmonic_order": h_ord,
+                            "parent_freq_hz": round(f_hat, 3),
+                            "reasons": h_reasons,
+                            "abs_balance_db": abs_bal_h,
+                            "pm_fraction": pm_frac_h,
+                            "am_fraction": am_frac_h,
+                            "product_phase_deg": prod_phase_h,
+                            "prominence_db": prom_db_h,
+                            "local_prominence_db": loc_prom_db_h,
+                            "range_coherence": range_coh_h,
+                            "spectral_flatness": flatness_h,
+                        }
+                    )
+                    continue
+
+                y_pm_h = _extract_coherent_y_pm(cur_h)
+                if nc.refine_subbin_freq:
+                    f_h_hat, a_h, b_h = _refine_pm_tone_freq(
+                        y_pm_h, t_m, w_fit, f_h_target, df, nc.prf_hz, half_span_bins=0.75
+                    )
+                else:
+                    f_h_hat = f_pk_h
+                    a_h, b_h, _ = _wls_tone_fit(y_pm_h, t_m, w_fit, f_h_hat)
+
+                beta_h = float(math.hypot(a_h, b_h))
+                phi_h_0 = float(math.atan2(a_h, b_h))
+                if beta_h < 1e-7:
+                    continue
+
+                phi_h_tone = a_h * np.cos(2.0 * np.pi * f_h_hat * t_m) + b_h * np.sin(2.0 * np.pi * f_h_hat * t_m)
+                phi_total += phi_h_tone
+                _apply_phi_total_to_work(phi_total)
+
+                detected.append(
+                    DetectedPmSpur(
+                        freq_hz=round(f_h_hat, 3),
+                        bin_index=int(cur_h["peak_bin_fft"]),
+                        bin_fractional=round(f_h_hat / df, 4),
+                        beta_rad=round(beta_h, 6),
+                        phase_rad=round(phi_h_0, 5),
+                        pos_sideband_dbc=float(cur_h["pos_sideband_dbc"]),
+                        neg_sideband_dbc=float(cur_h["neg_sideband_dbc"]),
+                        balance_db=float(cur_h["balance_db"]),
+                        product_phase_deg=prod_phase_h,
+                        am_fraction=am_frac_h,
+                        pm_fraction=pm_frac_h,
+                        prominence_db=prom_db_h,
+                        spectral_flatness=flatness_h,
+                        harmonic_order=h_ord,
+                        parent_freq_hz=round(f_hat, 3),
+                    )
+                )
+
+    # Measure post-notch diagnostics at the primary spur AND every cancelled harmonic
     primary_f = detected[0].freq_hz if detected else pre_diag.get("peak_offset_hz")
     post_diag = analyze_coherent_ampm_spectrum(
         work,
@@ -843,12 +999,81 @@ def apply_conjugate_phase_pm_notch(
         search_freq_hz=primary_f,
     )
 
+    harmonic_supp_map: dict[int, float] = {}
+    detected_with_post: list[DetectedPmSpur] = []
+    pre_tot_lin = 0.0
+    post_tot_lin = 0.0
     if detected and post_diag.get("valid", False):
-        pre_p_dbc = 0.5 * (detected[0].pos_sideband_dbc + detected[0].neg_sideband_dbc)
-        post_p_dbc = 0.5 * (float(post_diag["pos_sideband_dbc"]) + float(post_diag["neg_sideband_dbc"]))
-        spur_supp_db = round(float(pre_p_dbc - post_p_dbc), 2)
+        for idx_s, sp in enumerate(detected):
+            if idx_s == 0:
+                sp_post = post_diag
+            else:
+                sp_post = analyze_coherent_ampm_spectrum(
+                    work,
+                    prf_hz=nc.prf_hz,
+                    min_clutter_cnr_db=nc.min_clutter_cnr_db,
+                    min_offset_hz=nc.min_offset_hz,
+                    search_freq_hz=sp.freq_hz,
+                )
+            pre_avg = 0.5 * (sp.pos_sideband_dbc + sp.neg_sideband_dbc)
+            if sp_post.get("valid", False):
+                post_avg = 0.5 * (float(sp_post["pos_sideband_dbc"]) + float(sp_post["neg_sideband_dbc"]))
+                supp_i = round(float(pre_avg - post_avg), 2)
+            else:
+                post_avg = pre_avg
+                supp_i = 0.0
+            pre_tot_lin += 10.0 ** (pre_avg / 10.0)
+            post_tot_lin += 10.0 ** (post_avg / 10.0)
+            harmonic_supp_map[sp.harmonic_order] = supp_i
+            detected_with_post.append(
+                DetectedPmSpur(
+                    freq_hz=sp.freq_hz,
+                    bin_index=sp.bin_index,
+                    bin_fractional=sp.bin_fractional,
+                    beta_rad=sp.beta_rad,
+                    phase_rad=sp.phase_rad,
+                    pos_sideband_dbc=sp.pos_sideband_dbc,
+                    neg_sideband_dbc=sp.neg_sideband_dbc,
+                    balance_db=sp.balance_db,
+                    product_phase_deg=sp.product_phase_deg,
+                    am_fraction=sp.am_fraction,
+                    pm_fraction=sp.pm_fraction,
+                    prominence_db=sp.prominence_db,
+                    spectral_flatness=sp.spectral_flatness,
+                    harmonic_order=sp.harmonic_order,
+                    parent_freq_hz=sp.parent_freq_hz,
+                    post_sideband_dbc=round(float(post_avg), 2),
+                    suppression_db=supp_i,
+                )
+            )
+        detected = detected_with_post
+        spur_supp_db = float(detected[0].suppression_db)
+        total_supp_db = round(float(10.0 * math.log10(max(pre_tot_lin, 1e-30) / max(post_tot_lin, 1e-30))), 2)
     else:
         spur_supp_db = 0.0
+        total_supp_db = 0.0
+
+    post_diag_clean = _strip_arrays(post_diag)
+    post_diag_clean["spurs_notched"] = [
+        {
+            "freq_hz": s.freq_hz,
+            "harmonic_order": s.harmonic_order,
+            "parent_freq_hz": s.parent_freq_hz,
+            "beta_rad": s.beta_rad,
+            "pre_sideband_dbc": round(0.5 * (s.pos_sideband_dbc + s.neg_sideband_dbc), 2),
+            "post_sideband_dbc": s.post_sideband_dbc,
+            "suppression_db": s.suppression_db,
+            "pm_fraction": s.pm_fraction,
+            "balance_db": s.balance_db,
+            "product_phase_deg": s.product_phase_deg,
+        }
+        for s in detected
+    ]
+    post_diag_clean["harmonics_notched"] = [s.harmonic_order for s in detected if s.harmonic_order >= 2]
+    post_diag_clean["n_spurs_notched"] = len(detected)
+    post_diag_clean["n_harmonics_notched"] = len(post_diag_clean["harmonics_notched"])
+    post_diag_clean["harmonic_suppression_db"] = {str(k): v for k, v in harmonic_supp_map.items()}
+    post_diag_clean["total_spur_suppression_db"] = total_supp_db
 
     if not detected:
         work_final = arr.copy()
@@ -866,9 +1091,11 @@ def apply_conjugate_phase_pm_notch(
         detected_spurs=detected,
         rejected_candidates=rejected,
         pre_diagnostics=_strip_arrays(pre_diag),
-        post_diagnostics=_strip_arrays(post_diag),
+        post_diagnostics=post_diag_clean,
         spur_suppression_db=spur_supp_db,
         phi_pm_hat_rad=phi_total,
+        harmonic_suppression_db=harmonic_supp_map,
+        total_spur_suppression_db=total_supp_db,
     )
 
 
@@ -968,7 +1195,11 @@ def mitigate_branch_a_from_rc(
         "peak_post_fs_pct": cg_res.peak_post_fs_pct,
         "pm_notch_engaged": pm_res.notch_engaged,
         "n_spurs_notched": len(pm_res.detected_spurs),
+        "spurs_notched": pm_res.post_diagnostics.get("spurs_notched", []),
+        "harmonics_notched": pm_res.post_diagnostics.get("harmonics_notched", []),
+        "harmonic_suppression_db": pm_res.post_diagnostics.get("harmonic_suppression_db", {}),
         "spur_suppression_db": pm_res.spur_suppression_db,
+        "total_spur_suppression_db": pm_res.total_spur_suppression_db,
     }
     return BranchAMitigationResult(
         x_rc_clean=x_rc_mit,
@@ -1678,7 +1909,11 @@ def process_nomti_high_dr_rdm(
         "enable_mti": bool(pc.enable_mti),
         "enable_pm_notch": bool(pc.enable_pm_notch),
         "pm_notch_engaged": bool(pm_res.notch_engaged) if pm_res is not None else False,
+        "n_spurs_notched": len(pm_res.detected_spurs) if pm_res is not None else 0,
+        "harmonics_notched": pm_res.post_diagnostics.get("harmonics_notched", []) if pm_res is not None else [],
+        "harmonic_suppression_db": pm_res.post_diagnostics.get("harmonic_suppression_db", {}) if pm_res is not None else {},
         "spur_suppression_db": float(pm_res.spur_suppression_db) if pm_res is not None else 0.0,
+        "total_spur_suppression_db": float(pm_res.total_spur_suppression_db) if pm_res is not None else 0.0,
         "dc_zone_half_mps": float(pc.dc_zone_half_mps),
         "dc_zone_bins": int(np.sum(dc_mask)),
         "cfar_mode": cfar_res.mode,

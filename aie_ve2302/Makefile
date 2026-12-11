@@ -20,7 +20,7 @@ RUFF        := ../.venv/bin/ruff
 
 VITIS_ROOT  ?= /tools/Xilinx/Vitis/2024.2
 AIETOOLS    := $(VITIS_ROOT)/aietools
-DSPLIB_ROOT ?= $(HOME)/Vitis_Libraries/dsp
+DSPLIB_ROOT ?= /tools/Xilinx/Vitis_Libraries/dsp
 PART        ?= xcve2302-sfva784-1LP-e-S
 # 0 = 256x64 (ZUBoard parity), 1 = 1024x512 (MemTile sweetspot), 2 = 2048x1024 (DDR4 NoC)
 PROFILE     ?= 1

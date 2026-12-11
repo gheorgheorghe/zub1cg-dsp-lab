@@ -296,7 +296,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">42 / 42</div>
+    <div class="count" id="countBadge">43 / 43</div>
   </div>
 
   <div class="list-hdr">
@@ -444,6 +444,13 @@ const STUDIES = [
     desc: "Five-mode controlled benchmark on Torrance rooftop urban clutter (8° grazing, 74.4 dB CNR, M=1024): replacing 3-pulse MTI with a -92 dB Blackman-Harris taper, mask-aware DC zoner, and Branch A PM-spur notch cuts MDV50 4.5× (25.0 → 5.5 m/s), lifts slow-UAS Pd (3–15 m/s) from 0.0% → 71.9% (+37.9 dB SNR), crushes spur FAs (78.8 → 0.0/CPI, 41.0 dB notch), and matches Versal cint32 AIE-ML to 0.0002 dB.",
     category: "Stage 2 Radar", catClass: "green", date: "2026-12-10", featured: "featured-green",
     keywords: "stage2 radar mti nomti 3-pulse canceller mdv minimum detectable velocity blackman harris -92 db mask-aware cfar dc zoner branch a pm spur notch slow uas beaming torrance clutter cint32 aie-ml versal fp32 fixed18"
+  },
+  {
+    order: 2.8435, href: "ve2302_aieml_cint32_fft_study.html", thumb: "thumbs/ve2302_aieml_cint32_fft.png",
+    title: "Versal AI Edge XCVE2302 AIE-ML cint32 2D Radar FFT: Pre-Purchase Emulation & Tile Sizing",
+    desc: "C++17 bit-exact + AM020/UG1295 model pre-purchase audit (VE2302 ~$1.7k–$1.8k vs. VEK280 ~$7,722): on Torrance 8° clutter (75.2 dB CNR), cint32×cint16 hits 103.3 dB power SQNR (0.0022 dB max target err vs. FP32, 0 overflows, exact MDV match) vs. 39.3 dB on ZUBoard fixed18 PL. 1024×512 ping-pong (8.0 MB, 12/34 tiles, 37.2× RT) fits the 8.5 MB MemTile ceiling, 256×64 runs in 29.0 µs (73.5× RT), and 2048×1024 spills to LPDDR4 NoC (6.3× RT).",
+    category: "Stage 2 Radar", catClass: "", date: "2026-12-11", featured: "featured-blue",
+    keywords: "stage2 radar versal ai edge xcve2302 ve2302 vek280 xcve2802 aie-ml cint32 cint16 fft 2d memtile 8.5 mb sram 1024x512 2048x1024 256x64 sqnr 103.3 fixed18 torrance clutter blackman harris am020 ug1295 dsplib bit-exact emulation pre-purchase"
   },
   {
     order: 2.844, href: "live/stage2_branch_a_torrance_mitigation.html", thumb: "thumbs/stage2_branch_a_torrance.png",

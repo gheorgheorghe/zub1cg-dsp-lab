@@ -394,3 +394,150 @@ def test_compute_mti_vs_nomti_mdv_metrics_and_dc_mask() -> None:
     assert m["mdv50_reduction_factor"] > 4.0
     assert m["delta_mdv50_mps"] > 18.0
     assert m["slow_uas_band_3_15_mps"]["snr_gain_db"] > 35.0
+
+
+def test_multiharmonic_pm_notch_clears_fundamental_and_2nd_harmonic_in_torrance_m1024() -> None:
+    """In M=1024 Torrance clutter, BOTH f_m (+-2.81 kHz) AND 2*f_m (+-5.62 kHz) clear to 0 CFAR detections."""
+    cfg = MonostaticRadarConfig(
+        n_range=256,
+        m_pulses=1024,
+        prf_hz=30_000.0,
+        enable_icm_sway=True,
+        enable_k_dist=True,
+        enable_confusers=False,
+        enable_stc_agc=True,
+        enable_pm_spur_notch=False,
+        static_texture_seed=7777,
+    )
+    tgts = [MovingTarget("Slow-Hover UAS (+7.0 m/s)", 4190.0, +7.0, 22.0)]
+    sim = simulate_tower_clutter_cpi(
+        "torrance_rooftop", 8.0, cfg=cfg, targets=tgts, seed=20261203, doppler_window="blackman_harris"
+    )
+    x_rc = np.fft.fft(sim.iq_fast_slow_c64.astype(np.complex128), axis=0) / np.sqrt(256.0)
+
+    res_off = process_nomti_high_dr_rdm(
+        x_rc,
+        NoMtiProcessorConfig(
+            enable_mti=False, doppler_window="blackman_harris_92", enable_pm_notch=False,
+            dc_zone_half_mps=5.5, mask_aware_cfar=True, cfar_alpha=15.0, g_d=3, t_d=8,
+        ),
+    )
+    res_on = process_nomti_high_dr_rdm(
+        x_rc,
+        NoMtiProcessorConfig(
+            enable_mti=False, doppler_window="blackman_harris_92", enable_pm_notch=True,
+            dc_zone_half_mps=5.5, mask_aware_cfar=True, cfar_alpha=15.0, g_d=3, t_d=8,
+        ),
+    )
+
+    assert res_on.pm_notch is not None and res_on.pm_notch.notch_engaged is True
+    orders = [s.harmonic_order for s in res_on.pm_notch.detected_spurs]
+    assert 1 in orders and 2 in orders
+    assert res_on.pm_notch.harmonic_suppression_db[1] > 30.0
+    assert res_on.pm_notch.harmonic_suppression_db[2] > 20.0
+    assert res_on.pm_notch.post_diagnostics["harmonics_notched"] == [2]
+    assert res_on.pm_notch.post_diagnostics["n_spurs_notched"] >= 2
+
+    # Both +-25.5 m/s (+-2.81 kHz) and +-50.8 m/s (+-5.62 kHz) spur columns drop to 0 CFAR detections
+    v = res_on.vel_axis_mps
+    r_km = sim.range_axis_m / 1e3
+    f1_off = sum(1 for d in res_off.cfar.detections if abs(abs(v[d["doppler_bin"]]) - 25.43) <= 1.2)
+    f2_off = sum(1 for d in res_off.cfar.detections if abs(abs(v[d["doppler_bin"]]) - 50.86) <= 1.2)
+    f1_on = sum(1 for d in res_on.cfar.detections if abs(abs(v[d["doppler_bin"]]) - 25.43) <= 1.2)
+    f2_on = sum(1 for d in res_on.cfar.detections if abs(abs(v[d["doppler_bin"]]) - 50.86) <= 1.2)
+    assert f1_off >= 20
+    assert f2_off >= 6
+    assert f1_on == 0
+    assert f2_on == 0
+
+    # Slow +7.0 m/s UAS stays cleanly locked after multi-harmonic notching
+    uas_hits = [
+        d for d in res_on.cfar.detections
+        if abs(r_km[d["range_bin"]] - 4.19) <= 0.08 and abs(v[d["doppler_bin"]] - 7.0) <= 0.8
+    ]
+    assert len(uas_hits) >= 1
+
+
+def test_cofrequency_moving_target_safe_at_fundamental_and_2nd_harmonic() -> None:
+    """Real moving targets at BOTH f_m (+2.81 kHz) AND 2*f_m (+5.62 kHz) suffer < 0.2 dB SNR loss."""
+    prf = 30_000.0
+    for m_val in (64, 1024):
+        clut, noise, t_m = _synth_clutter_cube(n_range=64, m_pulses=m_val, prf_hz=prf, cnr_db=75.0, seed=606 + m_val)
+        clut[55, :] = 0.0
+        f_m = 2800.0
+        beta1 = 2.0 * (10.0 ** (-44.0 / 20.0))
+        beta2 = 2.0 * (10.0 ** (-55.0 / 20.0))
+        pm = beta1 * np.sin(2.0 * np.pi * f_m * t_m + 0.5) + beta2 * np.sin(2.0 * np.pi * (2.0 * f_m) * t_m + 1.4)
+
+        df = prf / m_val
+        k1 = int(round(f_m / df))
+        k2 = int(round((2.0 * f_m) / df))
+        a_t = (10.0 ** (40.0 / 20.0)) / np.sqrt(m_val)
+        s1 = a_t * np.exp(1j * (2.0 * np.pi * (k1 * df) * t_m + 0.7))
+        s2 = a_t * np.exp(1j * (2.0 * np.pi * (k2 * df) * t_m + 1.9))
+        s3 = a_t * np.exp(1j * (2.0 * np.pi * (k2 * df) * t_m + 2.6))
+
+        x_ref = clut + noise
+        x_ref[20, :] += s1
+        x_ref[40, :] += s2
+        x_ref[55, :] += s3
+
+        x_in = clut * np.exp(1j * pm)[None, :] + noise
+        x_in[20, :] += s1
+        x_in[40, :] += s2
+        x_in[55, :] += s3
+
+        res = apply_conjugate_phase_pm_notch(x_in, cfg=PmSpurNotchConfig(prf_hz=prf))
+        assert res.notch_engaged is True
+        assert [s.harmonic_order for s in res.detected_spurs] == [1, 2]
+        assert res.harmonic_suppression_db[1] > 30.0
+        assert res.harmonic_suppression_db[2] > 20.0
+
+        w = np.hanning(m_val)
+        def peak_db(row: np.ndarray, k_bin: int, win: np.ndarray = w) -> float:
+            spec = np.fft.fft(row * win)
+            return float(10.0 * np.log10(max(abs(spec[k_bin]) ** 2, 1e-30)))
+
+        loss_f1 = abs(peak_db(res.x_rc_clean[20], k1) - peak_db(x_ref[20], k1))
+        loss_2f1 = abs(peak_db(res.x_rc_clean[40], k2) - peak_db(x_ref[40], k2))
+        loss_2f1_free = abs(peak_db(res.x_rc_clean[55], k2) - peak_db(x_ref[55], k2))
+        assert loss_f1 < 0.2
+        assert loss_2f1 < 0.2
+        assert loss_2f1_free == 0.0
+
+
+def test_harmonic_nyquist_folding_third_harmonic_and_zero_false_harmonics() -> None:
+    """Verify Nyquist-folded 2*f_m, 3rd harmonic cancellation, and 0 false harmonic notches when beta2=0."""
+    prf = 30_000.0
+    clut, noise, t_m = _synth_clutter_cube(n_range=64, m_pulses=512, prf_hz=prf, cnr_db=75.0, seed=717)
+    beta1 = 2.0 * (10.0 ** (-44.0 / 20.0))
+    beta2 = 2.0 * (10.0 ** (-55.0 / 20.0))
+    beta3 = 2.0 * (10.0 ** (-60.0 / 20.0))
+
+    # 1) Nyquist-folded 2*f_m: f1 = 8500 Hz -> 2*f1 = 17000 Hz aliases to 13000 Hz at PRF=30 kHz
+    pm_fold = beta1 * np.sin(2.0 * np.pi * 8500.0 * t_m + 0.4) + beta2 * np.sin(2.0 * np.pi * 17000.0 * t_m + 1.1)
+    r_fold = apply_conjugate_phase_pm_notch(clut * np.exp(1j * pm_fold)[None, :] + noise, cfg=PmSpurNotchConfig(prf_hz=prf))
+    assert [s.harmonic_order for s in r_fold.detected_spurs] == [1, 2]
+    assert abs(r_fold.detected_spurs[0].freq_hz - 8500.0) < 10.0
+    assert abs(r_fold.detected_spurs[1].freq_hz - 13000.0) < 10.0
+    assert r_fold.harmonic_suppression_db[2] > 20.0
+
+    # 2) Full 3-harmonic cancellation (f_m + 2*f_m + 3*f_m)
+    f1 = 2800.0
+    pm_3h = (
+        beta1 * np.sin(2.0 * np.pi * f1 * t_m + 0.4)
+        + beta2 * np.sin(2.0 * np.pi * (2.0 * f1) * t_m + 1.1)
+        + beta3 * np.sin(2.0 * np.pi * (3.0 * f1) * t_m + 2.3)
+    )
+    r_3h = apply_conjugate_phase_pm_notch(clut * np.exp(1j * pm_3h)[None, :] + noise, cfg=PmSpurNotchConfig(prf_hz=prf))
+    assert [s.harmonic_order for s in r_3h.detected_spurs] == [1, 2, 3]
+    assert r_3h.post_diagnostics["harmonics_notched"] == [2, 3]
+    assert r_3h.harmonic_suppression_db[3] > 15.0
+
+    # 3) Fundamental-only PM spur (beta2=beta3=0) across 10 seeds -> 0 false harmonic notches
+    for seed_i in range(800, 810):
+        c_i, n_i, t_i = _synth_clutter_cube(n_range=64, m_pulses=512, prf_hz=prf, cnr_db=72.0, seed=seed_i)
+        pm_1 = beta1 * np.sin(2.0 * np.pi * f1 * t_i + 0.3 * seed_i)
+        r_1 = apply_conjugate_phase_pm_notch(c_i * np.exp(1j * pm_1)[None, :] + n_i, cfg=PmSpurNotchConfig(prf_hz=prf))
+        assert [s.harmonic_order for s in r_1.detected_spurs] == [1]
+        assert r_1.post_diagnostics["harmonics_notched"] == []

@@ -2065,6 +2065,7 @@ class LiveRadarSession:
 
         pm_notch_engaged = bool(pm_notch_diag and pm_notch_diag.get("engaged"))
         pm_spur_supp_db = float(pm_notch_diag.get("spur_suppression_db", 0.0)) if pm_notch_diag else 0.0
+        pm_detected_spurs = list(pm_notch_diag.get("detected_spurs", [])) if pm_notch_diag else []
         clutter_mit_info = {
             "clutter_mode": clutter_mode,
             "mode_badge": mode_badge,
@@ -2074,6 +2075,8 @@ class LiveRadarSession:
             "mask_aware_cfar": bool(mask_aware_active),
             "pm_spur_notch": bool(pm_spur_notch_en),
             "pm_notch_engaged": pm_notch_engaged,
+            "n_spurs_notched": len(pm_detected_spurs),
+            "spurs_notched_hz": [round(float(s.get("freq_hz", 0.0)), 1) for s in pm_detected_spurs],
             "spur_suppression_db": round(pm_spur_supp_db, 2),
             "mdv_mps": round(live_mdv_mps, 2),
             "mti_v_loss_3db_mps": round(mti_v_loss_3db, 2),

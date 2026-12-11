@@ -557,6 +557,127 @@ def make_stage2_branch_a_torrance_thumb() -> None:
     plt.close(fig)
 
 
+def make_ve2302_aieml_cint32_fft_thumb() -> None:
+    """Observatory Light 2-panel 560x360 thumbnail for XCVE2302 AIE-ML cint32 2D FFT study."""
+    import json
+
+    metrics_path = STUDIES_DIR / "ve2302_aieml_cint32_fft_metrics.json"
+    if not metrics_path.is_file():
+        return
+    data = json.loads(metrics_path.read_text(encoding="utf-8"))
+    tv = data["torrance_verification"]
+    mem_limit_mb = float(data["devices"]["xcve2302"]["mem_tile_total_mb"])
+
+    rec_by_grid = {row["grid_label"]: row for row in data["ve2302_recommended_grid_table"]}
+    grid_keys = ["256x64", "1024x512", "2048x1024"]
+    grid_labels = ["256×64", "1024×512", "2048×1024"]
+    mem_pp_mb = [float(rec_by_grid[g]["cube_mb_pingpong"]) for g in grid_keys]
+    rt_margins = [float(rec_by_grid[g]["timing_1lp_1ghz"]["rt_margin_x"]) for g in grid_keys]
+    fits_pp = [bool(rec_by_grid[g]["fits_onchip_pingpong"]) for g in grid_keys]
+
+    sqnr_vals = [
+        float(tv["fixed18_power_sqnr_db"]),
+        float(tv["cint32_cint16_power_sqnr_db"]),
+        float(tv["cint32_cint32_power_sqnr_db"]),
+    ]
+    sqnr_labels = ["fix18", "c32×16", "c32×32"]
+    sqnr_colors = ["#C84B28", "#157F5B", "#1E4D8C"]
+    max_fp32_err = float(tv["max_target_err_vs_fp32_db"])
+
+    fig = plt.figure(figsize=(TW / 100.0, TH / 100.0), dpi=200, facecolor="#FFFFFF")
+    fig.suptitle("XCVE2302 AIE-ML cint32 2D FFT", color="#1E4D8C", fontsize=7.6, fontweight="bold", y=0.955)
+
+    ax1 = fig.add_axes([0.06, 0.20, 0.40, 0.60], facecolor="#FAF9F6")
+    ax2 = fig.add_axes([0.53, 0.20, 0.43, 0.60], facecolor="#FAF9F6")
+
+    # Left: Torrance 8° Power SQNR (dB) comparing fixed18 PL vs AIE-ML cint32xcint16 vs AIE1 ref
+    x1 = np.arange(len(sqnr_vals))
+    bars1 = ax1.bar(x1, sqnr_vals, width=0.58, color=sqnr_colors, alpha=0.92, edgecolor=sqnr_colors, lw=0.6, zorder=2)
+    for bar, val, col in zip(bars1, sqnr_vals, sqnr_colors):
+        ax1.text(
+            bar.get_x() + bar.get_width() / 2.0,
+            val + 4.0,
+            f"{val:.1f}",
+            ha="center",
+            va="bottom",
+            fontsize=5.2,
+            fontweight="bold",
+            color=col,
+        )
+    ax1.text(
+        -0.46,
+        154.0,
+        f"ΔFP32 ≤ {max_fp32_err:.3f} dB",
+        fontsize=4.4,
+        fontweight="bold",
+        color="#0F5132",
+        ha="left",
+        va="center",
+        bbox=dict(boxstyle="round,pad=0.18", facecolor="#ECFDF5", edgecolor="#157F5B", lw=0.55),
+    )
+    ax1.set_title("Power SQNR (dB)", fontsize=6.1, fontweight="bold", color="#161B22", pad=2.5)
+    ax1.set_xlim(-0.55, 2.55)
+    ax1.set_ylim(0, 174)
+    ax1.set_xticks(x1)
+    ax1.set_xticklabels(sqnr_labels, fontsize=4.8, color="#364152")
+    ax1.set_yticks([0, 50, 100, 150])
+    ax1.set_yticklabels(["", "", "", ""])
+
+    # Right: XCVE2302 8.5 MB MemTile ping-pong ceiling & RT margin (log scale)
+    x2 = np.arange(len(grid_keys))
+    bar_colors2 = ["#157F5B" if (f and m < 4.0) else ("#1E4D8C" if f else "#C84B28") for f, m in zip(fits_pp, mem_pp_mb)]
+    ax2.axhspan(mem_limit_mb, 220.0, color="#C84B28", alpha=0.07, zorder=0)
+    ax2.axhline(mem_limit_mb, color="#C84B28", ls="--", lw=0.95, zorder=3)
+    bars2 = ax2.bar(x2, mem_pp_mb, width=0.52, color=bar_colors2, alpha=0.92, edgecolor=bar_colors2, lw=0.6, zorder=2)
+    ax2.set_yscale("log")
+    for bar, mb, rt, col in zip(bars2, mem_pp_mb, rt_margins, bar_colors2):
+        mb_str = f"{mb:.2f}M" if mb < 1.0 else (f"{mb:.1f}M" if mb < 10.0 else f"{mb:.0f}M")
+        y_mult = 1.42 if abs(mb - 8.0) < 1.0 else 1.24
+        ax2.text(
+            bar.get_x() + bar.get_width() / 2.0,
+            mb * y_mult,
+            f"{mb_str}\n{rt:.1f}×",
+            ha="center",
+            va="bottom",
+            fontsize=4.7,
+            fontweight="bold",
+            color=col,
+            linespacing=1.05,
+        )
+    ax2.text(
+        -0.46,
+        mem_limit_mb * 0.58,
+        f"{mem_limit_mb:.1f} MB",
+        fontsize=4.7,
+        fontweight="bold",
+        color="#991B1B",
+        ha="left",
+        va="center",
+    )
+    ax2.set_title("MemTile 8.5 MB & RT", fontsize=6.1, fontweight="bold", color="#161B22", pad=2.5)
+    ax2.set_xlim(-0.55, 2.55)
+    ax2.set_ylim(0.10, 210.0)
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(grid_labels, fontsize=4.3, color="#364152")
+    ax2.set_yticks([0.1, 1.0, 10.0, 100.0])
+    ax2.set_yticklabels(["", "", "", ""])
+    ax2.minorticks_off()
+
+    for ax in (ax1, ax2):
+        ax.set_axisbelow(True)
+        ax.grid(True, axis="y", color="#E8E5DD", ls="--", lw=0.45, zorder=0)
+        ax.tick_params(axis="y", length=0)
+        ax.tick_params(axis="x", length=2, color="#C9C4B8", pad=2)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color("#C9C4B8")
+            ax.spines[sp].set_linewidth(0.7)
+
+    fig.savefig(THUMBS_DIR / "ve2302_aieml_cint32_fft.png", dpi=200, facecolor="#FFFFFF")
+    plt.close(fig)
+
+
 def main() -> None:
     # 1. Crop flagship panels from the 9 existing high-res PNGs + dedicated Master Summary thumb
     make_summary_thumb()
@@ -586,6 +707,7 @@ def main() -> None:
     make_radar_resolution_thumb()
     make_stage2_mti_vs_nomti_mdv_thumb()
     make_stage2_branch_a_torrance_thumb()
+    make_ve2302_aieml_cint32_fft_thumb()
 
     # 3. Build a 5x3 contact sheet in /tmp to visually inspect all 15 thumbnails in one read!
     names = [
