@@ -190,6 +190,48 @@ def capture_telemetry_frames(client: ZUBoardClient, n_frames: int) -> np.ndarray
 HW_SF_CAL_DEFAULT = 1.0 / 1.0004711
 
 
+def _advance_fractional_samples(y: np.ndarray, delta_samp: float) -> np.ndarray:
+    """Advance a 1D uniformly sampled signal by ``delta_samp >= 0`` samples via 4-pt cubic Lagrange.
+
+    Unity DC gain, sub-unity white-noise gain (no noise amplification), and exact linear
+    phase across the gyro passband. Used to compensate causal hardware group delay
+    (REG_DECIM[23:20] pre-decimation boxcar 0.5*(2^K - 1)/HIL_FS_HZ and 3-stage sv_lockin LPF).
+    """
+    n = len(y)
+    if delta_samp <= 1e-9 or n < 5:
+        return y
+    m = int(math.floor(delta_samp))
+    f = float(delta_samp - m)
+    if m >= n - 2:
+        return y
+    idx = np.arange(n, dtype=np.int64) + m
+    if f <= 1e-9:
+        return y[np.minimum(idx, n - 1)]
+    # 4-point cubic Lagrange weights at x = f in (0, 1) over nodes (-1, 0, +1, +2)
+    c_m1 = -f * (f - 1.0) * (f - 2.0) / 6.0
+    c_0  =  (f + 1.0) * (f - 1.0) * (f - 2.0) / 2.0
+    c_p1 = -(f + 1.0) * f * (f - 2.0) / 2.0
+    c_p2 =  (f + 1.0) * f * (f - 1.0) / 6.0
+    i_m1 = np.clip(idx - 1, 0, n - 1)
+    i_0  = np.clip(idx,     0, n - 1)
+    i_p1 = np.clip(idx + 1, 0, n - 1)
+    i_p2 = np.clip(idx + 2, 0, n - 1)
+    out = c_m1 * y[i_m1] + c_0 * y[i_0] + c_p1 * y[i_p1] + c_p2 * y[i_p2]
+    # Preserve exact tail samples where stencil hits right edge without wrap/kink
+    tail_start = max(0, n - m - 2)
+    if tail_start < n:
+        # Linear blend/hold on the final <= m+2 samples
+        for k in range(tail_start, n):
+            tk = k + delta_samp
+            if tk >= n - 1:
+                out[k] = y[-1]
+            else:
+                k0 = int(math.floor(tk))
+                frac = tk - k0
+                out[k] = (1.0 - frac) * y[k0] + frac * y[k0 + 1]
+    return out
+
+
 def decode_hw_frames(
     raw: np.ndarray,
     params: GyroParams,
@@ -197,16 +239,23 @@ def decode_hw_frames(
     omega_true: np.ndarray,
     *,
     lpf_shift: int = 8,
+    boxcar_log2: int = 0,
     sf_cal: float = HW_SF_CAL_DEFAULT,
     match_lpf_ff: bool = True,
+    comp_group_delay: bool = True,
 ) -> SimResult:
     """Convert raw 8-word FPGA telemetry frames into physical SimResult with FF Rate & Angle.
 
     When ``match_lpf_ff=True`` (default), matches ``sv_lockin``'s 3-stage cascaded IIR LPF
     (tau = 2^lpf_shift / 1 MHz) onto ``ftr_aligned`` via an exact moment-matched causal FIR,
     uses a 4th-order central difference for ``dsx/dt``, and applies a unity-DC-gain 3-tap
-    zero-phase magnitude compensator (1 + 1.5*(w*tau)^2), eliminating the +0.75 dB 30-50 Hz
-    peaking and cutting 10-80 Hz coning drift to < 3 dph.
+    zero-phase magnitude compensator restoring both ``sv_lockin`` LPF (1.5*(w*tau)^2) and
+    optional ``REG_DECIM[23:20]`` hardware boxcar sinc roll-off ((w*T_box)^2 / 24).
+
+    When ``comp_group_delay=True`` (default), advances ``omega_ff`` (and ``omega_ftr`` for
+    the boxcar portion) via 4-point cubic Lagrange interpolation by the exact causal hardware
+    boxcar delay ``0.5 * (2^boxcar_log2 - 1) / HIL_FS_HZ`` (plus ``3 * tau`` lock-in LPF
+    group delay when ``match_lpf_ff=True``), eliminating phase lag on high-frequency dynamics.
     """
     n = raw.shape[0]
     dt = 1.0 / decim_hz
@@ -234,8 +283,14 @@ def decode_hw_frames(
 
     omega_ftr = ftr_aligned * scale_dps
 
+    box_n = (1 << int(boxcar_log2)) if int(boxcar_log2) > 0 else 1
+    t_box_s = (0.5 * float(box_n - 1) / HIL_FS_HZ) if box_n > 1 else 0.0
+    t_box_win_s = (float(box_n) / HIL_FS_HZ) if box_n > 1 else 0.0
+    tau = float(1 << lpf_shift) / HIL_FS_HZ
+    lpf_matched = False
+
     if match_lpf_ff and n >= 5 and decim_hz >= 200.0:
-        tau = float(1 << lpf_shift) / HIL_FS_HZ
+        lpf_matched = True
         mu = 3.0 * tau / dt
         var = 3.0 * (tau / dt) ** 2
         if mu <= 1.25:
@@ -266,9 +321,10 @@ def decode_hw_frames(
 
         w_lpf_dps = (ftr_lpf - gamma_y * sx_aligned - 2.0 * dsx_dt) * scale_dps
 
-        # Unity-DC-gain zero-phase 3-tap LPF magnitude restore: |H_lpf(w)|^-1 ~= 1 + 1.5*(w*tau)^2
+        # Unity-DC-gain zero-phase 3-tap magnitude restore:
+        #   |H_lpf(w) * H_box(w)|^-1 ~= 1 + (1.5*(tau/dt)^2 + (T_box/dt)^2/24) * (w*dt)^2
         if (tau / dt) <= 0.5:
-            c_mag = 1.5 * (tau / dt) ** 2
+            c_mag = 1.5 * (tau / dt) ** 2 + (t_box_win_s / dt) ** 2 / 24.0
             omega_ff = w_lpf_dps.copy()
             omega_ff[1:-1] = (1.0 + 2.0 * c_mag) * w_lpf_dps[1:-1] - c_mag * (w_lpf_dps[:-2] + w_lpf_dps[2:])
         else:
@@ -276,6 +332,14 @@ def decode_hw_frames(
     else:
         dsx_dt = np.gradient(sx_aligned, dt)
         omega_ff = (ftr_aligned - gamma_y * sx_aligned - 2.0 * dsx_dt) * scale_dps
+
+    # Exact fractional-sample causal hardware group-delay compensation
+    if comp_group_delay and n >= 5:
+        if t_box_s > 0.0:
+            omega_ftr = _advance_fractional_samples(omega_ftr, t_box_s / dt)
+        ff_delay_s = t_box_s + (3.0 * tau if lpf_matched else 0.0)
+        if ff_delay_s > 0.0:
+            omega_ff = _advance_fractional_samples(omega_ff, ff_delay_s / dt)
 
     ang_true = np.cumsum(omega_true) * dt
     ang_ftr = np.cumsum(omega_ftr) * dt

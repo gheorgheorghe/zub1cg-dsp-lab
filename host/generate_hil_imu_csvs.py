@@ -1073,12 +1073,16 @@ def run_triad_on_fpga(
     warm_frames = max(16, min(64, int(round(0.05 * fs_hw))))
     _ = client.dma_stream(np.tile(tx_all[0], warm_frames), warm_frames * 24)
 
-    # Cap each DMA burst to <= 256 Triad frames (24 UDP pkts <= 64-desc GEM3 TX ring,
-    # 6,144 RX words <= 65,536 DDR4 cap) AND <= 20 s of gyro time (~3.2 s wall @ 6.25x RT).
+    # Use ONE contiguous zero-gap DDR4 burst whenever the full trajectory fits inside
+    # MAX_CAPTURE_SAMPLES/24 (2,730 Triad frames; cap at 2,500) and no mid-run g-shift
+    # register writes are needed — eliminates inter-chunk MM2S free-run phase glitches!
     has_g_sens = bool(tier_cfg["sy_setpoint_frac"] != 0.0 and float(np.max(np.abs(f_hw_g - 1.0))) > 0.03)
     max_time_frames = max(32, int(round(20.0 * fs_hw)))
     g_chunk = 16 if fs_hw >= 500.0 else 64
-    chunk_frames = min(g_chunk if has_g_sens else 256, max_time_frames)
+    if (not has_g_sens) and n_hw <= 2500:
+        chunk_frames = n_hw
+    else:
+        chunk_frames = min(g_chunk if has_g_sens else 256, max_time_frames)
 
     rx_frames_list = []
     hold_hw = np.zeros((n_hw, 3), dtype=int)
@@ -1114,7 +1118,10 @@ def run_triad_on_fpga(
     w_out = np.zeros((n, 3), dtype=np.float64)
     clq_out = np.zeros((n, 3), dtype=np.float64)
     for ax in range(3):
-        res_ax = decode_hw_frames(rx_dec[:, ax, :], p, decim_hz=fs_out_hz, omega_true=w_true_dps[:, ax])
+        res_ax = decode_hw_frames(
+            rx_dec[:, ax, :], p, decim_hz=fs_out_hz, omega_true=w_true_dps[:, ax],
+            boxcar_log2=eff_boxcar,
+        )
         w_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
         clq_out[:, ax] = res_ax.clq_adj
 

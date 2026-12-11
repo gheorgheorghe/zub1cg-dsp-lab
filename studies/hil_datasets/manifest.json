@@ -21,7 +21,7 @@
         },
         "stage1_v4_selfcal": {
           "csv": "walk_stage1_v4_selfcal.csv",
-          "rms_err_dps": 1.92425,
+          "rms_err_dps": 1.04213,
           "wall_s": 8.35,
           "slew_hold_pct": 0.0,
           "fs_hw_hz": 100.0,
@@ -51,8 +51,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_vib_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.31187,
-          "wall_s": 0.63,
+          "rms_err_dps": 0.3119,
+          "wall_s": 0.62,
           "slew_hold_pct": 0.0,
           "fs_hw_hz": 1000.0,
           "osr": 1,
@@ -81,8 +81,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_quiet_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.31018,
-          "wall_s": 0.62,
+          "rms_err_dps": 0.31024,
+          "wall_s": 15.98,
           "slew_hold_pct": 0.0,
           "fs_hw_hz": 1000.0,
           "osr": 1,
@@ -226,8 +226,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_airplane_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.53346,
-          "wall_s": 0.62,
+          "rms_err_dps": 0.32037,
+          "wall_s": 0.61,
           "slew_hold_pct": 0.0,
           "fs_hw_hz": 1000.0,
           "osr": 1,
@@ -256,8 +256,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "st_heli_stage1_v4_selfcal.csv",
-          "rms_err_dps": 1.44147,
-          "wall_s": 0.63,
+          "rms_err_dps": 0.44313,
+          "wall_s": 0.62,
           "slew_hold_pct": 0.0,
           "fs_hw_hz": 1000.0,
           "osr": 1,

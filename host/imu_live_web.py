@@ -1190,8 +1190,13 @@ class LiveIMUServerState:
             clq_hw = np.zeros((n_hw, 3), dtype=np.float64)
             sx_hw = np.zeros((n_hw, 3), dtype=np.float64)
             pll_hw = np.zeros(n_hw, dtype=np.float64)
+            decim_now = int(round(HIL_FS_HZ / fs_hw))
+            eff_box_now = self._clamp_boxcar_log2(cfg["boxcar_log2"], decim_now)
             for ax in range(3):
-                res_ax = decode_hw_frames(rx_raw[:, ax, :], p, decim_hz=fs_hw, omega_true=w_hw_cmd[:, ax])
+                res_ax = decode_hw_frames(
+                    rx_raw[:, ax, :], p, decim_hz=fs_hw, omega_true=w_hw_cmd[:, ax],
+                    boxcar_log2=eff_box_now,
+                )
                 w_hw_out[:, ax] = res_ax.omega_ff_dps if cfg["slew_freeze"] else res_ax.omega_ftr_dps
                 clq_hw[:, ax] = res_ax.clq_adj
                 sx_hw[:, ax] = res_ax.sx
