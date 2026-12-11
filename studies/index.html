@@ -296,7 +296,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">40 / 40</div>
+    <div class="count" id="countBadge">42 / 42</div>
   </div>
 
   <div class="list-hdr">
@@ -437,6 +437,20 @@ const STUDIES = [
     desc: "Authentic TI AWR1843 + DCA1000 77 GHz FMCW raw ADC captures (UWCR closing car & walking pedestrian) streamed as Q1.15 I/Q into radar_rf_axis_wrap via CTRL[0] src_sel=1 (MM2S DMA) on live ZUBoard 1CG: 120 CPIs (1.97M RDM bins) with 0-LSB mismatch, 34.5–35.2 dB SQNR, 49.5–55.3 dB mean PL 3-pulse MTI rejection, and 65.3 CPI/s throughput.",
     category: "Stage 2 · Real Data", catClass: "purple", date: "2026-12-09", featured: "featured-purple",
     keywords: "stage2 radar real data 77 ghz fmcw hitl awr1843 dca1000 uwcr car pedestrian cms1000 pms1000 q15 iq mm2s dma src_sel=1 radar_rf_axis_wrap live silicon 0 lsb sqnr mti rejection cfar rdm zuboard"
+  },
+  {
+    order: 2.843, href: "stage2_mti_vs_nomti_mdv_study.html", thumb: "thumbs/stage2_mti_vs_nomti_mdv.png",
+    title: "Stage 2 Radar: 3-Pulse MTI vs. No-MTI High-DR Pipeline (-92 dB BH + Mask-Aware + Branch A)",
+    desc: "Five-mode controlled benchmark on Torrance rooftop urban clutter (8° grazing, 74.4 dB CNR, M=1024): replacing 3-pulse MTI with a -92 dB Blackman-Harris taper, mask-aware DC zoner, and Branch A PM-spur notch cuts MDV50 4.5× (25.0 → 5.5 m/s), lifts slow-UAS Pd (3–15 m/s) from 0.0% → 71.9% (+37.9 dB SNR), crushes spur FAs (78.8 → 0.0/CPI, 41.0 dB notch), and matches Versal cint32 AIE-ML to 0.0002 dB.",
+    category: "Stage 2 Radar", catClass: "green", date: "2026-12-10", featured: "featured-green",
+    keywords: "stage2 radar mti nomti 3-pulse canceller mdv minimum detectable velocity blackman harris -92 db mask-aware cfar dc zoner branch a pm spur notch slow uas beaming torrance clutter cint32 aie-ml versal fp32 fixed18"
+  },
+  {
+    order: 2.844, href: "live/stage2_branch_a_torrance_mitigation.html", thumb: "thumbs/stage2_branch_a_torrance.png",
+    title: "Stage 2 Live ZUBoard 1CG: Branch A Clutter & ±2.81 kHz PM-Spur Mitigation (Torrance 8°)",
+    desc: "Live physical XCZU1CG MM2S DMA verification (0x5A550201, 256×64 & 1536×1024) on Torrance 8° urban clutter (74.4 dB CNR): Auto-STC/AGC (17.8 dB backoff) eliminates 61.1% ADC clipping and restores 0-LSB parity across all 16,384 bins; Branch A conjugate-phase notch suppresses ±2.81 kHz PM spurs by 36.6 dB (41.8 dB @ 1536×1024, 42.3 dB under ICM+sway stress) with 0 spur FA, 0.00 dB co-frequency target loss, and 4/4 negative controls rejected.",
+    category: "Stage 2 Radar", catClass: "green", date: "2026-12-10", featured: "featured-blue",
+    keywords: "stage2 radar live silicon zuboard branch a torrance clutter pm spur 2.81 khz conjugate phase notch auto stc agc adc clipping 0-lsb parity mm2s dma co-frequency target safety negative controls icm mast sway k-dist 0x5a550201"
   },
   {
     order: 2.845, href: "tower_clutter_hil_study.html", thumb: "thumbs/tower_clutter_hil.png",

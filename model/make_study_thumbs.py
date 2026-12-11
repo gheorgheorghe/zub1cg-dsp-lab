@@ -427,6 +427,136 @@ def make_radar_resolution_thumb() -> None:
     plt.close(fig)
 
 
+def make_stage2_mti_vs_nomti_mdv_thumb() -> None:
+    """Observatory Light 2-panel thumbnail for 3-Pulse MTI vs No-MTI High-DR MDV study."""
+    import json
+
+    metrics_path = STUDIES_DIR / "stage2_mti_vs_nomti_mdv_metrics.json"
+    if not metrics_path.is_file():
+        return
+    data = json.loads(metrics_path.read_text(encoding="utf-8"))
+    v = np.array(data["vel_grid_mps"], dtype=float)
+    pd_mti = np.array(data["modes"]["mti_taylor_ca"]["pd_curve"], dtype=float) * 100.0
+    pd_nomti = np.array(data["modes"]["nomti_bh92_maskaware_branch_a"]["pd_curve"], dtype=float) * 100.0
+
+    zc = data["zoom_cut"]
+    vz = np.array(zc["v_mps"], dtype=float)
+    z_taylor = np.array(zc["nomti_taylor_naive"]["rdm_db"], dtype=float)
+    z_nomti = np.array(zc["nomti_bh92_maskaware_branch_a"]["rdm_db"], dtype=float)
+    t_nomti = np.array(zc["nomti_bh92_maskaware_branch_a"]["thr_db"], dtype=float)
+
+    fig = plt.figure(figsize=(TW / 100.0, TH / 100.0), dpi=200, facecolor="#FFFFFF")
+    fig.suptitle("3P-MTI vs. No-MTI High-DR (4.5× MDV)", color="#1E4D8C", fontsize=7.6, fontweight="bold", y=0.955)
+
+    ax1 = fig.add_axes([0.07, 0.19, 0.41, 0.61], facecolor="#FAF9F6")
+    ax2 = fig.add_axes([0.55, 0.19, 0.41, 0.61], facecolor="#FAF9F6")
+
+    # Left: Pd vs Radial Velocity (0..40 m/s)
+    ax1.axvspan(5.54, 25.0, color="#157F5B", alpha=0.11)
+    ax1.plot(v, pd_mti, color="#C84B28", lw=1.45, label="3P-MTI")
+    ax1.plot(v, pd_nomti, color="#157F5B", lw=1.75, label="No-MTI")
+    ax1.axhline(50.0, color="#94A3B8", ls=":", lw=0.7)
+    ax1.axvline(25.0, color="#C84B28", ls="--", lw=0.8, alpha=0.8)
+    ax1.axvline(5.54, color="#157F5B", ls="--", lw=0.8, alpha=0.8)
+    ax1.annotate(
+        "", xy=(6.2, 56), xytext=(24.3, 56),
+        arrowprops=dict(arrowstyle="->", color="#157F5B", lw=1.15),
+    )
+    ax1.text(15.2, 65, "25 to 5.5", color="#0F5132", fontsize=5.4, fontweight="bold", ha="center")
+    ax1.set_title("Pd vs |v| (m/s)", fontsize=6.2, fontweight="bold", color="#161B22", pad=2.5)
+    ax1.set_xlim(0, 40)
+    ax1.set_ylim(-5, 108)
+    ax1.set_xticks([0, 10, 20, 30, 40])
+    ax1.set_xticklabels(["0", "10", "20", "30", "40"], fontsize=4.8, color="#5C6778")
+    ax1.set_yticks([])
+
+    # Right: Zoom Doppler cut comparing Taylor -35 dB leakage vs BH -92 dB + Mask-Aware CFAR
+    ax2.axvspan(-5.5, 5.5, color="#C84B28", alpha=0.10)
+    ax2.plot(vz, z_taylor, color="#C48A14", lw=1.0, alpha=0.85)
+    ax2.plot(vz, z_nomti, color="#1E4D8C", lw=1.35)
+    ax2.plot(vz, t_nomti, color="#157F5B", lw=0.95, ls="--")
+    ax2.set_title("BH -92 vs Taylor Cut", fontsize=6.2, fontweight="bold", color="#161B22", pad=2.5)
+    ax2.set_xlim(-17.8, 17.8)
+    y_lo = max(-25.0, float(np.nanpercentile(z_nomti, 5)) - 5.0)
+    y_hi = min(85.0, float(np.nanmax(z_nomti)) + 6.0)
+    ax2.set_ylim(y_lo, y_hi)
+    ax2.set_xticks([-15, 0, 15])
+    ax2.set_xticklabels(["-15", "0", "+15"], fontsize=4.8, color="#5C6778")
+    ax2.set_yticks([])
+
+    for ax in (ax1, ax2):
+        ax.grid(True, color="#E8E5DD", ls="--", lw=0.45)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color("#C9C4B8")
+            ax.spines[sp].set_linewidth(0.7)
+
+    fig.savefig(THUMBS_DIR / "stage2_mti_vs_nomti_mdv.png", dpi=200, facecolor="#FFFFFF")
+    plt.close(fig)
+
+
+def make_stage2_branch_a_torrance_thumb() -> None:
+    """Observatory Light side-by-side live ZUBoard Parula RDM thumbnail for Branch A Torrance study."""
+    import json
+    import re
+    from matplotlib.colors import LinearSegmentedColormap
+
+    html_path = STUDIES_DIR / "live" / "stage2_branch_a_torrance_mitigation.html"
+    if not html_path.is_file():
+        return
+    html = html_path.read_text(encoding="utf-8")
+    m = re.search(r"const DATA = (\{.*?\});", html)
+    if not m:
+        return
+    data = json.loads(m.group(1))
+    pa = data["plots"]["stage_a"]
+    pc = data["plots"]["stage_c"]
+
+    parula_rgb = [
+        "#352A87", "#1453C6", "#0F85D3", "#1AA0B2", "#6EBE74", "#F6C437", "#F9FB0E"
+    ]
+    parula = LinearSegmentedColormap.from_list("parula_live", parula_rgb, N=256)
+
+    za = np.array(pa["rdm_mti_off_db"], dtype=float)
+    zc = np.array(pc["rdm_mti_off_db"], dtype=float)
+    dop = np.array(pa["doppler_khz"], dtype=float)
+    rng = np.array(pa["range_km"], dtype=float)
+    extent = [float(dop[0]), float(dop[-1]), float(rng[0]), float(rng[-1])]
+
+    # Dynamic range anchored to noise floor so ±2.81 kHz PM spurs & targets pop cleanly
+    va_min = max(-4.0, float(np.percentile(za, 15)) - 3.0)
+    va_max = float(np.percentile(za, 99.3))
+    vc_min = max(-4.0, float(np.percentile(zc, 15)) - 3.0)
+    vc_max = float(np.percentile(zc, 99.3))
+
+    fig = plt.figure(figsize=(TW / 100.0, TH / 100.0), dpi=200, facecolor="#FFFFFF")
+    fig.suptitle("Torrance 8° · Live ZUBoard Branch A", color="#1E4D8C", fontsize=7.6, fontweight="bold", y=0.955)
+
+    ax1 = fig.add_axes([0.04, 0.06, 0.44, 0.74], facecolor="#352A87")
+    ax2 = fig.add_axes([0.52, 0.06, 0.44, 0.74], facecolor="#352A87")
+
+    ax1.imshow(za, origin="lower", aspect="auto", cmap=parula, vmin=va_min, vmax=va_max, extent=extent, interpolation="nearest")
+    ax1.axvline(2.812, color="#FFFFFF", ls=":", lw=0.65, alpha=0.8)
+    ax1.axvline(-2.812, color="#FFFFFF", ls=":", lw=0.65, alpha=0.8)
+    ax1.set_title("Stage A (44 Spur FA)", fontsize=6.3, fontweight="bold", color="#C84B28", pad=2.5)
+
+    ax2.imshow(zc, origin="lower", aspect="auto", cmap=parula, vmin=vc_min, vmax=vc_max, extent=extent, interpolation="nearest")
+    for tp in pc.get("target_truth_pts", []):
+        ax2.scatter([tp["d_khz"]], [tp["r_km"]], s=30, facecolors="none", edgecolors="#FFFFFF", linewidths=1.15, zorder=5)
+    ax2.set_title("Branch A (0 FA · 0 LSB)", fontsize=6.3, fontweight="bold", color="#157F5B", pad=2.5)
+
+    for ax in (ax1, ax2):
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for sp in ax.spines.values():
+            sp.set_color("#C9C4B8")
+            sp.set_linewidth(0.8)
+
+    fig.savefig(THUMBS_DIR / "stage2_branch_a_torrance.png", dpi=200, facecolor="#FFFFFF")
+    plt.close(fig)
+
+
 def main() -> None:
     # 1. Crop flagship panels from the 9 existing high-res PNGs + dedicated Master Summary thumb
     make_summary_thumb()
@@ -454,6 +584,8 @@ def main() -> None:
     make_radar_link_budget_thumb()
     make_rcs_modeling_estimation_thumb()
     make_radar_resolution_thumb()
+    make_stage2_mti_vs_nomti_mdv_thumb()
+    make_stage2_branch_a_torrance_thumb()
 
     # 3. Build a 5x3 contact sheet in /tmp to visually inspect all 15 thumbnails in one read!
     names = [
