@@ -473,13 +473,13 @@ function renderState(d) {
     { x: tPl, y: pl.map(p => p.wz_err), mode: 'lines', name: 'ωz Err (dps)', line: { color: C.coral, width: 1.9 } },
     { x: tPl, y: pl.map(p => p.clq_peak), mode: 'lines', name: '|CLQ| Peak', yaxis: 'y2', line: { color: C.purple, width: 1.7, dash: 'dot' } }
   ], {
-    title: { text: 'Live PL 3-Axis Gyro Residual & CLQ Quadrature Loop', font: { size: 13, color: C.ink }, x: 0.02 },
+    title: { text: 'Live PL 3-Axis Gyro Residual & CLQ Quadrature Loop', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-    margin: { l: 50, r: 50, t: 36, b: 36 },
+    margin: { l: 50, r: 54, t: 66, b: 36 },
     xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
     yaxis: { title: 'Rate Residual (dps)', gridcolor: C.grid },
     yaxis2: { title: '|CLQ|', overlaying: 'y', side: 'right', showgrid: false, font: { color: C.purple } },
-    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.99, xanchor: 'right', font: { size: 10.5 } }
+    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
   // Plot 3: Navigation Drift & 3-Sigma Covariance Bound
@@ -491,13 +491,13 @@ function renderState(d) {
     { x: tEr, y: er.map(p => p.ghost_err_m), mode: 'lines', name: 'Uncomp Ghost Err (m)', line: { color: C.coral, width: 1.6, dash: 'dot' } },
     { x: tEr, y: er.map(p => p.att_err_deg), mode: 'lines', name: '3D Att Err (°)', yaxis: 'y2', line: { color: C.green, width: 1.6 } }
   ], {
-    title: { text: 'Navigation Error, 3σ Uncertainty & 3D Attitude Drift', font: { size: 13, color: C.ink }, x: 0.02 },
+    title: { text: 'Navigation Error, 3σ Uncertainty & 3D Attitude Drift', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
     paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-    margin: { l: 50, r: 50, t: 36, b: 38 },
+    margin: { l: 50, r: 54, t: 66, b: 38 },
     xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
     yaxis: { title: '3D Pos Error (m)', gridcolor: C.grid },
     yaxis2: { title: '3D Att Err (°)', overlaying: 'y', side: 'right', showgrid: false },
-    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.99, xanchor: 'right', font: { size: 10.5 } }
+    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
   document.getElementById('statusStrip').textContent =
@@ -511,7 +511,11 @@ function renderState(d) {
 
 async function poll() {
   try {
-    const r = await fetch('/api/state', { cache: 'no-store' });
+    const opts = { cache: 'no-store' };
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+      opts.signal = AbortSignal.timeout(3000);
+    }
+    const r = await fetch('/api/state', opts);
     if (r.ok) {
       const d = await r.json();
       renderState(d);

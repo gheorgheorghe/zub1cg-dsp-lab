@@ -94,7 +94,7 @@ def build_spec_sheet() -> Path:
         ("Matched Vibration Rectification (VRE)", f"<strong>{vre_sc['vre_dph_per_g2']:+.3f} dph/g²</strong> (+{vre_sc['bias_shift_5g_dph']:.2f} dph @ 5 g)", "0.1–1.0 dph/g²", "< 0.02 dph/g²", "PASS (Nav-Grade)"),
         ("High-Freq 3-Axis Coning (10–80 Hz)", con_live_cell, "< 50 dph", "< 3 dph", "PASS (Live Silicon)"),
         ("±400 dps Slew-Kick Peak Error (FF)", f"<strong>{k_on['ff_peak_err_dps']:.1f} dps</strong> (vs. {k_off['ff_peak_err_dps']:.1f} dps CTRL[11]=0)", "No CLQ windup", "Schmitt Hold", "PASS (288 frames)"),
-        ("End-to-End 5-Mission HIL Oracles", "<strong>7 / 7 PASS (100% Live Silicon @ 100 Hz Boxcar)</strong> (Walk 0.048 m, Auto 0.117%, 737 1.81%, ST Quiet 1.35 px / Heli 1.72 px)", "5/7", "7/7", "PASS (8× less UDP)"),
+        ("End-to-End 5-Mission HIL Oracles", "<strong>7 / 7 PASS (100% Live Silicon @ 100 Hz Boxcar)</strong> (Walk 0.048 m, Auto 0.117%, 737 1.81%, BQM 0.459%, ST Quiet 1.35 px / Heli 1.72 px)", "5/7", "7/7", "PASS (8× less UDP)"),
     ]
 
     spec_html = "\n".join(
@@ -117,7 +117,7 @@ def build_spec_sheet() -> Path:
         ("6. Vibration Rectification Error &amp; 5g Shock", "stage1_vre_shock.html",
          "0.2–5.0 g structural vibration sweep proving matched SelfCal (+0.011 dph/g²) vs. uncalibrated quadrature and thermal mode-split coupling."),
         ("7. End-to-End 5-Mission INS &amp; Star-Tracker", "hil_imu_ins_startracker.html",
-         "7/7 independent mission oracles: Indoor Walk ZUPT (0.047 m), Malibu Drive NHC+Odo (0.103%), 737 LAX→SFO, BQM-167A (0.23%), and Pleiades M45 MCI."),
+         "7/7 live-silicon oracles @ 100 Hz boxcar: Walk ZUPT (0.048 m), Malibu Drive (0.117%), 737 LAX→SFO (1.81%), BQM-167A (0.459%), and Pleiades MCI (1.35–1.72 px)."),
     ]
 
     cards_html = "\n".join(

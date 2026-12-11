@@ -171,8 +171,8 @@
         },
         "stage1_v4_selfcal": {
           "csv": "bqm_stage1_v4_selfcal.csv",
-          "rms_err_dps": 0.00706,
-          "wall_s": 91.58,
+          "rms_err_dps": 0.00584,
+          "wall_s": 673.94,
           "slew_hold_pct": 0.0,
           "fs_hw_hz": 100.0,
           "osr": 5,

@@ -1034,6 +1034,8 @@ class LiveIMUServerState:
                     self.latest_payload = payload
             except Exception as exc:
                 with self.lock:
+                    if isinstance(exc, (TimeoutError, OSError)):
+                        self._hw_dirty = True
                     self.latest_payload = {
                         "error": str(exc),
                         "seq": self.seq,
@@ -1470,12 +1472,15 @@ def make_handler(state: LiveIMUServerState):
 
         def _send_json(self, obj: dict[str, Any], code: int = 200) -> None:
             raw = json.dumps(obj).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(raw)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
         def do_GET(self) -> None:
             if self.path in ("/", "/index.html"):
