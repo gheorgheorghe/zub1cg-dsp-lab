@@ -1953,7 +1953,7 @@ def make_handler(state: LiveIMUServerState):
 
 
 def parse_args() -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description="ZUBoard 1CG Stage 1 v4 Live Interactive IMU & INS Web Cockpit")
+    ap = argparse.ArgumentParser(description="IMUHOOTL — ZUBoard 1CG Stage 1 v4 Live Interactive IMU & INS Testbench")
     ap.add_argument("--host", default="192.168.1.10", help="ZUBoard 1CG IPv4 address")
     ap.add_argument("--port", type=int, default=5000, help="ZUBoard UDP port")
     ap.add_argument("--web-port", type=int, default=8990, help="Local HTTP port for Plotly.js UI")
@@ -1972,7 +1972,7 @@ def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", args.web_port), make_handler(state))
     url = f"http://127.0.0.1:{args.web_port}/"
     mode_tag = "MOCK" if args.mock else f"LIVE ZUBoard 1CG ({args.host}:{args.port})"
-    print(f"ZUBoard 1CG Live IMU Cockpit [{mode_tag}] -> {url} (VER=0x{state.hw_version:08X})")
+    print(f"IMUHOOTL [{mode_tag}] -> {url} (VER=0x{state.hw_version:08X})")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
 

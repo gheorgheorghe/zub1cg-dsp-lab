@@ -108,6 +108,15 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "selBaseline" in html
     for knob_id in ("knobBias", "knobArw", "knobBi", "knobRrw", "knobSy", "btnResetKnobs"):
         assert knob_id in html
+    assert "IMUHOOTL" in html
+    assert "irKnobPanel" in html
+    assert "bw_black" in html
+    assert "plotIrPerf" in html
+    assert "computeIrNeaCurve" in html
+    assert "modelImuCard" in html
+    assert "modelIrCard" in html
+    for ir_id in ("irFrames", "irFlux", "irPsf", "irRead", "irBanding", "btnResetIr"):
+        assert ir_id in html
 
 
 def test_pause_resume_and_reset_while_paused(mock_cockpit_server) -> None:

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ZUBoard 1CG Live IMU &amp; INS Cockpit (Stage 1 v4)</title>
+  <title>IMUHOOTL — ZUBoard 1CG Live IMU &amp; INS Testbench</title>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <style>
     :root {
@@ -88,7 +88,8 @@
     }
     .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .title-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .title { font-size: 16.5px; font-weight: 800; letter-spacing: -0.02em; }
+    .subtitle { font-size: 12px; font-weight: 600; color: var(--muted); }
     .pill {
       font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
       border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink);
@@ -300,6 +301,106 @@
       padding: 6px 9px;
     }
     .spec-callout b { color: var(--ink); }
+    .ir-subpanel {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px 9px;
+      margin: 2px 2px 7px;
+    }
+    .ir-subpanel-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .ir-subpanel-left { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .ir-subpanel-title { font-size: 11.5px; font-weight: 700; color: var(--ink); }
+    .ir-subpanel-meta { font-size: 10.5px; color: var(--muted); }
+    .ir-knob-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(112px, 1fr));
+      gap: 7px;
+    }
+    @media (max-width: 1250px) { .ir-knob-grid { grid-template-columns: repeat(3, minmax(115px, 1fr)); } }
+    @media (max-width: 720px) { .ir-knob-grid { grid-template-columns: repeat(2, minmax(115px, 1fr)); } }
+    .ir-knob-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .ir-knob-card .knob-lbl { font-size: 10px; }
+    .ir-knob-card .knob-val { font-size: 11.5px; }
+    .ir-knob-card input[type="range"] { width: 100%; margin: 1px 0; accent-color: var(--accent); cursor: pointer; }
+    .ir-knob-card .knob-foot { font-size: 9.5px; }
+    .grid-models {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    @media (max-width: 1050px) { .grid-models { grid-template-columns: 1fr; } }
+    .model-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px 12px;
+    }
+    .model-card h3 {
+      margin: 0 0 6px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pipe-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      margin: 6px 0 8px;
+    }
+    .pipe-node {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--ink);
+    }
+    .pipe-node.pl { border-color: var(--pill-live-bd); background: var(--pill-live-bg); color: var(--pill-live-fg); }
+    .pipe-node.sim { border-color: var(--pill-mock-bd); background: var(--pill-mock-bg); color: var(--pill-mock-fg); }
+    .pipe-node.ps { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
+    .pipe-arrow { font-size: 11px; color: var(--muted); font-weight: 700; }
+    .model-list {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .model-list li { margin-bottom: 5px; }
+    .model-list b { color: var(--ink); }
+    .model-list code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0 4px;
+      color: var(--ink);
+    }
     .status-strip {
       display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted);
       margin-top: 8px; padding: 0 4px;
@@ -309,7 +410,8 @@
 <body>
   <div class="topbar">
     <div class="title-wrap">
-      <div class="title">ZUBoard 1CG Live IMU &amp; INS Cockpit</div>
+      <div class="title">IMUHOOTL</div>
+      <span class="subtitle">ZUBoard 1CG Stage 1 v4</span>
       <span id="pillMode" class="pill">Connecting…</span>
       <span id="pillVer" class="pill">VER —</span>
       <span id="pillGnss" class="pill">GNSS —</span>
@@ -524,15 +626,64 @@
           </select>
           <select id="selStarCmap" aria-label="Star-Tracker Colorscale" style="display:none">
             <option value="parula">Parula · Goldeye SWIR (Linear)</option>
+            <option value="bw_black">B&amp;W · Black Background (IR Stretch)</option>
             <option value="gray">IR Grayscale (Raw ADU)</option>
             <option value="dss">Inverted IR Plate</option>
           </select>
           <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds">Reset Zoom</button>
         </div>
       </div>
-      <div id="starBanner" class="star-banner" style="display:none">
-        <b>COTS SWIR Camera Model — Allied Vision Goldeye G-034 InGaAs (160×160 ROI · 15 µm pitch · 52″/px · 900–1700 nm):</b>
-        Linear 64-frame (2.0 s @ 32 fps) co-add modeled after Lost Hills SWIR captures (<code>ST_Update_062625</code>): crisp 1–3 px pinpoint stars above InGaAs ROIC row noise, plus stationary/smeared cold-pixel diagnostics.
+      <div id="irKnobPanel" class="ir-subpanel" style="display:none">
+        <div class="ir-subpanel-hdr">
+          <div class="ir-subpanel-left">
+            <span class="ir-subpanel-title">SWIR IR Camera Model — Goldeye G-034</span>
+            <span id="pillIrState" class="pill live">Preset: Goldeye G-034</span>
+            <span class="ir-subpanel-meta">InGaAs 900–1700 nm · 160×160 ROI · 15 µm pitch · 52″/px</span>
+          </div>
+          <button class="mini" id="btnResetIr" title="Restore Allied Vision Goldeye G-034 SWIR defaults">Reset IR Model</button>
+        </div>
+        <div class="ir-knob-grid">
+          <div class="ir-knob-card" title="Number of 32 fps SWIR sub-frames co-added (reduces random read noise by sqrt(N) while increasing dwell time)">
+            <div class="knob-top">
+              <span class="knob-lbl">Frames</span>
+              <span class="knob-val" id="valIrFrames">64 fr (2.0 s)</span>
+            </div>
+            <input type="range" id="irFrames" min="1" max="128" step="1" value="64" aria-label="Co-Added Frames" />
+            <div class="knob-foot"><span>1–128 fr</span><span class="reg-badge">32 fps</span></div>
+          </div>
+          <div class="ir-knob-card" title="Relative lens aperture & optical throughput gain (1.0x = 50 mm f/1.4 SWIR lens)">
+            <div class="knob-top">
+              <span class="knob-lbl">Aperture</span>
+              <span class="knob-val" id="valIrFlux">1.00×</span>
+            </div>
+            <input type="range" id="irFlux" min="25" max="400" step="5" value="100" aria-label="Aperture Flux Gain" />
+            <div class="knob-foot"><span>0.25–4.0×</span><span class="reg-badge">Optics</span></div>
+          </div>
+          <div class="ir-knob-card" title="Static diffraction + focus optical PSF full-width half-maximum before gyro jitter">
+            <div class="knob-top">
+              <span class="knob-lbl">PSF FWHM₀</span>
+              <span class="knob-val" id="valIrPsf">1.32 px</span>
+            </div>
+            <input type="range" id="irPsf" min="80" max="300" step="2" value="132" aria-label="Optics PSF FWHM" />
+            <div class="knob-foot"><span>0.8–3.0 px</span><span class="reg-badge">Optics</span></div>
+          </div>
+          <div class="ir-knob-card" title="Single-frame TEC-cooled InGaAs pixel read + dark current noise floor (ADU)">
+            <div class="knob-top">
+              <span class="knob-lbl">Read Noise</span>
+              <span class="knob-val" id="valIrRead">11.5 ADU</span>
+            </div>
+            <input type="range" id="irRead" min="20" max="300" step="5" value="115" aria-label="Read and Dark Noise" />
+            <div class="knob-foot"><span>2–30 ADU</span><span class="reg-badge">InGaAs</span></div>
+          </div>
+          <div class="ir-knob-card" title="SWIR sky background glow & Goldeye horizontal ROIC row banding amplitude">
+            <div class="knob-top">
+              <span class="knob-lbl">Sky / ROIC</span>
+              <span class="knob-val" id="valIrBanding">1.00×</span>
+            </div>
+            <input type="range" id="irBanding" min="0" max="300" step="5" value="100" aria-label="Sky and ROIC Banding" />
+            <div class="knob-foot"><span>0.0–3.0×</span><span class="reg-badge">ROIC</span></div>
+          </div>
+        </div>
       </div>
       <div id="plotMap" class="plot-main"></div>
     </div>
@@ -602,6 +753,88 @@
       <div class="spec-callout" id="spExplain">
         <b>Active vs. Baseline:</b> The primary trace runs the selected <b>Sensor Tier / Custom Knobs</b> through the active <b>Nav Filter</b> and PL switches (estimating static bias during GNSS lock + aiding). The coral <b>Baseline</b> always integrates pure open-loop strapdown with zero aiding or compensation.
       </div>
+    </div>
+  </div>
+
+  <div class="grid-adev" id="rowIrPerf">
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title">SWIR IR Camera Performance Curve — Centroiding NEA (1σ arcsec) vs. Star Magnitude (ADEV Equivalent)</span>
+        <span id="lblIrPerfBadge" class="pill live">Goldeye G-034 · Live Gyro Coupled</span>
+      </div>
+      <div id="plotIrPerf" class="plot-adev"></div>
+    </div>
+    <div class="card" id="irSpecCard">
+      <div class="card-hdr">
+        <span class="card-hdr-title">SWIR IR Camera Link Budget &amp; Centroiding Spec</span>
+        <span id="lblIrSpecState" class="pill live">Goldeye G-034 Preset</span>
+      </div>
+      <table class="spec-tbl">
+        <thead>
+          <tr><th>Camera Parameter</th><th>Active Value</th><th>Optical / Detector Basis</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Sensor / Band</td><td>Goldeye G-034 InGaAs</td><td class="mono">900–1700 nm · 15 µm · 52″/px</td></tr>
+          <tr><td>Co-Add Integration</td><td id="spIrFrames">64 fr (2.00 s)</td><td class="mono" id="spIrGain">32 fps · √N = 8.0× noise cut</td></tr>
+          <tr><td>Aperture / Flux Gain</td><td id="spIrFlux">1.00×</td><td class="mono">50 mm f/1.4 SWIR equiv.</td></tr>
+          <tr><td>Optics vs. Effective PSF</td><td id="spIrPsf">1.32 px → 1.45 px</td><td class="mono" id="spIrJit">Live Gyro Jitter coupled</td></tr>
+          <tr><td>Read + Dark Floor</td><td id="spIrRead">11.5 ADU (1-fr)</td><td class="mono" id="spIrStackNoise">Stack σ = 1.44 ADU</td></tr>
+          <tr><td>Sky &amp; ROIC Banding</td><td id="spIrBand">1.00×</td><td class="mono">Horizontal ROIC row pattern</td></tr>
+        </tbody>
+      </table>
+      <div class="spec-adev-row">
+        <div class="spec-mini"><div class="sm-k">5σ Limiting Mag</div><div class="sm-v" id="spIrMlim">—</div></div>
+        <div class="spec-mini"><div class="sm-k">NEA @ m_H = 5</div><div class="sm-v" id="spIrNea5">—</div></div>
+        <div class="spec-mini"><div class="sm-k">SNR @ m_H = 5</div><div class="sm-v" id="spIrSnr5">—</div></div>
+      </div>
+      <div class="spec-callout">
+        <b>Why NEA vs. Magnitude is the Optical ADEV:</b> Bright stars sit on the <b>photon shot-noise</b> slope, faint stars hit the <b>InGaAs read/dark + ROIC noise wall</b>, and gyro attitude jitter widens the PSF (<code>N_pix ∝ FWHM²</code>), lifting NEA and costing limiting magnitude.
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-models">
+    <div class="model-card" id="modelImuCard">
+      <h3>
+        <span>How the IMU / MEMS DRG Model Works</span>
+        <span class="pill live">Live XCZU1CG PL + Digital Twin</span>
+      </h3>
+      <div class="pipe-strip">
+        <span class="pipe-node sim">Host Truth Kinematics</span>
+        <span class="pipe-arrow">→</span>
+        <span class="pipe-node pl">3-Axis PL DRG Triad (200 MHz)</span>
+        <span class="pipe-arrow">→</span>
+        <span class="pipe-node pl">Notch + Boxcar + FTR/FF</span>
+        <span class="pipe-arrow">→</span>
+        <span class="pipe-node ps">15-State SO(3) ESKF + AI-IMU</span>
+      </div>
+      <ul class="model-list">
+        <li><b>2-DOF Coriolis Resonator on Silicon:</b> Three lockstep fixed-point axes (<code>mems_hil_axis_wrap</code>) simulate drive and sense harmonic modes around <code>11 kHz</code>, PLL frequency self-thermometry, closed-loop force-to-rebalance (<code>FTR</code>), and quadrature (<code>CLQ</code>) nulling.</li>
+        <li><b>Hardware Front-End &amp; Slew Protection:</b> <code>CTRL[11]</code> freezes <code>CLQ</code> during high-rate shocks and hands off to wideband <code>omega_ff</code>; <code>CTRL[10]</code> cancels <code>2f0</code> demodulation ripple; <code>REG_DECIM[23:20]</code> applies a zero-DSP boxcar filter before decimation.</li>
+        <li><b>Live PL Error Knobs &amp; ADEV Mapping:</b> Turn-on bias (<code>0x8C/90</code>), white ARW (<code>0xA4</code>), long-term RRW (<code>0xA8</code>), and quadrature g-sensitivity (<code>0xA0</code>) program real PL registers; <code>1/f</code> bias instability updates the IEEE Std 952 ADEV bathtub, <code>--mock</code> flicker twin, and ESKF process noise.</li>
+        <li><b>Navigation Fusion vs. Open-Loop Baseline:</b> The primary track fuses PL rates with scenario aiding (GNSS, NHC/odometer, RadAlt, or ZUPT) and causal TCN thermal compensation, while the coral baseline integrates uncompensated open-loop strapdown for direct A/B comparison.</li>
+      </ul>
+    </div>
+    <div class="model-card" id="modelIrCard">
+      <h3>
+        <span>How the SWIR IR Camera / Star-Tracker Model Works</span>
+        <span class="pill">Allied Vision Goldeye G-034</span>
+      </h3>
+      <div class="pipe-strip">
+        <span class="pipe-node sim">M45 Star Catalog</span>
+        <span class="pipe-arrow">→</span>
+        <span class="pipe-node pl">Live PL Gyro Attitude Jitter</span>
+        <span class="pipe-arrow">→</span>
+        <span class="pipe-node sim">Goldeye InGaAs 160×160 ROI</span>
+        <span class="pipe-arrow">→</span>
+        <span class="pipe-node ps">N-Frame MCI Stack &amp; Centroid NEA</span>
+      </div>
+      <ul class="model-list">
+        <li><b>COTS SWIR Camera Geometry:</b> Models an unsmoothed <code>160×160</code> pixel ROI of the Allied Vision <b>Goldeye G-034</b> InGaAs sensor (<code>900–1700 nm</code>, <code>15 µm</code> pitch, <code>52″/px</code> plate scale) calibrated against Lost Hills SWIR captures (<code>ST_Update_062625</code>).</li>
+        <li><b>Linear Detector Noise &amp; Artifacts:</b> Each synthetic frame combines Gaussian diffraction spots (<code>FWHM₀ = 1.32 px</code>), TEC-cooled pixel read and dark noise that averages down by <code>1/√N</code> across co-added frames, horizontal InGaAs ROIC row banding, and stationary vs. smeared cold-pixel diagnostics.</li>
+        <li><b>Gyro-Aided Motion-Compensated Integration (MCI):</b> Co-adding <code>N</code> frames over a multi-second dwell smears stars unless each sub-frame is shifted using high-rate gyro attitude. Tight FPGA stabilization keeps stars pinpoint, while Consumer MEMS drift spreads energy over many pixels.</li>
+        <li><b>Centroiding NEA Performance Curve:</b> Evaluates single-star Cramér–Rao Noise Equivalent Angle (<code>NEA = p · σ_eff / SNR</code>) versus SWIR magnitude <code>m_H</code>, linking the five IR camera knobs and live gyro jitter directly to <code>5σ</code> limiting magnitude.</li>
+      </ul>
     </div>
   </div>
 
@@ -812,6 +1045,45 @@ const STAR_FIELD_BG = (() => {
   return { faintStars, deadPixels, pixNoise, rowBand };
 })();
 
+const IR_CAMERA_PRESET = {
+  frames: 64,
+  flux_gain: 1.00,
+  psf_fwhm_px: 1.32,
+  read_noise_adu: 11.5,
+  banding_gain: 1.00
+};
+let irParams = Object.assign({}, IR_CAMERA_PRESET);
+
+function isIrCustom() {
+  return (
+    irParams.frames !== IR_CAMERA_PRESET.frames ||
+    Math.abs(irParams.flux_gain - IR_CAMERA_PRESET.flux_gain) > 0.01 ||
+    Math.abs(irParams.psf_fwhm_px - IR_CAMERA_PRESET.psf_fwhm_px) > 0.01 ||
+    Math.abs(irParams.read_noise_adu - IR_CAMERA_PRESET.read_noise_adu) > 0.1 ||
+    Math.abs(irParams.banding_gain - IR_CAMERA_PRESET.banding_gain) > 0.01
+  );
+}
+
+function syncIrKnobUi() {
+  document.getElementById('irFrames').value = String(irParams.frames);
+  document.getElementById('irFlux').value = String(Math.round(irParams.flux_gain * 100));
+  document.getElementById('irPsf').value = String(Math.round(irParams.psf_fwhm_px * 100));
+  document.getElementById('irRead').value = String(Math.round(irParams.read_noise_adu * 10));
+  document.getElementById('irBanding').value = String(Math.round(irParams.banding_gain * 100));
+  const expS = (irParams.frames / 32.0).toFixed(2);
+  document.getElementById('valIrFrames').textContent = irParams.frames + ' fr (' + expS + ' s)';
+  document.getElementById('valIrFlux').textContent = irParams.flux_gain.toFixed(2) + '×';
+  document.getElementById('valIrPsf').textContent = irParams.psf_fwhm_px.toFixed(2) + ' px';
+  document.getElementById('valIrRead').textContent = irParams.read_noise_adu.toFixed(1) + ' ADU';
+  document.getElementById('valIrBanding').textContent = irParams.banding_gain.toFixed(2) + '×';
+  const custom = isIrCustom();
+  const pill = document.getElementById('pillIrState');
+  if (pill) {
+    pill.textContent = custom ? 'Custom IR Camera' : 'Preset: Goldeye G-034';
+    pill.className = 'pill ' + (custom ? 'mock' : 'live');
+  }
+}
+
 const STAR_COLORSCALES = {
   parula: [
     [0.00, '#352A87'],
@@ -820,6 +1092,14 @@ const STAR_COLORSCALES = {
     [0.64, '#6EBE74'],
     [0.84, '#F6C437'],
     [1.00, '#F9FB0E']
+  ],
+  bw_black: [
+    [0.00, '#000000'],
+    [0.18, '#000000'],
+    [0.32, '#1A1A1A'],
+    [0.58, '#888888'],
+    [0.84, '#E8E8E8'],
+    [1.00, '#FFFFFF']
   ],
   gray: [
     [0.00, '#05070B'],
@@ -837,13 +1117,16 @@ const STAR_COLORSCALES = {
   ]
 };
 
-function synthesizeGoldeyeIrFrame(st, mode) {
+function synthesizeGoldeyeIrFrame(st, mode, cmapMode, ir) {
   const N = STAR_GRID_N;
   const img = new Float32Array(N * N);
   const isSingle = (mode === 'single_frame');
-  // 64-frame stack cuts random read noise by sqrt(64) = 8x while retaining subtle InGaAs row banding
-  const sigmaPix = isSingle ? 11.5 : 1.9;
-  const bandGain = isSingle ? 1.8 : 0.95;
+  const nEff = isSingle ? 1 : Math.max(1, Number(ir.frames || 64));
+  const readAdu = Number(ir.read_noise_adu || 11.5);
+  const bandMult = Number(ir.banding_gain ?? 1.0);
+  // N-frame stack reduces random read/dark noise by sqrt(N) while retaining InGaAs ROIC row banding
+  const sigmaPix = readAdu / Math.sqrt(nEff);
+  const bandGain = (isSingle ? 1.8 : 0.95) * bandMult;
   for (let iy = 0; iy < N; iy++) {
     const rb = STAR_FIELD_BG.rowBand[iy] * bandGain;
     const off = iy * N;
@@ -858,25 +1141,28 @@ function synthesizeGoldeyeIrFrame(st, mode) {
   }
   for (const f of STAR_FIELD_BG.faintStars) allStars.push({ x: f.x, y: f.y, flux: f.flux });
 
+  const dwellScale = isSingle ? 0.0 : Math.sqrt(nEff / 64.0);
   const sampleTrail = (dxArr, dyArr) => {
     const n = Math.min(dxArr.length, dyArr.length);
     if (n === 0) return [[0, 0]];
     const step = Math.max(1, Math.floor(n / 28));
     const pts = [];
-    for (let i = 0; i < n; i += step) pts.push([dxArr[i], dyArr[i]]);
+    for (let i = 0; i < n; i += step) {
+      pts.push([dxArr[i] * dwellScale, dyArr[i] * dwellScale]);
+    }
     return pts;
   };
   const fpgaPts = sampleTrail(st.fpga_dx || [], st.fpga_dy || []);
   const ghostPts = sampleTrail(st.ghost_dx || [], st.ghost_dy || []);
-  // Crisp optical Goldeye PSF: FWHM = 1.32 px -> sigma = 0.56 px (clean 2-3 px dot!)
-  const inv2Sig2 = 1.0 / (2.0 * 0.56 * 0.56);
+  const sigPsf = Math.max(0.28, Number(ir.psf_fwhm_px || 1.32) / 2.355);
+  const inv2Sig2 = 1.0 / (2.0 * sigPsf * sigPsf);
+  const stampRad = Math.max(3, Math.ceil(3.5 * sigPsf));
 
   const stampDot = (cx, cy, amp, xMin, xMax) => {
-    const rad = 3;
-    const ix0 = Math.max(xMin, Math.floor(cx - rad));
-    const ix1 = Math.min(xMax, Math.ceil(cx + rad));
-    const iy0 = Math.max(0, Math.floor(cy - rad));
-    const iy1 = Math.min(N - 1, Math.ceil(cy + rad));
+    const ix0 = Math.max(xMin, Math.floor(cx - stampRad));
+    const ix1 = Math.min(xMax, Math.ceil(cx + stampRad));
+    const iy0 = Math.max(0, Math.floor(cy - stampRad));
+    const iy1 = Math.min(N - 1, Math.ceil(cy + stampRad));
     for (let iy = iy0; iy <= iy1; iy++) {
       const dy = iy - cy;
       const dy2 = dy * dy;
@@ -888,7 +1174,9 @@ function synthesizeGoldeyeIrFrame(st, mode) {
     }
   };
 
-  const peakAdu = 115.0;
+  // Preserve total flux integral as PSF broadens (peak scales ~ 1 / fwhm^2 relative to baseline 1.32 px)
+  const psfPeakFactor = Math.pow(1.32 / Math.max(Number(ir.psf_fwhm_px || 1.32), 0.7), 1.4);
+  const peakAdu = 115.0 * Number(ir.flux_gain || 1.0) * psfPeakFactor;
   for (const star of allStars) {
     const ampTot = peakAdu * star.flux;
     if (isSingle) {
@@ -932,8 +1220,204 @@ function synthesizeGoldeyeIrFrame(st, mode) {
     for (let ix = 0; ix < N; ix++) row[ix] = img[off + ix];
     z.push(row);
   }
-  return { z, zmin: isSingle ? -32.0 : -14.0, zmax: isSingle ? 78.0 : 92.0 };
+  const noiseFloor = Math.hypot(sigmaPix, 1.4 * bandGain);
+  if (cmapMode === 'bw_black') {
+    // Pure-black background stretch: noise floor sits right at black toe, pinpoint stars pop crisp white
+    return { z, zmin: -1.5 * noiseFloor, zmax: Math.max(55.0, 0.80 * peakAdu) };
+  }
+  return {
+    z,
+    zmin: -Math.max(isSingle ? 28.0 : 12.0, 3.2 * noiseFloor),
+    zmax: Math.max(isSingle ? 78.0 : 92.0, 0.82 * peakAdu)
+  };
 }
+
+// Star-Tracker Centroiding Noise Equivalent Angle (NEA, 1-sigma arcsec) vs. SWIR Magnitude m_H
+// Optical equivalent of IEEE Std 952 ADEV: shot-noise slope -> read/dark/ROIC wall + gyro smear floor
+function computeIrNeaCurve(ir, jitterPx) {
+  const plateScale = 52.0; // arcsec / pixel (Goldeye G-034 15 um pitch, ~59 mm EFL)
+  const nFr = Math.max(1, Number(ir.frames || 64));
+  const fluxGain = Math.max(0.1, Number(ir.flux_gain || 1.0));
+  const fwhm0 = Math.max(0.5, Number(ir.psf_fwhm_px || 1.32));
+  const readAdu = Math.max(0.5, Number(ir.read_noise_adu || 11.5));
+  const bandGain = Math.max(0.0, Number(ir.banding_gain ?? 1.0));
+
+  const sig0 = fwhm0 / 2.355;
+  const sigEff = Math.hypot(sig0, Math.max(0.0, jitterPx));
+  const fwhmEff = 2.355 * sigEff;
+  const nPix = 4.0 * Math.PI * sigEff * sigEff; // optimal Gaussian PSF noise-equivalent pixels
+
+  // Calibrated to Goldeye G-034 SWIR conversion gain (~18 e-/ADU, H=3.0 Alcyone ~ 55k e- in 2.0 s)
+  const gainEPerAdu = 18.0;
+  const sRef3 = 55000.0 * fluxGain * (nFr / 64.0);
+  const sigReadE = readAdu * gainEPerAdu;
+  const sigSkyBandE = (1.65 * bandGain * 0.95) * gainEPerAdu;
+  const varBgPerPix = (sigReadE * sigReadE) / nFr + sigSkyBandE * sigSkyBandE + 38.0 * (nFr / 64.0) * (1.0 + 0.8 * bandGain);
+
+  const mags = [];
+  const neaArcsec = [];
+  const snrArr = [];
+  let mLim5 = 1.0;
+  for (let i = 0; i <= 44; i++) {
+    const m = 1.0 + (8.5 * i) / 44.0;
+    const S = sRef3 * Math.pow(10.0, -0.4 * (m - 3.0));
+    const snr = S / Math.sqrt(Math.max(S + nPix * varBgPerPix, 1e-6));
+    const nea = plateScale * (sigEff / Math.max(snr, 1e-4)) * Math.sqrt(1.0 + 1.0 / (12.0 * sigEff * sigEff));
+    mags.push(Number(m.toFixed(3)));
+    neaArcsec.push(Number(Math.min(nea, 3000.0).toFixed(3)));
+    snrArr.push(snr);
+  }
+  // Exact 5-sigma limiting magnitude via linear interpolation in log(SNR)
+  for (let i = 0; i < mags.length - 1; i++) {
+    if (snrArr[i] >= 5.0 && snrArr[i + 1] < 5.0) {
+      const f = (Math.log(snrArr[i]) - Math.log(5.0)) / Math.max(Math.log(snrArr[i]) - Math.log(snrArr[i + 1]), 1e-9);
+      mLim5 = mags[i] + f * (mags[i + 1] - mags[i]);
+      break;
+    }
+    if (i === mags.length - 2 && snrArr[i + 1] >= 5.0) mLim5 = mags[mags.length - 1];
+  }
+  const s5 = sRef3 * Math.pow(10.0, -0.4 * (5.0 - 3.0));
+  const snr5 = s5 / Math.sqrt(Math.max(s5 + nPix * varBgPerPix, 1e-6));
+  const nea5 = plateScale * (sigEff / Math.max(snr5, 1e-4)) * Math.sqrt(1.0 + 1.0 / (12.0 * sigEff * sigEff));
+  return { mags, neaArcsec, snrArr, mLim5, snr5, nea5, fwhmEff };
+}
+
+function renderIrPerfAndSpec(d) {
+  if (!d || !d.cfg) return;
+  const plotCfg = { responsive: true, displaylogo: false, scrollZoom: true };
+  const nFr = Math.max(1, Number(irParams.frames || 64));
+  const dwellS = nFr / 32.0;
+
+  // Estimate live gyro attitude jitter (1-sigma pixels over exposure dwell)
+  let activeJitterPx = 0.25;
+  let consumerJitterPx = 1.55;
+  if (d.cfg.scenario === 'startracker' && d.startracker) {
+    const fFpga = Math.max(1.32, Number(d.startracker.fwhm_fpga_px || 1.45));
+    const fGhost = Math.max(1.32, Number(d.startracker.fwhm_ghost_px || 3.82));
+    activeJitterPx = (Math.sqrt(Math.max(fFpga * fFpga - 1.32 * 1.32, 0.0)) / 2.355) * Math.sqrt(nFr / 64.0);
+    consumerJitterPx = (Math.sqrt(Math.max(fGhost * fGhost - 1.32 * 1.32, 0.0)) / 2.355) * Math.sqrt(nFr / 64.0);
+  } else {
+    // Derive from active gyro ARW + Bias over dwellS so switching Sensor Tier or Gyro Knobs updates IR NEA live!
+    const gp = (knobDragging || knobPendingTimer !== null) && localGyroParams
+      ? localGyroParams
+      : (d.cfg.gyro_params || {});
+    const arw = Number(gp.arw_deg_rt_hr || 0.0342);
+    const bias = Number(gp.bias_dph || 0.08);
+    // Angle drift over dwellS (arcsec): ARW * sqrt(dwell/3600) * 3600 + residual bias * (dwell/3600) * 3600
+    const driftArcsec = Math.hypot(arw * 60.0 * Math.sqrt(dwellS), (bias / 3600.0) * dwellS * 0.25 * 3600.0);
+    activeJitterPx = Math.max(0.18, driftArcsec / 52.0);
+    const consArcsec = Math.hypot(2.30 * 60.0 * Math.sqrt(dwellS), 450.0 * (dwellS / 3600.0) * 0.25 * 3600.0);
+    consumerJitterPx = Math.max(1.45, consArcsec / 52.0);
+  }
+
+  const refStatic = computeIrNeaCurve(IR_CAMERA_PRESET, 0.0);
+  const refConsumer = computeIrNeaCurve(irParams, consumerJitterPx);
+  const activeIr = computeIrNeaCurve(irParams, activeJitterPx);
+  const activeSensorLbl = d.active_sensor_label || 'Active Gyro';
+
+  const traces = [
+    {
+      x: refStatic.mags,
+      y: refStatic.neaArcsec,
+      mode: 'lines',
+      name: 'Goldeye G-034 Static Limit (Zero Jitter)',
+      line: { color: C.green, width: 1.7, dash: 'dash' },
+      hovertemplate: 'Static Diffraction Limit<br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
+    },
+    {
+      x: refConsumer.mags,
+      y: refConsumer.neaArcsec,
+      mode: 'lines',
+      name: 'Consumer MEMS Open-Loop Blur (' + refConsumer.fwhmEff.toFixed(2) + ' px)',
+      line: { color: C.coral, width: 1.8, dash: 'dot' },
+      hovertemplate: 'Consumer MEMS Blur<br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
+    },
+    {
+      x: activeIr.mags,
+      y: activeIr.neaArcsec,
+      mode: 'lines',
+      name: 'Active IR + ' + activeSensorLbl + ' MCI (' + activeIr.fwhmEff.toFixed(2) + ' px)',
+      line: { color: C.blue, width: 3.2 },
+      hovertemplate: '<b>Active IR + ' + activeSensorLbl + '</b><br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
+    }
+  ];
+
+  const shapes = [
+    { type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: 10.0, y1: 10.0, line: { color: C.green, width: 1.1, dash: 'dot' } },
+    { type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: 52.0, y1: 52.0, line: { color: C.amber, width: 1.1, dash: 'dot' } },
+    { type: 'line', xref: 'x', x0: activeIr.mLim5, x1: activeIr.mLim5, yref: 'paper', y0: 0, y1: 1, line: { color: C.purple, width: 1.4, dash: 'dashdot' } }
+  ];
+  const annotations = [
+    { xref: 'paper', x: 0.01, xanchor: 'left', yref: 'y', y: Math.log10(10.0), yshift: 9, text: 'Sub-Pixel Goal (10″ · 0.19 px)', showarrow: false, font: { size: 9.5, color: C.green } },
+    { xref: 'paper', x: 0.01, xanchor: 'left', yref: 'y', y: Math.log10(52.0), yshift: 9, text: '1 Pixel Pitch (52″)', showarrow: false, font: { size: 9.5, color: C.amber } },
+    { xref: 'x', x: activeIr.mLim5, yref: 'paper', y: 0.08, yanchor: 'bottom', xanchor: activeIr.mLim5 > 7.4 ? 'right' : 'left', xshift: activeIr.mLim5 > 7.4 ? -5 : 5, text: '5σ m_lim = ' + activeIr.mLim5.toFixed(2), showarrow: false, font: { size: 9.5, color: C.purple } }
+  ];
+
+  Plotly.react('plotIrPerf', traces, {
+    uirevision: 'irperf:' + themeMode,
+    paper_bgcolor: C.paper,
+    plot_bgcolor: C.plot,
+    font: { color: C.ink },
+    margin: { l: 58, r: 16, t: 46, b: 44 },
+    xaxis: {
+      title: 'SWIR Apparent Star Magnitude (m_H · Brighter ← → Fainter)',
+      range: [1.0, 9.5],
+      gridcolor: C.grid,
+      zerolinecolor: C.zero
+    },
+    yaxis: {
+      title: 'Centroiding NEA (1σ arcsec)',
+      type: 'log',
+      range: [-1.0, 2.7],
+      gridcolor: C.grid,
+      zerolinecolor: C.zero
+    },
+    shapes,
+    annotations,
+    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.2 } }
+  }, plotCfg);
+
+  const custom = isIrCustom();
+  const perfBadge = document.getElementById('lblIrPerfBadge');
+  perfBadge.textContent = (d.cfg.scenario === 'startracker' ? 'Star-Tracker Live · ' : 'Gyro-Coupled · ') + activeSensorLbl;
+  perfBadge.className = 'pill ' + (custom ? 'mock' : 'live');
+  const specBadge = document.getElementById('lblIrSpecState');
+  specBadge.textContent = custom ? 'Custom IR Model' : 'Goldeye G-034 Preset';
+  specBadge.className = 'pill ' + (custom ? 'mock' : 'live');
+
+  document.getElementById('spIrFrames').textContent = nFr + ' fr (' + dwellS.toFixed(2) + ' s)';
+  document.getElementById('spIrGain').textContent = '32 fps · √N = ' + Math.sqrt(nFr).toFixed(1) + '× noise cut';
+  document.getElementById('spIrFlux').textContent = irParams.flux_gain.toFixed(2) + '×';
+  document.getElementById('spIrPsf').textContent = irParams.psf_fwhm_px.toFixed(2) + ' px → ' + activeIr.fwhmEff.toFixed(2) + ' px';
+  document.getElementById('spIrJit').textContent = 'Jitter σ = ' + activeJitterPx.toFixed(2) + ' px (' + (activeJitterPx * 52.0).toFixed(1) + '″)';
+  document.getElementById('spIrRead').textContent = irParams.read_noise_adu.toFixed(1) + ' ADU (1-fr)';
+  document.getElementById('spIrStackNoise').textContent = 'Stack σ = ' + (irParams.read_noise_adu / Math.sqrt(nFr)).toFixed(2) + ' ADU';
+  document.getElementById('spIrBand').textContent = irParams.banding_gain.toFixed(2) + '×';
+  document.getElementById('spIrMlim').textContent = 'm_H ' + activeIr.mLim5.toFixed(2);
+  document.getElementById('spIrNea5').textContent = activeIr.nea5 < 10 ? (activeIr.nea5.toFixed(2) + '″') : (activeIr.nea5.toFixed(1) + '″');
+  document.getElementById('spIrSnr5').textContent = activeIr.snr5.toFixed(1) + ' σ';
+}
+
+function onIrKnobInput() {
+  irParams = {
+    frames: parseInt(document.getElementById('irFrames').value, 10),
+    flux_gain: Number((parseInt(document.getElementById('irFlux').value, 10) / 100.0).toFixed(2)),
+    psf_fwhm_px: Number((parseInt(document.getElementById('irPsf').value, 10) / 100.0).toFixed(2)),
+    read_noise_adu: Number((parseInt(document.getElementById('irRead').value, 10) / 10.0).toFixed(1)),
+    banding_gain: Number((parseInt(document.getElementById('irBanding').value, 10) / 100.0).toFixed(2))
+  };
+  syncIrKnobUi();
+  if (lastState) renderState(lastState);
+}
+['irFrames', 'irFlux', 'irPsf', 'irRead', 'irBanding'].forEach(id => {
+  document.getElementById(id).addEventListener('input', onIrKnobInput);
+});
+document.getElementById('btnResetIr').addEventListener('click', () => {
+  irParams = Object.assign({}, IR_CAMERA_PRESET);
+  syncIrKnobUi();
+  if (lastState) renderState(lastState);
+});
+syncIrKnobUi();
 
 function applyTheme(mode, syncMap) {
   themeMode = (mode === 'dark') ? 'dark' : 'light';
@@ -980,6 +1464,7 @@ async function postCfg(body) {
         if (lastState) {
           lastState.cfg = res.cfg;
           renderAdevAndSpec(lastState);
+          renderIrPerfAndSpec(lastState);
         }
       }
       return res;
@@ -1072,7 +1557,10 @@ function onKnobInput() {
     is_custom: true
   };
   updateKnobLabelsAndBadge(localGyroParams, tierKey);
-  if (lastState) renderAdevAndSpec(lastState);
+  if (lastState) {
+    renderAdevAndSpec(lastState);
+    renderIrPerfAndSpec(lastState);
+  }
 
   if (knobPendingTimer) clearTimeout(knobPendingTimer);
   knobPendingTimer = setTimeout(async () => {
@@ -1390,14 +1878,14 @@ function renderState(d) {
   const selMapEl = document.getElementById('selMapStyle');
   const selStarViewEl = document.getElementById('selStarView');
   const selStarCmapEl = document.getElementById('selStarCmap');
-  const starBannerEl = document.getElementById('starBanner');
+  const irKnobPanelEl = document.getElementById('irKnobPanel');
   const lblMapEl = document.getElementById('lblMapTitle');
   const isStarMode = (d.cfg.scenario === 'startracker');
   const useGeoMap = !isStarMode && !!d.plan.has_geo && mapStyle !== 'enu';
   selMapEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
   selStarViewEl.style.display = isStarMode ? '' : 'none';
   selStarCmapEl.style.display = isStarMode ? '' : 'none';
-  starBannerEl.style.display = isStarMode ? '' : 'none';
+  irKnobPanelEl.style.display = isStarMode ? '' : 'none';
   const curRenderKind = isStarMode ? 'star' : (useGeoMap ? 'geo' : 'enu');
   if (lastMapRenderKind !== null && lastMapRenderKind !== curRenderKind) {
     Plotly.purge('plotMap');
@@ -1405,12 +1893,22 @@ function renderState(d) {
   lastMapRenderKind = curRenderKind;
 
   if (isStarMode && d.startracker) {
-    lblMapEl.textContent = 'Goldeye G-034 SWIR Star-Tracker Exposure (M45 · 160×160 ROI · 52″/px)';
+    const expSec = (irParams.frames / 32.0).toFixed(2);
+    lblMapEl.textContent = 'Goldeye G-034 SWIR Star-Tracker (' + irParams.frames + '-Frame / ' + expSec + ' s · M45 · 160×160 ROI · 52″/px)';
     const st = d.startracker;
-    const frame = synthesizeGoldeyeIrFrame(st, starViewMode);
+    const frame = synthesizeGoldeyeIrFrame(st, starViewMode, starCmapMode, irParams);
     const isLightPlate = (starCmapMode === 'dss');
+    const isPureBlack = (starCmapMode === 'bw_black');
     const lblColor = isLightPlate ? '#161B22' : '#ECEEF2';
-    const retColor = isLightPlate ? '#157F5B' : '#4DE0AE';
+    const retColor = isLightPlate ? '#157F5B' : (isPureBlack ? '#2EC492' : '#4DE0AE');
+    const jitFpga = Math.sqrt(Math.max(st.fwhm_fpga_px * st.fwhm_fpga_px - 1.32 * 1.32, 0.0)) * Math.sqrt(irParams.frames / 64.0);
+    const jitGhost = Math.sqrt(Math.max(st.fwhm_ghost_px * st.fwhm_ghost_px - 1.32 * 1.32, 0.0)) * Math.sqrt(irParams.frames / 64.0);
+    const effFwhmFpga = Math.hypot(irParams.psf_fwhm_px, jitFpga);
+    const effFwhmGhost = Math.hypot(irParams.psf_fwhm_px, jitGhost);
+    document.getElementById('kPos').textContent = effFwhmFpga.toFixed(2) + ' px';
+    document.getElementById('kPosSub').textContent = showBaseline
+      ? (baseShort + ' PSF: ' + effFwhmGhost.toFixed(2) + ' px')
+      : ('Active: ' + activeSensorLbl);
     const traces = [
       {
         type: 'heatmap',
@@ -1480,24 +1978,24 @@ function renderState(d) {
       },
       {
         x: 154, y: 11, xanchor: 'right',
-        text: activeSensorLbl + ' FWHM ' + st.fwhm_fpga_px.toFixed(2) + ' px'
-          + (showBaseline ? (' · ' + baseShort + ' ' + st.fwhm_ghost_px.toFixed(2) + ' px') : ''),
+        text: activeSensorLbl + ' FWHM ' + effFwhmFpga.toFixed(2) + ' px'
+          + (showBaseline ? (' · ' + baseShort + ' ' + effFwhmGhost.toFixed(2) + ' px') : ''),
         showarrow: false,
         font: { size: 10, color: lblColor },
-        bgcolor: isLightPlate ? 'rgba(250,249,246,0.82)' : 'rgba(13,18,28,0.72)',
+        bgcolor: isLightPlate ? 'rgba(250,249,246,0.82)' : (isPureBlack ? 'rgba(0,0,0,0.78)' : 'rgba(13,18,28,0.72)'),
         borderpad: 3
       }
     ];
     if (starViewMode === 'split_ab') {
       shapes.push({ type: 'line', x0: 80, x1: 80, y0: 0, y1: 160, line: { color: '#E8B339', width: 2, dash: 'dash' } });
       annotations.push(
-        { x: 40, y: 152, text: '← ' + baseShort + ' (' + st.fwhm_ghost_px + ' px)', showarrow: false, font: { size: 10.5, color: '#F06A50' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 },
-        { x: 120, y: 152, text: activeSensorLbl + ' MCI (' + st.fwhm_fpga_px + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 }
+        { x: 40, y: 152, text: '← ' + baseShort + ' (' + effFwhmGhost.toFixed(2) + ' px)', showarrow: false, font: { size: 10.5, color: '#F06A50' }, bgcolor: 'rgba(0,0,0,0.80)', borderpad: 3 },
+        { x: 120, y: 152, text: activeSensorLbl + ' MCI (' + effFwhmFpga.toFixed(2) + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(0,0,0,0.80)', borderpad: 3 }
       );
     }
     Plotly.react('plotMap', traces, {
       uirevision: d.cfg.scenario + ':' + rgen + ':' + mapZoomRev,
-      paper_bgcolor: C.paper, plot_bgcolor: isLightPlate ? '#FAF9F6' : '#0B1020',
+      paper_bgcolor: C.paper, plot_bgcolor: isLightPlate ? '#FAF9F6' : (isPureBlack ? '#000000' : '#0B1020'),
       font: { color: C.ink },
       margin: { l: 50, r: 16, t: 10, b: 44 },
       xaxis: { title: 'Goldeye ROI X (px · 52″/px)', range: [0, STAR_GRID_N], showgrid: false, zeroline: false },
@@ -1746,6 +2244,8 @@ function renderState(d) {
 
   // Row 3: Interactive IEEE Std 952 ADEV Bathtub & Live Spec/Register Readout
   renderAdevAndSpec(d);
+  // Row 4: Interactive SWIR IR Camera Performance Curve (NEA vs. Magnitude) & Link Budget
+  renderIrPerfAndSpec(d);
 
   document.getElementById('statusStrip').textContent =
     'Track: ' + activeTrackLbl +
