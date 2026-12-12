@@ -97,6 +97,8 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "selMapStyle" in html
     assert "scattermap" in html
     assert "open-street-map" in html
+    assert "btnTheme" in html
+    assert '[data-theme="dark"]' in html
 
 
 def test_pause_resume_and_reset_while_paused(mock_cockpit_server) -> None:

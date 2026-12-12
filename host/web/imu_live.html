@@ -9,14 +9,60 @@
     :root {
       --bg: #FAF9F6;
       --surface: #FFFFFF;
+      --surface-alt: #F3F2ED;
+      --ctrl-bg: #FFFFFF;
+      --ctrl-border: #D4D0C5;
       --ink: #161B22;
       --muted: #5C6778;
       --border: #E5E2D9;
       --accent: #1E4D8C;
+      --accent-hover: #163B6C;
       --coral: #C84B28;
       --green: #157F5B;
       --amber: #C48A14;
       --purple: #7A4B94;
+      --pill-live-bg: #E7F5EF;
+      --pill-live-bd: #A7DEC7;
+      --pill-live-fg: #0F5C41;
+      --pill-mock-bg: #FDF4E3;
+      --pill-mock-bd: #EED19A;
+      --pill-mock-fg: #8A5C00;
+      --pill-warn-bg: #FDECE8;
+      --pill-warn-bd: #F2B5A7;
+      --pill-warn-fg: #9E3014;
+      --fault-bg: #FFF6F4;
+      --fault-bd: #E3A799;
+      --fault-fg: #9E3014;
+      --fault-hover: #FDEAE5;
+    }
+    [data-theme="dark"] {
+      --bg: #0D0E10;
+      --surface: #15171A;
+      --surface-alt: #1C1F24;
+      --ctrl-bg: #1C1F24;
+      --ctrl-border: #363C45;
+      --ink: #ECEEF2;
+      --muted: #8F97A3;
+      --border: #272B31;
+      --accent: #4DA3FF;
+      --accent-hover: #3589E6;
+      --coral: #F06A50;
+      --green: #2EC492;
+      --amber: #E8B339;
+      --purple: #B084F5;
+      --pill-live-bg: #112A22;
+      --pill-live-bd: #1E5A45;
+      --pill-live-fg: #4DE0AE;
+      --pill-mock-bg: #2D2310;
+      --pill-mock-bd: #6B501B;
+      --pill-mock-fg: #F0C45A;
+      --pill-warn-bg: #321815;
+      --pill-warn-bd: #7A3027;
+      --pill-warn-fg: #F58873;
+      --fault-bg: #2A1614;
+      --fault-bd: #7A342B;
+      --fault-fg: #F58873;
+      --fault-hover: #3A1D19;
     }
     * { box-sizing: border-box; }
     body {
@@ -26,6 +72,7 @@
       color: var(--ink);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
       font-size: 13.5px;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
     .topbar {
       display: flex;
@@ -39,15 +86,16 @@
       padding: 10px 14px;
       margin-bottom: 10px;
     }
+    .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .title-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
     .pill {
       font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
-      border: 1px solid var(--border); background: #F3F2ED; color: var(--ink);
+      border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink);
     }
-    .pill.live { background: #E7F5EF; border-color: #A7DEC7; color: #0F5C41; }
-    .pill.mock { background: #FDF4E3; border-color: #EED19A; color: #8A5C00; }
-    .pill.warn { background: #FDECE8; border-color: #F2B5A7; color: #9E3014; }
+    .pill.live { background: var(--pill-live-bg); border-color: var(--pill-live-bd); color: var(--pill-live-fg); }
+    .pill.mock { background: var(--pill-mock-bg); border-color: var(--pill-mock-bd); color: var(--pill-mock-fg); }
+    .pill.warn { background: var(--pill-warn-bg); border-color: var(--pill-warn-bd); color: var(--pill-warn-fg); }
     .controls {
       display: flex;
       flex-wrap: wrap;
@@ -63,18 +111,19 @@
     .ctrl-group label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
     select, button {
       font-family: inherit; font-size: 12.5px; border-radius: 7px;
-      border: 1px solid #D4D0C5; background: #FFFFFF; color: var(--ink);
+      border: 1px solid var(--ctrl-border); background: var(--ctrl-bg); color: var(--ink);
       padding: 5px 9px; cursor: pointer;
     }
-    select:focus, button:focus { outline: 2px solid #1E4D8C44; border-color: var(--accent); }
+    select:focus, button:focus { outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-color: var(--accent); }
     .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; align-items: center; }
-    button.fault { border-color: #E3A799; background: #FFF6F4; color: #9E3014; font-weight: 600; }
-    button.fault:hover { background: #FDEAE5; }
-    button.fault.active { border-color: #C84B28; background: #C84B28; color: #FFFFFF; }
-    button.primary { border-color: #1E4D8C; background: #1E4D8C; color: #FFFFFF; font-weight: 600; }
-    button.primary:hover { background: #163B6C; }
+    button.fault { border-color: var(--fault-bd); background: var(--fault-bg); color: var(--fault-fg); font-weight: 600; }
+    button.fault:hover { background: var(--fault-hover); }
+    button.fault.active { border-color: var(--coral); background: var(--coral); color: #FFFFFF; }
+    button.primary { border-color: var(--accent); background: var(--accent); color: #FFFFFF; font-weight: 600; }
+    button.primary:hover { background: var(--accent-hover); }
     button.primary:disabled { opacity: 0.72; cursor: wait; }
     button.mini { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; }
+    button.theme-btn { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
     .card-map { position: relative; }
     .map-tools { position: absolute; bottom: 10px; right: 12px; z-index: 5; display: flex; gap: 6px; }
     .kpis {
@@ -146,10 +195,13 @@
       <span id="pillNotch" class="pill live">CTRL[10] 2f0 Notch —</span>
       <span id="pillBoxcar" class="pill live">REG_DECIM[23:20] Boxcar —</span>
     </div>
-    <div style="font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted);">
-      Mission <b id="lblTime" style="color:var(--ink)">0.0 s</b> / <span id="lblDur">0.0 s</span>
-      (<span id="lblPct">0%</span>) · Loop <b id="lblMs" style="color:var(--ink)">—</b> ms
-      (HW <span id="lblHwMs">—</span> ms)
+    <div class="topbar-right">
+      <div style="font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted);">
+        Mission <b id="lblTime" style="color:var(--ink)">0.0 s</b> / <span id="lblDur">0.0 s</span>
+        (<span id="lblPct">0%</span>) · Loop <b id="lblMs" style="color:var(--ink)">—</b> ms
+        (HW <span id="lblHwMs">—</span> ms)
+      </div>
+      <button id="btnTheme" class="theme-btn" title="Switch between Observatory Light and Carbon Graphite Dark">Dark Mode</button>
     </div>
   </div>
 
@@ -320,26 +372,83 @@
   </div>
 
 <script>
-const C = {
-  blue: '#1E4D8C',
-  coral: '#C84B28',
-  green: '#157F5B',
-  amber: '#C48A14',
-  purple: '#7A4B94',
-  muted: '#5C6778',
-  grid: '#E8E5DD',
-  ink: '#161B22'
+const PALETTES = {
+  light: {
+    paper: '#FFFFFF',
+    plot: '#FFFFFF',
+    blue: '#1E4D8C',
+    coral: '#C84B28',
+    green: '#157F5B',
+    amber: '#C48A14',
+    purple: '#7A4B94',
+    muted: '#5C6778',
+    grid: '#E8E5DD',
+    zero: '#D7D4CB',
+    coast: '#C8C3B4',
+    planEnu: '#D3D7DF',
+    ink: '#161B22',
+    markerRing: '#FFFFFF'
+  },
+  dark: {
+    paper: '#15171A',
+    plot: '#111316',
+    blue: '#4DA3FF',
+    coral: '#F06A50',
+    green: '#2EC492',
+    amber: '#E8B339',
+    purple: '#B084F5',
+    muted: '#8F97A3',
+    grid: '#20242A',
+    zero: '#363C45',
+    coast: '#474F5B',
+    planEnu: '#4A5260',
+    ink: '#ECEEF2',
+    markerRing: '#15171A'
+  }
 };
+
+let themeMode = 'light';
+try {
+  const savedTheme = localStorage.getItem('imu_cockpit_theme');
+  if (savedTheme === 'dark' || savedTheme === 'light') themeMode = savedTheme;
+} catch (e) {}
+let C = PALETTES[themeMode];
 
 let cfgInFlight = 0;
 let pausedLocal = false;
 let lastResetGen = -1;
 let awaitingResetGen = null;
 let mapZoomRev = 0;
-let mapStyle = 'open-street-map';
+let mapStyle = themeMode === 'dark' ? 'carto-darkmatter' : 'open-street-map';
 let lastMapRenderKind = null;
 let posAxisMode = 'en';
 let lastState = null;
+
+function applyTheme(mode, syncMap) {
+  themeMode = (mode === 'dark') ? 'dark' : 'light';
+  C = PALETTES[themeMode];
+  document.documentElement.dataset.theme = themeMode;
+  const btn = document.getElementById('btnTheme');
+  if (btn) btn.textContent = themeMode === 'dark' ? 'Light Mode' : 'Dark Mode';
+  if (syncMap) {
+    if (themeMode === 'dark' && (mapStyle === 'open-street-map' || mapStyle === 'carto-positron')) {
+      mapStyle = 'carto-darkmatter';
+      document.getElementById('selMapStyle').value = mapStyle;
+    } else if (themeMode === 'light' && mapStyle === 'carto-darkmatter') {
+      mapStyle = 'open-street-map';
+      document.getElementById('selMapStyle').value = mapStyle;
+    }
+  } else {
+    document.getElementById('selMapStyle').value = mapStyle;
+  }
+  try { localStorage.setItem('imu_cockpit_theme', themeMode); } catch (e) {}
+  if (lastState) renderState(lastState);
+}
+applyTheme(themeMode, false);
+
+document.getElementById('btnTheme').addEventListener('click', () => {
+  applyTheme(themeMode === 'dark' ? 'light' : 'dark', true);
+});
 
 async function postCfg(body) {
   cfgInFlight += 1;
@@ -573,19 +682,20 @@ function renderState(d) {
     });
     Plotly.react('plotMap', traces, {
       uirevision: mapUiRev,
-      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+      font: { color: C.ink },
       margin: { l: 50, r: 20, t: 14, b: 46 },
-      xaxis: { title: 'Detector X (px)', range: [5, 58], gridcolor: C.grid },
-      yaxis: { title: 'Detector Y (px)', range: [12, 58], scaleanchor: 'x', gridcolor: C.grid },
+      xaxis: { title: 'Detector X (px)', range: [5, 58], gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis: { title: 'Detector Y (px)', range: [12, 58], scaleanchor: 'x', gridcolor: C.grid, zerolinecolor: C.zero },
       legend: { orientation: 'h', y: -0.11 }
     }, plotCfg);
   } else if (useGeoMap) {
     lblMapEl.textContent = d.scenario_meta.label;
     const isDarkMap = (mapStyle === 'carto-darkmatter' || mapStyle === 'satellite');
     const planCol = isDarkMap ? 'rgba(236,238,242,0.58)' : 'rgba(72,82,96,0.52)';
-    const fpgaCol = isDarkMap ? '#4DA3FF' : C.blue;
-    const truthCol = isDarkMap ? '#2EC492' : C.green;
-    const ghostCol = isDarkMap ? '#F06A50' : C.coral;
+    const fpgaCol = isDarkMap ? '#4DA3FF' : '#1E4D8C';
+    const truthCol = isDarkMap ? '#2EC492' : '#157F5B';
+    const ghostCol = isDarkMap ? '#F06A50' : '#C84B28';
     const traces = [
       {
         type: 'scattermap', mode: 'lines', name: 'Planned Route',
@@ -636,10 +746,11 @@ function renderState(d) {
     }
     Plotly.react('plotMap', traces, {
       uirevision: mapUiRev,
-      paper_bgcolor: '#FFFFFF',
+      paper_bgcolor: C.paper,
+      font: { color: C.ink },
       margin: { l: 4, r: 4, t: 4, b: 46 },
       map: mapObj,
-      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 11 } }
+      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 11, color: C.ink } }
     }, plotCfg);
   } else {
     lblMapEl.textContent = d.scenario_meta.label;
@@ -648,12 +759,12 @@ function renderState(d) {
     if (d.plan.coast_x) {
       traces.push({
         x: d.plan.coast_x, y: d.plan.coast_y, mode: 'lines', name: 'CA Coastline',
-        line: { color: '#C8C3B4', width: 1.5, dash: 'dot' }, hoverinfo: 'skip'
+        line: { color: C.coast, width: 1.5, dash: 'dot' }, hoverinfo: 'skip'
       });
     }
     traces.push({
       x: d.plan.x, y: d.plan.y, mode: 'lines', name: 'Planned Route',
-      line: { color: '#D3D7DF', width: 2, dash: 'dash' }
+      line: { color: C.planEnu, width: 2, dash: 'dash' }
     });
     traces.push({
       x: trk.map(p => p.gx), y: trk.map(p => p.gy), mode: 'lines',
@@ -678,16 +789,17 @@ function renderState(d) {
       });
       traces.push({
         x: [cur.ex], y: [cur.ey], mode: 'markers', name: 'Est Now',
-        marker: { color: C.blue, size: 10, symbol: 'circle', line: { color: '#FFFFFF', width: 2 } }, showlegend: false
+        marker: { color: C.blue, size: 10, symbol: 'circle', line: { color: C.markerRing, width: 2 } }, showlegend: false
       });
     }
     Plotly.react('plotMap', traces, {
       uirevision: mapUiRev,
       dragmode: 'zoom',
-      paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+      font: { color: C.ink },
       margin: { l: 54, r: 20, t: 14, b: 48 },
-      xaxis: { title: 'East (' + u + ')', gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
-      yaxis: { title: 'North (' + u + ')', scaleanchor: 'x', scaleratio: 1, gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
+      xaxis: { title: 'East (' + u + ')', gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis: { title: 'North (' + u + ')', scaleanchor: 'x', scaleratio: 1, gridcolor: C.grid, zerolinecolor: C.zero },
       legend: { orientation: 'h', y: -0.12, font: { size: 11.5 } }
     }, plotCfg);
   }
@@ -703,10 +815,11 @@ function renderState(d) {
   ], {
     uirevision: subUiRev,
     title: { text: 'Live PL 3-Axis Gyro Residual & CLQ Quadrature Loop', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
-    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+    font: { color: C.ink },
     margin: { l: 50, r: 54, t: 66, b: 36 },
-    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
-    yaxis: { title: 'Rate Residual (dps)', gridcolor: C.grid },
+    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
+    yaxis: { title: 'Rate Residual (dps)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis2: { title: '|CLQ|', overlaying: 'y', side: 'right', showgrid: false, font: { color: C.purple } },
     legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
@@ -722,10 +835,11 @@ function renderState(d) {
   ], {
     uirevision: subUiRev,
     title: { text: 'Navigation Error, 3σ Uncertainty & 3D Attitude Drift', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
-    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+    font: { color: C.ink },
     margin: { l: 50, r: 54, t: 66, b: 38 },
-    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
-    yaxis: { title: '3D Pos Error (m)', gridcolor: C.grid },
+    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
+    yaxis: { title: '3D Pos Error (m)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis2: { title: '3D Att Err (°)', overlaying: 'y', side: 'right', showgrid: false },
     legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
@@ -772,10 +886,11 @@ function renderState(d) {
   }
   Plotly.react('plotPosMeas', posTraces, {
     uirevision: subUiRev + ':' + posAxisMode,
-    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+    font: { color: C.ink },
     margin: { l: 64, r: 18, t: 48, b: 38 },
-    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
-    yaxis: { title: posYTitle, gridcolor: C.grid },
+    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
+    yaxis: { title: posYTitle, gridcolor: C.grid, zerolinecolor: C.zero },
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
@@ -789,10 +904,11 @@ function renderState(d) {
     { x: tPl, y: pl.map(p => p.wz_meas), mode: 'lines', name: 'ωz FPGA Meas (dps)', line: { color: C.coral, width: 2.2 } }
   ], {
     uirevision: subUiRev,
-    paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+    font: { color: C.ink },
     margin: { l: 54, r: 18, t: 48, b: 38 },
-    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid },
-    yaxis: { title: 'Angular Rate (dps)', gridcolor: C.grid },
+    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
+    yaxis: { title: 'Angular Rate (dps)', gridcolor: C.grid, zerolinecolor: C.zero },
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
