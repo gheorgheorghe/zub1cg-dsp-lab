@@ -1053,6 +1053,7 @@
           <span class="quick-try-lbl">Quick Try:</span>
           <button type="button" class="quick-chip" data-sc="submarine">Submarine · No GNSS</button>
           <button type="button" class="quick-chip" data-sc="booster_rtls">Booster RTLS</button>
+          <button type="button" class="quick-chip" data-sc="t38">T-38C Aerobatics</button>
           <button type="button" class="quick-chip" data-sc="stelvio">Stelvio 48 Hairpins</button>
           <button type="button" class="quick-chip" data-sc="wingsuit">Alps Wingsuit</button>
           <button type="button" class="quick-chip" data-sc="startracker">Star-Tracker M45</button>
@@ -2416,9 +2417,14 @@ const MISSION_PHASES = {
     { label: 'SPLASHDOWN DESCENT', t0: 475, t1: 9999, tone: 'amber' }
   ],
   t38: [
-    { label: 'EDWARDS TAKEOFF', t0: 0, t1: 45, tone: 'live' },
-    { label: 'HIGH-G AEROBATICS (R-2508)', t0: 45, t1: 290, tone: 'amber' },
-    { label: 'RECOVERY APPROACH', t0: 290, t1: 9999, tone: 'live' }
+    { label: 'EDWARDS TAKEOFF', t0: 0, t1: 33, tone: 'live' },
+    { label: '720° DOUBLE ROLL (330 °/s)', t0: 33, t1: 41, tone: 'warn' },
+    { label: '6.5g VERTICAL LOOP', t0: 41, t1: 71, tone: 'amber' },
+    { label: 'IMMELMANN', t0: 71, t1: 93, tone: 'amber' },
+    { label: 'SPLIT-S DIVE', t0: 93, t1: 114, tone: 'warn' },
+    { label: 'CUBAN-8', t0: 114, t1: 173, tone: 'amber' },
+    { label: '4-PT ROLL & 6g BFM', t0: 173, t1: 226, tone: 'warn' },
+    { label: 'EDWARDS RECOVERY', t0: 226, t1: 9999, tone: 'live' }
   ],
   sf_ggb: [
     { label: 'EMBARCADERO & MARINA', t0: 0, t1: 245, tone: 'live' },

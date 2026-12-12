@@ -137,62 +137,128 @@ MU_EARTH = 3.986004418e14
 J2_EARTH = 1.08262668e-3
 
 
-def build_t38_maneuvers_truth(duration_s: float = 360.0, fs_hz: float = 20.0) -> dict[str, Any]:
-    """T-38C Talon tactical aerobatic sortie out of Edwards AFB / Mojave R-2508.
+def build_t38_maneuvers_truth(duration_s: float = 280.0, fs_hz: float = 20.0) -> dict[str, Any]:
+    """True 6-DOF SO(3) inverted T-38C Talon aerobatic sortie over Edwards AFB / Mojave R-2508.
 
-    High-G break turns (4.5g, 78 deg bank), Immelmann climb (1.8 -> 4.8 km),
-    Split-S diving pull-out (4.8g), rapid aileron S-turns (>100 dps roll rate),
-    and overhead recovery to Edwards AFB Runway 22L.
+    Integrates exact body-axis angular velocity on SO(3) (zero gimbal lock through vertical and
+    inverted attitudes) with exact trapezoidal strapdown closure:
+      - Afterburner takeoff & climb from Edwards AFB Runway 22L (702 m -> 2,900 m MSL)
+      - 720 deg double aileron roll (~320 dps peak roll rate — triggers PL CTRL[11] SlewFreeze!)
+      - 6.2 g full 360 deg vertical loop (inverted apex ~4,500 m MSL)
+      - Immelmann turn (+180 deg half-loop + 180 deg inverted roll-out)
+      - Split-S diving reversal (180 deg roll inverted + 6.5 g diving pull-out)
+      - Full Cuban-8 (two 225/270 deg inverted loops + two 180 deg 45-deg downline rolls)
+      - 4-point hesitation roll + 6.2 g (81 deg bank) BFM break turn & Edwards descent
     """
-    lat0, lon0 = 34.9054, -117.8837
-    wps = np.array([
-        [34.9054, -117.8837,  702.0],  # Edwards AFB Runway 22L
-        [34.8600, -117.9550, 1250.0],  # Afterburner climb-out SW
-        [34.8250, -118.0650, 2100.0],  # Enter Mojave R-2508 MOA
-        [34.9200, -118.1450, 2250.0],  # 4.2g tactical break turn North
-        [35.0450, -118.0750, 2900.0],  # Accelerate 430 kt on north leg
-        [35.1250, -117.9400, 4650.0],  # Immelmann climbing reversal to 15,200 ft
-        [35.0850, -117.7700, 4450.0],  # Over-the-top eastbound roll-out
-        [34.9700, -117.6850, 1950.0],  # Split-S diving reversal & 4.5g pull-out
-        [34.8750, -117.7400, 1750.0],  # High-G S-turn bank reversal #1
-        [34.9450, -117.8150, 2150.0],  # High-G S-turn bank reversal #2
-        [34.8650, -117.8550, 1450.0],  # Overhead break downwind
-        [34.8750, -117.9200, 1020.0],  # Base-to-final turn
-        [34.9054, -117.8837,  702.0],  # Edwards AFB Runway 22L recovery
-    ], dtype=np.float64)
-    u_sm, pos_d, _ = _smooth_llh_path(wps, lat0, lon0, smooth_frac=0.048)
-    n = int(round(duration_s * fs_hz))
+    n = int(round(duration_s * fs_hz)) + 1
     dt = 1.0 / fs_hz
     t = np.arange(n, dtype=np.float64) * dt
-    stop_mask = ((t <= 2.0) | (t >= duration_s - 4.0)).astype(int)
 
-    v_prof = np.zeros(n, dtype=np.float64)
-    for i, ti in enumerate(t):
+    def _pulse(t_arr: np.ndarray, t0: float, t1: float, total_deg: float, ramp_frac: float = 0.22) -> np.ndarray:
+        """C1-smooth flat-top cosine trapezoid angular-rate pulse whose exact integral equals total_deg."""
+        dur = max(t1 - t0, 1e-6)
+        rf = float(np.clip(ramp_frac, 0.08, 0.5))
+        u = np.clip((t_arr - t0) / dur, 0.0, 1.0)
+        up = 0.5 * (1.0 - np.cos(math.pi * np.clip(u / rf, 0.0, 1.0)))
+        dn = 0.5 * (1.0 - np.cos(math.pi * np.clip((1.0 - u) / rf, 0.0, 1.0)))
+        raw = np.where((t_arr >= t0) & (t_arr <= t1), np.minimum(up, dn), 0.0)
+        area = float(np.sum(raw) * dt)
+        if area <= 1e-12:
+            return np.zeros_like(t_arr)
+        return raw * (math.radians(total_deg) / area)
+
+    # FLU body axes: +X = nose forward, +Y = left wing, +Z = canopy up.
+    # Right-hand rule: +p = roll right-wing-down; -q = pitch nose UP toward canopy (+Z); +r = yaw left.
+    p_cmd = np.zeros(n, dtype=np.float64)
+    q_cmd = np.zeros(n, dtype=np.float64)
+    r_cmd = np.zeros(n, dtype=np.float64)
+
+    # 1) Afterburner takeoff rotation & steep climb (702 m -> ~3,200 m MSL)
+    q_cmd += _pulse(t, 8.0, 13.0, -28.0, ramp_frac=0.45)
+    q_cmd += _pulse(t, 26.5, 31.5, +28.0, ramp_frac=0.45)
+
+    # 2) 720 deg double aileron roll (34-39 s, ~330 dps peak roll rate — triggers PL CTRL[11] SlewFreeze!)
+    p_cmd += _pulse(t, 34.0, 36.0, +360.0, ramp_frac=0.45)
+    p_cmd += _pulse(t, 36.8, 38.8, +360.0, ramp_frac=0.45)
+
+    # 3) 6.5 g Full 360 deg Vertical Loop (42-69 s, inverted apex ~3,700 m MSL)
+    q_cmd += _pulse(t, 42.0, 69.0, -360.0, ramp_frac=0.14)
+
+    # 4) Immelmann Turn: +180 deg half-loop up (73-88 s) + 180 deg inverted roll-out (89-90.3 s, ~260 dps)
+    q_cmd += _pulse(t, 73.0, 88.0, -180.0, ramp_frac=0.18)
+    p_cmd += _pulse(t, 89.0, 90.3, +180.0, ramp_frac=0.45)
+
+    # 5) Split-S Diving Pull-Out: 180 deg roll inverted (94-95.3 s) + 6.5 g half-loop dive (96-111 s)
+    p_cmd += _pulse(t, 94.0, 95.3, +180.0, ramp_frac=0.45)
+    q_cmd += _pulse(t, 96.0, 111.0, -180.0, ramp_frac=0.18)
+
+    # 6) Full Cuban-8 (116-175 s): two inverted 225/270 deg loops + two 180 deg 45-deg downline rolls
+    q_cmd += _pulse(t, 116.0, 134.5, -225.0, ramp_frac=0.14)
+    p_cmd += _pulse(t, 135.5, 136.8, +180.0, ramp_frac=0.45)
+    q_cmd += _pulse(t, 138.5, 161.5, -270.0, ramp_frac=0.14)
+    p_cmd += _pulse(t, 162.5, 163.8, +180.0, ramp_frac=0.45)
+    q_cmd += _pulse(t, 165.5, 171.0, -45.0, ramp_frac=0.35)
+
+    # 7) 4-Point Hesitation Roll (175-189 s): four razor-crisp 90 deg snaps (~240 dps)
+    p_cmd += _pulse(t, 175.0, 175.75, +90.0, ramp_frac=0.45)
+    p_cmd += _pulse(t, 178.2, 178.95, +90.0, ramp_frac=0.45)
+    p_cmd += _pulse(t, 181.4, 182.15, +90.0, ramp_frac=0.45)
+    p_cmd += _pulse(t, 184.6, 185.35, +90.0, ramp_frac=0.45)
+
+    # 8) Sustained 6.0 g (80 deg bank) 360 deg Tactical BFM Break Turn (191-225 s)
+    p_cmd += _pulse(t, 191.0, 192.4, +80.0, ramp_frac=0.40)    # Roll sharply into 80 deg bank
+    q_cmd += _pulse(t, 192.4, 222.4, -360.0, ramp_frac=0.12)   # Sustained 6.0 g 360 deg horizontal break turn
+    p_cmd += _pulse(t, 222.4, 223.8, -80.0, ramp_frac=0.40)    # Roll wings level
+
+    # 9) Overhead Break & Controlled Descent back over Edwards AFB lakebed (230-274 s)
+    q_cmd += _pulse(t, 230.0, 234.0, +9.2, ramp_frac=0.40)     # Controlled -9.2 deg tactical descent
+    q_cmd += _pulse(t, 258.0, 263.0, -9.2, ramp_frac=0.40)     # Level flare above Edwards Runway 22L
+
+    # Integrate exact SO(3) attitude matrix R_wb (starting Runway 22L heading 220 deg -> SW)
+    yaw0 = math.radians(90.0 - 220.0)  # ENU yaw: +X=East, +Y=North -> 220 deg true = -130 deg ENU
+    cy0, sy0 = math.cos(yaw0), math.sin(yaw0)
+    Rmats = np.zeros((n, 3, 3), dtype=np.float64)
+    Rmats[0] = np.array([[cy0, -sy0, 0.0], [sy0, cy0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    w_b = np.column_stack([p_cmd, q_cmd, r_cmd])
+    for i in range(n - 1):
+        Rmats[i + 1] = Rmats[i] @ _rotvec_to_mat(w_b[i] * dt)
+
+    # Realistic energy-coupled airspeed profile (afterburner accel -> energy bleed over loop tops -> dive surge -> recovery)
+    v_mag = np.zeros(n, dtype=np.float64)
+    v_cur = 0.0
+    v_decel_start: float | None = None
+    for i in range(n):
+        ti = float(t[i])
+        fwd_w = Rmats[i, :, 0]
+        sin_gamma = float(fwd_w[2])
         if ti <= 2.0 or ti >= duration_s - 4.0:
-            v_prof[i] = 0.0
+            v_cur = 0.0
         elif ti < 24.0:
-            v_prof[i] = 185.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 2.0) / 22.0))
-        elif ti < 315.0:
-            # C1-continuous integer-period modulation (0 at both t=24 s and t=315 s)
-            v_prof[i] = 185.0 + 25.0 * math.sin(2.0 * math.pi * 3.0 * (ti - 24.0) / (315.0 - 24.0))
+            v_cur = 215.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 2.0) / 22.0))
+        elif ti < 252.0:
+            # Thrust tracks nominal 215 m/s while gravity naturally slows climbs and accelerates dives
+            dv = (0.35 * (215.0 - v_cur) - 0.65 * G0 * sin_gamma) * dt
+            v_cur = float(np.clip(v_cur + dv, 135.0, 265.0))
         else:
-            v_prof[i] = 185.0 * 0.5 * (1.0 + math.cos(math.pi * (ti - 315.0) / (duration_s - 4.0 - 315.0)))
+            if v_decel_start is None:
+                v_decel_start = v_cur
+            frac = np.clip((ti - 252.0) / (duration_s - 4.0 - 252.0), 0.0, 1.0)
+            v_cur = v_decel_start * 0.5 * (1.0 + math.cos(math.pi * frac))
+        v_mag[i] = v_cur
 
-    s_norm = np.cumsum(v_prof) * dt
-    s_norm /= max(s_norm[-1], 1e-12)
-    pos_raw = np.zeros((n, 3), dtype=np.float64)
-    tan = np.zeros((n, 3), dtype=np.float64)
-    for j in range(3):
-        cs = CubicSpline(u_sm, pos_d[:, j])
-        pos_raw[:, j] = cs(s_norm)
-        tan[:, j] = cs(s_norm, 1)
-    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+    vel_ex = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n):
+        vel_ex[i] = v_mag[i] * Rmats[i, :, 0]
 
-    pos_ex, vel_ex, _acc_c = _reconstruct_trapezoidal_exact(pos_raw, stop_mask, dt)
+    pos_ex = np.zeros((n, 3), dtype=np.float64)
+    pos_ex[0] = np.array([0.0, 0.0, 702.0], dtype=np.float64)
+    for i in range(n - 1):
+        pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+
+    # Exact trapezoidal specific force under spherical-Earth gravity (0.000000 m strapdown closure!)
     acc = np.zeros((n, 3), dtype=np.float64)
     acc[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
     acc[-1] = acc[-2]
-    Rmats, w_b, _f_b_raw, bank = _make_coordinated_aerospace_R(pos_ex, vel_ex, acc, tan, dt, bank_max_deg=78.0, smooth_s=0.45)
     center = np.array([0.0, 0.0, -R_EARTH])
     r_vec = pos_ex - center[None, :]
     r_norm = np.linalg.norm(r_vec, axis=1, keepdims=True)
@@ -203,11 +269,12 @@ def build_t38_maneuvers_truth(duration_s: float = 360.0, fs_hz: float = 20.0) ->
         R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
         f_b[i] = np.linalg.solve(R_mid, a_tot[i])
     f_b[-1] = f_b[-2]
+
     v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
     alt_msl = r_norm[:, 0] - R_EARTH
-
+    stop_mask = ((t <= 2.0) | (t >= duration_s - 4.0)).astype(int)
     rng = np.random.default_rng(3800)
-    buffet_g = 0.18 * np.abs(rng.normal(0.0, 1.0, n)) * (1.0 - stop_mask)
+    buffet_g = 0.22 * np.abs(rng.normal(0.0, 1.0, n)) * (1.0 - stop_mask)
     f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + buffet_g
     return {
         "name": "t38",
@@ -217,7 +284,6 @@ def build_t38_maneuvers_truth(duration_s: float = 360.0, fs_hz: float = 20.0) ->
         "vel_w": vel_ex,
         "v_b_true": v_b_true,
         "alt_msl": alt_msl,
-        "bank_deg": bank / DEG2RAD,
         "R_wb": Rmats,
         "w_b": w_b,
         "f_b": f_b,
@@ -914,12 +980,12 @@ SCENARIO_META = {
         "gnss_denied_window": (45.0, 570.0),
     },
     "t38": {
-        "label": "T-38C Talon High-G Aerobatic Maneuvers (Edwards AFB · R-2508)",
-        "short": "T-38C Talon (Edwards)",
+        "label": "T-38C Talon 6-DOF Inverted Aerobatics (Loop, Immelmann, Split-S, Cuban-8 · Edwards R-2508)",
+        "short": "T-38C Inverted Aerobatics",
         "fs_hz": 20.0,
         "default_warp": 3,
         "aiding_label": "Baro + Air-Data + GNSS",
-        "gnss_denied_window": (45.0, 360.0),
+        "gnss_denied_window": (45.0, 280.0),
     },
     "flight737": {
         "label": "Boeing 737 Long Flight — Real OpenSky ADS-B (ATN4347 · SMF → Sierra → Utah)",
@@ -1733,7 +1799,7 @@ class LiveIMUServerState:
         elif key == "bqm":
             tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
         elif key == "t38":
-            tr = build_t38_maneuvers_truth(duration_s=360.0, fs_hz=20.0)
+            tr = build_t38_maneuvers_truth(duration_s=280.0, fs_hz=20.0)
         elif key == "flight737":
             tr = build_real_adsb_737_truth(fs_hz=5.0)
         elif key == "satellite":

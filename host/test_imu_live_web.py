@@ -133,6 +133,8 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "phaseBadgeBar" in html
     assert "180° FLIP" in html
     assert "5g CANOPY FLARE" in html
+    assert "CUBAN-8" in html
+    assert "720° DOUBLE ROLL" in html
     assert "btnGuidedSlewDemo" in html
     assert 'value="15"' in html and 'value="30"' in html and 'value="60"' in html
     assert "demoShapes" in html
