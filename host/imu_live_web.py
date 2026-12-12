@@ -1282,6 +1282,8 @@ class LiveIMUServerState:
         gnss_lo, gnss_hi = SCENARIO_META[sc]["gnss_denied_window"]
         assert self.nav is not None
         last_nav = None
+        last_gnss_pos: np.ndarray | None = None
+        last_alt_baro: float | None = None
         g_up_flat = np.array([0.0, 0.0, G0])
         center_earth = np.array([0.0, 0.0, -R_EARTH])
 
@@ -1294,6 +1296,8 @@ class LiveIMUServerState:
             if "v_b_true" in tr:
                 v_odo = float(tr["v_b_true"][k, 0] * 1.0015 + self.rng_odo.normal(0.0, 0.08))
             alt_baro = float(tr["alt_msl"][k] + self.rng_odo.normal(0.0, 1.2)) if "alt_msl" in tr else None
+            last_gnss_pos = gnss_pos
+            last_alt_baro = alt_baro
             zupt_hint = bool(tr["zupt"][k]) if "zupt" in tr else bool(tr["stop_mask"][k])
 
             # Remove the intentionally injected kick rate from navigation integration if it's pure chassis shake?
@@ -1393,6 +1397,19 @@ class LiveIMUServerState:
             "ez": round(float(last_nav["p"][2]), 2),
             "gx": round(float(self.ghost_p[0]) / scale, 4),
             "gy": round(float(self.ghost_p[1]) / scale, 4),
+            "tx_m": round(float(p_true_end[0]), 2),
+            "ty_m": round(float(p_true_end[1]), 2),
+            "tz_m": round(float(p_true_end[2]), 2),
+            "ex_m": round(float(last_nav["p"][0]), 2),
+            "ey_m": round(float(last_nav["p"][1]), 2),
+            "ez_m": round(float(last_nav["p"][2]), 2),
+            "gx_m": round(float(self.ghost_p[0]), 2),
+            "gy_m": round(float(self.ghost_p[1]), 2),
+            "gz_m": round(float(self.ghost_p[2]), 2),
+            "gnss_x_m": round(float(last_gnss_pos[0]), 2) if last_gnss_pos is not None else None,
+            "gnss_y_m": round(float(last_gnss_pos[1]), 2) if last_gnss_pos is not None else None,
+            "gnss_z_m": round(float(last_gnss_pos[2]), 2) if last_gnss_pos is not None else None,
+            "baro_z_m": round(float(last_alt_baro), 2) if last_alt_baro is not None else None,
         })
         self.hist_err.append({
             "t": round(t_cur, 2),
@@ -1410,6 +1427,12 @@ class LiveIMUServerState:
             "wx_err": round(float(rate_err_chunk[-1, 0]), 4),
             "wy_err": round(float(rate_err_chunk[-1, 1]), 4),
             "wz_err": round(float(rate_err_chunk[-1, 2]), 4),
+            "wx_true": round(float(w_cmd_dps[-1, 0]), 4),
+            "wy_true": round(float(w_cmd_dps[-1, 1]), 4),
+            "wz_true": round(float(w_cmd_dps[-1, 2]), 4),
+            "wx_meas": round(float(w_meas_dps[-1, 0]), 4),
+            "wy_meas": round(float(w_meas_dps[-1, 1]), 4),
+            "wz_meas": round(float(w_meas_dps[-1, 2]), 4),
             "clq_peak": round(clq_peak, 4),
             "sx_peak": round(sx_peak, 5),
             "slew_hold": slew_hold_any,

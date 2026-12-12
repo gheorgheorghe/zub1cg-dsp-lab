@@ -91,6 +91,9 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "AbortSignal.timeout" in html
     assert "btnResetZoom" in html
     assert "document.activeElement === el" in html
+    assert "plotPosMeas" in html
+    assert "plotRateMeas" in html
+    assert "selPosAxis" in html
 
 
 def test_pause_resume_and_reset_while_paused(mock_cockpit_server) -> None:
@@ -188,6 +191,13 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
         assert st["reset_gen"] > rgen0
         assert st["cfg"]["scenario"] == sc
         assert "kpi" in st and "plan" in st
+        assert len(st["hist_track"]) >= 1
+        trk0 = st["hist_track"][-1]
+        for key in ("tx_m", "ty_m", "tz_m", "ex_m", "ey_m", "ez_m", "gx_m", "gy_m", "gz_m", "gnss_x_m"):
+            assert key in trk0
+        pl0 = st["hist_pl"][-1]
+        for key in ("wx_true", "wy_true", "wz_true", "wx_meas", "wy_meas", "wz_meas"):
+            assert key in pl0
         if sc == "startracker":
             assert st["startracker"] is not None
             assert len(st["startracker"]["stars"]) >= 5
