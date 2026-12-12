@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>IMUHOOTL — ZUBoard 1CG Live IMU &amp; INS Testbench</title>
+  <title>IMU HOOTL — ZUBoard 1CG Hardware-in-the-Loop IMU, INS &amp; Star-Tracker Testbench</title>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <style>
     :root {
@@ -410,8 +410,8 @@
 <body>
   <div class="topbar">
     <div class="title-wrap">
-      <div class="title">IMUHOOTL</div>
-      <span class="subtitle">ZUBoard 1CG Stage 1 v4</span>
+      <div class="title">IMU HOOTL</div>
+      <span class="subtitle">ZUBoard 1CG hardware-in-the-loop testbench used for live 3-axis MEMS gyro, strapdown INS, and star-tracker simulations.</span>
       <span id="pillMode" class="pill">Connecting…</span>
       <span id="pillVer" class="pill">VER —</span>
       <span id="pillGnss" class="pill">GNSS —</span>
@@ -615,8 +615,10 @@
             <option value="carto-positron">GeoMap · Carto Light</option>
             <option value="satellite">GeoMap · Satellite (ESRI)</option>
             <option value="carto-darkmatter">GeoMap · Carto Dark</option>
-            <option value="enu">Local ENU (East vs North)</option>
+            <option value="enu">Local ENU (2D East vs North)</option>
+            <option value="terrain3d">3D Terrain &amp; Altitude (Real DEM)</option>
           </select>
+          <button class="mini" id="btnToggle3d" title="Quick-toggle between 2D GeoMap and 3D Terrain & Altitude view">3D Terrain</button>
           <select id="selStarView" aria-label="Star-Tracker Exposure View" style="display:none">
             <option value="mci_fpga">MCI Stack · Live FPGA (64 Frames)</option>
             <option value="split_ab">Split A/B · Raw Blur | FPGA MCI</option>
@@ -897,6 +899,8 @@ let lastMapRenderKind = null;
 let posAxisMode = 'en';
 let lastState = null;
 let adevPresetsData = null;
+let terrainDemData = null;
+let last2dMapStyle = mapStyle;
 let localGyroParams = null;
 let knobDragging = false;
 let knobPendingTimer = null;
@@ -1006,6 +1010,22 @@ async function fetchAdevPresets() {
   setTimeout(fetchAdevPresets, 1500);
 }
 fetchAdevPresets();
+
+async function fetchTerrainDem() {
+  try {
+    const r = await fetch('/api/terrain', { cache: 'no-store' });
+    if (r.ok) {
+      const data = await r.json();
+      if (data && (data.auto || data.bqm)) {
+        terrainDemData = data;
+        if (lastState && mapStyle === 'terrain3d') renderState(lastState);
+        return;
+      }
+    }
+  } catch (e) {}
+  setTimeout(fetchTerrainDem, 2000);
+}
+fetchTerrainDem();
 
 // COTS Allied Vision Goldeye G-034 SWIR InGaAs ROI (160x160 native crisp pixels, 15 um pitch, 52"/px)
 // Modeled directly on Lost Hills night captures (ST_Update_062625): crisp 1-3 px linear pinpoint stars
@@ -1714,8 +1734,31 @@ document.getElementById('btnResetZoom').addEventListener('click', () => {
   mapZoomRev += 1;
   if (lastState) renderState(lastState);
 });
+function sync3dToggleBtn() {
+  const btn = document.getElementById('btnToggle3d');
+  if (!btn) return;
+  const is3d = (mapStyle === 'terrain3d');
+  btn.textContent = is3d ? '2D Map' : '3D Terrain';
+  btn.classList.toggle('primary', is3d);
+}
+sync3dToggleBtn();
+
 document.getElementById('selMapStyle').addEventListener('change', e => {
   mapStyle = e.target.value;
+  if (mapStyle !== 'terrain3d') last2dMapStyle = mapStyle;
+  sync3dToggleBtn();
+  mapZoomRev += 1;
+  if (lastState) renderState(lastState);
+});
+document.getElementById('btnToggle3d').addEventListener('click', () => {
+  if (mapStyle === 'terrain3d') {
+    mapStyle = last2dMapStyle || (themeMode === 'dark' ? 'carto-darkmatter' : 'open-street-map');
+  } else {
+    last2dMapStyle = mapStyle;
+    mapStyle = 'terrain3d';
+  }
+  document.getElementById('selMapStyle').value = mapStyle;
+  sync3dToggleBtn();
   mapZoomRev += 1;
   if (lastState) renderState(lastState);
 });
@@ -1876,17 +1919,20 @@ function renderState(d) {
   const mapUiRev = d.cfg.scenario + ':' + rgen + ':' + mapZoomRev + ':' + mapStyle;
   const subUiRev = d.cfg.scenario + ':' + rgen;
   const selMapEl = document.getElementById('selMapStyle');
+  const btnToggle3dEl = document.getElementById('btnToggle3d');
   const selStarViewEl = document.getElementById('selStarView');
   const selStarCmapEl = document.getElementById('selStarCmap');
   const irKnobPanelEl = document.getElementById('irKnobPanel');
   const lblMapEl = document.getElementById('lblMapTitle');
   const isStarMode = (d.cfg.scenario === 'startracker');
-  const useGeoMap = !isStarMode && !!d.plan.has_geo && mapStyle !== 'enu';
+  const useTerrain3d = !isStarMode && (mapStyle === 'terrain3d');
+  const useGeoMap = !isStarMode && !useTerrain3d && !!d.plan.has_geo && mapStyle !== 'enu';
   selMapEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
+  btnToggle3dEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
   selStarViewEl.style.display = isStarMode ? '' : 'none';
   selStarCmapEl.style.display = isStarMode ? '' : 'none';
   irKnobPanelEl.style.display = isStarMode ? '' : 'none';
-  const curRenderKind = isStarMode ? 'star' : (useGeoMap ? 'geo' : 'enu');
+  const curRenderKind = isStarMode ? 'star' : (useTerrain3d ? 'terrain3d' : (useGeoMap ? 'geo' : 'enu'));
   if (lastMapRenderKind !== null && lastMapRenderKind !== curRenderKind) {
     Plotly.purge('plotMap');
   }
@@ -2003,6 +2049,160 @@ function renderState(d) {
       shapes,
       annotations,
       legend: { orientation: 'h', y: -0.12, font: { size: 10.5, color: C.ink } }
+    }, plotCfg);
+  } else if (useTerrain3d) {
+    const sc = d.cfg.scenario;
+    const u = d.plan.unit;
+    const dem = terrainDemData ? terrainDemData[sc] : null;
+    lblMapEl.textContent = d.scenario_meta.label + ' — 3D Terrain & Altitude' + (dem ? ' (Real DEM)' : ' (3D Building)');
+    const traces = [];
+    // Slight +8 m clearance on ground-drive roads so the 3D line stays crisp above 38 m DEM triangles
+    const zLift = (sc === 'auto') ? 8.0 : 0.0;
+    let xMin = Math.min(...d.plan.x), xMax = Math.max(...d.plan.x);
+    let yMin = Math.min(...d.plan.y), yMax = Math.max(...d.plan.y);
+    let zMaxRef = 10.0;
+
+    if (dem && dem.x && dem.y && dem.z) {
+      xMin = Math.min(dem.x[0], dem.x[dem.x.length - 1]);
+      xMax = Math.max(dem.x[0], dem.x[dem.x.length - 1]);
+      yMin = Math.min(dem.y[0], dem.y[dem.y.length - 1]);
+      yMax = Math.max(dem.y[0], dem.y[dem.y.length - 1]);
+      zMaxRef = Math.max(Number(dem.z_max_m || 200), 100);
+      traces.push({
+        type: 'surface',
+        name: dem.label || 'Real DEM Terrain',
+        x: dem.x,
+        y: dem.y,
+        z: dem.z,
+        colorscale: STAR_COLORSCALES.parula,
+        cmin: 0.0,
+        cmax: zMaxRef,
+        opacity: 0.88,
+        showscale: true,
+        colorbar: {
+          title: { text: 'Elev (m)', font: { size: 10.5, color: C.ink } },
+          thickness: 12,
+          len: 0.72,
+          tickfont: { size: 9.5, color: C.ink }
+        },
+        contours: {
+          z: {
+            show: true,
+            usecolormap: false,
+            color: themeMode === 'dark' ? 'rgba(236,238,242,0.22)' : 'rgba(22,27,34,0.18)',
+            highlightcolor: C.ink,
+            width: 1
+          }
+        },
+        hovertemplate: 'East: %{x:.2f} ' + u + '<br>North: %{y:.2f} ' + u + '<br>Terrain: %{z:.1f} m MSL<extra>' + (dem.source || 'Real DEM') + '</extra>'
+      });
+    } else if (sc === 'walk') {
+      // Translucent multi-floor indoor building slabs (Floor 1 = 0.0 m, Floor 2 = 3.6 m)
+      const fx = [xMin - 3.0, xMax + 3.0];
+      const fy = [yMin - 3.0, yMax + 3.0];
+      zMaxRef = 5.0;
+      traces.push(
+        {
+          type: 'surface', name: 'Floor 1 Slab (0.0 m)', x: fx, y: fy, z: [[0, 0], [0, 0]],
+          colorscale: [[0, '#352A87'], [1, '#1AA0B2']], showscale: false, opacity: 0.25, hoverinfo: 'skip'
+        },
+        {
+          type: 'surface', name: 'Floor 2 Slab (3.6 m)', x: fx, y: fy, z: [[3.6, 3.6], [3.6, 3.6]],
+          colorscale: [[0, '#6EBE74'], [1, '#F6C437']], showscale: false, opacity: 0.22, hoverinfo: 'skip'
+        }
+      );
+    }
+
+    const planZ = (d.plan.z && d.plan.z.length === d.plan.x.length)
+      ? d.plan.z.map(v => v + zLift)
+      : d.plan.x.map(() => zLift);
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: 'Planned Route',
+      x: d.plan.x, y: d.plan.y, z: planZ,
+      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.55)' : 'rgba(60,70,84,0.55)', width: 3, dash: 'dash' }
+    });
+
+    if (showBaseline && trk.length > 0) {
+      // Clip runaway open-loop ghost points gently to the 3D terrain footprint so mountains stay framed cleanly
+      const xPad = Math.max(0.25 * (xMax - xMin), 1.0);
+      const yPad = Math.max(0.25 * (yMax - yMin), 1.0);
+      const zCap = Math.max(zMaxRef * 2.2, 600.0);
+      const gx = [], gy = [], gz = [];
+      for (const p of trk) {
+        const vz = (p.gz ?? p.tz ?? 0) + zLift;
+        if (p.gx >= xMin - xPad && p.gx <= xMax + xPad && p.gy >= yMin - yPad && p.gy <= yMax + yPad && vz >= -100 && vz <= zCap) {
+          gx.push(p.gx); gy.push(p.gy); gz.push(vz);
+        }
+      }
+      if (gx.length > 0) {
+        traces.push({
+          type: 'scatter3d', mode: 'lines', name: baselineLbl,
+          x: gx, y: gy, z: gz,
+          line: { color: C.coral, width: 3.5 }
+        });
+      }
+    }
+
+    traces.push(
+      {
+        type: 'scatter3d', mode: 'lines', name: 'Ground Truth',
+        x: trk.map(p => p.tx), y: trk.map(p => p.ty), z: trk.map(p => (p.tz ?? 0) + zLift),
+        line: { color: C.green, width: 5.0 }
+      },
+      {
+        type: 'scatter3d', mode: 'lines', name: activeTrackLbl,
+        x: trk.map(p => p.ex), y: trk.map(p => p.ey), z: trk.map(p => (p.ez ?? 0) + zLift),
+        line: { color: C.blue, width: 6.0 }
+      }
+    );
+
+    if (trk.length > 0) {
+      const cur = trk[trk.length - 1];
+      const curTz = (cur.tz ?? 0) + zLift;
+      const curEz = (cur.ez ?? 0) + zLift;
+      traces.push(
+        {
+          type: 'scatter3d', mode: 'markers', name: 'Truth Now',
+          x: [cur.tx], y: [cur.ty], z: [curTz],
+          marker: { color: C.green, size: 5.5, symbol: 'diamond' }, showlegend: false
+        },
+        {
+          type: 'scatter3d', mode: 'markers', name: 'Est Now',
+          x: [cur.ex], y: [cur.ey], z: [curEz],
+          marker: { color: C.blue, size: 6.5, symbol: 'circle', line: { color: C.markerRing, width: 1.5 } }, showlegend: false
+        },
+        {
+          type: 'scatter3d', mode: 'lines', name: 'Altitude Drop',
+          x: [cur.ex, cur.ex], y: [cur.ey, cur.ey], z: [0, curEz],
+          line: { color: C.blue, width: 2.0, dash: 'dot' }, showlegend: false, hoverinfo: 'skip'
+        }
+      );
+    }
+
+    const eyePreset = (sc === 'bqm')
+      ? { x: -1.45, y: -1.55, z: 0.95 }
+      : (sc === 'walk' ? { x: 1.55, y: -1.45, z: 1.05 } : { x: 1.55, y: -1.35, z: 0.95 });
+    const axStyle = {
+      gridcolor: C.grid,
+      zerolinecolor: C.zero,
+      backgroundcolor: C.plot,
+      showbackground: true,
+      color: C.ink
+    };
+    Plotly.react('plotMap', traces, {
+      uirevision: mapUiRev,
+      paper_bgcolor: C.paper,
+      font: { color: C.ink },
+      margin: { l: 4, r: 4, t: 4, b: 42 },
+      scene: {
+        xaxis: Object.assign({ title: 'East (' + u + ')' }, axStyle),
+        yaxis: Object.assign({ title: 'North (' + u + ')' }, axStyle),
+        zaxis: Object.assign({ title: sc === 'walk' ? 'Height (m)' : 'Altitude (m MSL)' }, axStyle),
+        aspectmode: 'manual',
+        aspectratio: { x: 1.28, y: 1.15, z: 0.52 },
+        camera: { eye: eyePreset }
+      },
+      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 10.8, color: C.ink } }
     }, plotCfg);
   } else if (useGeoMap) {
     lblMapEl.textContent = d.scenario_meta.label;

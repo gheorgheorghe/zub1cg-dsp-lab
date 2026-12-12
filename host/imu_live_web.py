@@ -931,6 +931,8 @@ class LiveIMUServerState:
         if key == "bqm":
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
+            alt_arr = tr["alt_msl"] if "alt_msl" in tr else pos[:, 2]
+            tr["plan_z"] = np.round(alt_arr[::step], 1).tolist()
             tr["plan_unit"] = "km"
             if "coast_xyz" in tr:
                 cx = tr["coast_xyz"]
@@ -939,10 +941,12 @@ class LiveIMUServerState:
         elif key == "auto":
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
+            tr["plan_z"] = np.round(pos[::step, 2], 1).tolist()
             tr["plan_unit"] = "km"
         else:
             tr["plan_x"] = np.round(pos[::step, 0], 2).tolist()
             tr["plan_y"] = np.round(pos[::step, 1], 2).tolist()
+            tr["plan_z"] = np.round(pos[::step, 2], 2).tolist()
             tr["plan_unit"] = "m"
 
         if key in SCENARIO_GEO_ANCHORS:
@@ -1710,16 +1714,26 @@ class LiveIMUServerState:
         else:
             t_lat = t_lon = e_lat = e_lon = g_lat = g_lon = gn_lat = gn_lon = None
 
+        if sc == "bqm":
+            t_alt_3d = float(tr["alt_msl"][k_end]) if "alt_msl" in tr else float(np.linalg.norm(p_true_end - center_earth) - R_EARTH)
+            e_alt_3d = float(np.linalg.norm(last_nav["p"] - center_earth) - R_EARTH)
+            g_alt_3d = float(np.linalg.norm(self.ghost_p - center_earth) - R_EARTH)
+        else:
+            t_alt_3d = float(p_true_end[2])
+            e_alt_3d = float(last_nav["p"][2])
+            g_alt_3d = float(self.ghost_p[2])
+
         self.hist_track.append({
             "t": round(t_cur, 2),
             "tx": round(float(p_true_end[0]) / scale, 4),
             "ty": round(float(p_true_end[1]) / scale, 4),
-            "tz": round(float(p_true_end[2]), 2),
+            "tz": round(t_alt_3d, 2),
             "ex": round(float(last_nav["p"][0]) / scale, 4),
             "ey": round(float(last_nav["p"][1]) / scale, 4),
-            "ez": round(float(last_nav["p"][2]), 2),
+            "ez": round(e_alt_3d, 2),
             "gx": round(float(self.ghost_p[0]) / scale, 4),
             "gy": round(float(self.ghost_p[1]) / scale, 4),
+            "gz": round(g_alt_3d, 2),
             "tx_m": round(float(p_true_end[0]), 2),
             "ty_m": round(float(p_true_end[1]), 2),
             "tz_m": round(float(p_true_end[2]), 2),
@@ -1828,6 +1842,7 @@ class LiveIMUServerState:
             "plan": {
                 "x": tr["plan_x"],
                 "y": tr["plan_y"],
+                "z": tr.get("plan_z"),
                 "unit": tr["plan_unit"],
                 "coast_x": tr.get("coast_x"),
                 "coast_y": tr.get("coast_y"),
@@ -1874,6 +1889,8 @@ class LiveIMUServerState:
 # Observatory Light Interactive Plotly.js Web Dashboard HTML
 # ---------------------------------------------------------------------------
 HTML_PAGE = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
+_TERRAIN_DEM_PATH = Path(__file__).resolve().parent / "web" / "imu_terrain_dem.json"
+TERRAIN_DEM_BYTES = _TERRAIN_DEM_PATH.read_bytes() if _TERRAIN_DEM_PATH.exists() else b"{}"
 
 
 def make_handler(state: LiveIMUServerState):
@@ -1907,6 +1924,16 @@ def make_handler(state: LiveIMUServerState):
                     pass
             elif self.path.startswith("/api/adev_presets"):
                 self._send_json(state.adev_presets)
+            elif self.path.startswith("/api/terrain"):
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(TERRAIN_DEM_BYTES)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(TERRAIN_DEM_BYTES)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
             elif self.path.startswith("/api/state"):
                 with state.lock:
                     if state.latest_payload:
@@ -1953,7 +1980,9 @@ def make_handler(state: LiveIMUServerState):
 
 
 def parse_args() -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description="IMUHOOTL — ZUBoard 1CG Stage 1 v4 Live Interactive IMU & INS Testbench")
+    ap = argparse.ArgumentParser(
+        description="IMU HOOTL — ZUBoard 1CG hardware-in-the-loop testbench for live MEMS gyro, INS, and star-tracker simulations."
+    )
     ap.add_argument("--host", default="192.168.1.10", help="ZUBoard 1CG IPv4 address")
     ap.add_argument("--port", type=int, default=5000, help="ZUBoard UDP port")
     ap.add_argument("--web-port", type=int, default=8990, help="Local HTTP port for Plotly.js UI")
@@ -1972,7 +2001,7 @@ def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", args.web_port), make_handler(state))
     url = f"http://127.0.0.1:{args.web_port}/"
     mode_tag = "MOCK" if args.mock else f"LIVE ZUBoard 1CG ({args.host}:{args.port})"
-    print(f"IMUHOOTL [{mode_tag}] -> {url} (VER=0x{state.hw_version:08X})")
+    print(f"IMU HOOTL [{mode_tag}] -> {url} (VER=0x{state.hw_version:08X})")
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
 

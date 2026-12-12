@@ -108,7 +108,11 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "selBaseline" in html
     for knob_id in ("knobBias", "knobArw", "knobBi", "knobRrw", "knobSy", "btnResetKnobs"):
         assert knob_id in html
-    assert "IMUHOOTL" in html
+    assert "IMU HOOTL" in html
+    assert "terrain3d" in html
+    assert "btnToggle3d" in html
+    assert "scatter3d" in html
+    assert "fetchTerrainDem" in html
     assert "irKnobPanel" in html
     assert "bw_black" in html
     assert "plotIrPerf" in html
@@ -258,6 +262,24 @@ def test_adev_presets_endpoint(mock_cockpit_server) -> None:
     # Stage 1 v4 SelfCal must sit well below tactical & consumer MEMS at 100 s
     assert min(presets["stage1_v4_selfcal"]["saved_dph"]) < 0.14
     assert min(presets["consumer_mems"]["saved_dph"]) > min(presets["tactical_uncal_130"]["saved_dph"])
+
+
+def test_terrain_dem_endpoint_and_3d_plan_z(mock_cockpit_server) -> None:
+    _base, _opener, get_json, _post_json = mock_cockpit_server
+    dem = get_json("/api/terrain")
+    for sc in ("auto", "bqm"):
+        assert sc in dem
+        entry = dem[sc]
+        assert len(entry["x"]) >= 40
+        assert len(entry["y"]) >= 40
+        assert len(entry["z"]) == len(entry["y"])
+        assert len(entry["z"][0]) == len(entry["x"])
+        assert entry["z_min_m"] >= 0.0
+        assert entry["z_max_m"] > 400.0
+    st = get_json("/api/state")
+    assert st["plan"]["z"] is not None
+    assert len(st["plan"]["z"]) == len(st["plan"]["x"])
+    assert "gz" in st["hist_track"][-1]
 
 
 def test_gyro_knobs_baseline_modes_and_custom_registers(mock_cockpit_server) -> None:
