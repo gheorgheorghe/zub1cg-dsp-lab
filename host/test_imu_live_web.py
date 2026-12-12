@@ -133,6 +133,10 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "phaseBadgeBar" in html
     assert "180° FLIP" in html
     assert "5g CANOPY FLARE" in html
+    assert "btnGuidedSlewDemo" in html
+    assert 'value="15"' in html and 'value="30"' in html and 'value="60"' in html
+    assert "demoShapes" in html
+    assert "action: 'seek'" in html
     assert "btnGnssHold" in html
     assert "btnDvlHold" in html
     assert "btnRewind" in html
@@ -568,3 +572,39 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
     assert st_rw["t_s"] < t_before_rw - 2.0
     assert st_rw["cfg"]["paused"] is True
     post_json("/api/config", {"paused": False})
+
+    # 5. Verify 60x Fast-Forward warp + clickable Phase Seek + SlewFreeze Guided Demo + shaded A/B bands
+    r_b = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "booster_rtls", "time_warp": 60})
+    deadline = time.perf_counter() + 4.0
+    st_b = get_json("/api/state")
+    while (st_b["reset_gen"] <= r_b or st_b["cfg"]["scenario"] != "booster_rtls") and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_b = get_json("/api/state")
+    assert st_b["cfg"]["time_warp"] == 60
+
+    r_sk = st_b["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 165.0})
+    deadline = time.perf_counter() + 4.0
+    st_sk = get_json("/api/state")
+    while (st_sk["reset_gen"] <= r_sk or st_sk["t_s"] < 160.0) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_sk = get_json("/api/state")
+    assert st_sk["t_s"] >= 160.0
+    assert len(st_sk["hist_track"]) >= 10
+
+    # SlewFreeze (CTRL[11]) Guided Demo runs end-to-end and populates Stage 2 & Stage 3 shaded bands
+    post_json("/api/config", {"action": "guided_slew_demo", "guided_demo_scale": 0.08, "time_warp": 6})
+    deadline = time.perf_counter() + 6.0
+    st_sl = get_json("/api/state")
+    while time.perf_counter() < deadline:
+        st_sl = get_json("/api/state")
+        gd = st_sl["guided_demo"]
+        if not gd["active"] and gd.get("summary") and "SlewFreeze A/B" in gd["summary"]:
+            break
+        time.sleep(0.06)
+    assert st_sl["guided_demo"]["active"] is False
+    assert st_sl["guided_demo"]["mode"] == "vib_slew"
+    assert "SlewFreeze A/B" in (st_sl["guided_demo"]["summary"] or "")
+    assert len(st_sl["guided_demo"]["bands"]) >= 1
+    assert st_sl["cfg"]["slew_freeze"] is True

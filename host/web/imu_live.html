@@ -287,6 +287,18 @@
       background: var(--surface);
       color: var(--muted);
       white-space: nowrap;
+      cursor: pointer;
+      transition: border-color 0.14s ease, transform 0.12s ease, background-color 0.14s ease;
+    }
+    .phase-step:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .deck-demo-btns {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
     }
     .phase-step.done {
       color: var(--ink);
@@ -999,7 +1011,10 @@
         <span class="deck-title">Mission &amp; Playback</span>
         <span class="deck-sub">Pick a vehicle or route first, test live faults, then expand the FPGA or Navigation drawers below to fine-tune your exact setup.</span>
       </div>
-      <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Guided Fault Demo (24 s A/B)</button>
+      <div class="deck-demo-btns">
+        <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Thermal + GNSS Demo (24 s)</button>
+        <button class="demo-btn" id="btnGuidedSlewDemo" title="Run a timed 20 s shock/vibration comparison: CTRL[11] SlewFreeze ON (protected) vs. CTRL[11] OFF (Raw FTR lag & CLQ blow-up)">SlewFreeze Shock Demo (20 s)</button>
+      </div>
     </div>
 
     <div class="mission-main-grid">
@@ -1051,9 +1066,12 @@
         <div class="ctrl-item">
           <label for="selWarp">Time Warp &amp; Playback</label>
           <select id="selWarp">
-            <option value="1">1× Real-Time</option>
-            <option value="3">3× Turbo</option>
-            <option value="6">6× PL Turbo</option>
+            <option value="1">1× Real-Time (1:1 PL)</option>
+            <option value="3">3× Turbo (1:1 PL)</option>
+            <option value="6">6× PL Turbo (1:1 Max)</option>
+            <option value="15">15× Fast-Forward</option>
+            <option value="30">30× Fast-Forward</option>
+            <option value="60">60× Hyper Fast-Forward</option>
           </select>
         </div>
         <div class="btn-row">
@@ -2431,6 +2449,14 @@ const MISSION_PHASES = {
   ]
 };
 let lastPhaseHtmlKey = '';
+document.getElementById('phaseBadgeBar').addEventListener('click', e => {
+  const btn = e.target.closest('.phase-step[data-t0]');
+  if (!btn) return;
+  const targetT = parseFloat(btn.dataset.t0);
+  if (!Number.isFinite(targetT)) return;
+  awaitingResetGen = lastResetGen;
+  postCfg({ action: 'seek', target_t_s: targetT });
+});
 function updatePhaseBadges(d) {
   const bar = document.getElementById('phaseBadgeBar');
   if (!bar || !d || !d.cfg) return;
@@ -2443,14 +2469,15 @@ function updatePhaseBadges(d) {
     if (key === lastPhaseHtmlKey) return;
     lastPhaseHtmlKey = key;
     bar.style.display = 'flex';
+    const lapStart = (lap - 1) * 80.0;
     const steps = [
-      { label: 'LAP ' + lap + '/3 · STREET CIRCUIT', active: !inTunnel, tone: 'live' },
-      { label: 'TUNNEL LOUIS II · GNSS BLACKOUT', active: inTunnel, tone: 'warn' }
+      { label: 'LAP ' + lap + '/3 · STREET CIRCUIT', active: !inTunnel, tone: 'live', t0: lapStart },
+      { label: 'TUNNEL LOUIS II · GNSS BLACKOUT', active: inTunnel, tone: 'warn', t0: lapStart + 37.5 }
     ];
-    bar.innerHTML = '<span class="phase-bar-lbl">Phase:</span>' + steps.map((s, idx) =>
+    bar.innerHTML = '<span class="phase-bar-lbl" title="Click any phase chip to jump straight there">Phase (click to jump):</span>' + steps.map((s, idx) =>
       (idx > 0 ? '<span class="phase-arr">⇄</span>' : '')
-      + '<span class="phase-step ' + (s.active ? ('now ' + s.tone) : '') + '">'
-      + (s.active ? '<span class="phase-dot"></span>' : '') + s.label + '</span>'
+      + '<button type="button" class="phase-step ' + (s.active ? ('now ' + s.tone) : '') + '" data-t0="' + s.t0 + '" title="Jump to ' + s.label + ' (t=' + s.t0.toFixed(0) + 's)">'
+      + (s.active ? '<span class="phase-dot"></span>' : '') + s.label + '</button>'
     ).join('');
     return;
   }
@@ -2471,11 +2498,11 @@ function updatePhaseBadges(d) {
   if (key === lastPhaseHtmlKey) return;
   lastPhaseHtmlKey = key;
   bar.style.display = 'flex';
-  bar.innerHTML = '<span class="phase-bar-lbl">Phase:</span>' + defs.map((p, i) => {
+  bar.innerHTML = '<span class="phase-bar-lbl" title="Click any phase chip to jump straight there">Phase (click to jump):</span>' + defs.map((p, i) => {
     const cls = i === activeIdx ? ('now ' + (p.tone || '')) : (i < activeIdx ? 'done' : '');
     return (i > 0 ? '<span class="phase-arr">→</span>' : '')
-      + '<span class="phase-step ' + cls + '">'
-      + (i === activeIdx ? '<span class="phase-dot"></span>' : '') + p.label + '</span>';
+      + '<button type="button" class="phase-step ' + cls + '" data-t0="' + p.t0 + '" title="Jump straight to ' + p.label + ' (t=' + p.t0 + 's)">'
+      + (i === activeIdx ? '<span class="phase-dot"></span>' : '') + p.label + '</button>';
   }).join('');
 }
 document.getElementById('selTier').addEventListener('change', e => postCfg({ tier: e.target.value }));
@@ -2707,14 +2734,24 @@ document.getElementById('btnDvlHold').addEventListener('click', () => {
   postCfg({ dvl_hold_off: dvlHoldOffLocal });
 });
 let guidedDemoActive = false;
+let guidedDemoMode = 'thermal_gnss';
 const lastRegBadgeTxt = {};
 document.getElementById('btnGuidedDemo').addEventListener('click', async () => {
-  if (guidedDemoActive) {
+  if (guidedDemoActive && guidedDemoMode === 'thermal_gnss') {
     await postCfg({ action: 'stop_guided_demo' });
   } else {
     awaitingResetGen = lastResetGen;
     mapZoomRev += 1;
     await postCfg({ action: 'guided_fault_demo' });
+  }
+});
+document.getElementById('btnGuidedSlewDemo').addEventListener('click', async () => {
+  if (guidedDemoActive && guidedDemoMode === 'vib_slew') {
+    await postCfg({ action: 'stop_guided_demo' });
+  } else {
+    awaitingResetGen = lastResetGen;
+    mapZoomRev += 1;
+    await postCfg({ action: 'guided_slew_demo' });
   }
 });
 function setRegHexBadge(id, text, stateCls, tooltip) {
@@ -2774,25 +2811,33 @@ function updatePlRegBadges(pr) {
   }
 }
 function updateGuidedDemoUi(gd) {
-  const btn = document.getElementById('btnGuidedDemo');
+  const btnTh = document.getElementById('btnGuidedDemo');
+  const btnSl = document.getElementById('btnGuidedSlewDemo');
   const box = document.getElementById('demoBox');
   const titleEl = document.getElementById('demoPhaseTitle');
   const timerEl = document.getElementById('demoTimer');
   const barWrap = document.getElementById('demoBarWrap');
   const barFill = document.getElementById('demoBarFill');
   const detEl = document.getElementById('demoPhaseDetail');
-  if (!btn || !box) return;
+  if (!btnTh || !box) return;
   if (!gd) {
     guidedDemoActive = false;
-    btn.classList.remove('running');
-    btn.textContent = 'Guided Fault Demo (24 s A/B)';
+    btnTh.classList.remove('running');
+    btnTh.textContent = 'Thermal + GNSS Demo (24 s)';
+    if (btnSl) { btnSl.classList.remove('running'); btnSl.textContent = 'SlewFreeze Shock Demo (20 s)'; }
     box.style.display = 'none';
     return;
   }
   guidedDemoActive = Boolean(gd.active);
-  btn.classList.toggle('running', guidedDemoActive);
+  guidedDemoMode = gd.mode || 'thermal_gnss';
+  const thRun = guidedDemoActive && guidedDemoMode === 'thermal_gnss';
+  const slRun = guidedDemoActive && guidedDemoMode === 'vib_slew';
+  btnTh.classList.toggle('running', thRun);
+  if (btnSl) btnSl.classList.toggle('running', slRun);
   if (guidedDemoActive) {
-    btn.textContent = 'Stop Guided Demo (' + (Number(gd.stage ?? 0) + 1) + '/' + (gd.total_stages || 4) + ')';
+    const stgLbl = ' (' + (Number(gd.stage ?? 0) + 1) + '/' + (gd.total_stages || 4) + ')';
+    btnTh.textContent = thRun ? ('Stop Thermal Demo' + stgLbl) : 'Thermal + GNSS Demo (24 s)';
+    if (btnSl) btnSl.textContent = slRun ? ('Stop SlewFreeze Demo' + stgLbl) : 'SlewFreeze Shock Demo (20 s)';
     box.style.display = 'flex';
     box.classList.add('active');
     titleEl.textContent = gd.phase_title || 'Running Guided Demo…';
@@ -2801,11 +2846,12 @@ function updateGuidedDemoUi(gd) {
     barFill.style.width = Math.max(0, Math.min(100, Number(gd.progress_pct || 0))).toFixed(1) + '%';
     detEl.textContent = gd.phase_detail || '';
   } else {
-    btn.textContent = 'Guided Fault Demo (24 s A/B)';
+    btnTh.textContent = 'Thermal + GNSS Demo (24 s)';
+    if (btnSl) btnSl.textContent = 'SlewFreeze Shock Demo (20 s)';
     box.classList.remove('active');
     if (gd.summary) {
       box.style.display = 'flex';
-      titleEl.textContent = 'Last Guided Demo Result';
+      titleEl.textContent = guidedDemoMode === 'vib_slew' ? 'Last SlewFreeze A/B Result' : 'Last Thermal + GNSS A/B Result';
       timerEl.textContent = 'Done';
       barWrap.style.display = 'none';
       detEl.textContent = gd.summary;
@@ -3575,6 +3621,38 @@ function renderState(d) {
   // Plot 2: Live PL Resonator Gyro Residual & CLQ Quadrature
   const pl = d.hist_pl;
   const tPl = pl.map(p => p.t);
+  // Build live Stage 2 (Comp ON) & Stage 3 (Comp OFF) A/B shaded bands when a Guided Demo runs/completes
+  const demoBands = (d.guided_demo && Array.isArray(d.guided_demo.bands)) ? d.guided_demo.bands : [];
+  const demoShapes = [];
+  const demoAnnots = [];
+  for (const b of demoBands) {
+    if (b.x0 === undefined || b.x1 === undefined || Number(b.x1) <= Number(b.x0)) continue;
+    const isWarn = b.tone === 'warn';
+    const fill = isWarn
+      ? (themeMode === 'dark' ? 'rgba(240,106,80,0.16)' : 'rgba(200,75,40,0.12)')
+      : (themeMode === 'dark' ? 'rgba(46,196,146,0.15)' : 'rgba(21,127,91,0.11)');
+    const lineCol = isWarn ? C.coral : C.green;
+    demoShapes.push({
+      type: 'rect', xref: 'x', yref: 'paper',
+      x0: b.x0, x1: b.x1, y0: 0, y1: 1,
+      fillcolor: fill,
+      line: { color: lineCol, width: 1.1, dash: 'dot' },
+      layer: 'below'
+    });
+    demoAnnots.push({
+      xref: 'x', yref: 'paper',
+      x: 0.5 * (Number(b.x0) + Number(b.x1)),
+      y: 0.98,
+      yanchor: 'top',
+      xanchor: 'center',
+      text: b.label || '',
+      showarrow: false,
+      font: { size: 9.5, color: lineCol },
+      bgcolor: themeMode === 'dark' ? 'rgba(21,23,26,0.82)' : 'rgba(255,255,255,0.86)',
+      borderpad: 2
+    });
+  }
+
   Plotly.react('plotPl', [
     { x: tPl, y: pl.map(p => p.wx_err), mode: 'lines', name: 'ωx Err (dps)', line: { color: C.blue, width: 1.7 } },
     { x: tPl, y: pl.map(p => p.wy_err), mode: 'lines', name: 'ωy Err (dps)', line: { color: C.green, width: 1.5 } },
@@ -3589,6 +3667,8 @@ function renderState(d) {
     xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis: { title: 'Rate Residual (dps)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis2: { title: '|CLQ|', overlaying: 'y', side: 'right', showgrid: false, font: { color: C.purple } },
+    shapes: demoShapes,
+    annotations: demoAnnots,
     legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
@@ -3612,6 +3692,8 @@ function renderState(d) {
     xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis: { title: '3D Pos Error (m)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis2: { title: '3D Att Err (°)', overlaying: 'y', side: 'right', showgrid: false },
+    shapes: demoShapes,
+    annotations: demoAnnots,
     legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 

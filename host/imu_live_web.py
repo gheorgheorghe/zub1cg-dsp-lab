@@ -1684,6 +1684,7 @@ class LiveIMUServerState:
         self._force_one_chunk = True
         self._need_r5f_reset = False
         self._pending_rewind_s: float | None = None
+        self._pending_seek_s: float | None = None
         self._rewind_snaps: deque[dict[str, Any]] = deque(maxlen=200)
         self.reset_gen = 0
         self.latest_payload: dict[str, Any] = {}
@@ -1694,13 +1695,15 @@ class LiveIMUServerState:
         self._cor_scale = 0.5 * (2.0 * self.p.angular_gain * DEG2RAD) / HIL_FS_HZ * float(1 << SMALL_COEFF_FRAC)
         self.pl_reg_readback: dict[str, Any] | None = None
 
-        # Guided Fault Demo (timed thermal-shock + GNSS-blackout comparison sequence)
+        # Guided Fault Demos (Thermal+GNSS and Vibration+SlewFreeze CTRL[11])
         self._demo_active = False
+        self._demo_mode = "thermal_gnss"
         self._demo_start_mono = 0.0
         self._demo_stage = -1
         self._demo_stage_durs: tuple[float, float, float, float] = (4.0, 7.0, 7.0, 6.0)
         self._demo_prev_cfg: dict[str, Any] = {}
         self._demo_metrics: dict[str, float] = {}
+        self._demo_bands: dict[str, dict[str, Any]] = {}
         self._demo_summary: str | None = None
 
         self._load_scenario(self.cfg["scenario"])
@@ -2155,6 +2158,9 @@ class LiveIMUServerState:
         self.star_ghost_hist.clear()
         self._rewind_snaps.clear()
         self._pending_rewind_s = None
+        self._pending_seek_s = None
+        if not self._demo_active:
+            self._demo_bands.clear()
 
         p0 = self.truth["pos_w"][0]
         v0 = self.truth["vel_w"][0]
@@ -2258,34 +2264,175 @@ class LiveIMUServerState:
         self._force_one_chunk = True
         self.reset_gen += 1
 
-    _GUIDED_DEMO_PHASES: tuple[tuple[str, str], ...] = (
-        (
-            "1/4 · Clean Baseline Lock",
-            "Resetting mission with PL 0xB4 Tempco + TCN ON and nominal GNSS lock.",
-        ),
-        (
-            "2/4 · +30 °C Shock + GNSS Jam (Comp ON)",
-            "Heating die toward ~55 °C during GNSS blackout while PL 0xB4 & TCN stay ON.",
-        ),
-        (
-            "3/4 · Uncomp Contrast (0xB4 + TCN OFF)",
-            "Live-disabling PL 0xB4 (0x000000) & TCN under active shock + GNSS blackout.",
-        ),
-        (
-            "4/4 · Recovery & Re-Lock",
-            "Restoring PL 0xB4 + TCN and clearing GNSS jam to re-acquire tight lock.",
-        ),
-    )
+    def _apply_seek_locked(self, target_t_s: float) -> None:
+        """Jump mission playback directly to ``target_t_s`` (clickable phase badges / seek)."""
+        self._pending_seek_s = None
+        if not self.truth or "t" not in self.truth or len(self.truth["t"]) == 0:
+            self._reset_mission_locked()
+            return
+        t_arr = self.truth["t"]
+        n_total = len(t_arr)
+        dur = float(t_arr[-1])
+        t_clamped = float(np.clip(target_t_s, 0.0, max(0.0, dur - 1.0)))
+        if t_clamped <= 0.5:
+            paused_before = bool(self.cfg["paused"])
+            self._reset_mission_locked()
+            self.cfg["paused"] = paused_before
+            return
 
-    def _start_guided_demo_locked(self, scale: float = 1.0) -> None:
+        # If seeking backward into a stored rewind checkpoint, restore that checkpoint cleanly
+        cur_t = float(t_arr[min(max(self.idx - 1, 0), n_total - 1)])
+        if t_clamped < cur_t and self._rewind_snaps:
+            self._apply_rewind_locked(max(1.0, cur_t - t_clamped))
+            return
+
+        sc = self.cfg["scenario"]
+        idx_target = int(np.clip(np.searchsorted(t_arr, t_clamped), 0, max(0, n_total - 3)))
+        tr = self.truth
+        p_t = tr["pos_w"][idx_target].copy()
+        v_t = tr["vel_w"][idx_target].copy()
+        R_t = tr["R_wb"][idx_target].copy()
+        w_t_dps = tr["w_b"][idx_target] / DEG2RAD
+        eff_tier, _ = _build_effective_tier_cfg(self.cfg["tier"], self.cfg["gyro_params"])
+        ghost_tier = eff_tier if self.cfg.get("baseline_mode") == "active_openloop" else TIERS["consumer_mems"]
+
+        self.idx = idx_target
+        self.thermal_shock_rem_s = 0.0
+        self.thermal_temp_c = 25.0
+        self.vib_burst_rem_s = 0.0
+        self.gnss_jam_rem_s = 0.0
+        self.cfg["gnss_jammed"] = False
+        self.hyst_state_live = 0.0
+        self.last_temp_live = 25.0
+        self.hist_track.clear()
+        self.hist_err.clear()
+        self.hist_pl.clear()
+        self.star_att_hist.clear()
+        self.star_ghost_hist.clear()
+        self._rewind_snaps.clear()
+        if not self._demo_active:
+            self._demo_bands.clear()
+
+        # Pre-seed compact completed-path breadcrumbs from 0..idx_target so 2D/3D map looks continuous
+        scale = 1000.0 if tr.get("plan_unit") == "km" else 1.0
+        geo_anchor = tr.get("geo_anchor")
+        center_earth = np.array([0.0, 0.0, -R_EARTH])
+        n_seed = min(64, max(2, idx_target + 1))
+        seed_idxs = np.unique(np.linspace(0, idx_target, n_seed, dtype=int))
+        for ks in seed_idxs:
+            pk = tr["pos_w"][ks]
+            tk = float(tr["t"][ks])
+            if geo_anchor is not None:
+                la_a, lo_a = _xyz_to_latlon(pk, geo_anchor[0], geo_anchor[1], spherical=geo_anchor[2])
+                t_la, t_lo = round(float(la_a[0]), 6), round(float(lo_a[0]), 6)
+            else:
+                t_la = t_lo = None
+            if sc in ("bqm", "t38", "flight737", "satellite"):
+                zk = float(tr["alt_msl"][ks]) if "alt_msl" in tr else float(np.linalg.norm(pk - center_earth) - R_EARTH)
+                if sc == "satellite":
+                    zk /= 1000.0
+            elif sc == "booster_rtls":
+                zk = float(pk[2]) / 1000.0
+            else:
+                zk = float(pk[2])
+            self.hist_track.append({
+                "t": round(tk, 2),
+                "tx": round(float(pk[0]) / scale, 4),
+                "ty": round(float(pk[1]) / scale, 4),
+                "tz": round(zk, 2),
+                "ex": round(float(pk[0]) / scale, 4),
+                "ey": round(float(pk[1]) / scale, 4),
+                "ez": round(zk, 2),
+                "gx": round(float(pk[0]) / scale, 4),
+                "gy": round(float(pk[1]) / scale, 4),
+                "gz": round(zk, 2),
+                "tx_m": round(float(pk[0]), 2),
+                "ty_m": round(float(pk[1]), 2),
+                "tz_m": round(float(pk[2]), 2),
+                "ex_m": round(float(pk[0]), 2),
+                "ey_m": round(float(pk[1]), 2),
+                "ez_m": round(float(pk[2]), 2),
+                "gx_m": round(float(pk[0]), 2),
+                "gy_m": round(float(pk[1]), 2),
+                "gz_m": round(float(pk[2]), 2),
+                "gnss_x_m": None,
+                "gnss_y_m": None,
+                "gnss_z_m": None,
+                "baro_z_m": None,
+                "t_lat": t_la,
+                "t_lon": t_lo,
+                "e_lat": t_la,
+                "e_lon": t_lo,
+                "g_lat": t_la,
+                "g_lon": t_lo,
+                "gnss_lat": None,
+                "gnss_lon": None,
+            })
+
+        self.nav = StreamingNavFilter(sc, p_t, v_t, R_t, self.cfg["tier"])
+        self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
+        self.ghost_p = p_t.copy()
+        self.ghost_v = v_t.copy()
+        self.ghost_R = R_t.copy()
+        self.mock_triad.reset(eff_tier, w_t_dps)
+        self.ghost_triad.reset(ghost_tier, w_t_dps)
+        self._hw_dirty = True
+        self._force_one_chunk = True
+        self.reset_gen += 1
+
+    _GUIDED_DEMO_PRESETS: dict[str, tuple[tuple[str, str], ...]] = {
+        "thermal_gnss": (
+            (
+                "1/4 · Clean Baseline Lock",
+                "Resetting mission with PL 0xB4 Tempco + TCN ON and nominal GNSS lock.",
+            ),
+            (
+                "2/4 · +30 °C Shock + GNSS Jam (Comp ON)",
+                "Heating die toward ~55 °C during GNSS blackout while PL 0xB4 & TCN stay ON.",
+            ),
+            (
+                "3/4 · Uncomp Contrast (0xB4 + TCN OFF)",
+                "Live-disabling PL 0xB4 (0x000000) & TCN under active shock + GNSS blackout.",
+            ),
+            (
+                "4/4 · Recovery & Re-Lock",
+                "Restoring PL 0xB4 + TCN and clearing GNSS jam to re-acquire tight lock.",
+            ),
+        ),
+        "vib_slew": (
+            (
+                "1/4 · Calm Baseline (CTRL[11] ON)",
+                "Resetting mission with PL CTRL[11] SlewFreeze ON (Schmitt + wideband omega_ff).",
+            ),
+            (
+                "2/4 · Shock / Vib Burst (CTRL[11] ON)",
+                "Injecting 180 dps angular shocks + 4.5 m/s² chassis vib while CTRL[11] SlewFreeze protects CLQ.",
+            ),
+            (
+                "3/4 · Unprotected Contrast (CTRL[11] OFF)",
+                "Live-disabling PL CTRL[11] (bit [11]=0 · Raw FTR) under active shock to expose phase lag & CLQ blow-up.",
+            ),
+            (
+                "4/4 · Recovery (CTRL[11] Restored)",
+                "Re-enabling PL CTRL[11] SlewFreeze and ending shock burst so the loop re-stabilizes.",
+            ),
+        ),
+    }
+
+    def _start_guided_demo_locked(self, scale: float = 1.0, mode: str = "thermal_gnss") -> None:
         s = float(np.clip(scale, 0.02, 1.0))
+        eff_mode = mode if mode in self._GUIDED_DEMO_PRESETS else "thermal_gnss"
+        self._demo_mode = eff_mode
         self._demo_prev_cfg = {
             "tempco": bool(self.cfg["tempco"]),
             "tcn_comp": bool(self.cfg["tcn_comp"]),
             "slew_freeze": bool(self.cfg["slew_freeze"]),
             "notch_2f0": bool(self.cfg["notch_2f0"]),
         }
-        self._demo_stage_durs = (4.0 * s, 7.0 * s, 7.0 * s, 6.0 * s)
+        if eff_mode == "vib_slew":
+            self._demo_stage_durs = (3.5 * s, 6.0 * s, 6.0 * s, 4.5 * s)
+        else:
+            self._demo_stage_durs = (4.0 * s, 7.0 * s, 7.0 * s, 6.0 * s)
         self._demo_active = True
         self._demo_start_mono = time.monotonic()
         self._demo_stage = 0
@@ -2293,10 +2440,13 @@ class LiveIMUServerState:
             "base_err_m": 0.0,
             "comp_on_peak_err_m": 0.0,
             "comp_off_peak_err_m": 0.0,
+            "comp_on_peak_rate_rms": 0.0,
+            "comp_off_peak_rate_rms": 0.0,
             "ghost_peak_err_m": 0.0,
             "peak_temp_c": 25.0,
             "recov_err_m": 0.0,
         }
+        self._demo_bands = {}
         self._demo_summary = None
         self.cfg["paused"] = False
         self.cfg["tempco"] = True
@@ -2324,18 +2474,27 @@ class LiveIMUServerState:
         self.cfg["gnss_jammed"] = False
         self.gnss_jam_rem_s = 0.0
         self.thermal_shock_rem_s = 0.0
+        self.vib_burst_rem_s = 0.0
         if completed:
             m = self._demo_metrics
             def _fmt_err(v: float) -> str:
                 return f"{v / 1000.0:.2f} km" if v >= 1000.0 else f"{v:.1f} m"
-            self._demo_summary = (
-                f"Peak err · Comp ON: {_fmt_err(m.get('comp_on_peak_err_m', 0.0))} · "
-                f"0xB4+TCN OFF: {_fmt_err(m.get('comp_off_peak_err_m', 0.0))} · "
-                f"Ghost: {_fmt_err(m.get('ghost_peak_err_m', 0.0))} · "
-                f"Peak {m.get('peak_temp_c', 25.0):.1f} °C"
-            )
+            if self._demo_mode == "vib_slew":
+                self._demo_summary = (
+                    f"SlewFreeze A/B · Rate RMS ON: {m.get('comp_on_peak_rate_rms', 0.0):.3f} dps · "
+                    f"OFF: {m.get('comp_off_peak_rate_rms', 0.0):.3f} dps · "
+                    f"Peak Pos ON: {_fmt_err(m.get('comp_on_peak_err_m', 0.0))} · "
+                    f"OFF: {_fmt_err(m.get('comp_off_peak_err_m', 0.0))}"
+                )
+            else:
+                self._demo_summary = (
+                    f"Peak err · Comp ON: {_fmt_err(m.get('comp_on_peak_err_m', 0.0))} · "
+                    f"0xB4+TCN OFF: {_fmt_err(m.get('comp_off_peak_err_m', 0.0))} · "
+                    f"Ghost: {_fmt_err(m.get('ghost_peak_err_m', 0.0))} · "
+                    f"Peak {m.get('peak_temp_c', 25.0):.1f} °C"
+                )
         else:
-            self._demo_summary = "Guided Fault Demo stopped — PL registers restored."
+            self._demo_summary = "Guided Demo stopped — PL registers restored."
         return hw_changed
 
     def _tick_guided_demo_locked(self) -> None:
@@ -2364,62 +2523,86 @@ class LiveIMUServerState:
 
         if target_stage != self._demo_stage:
             self._demo_stage = target_stage
-            if target_stage == 1:
-                self.thermal_shock_rem_s = 18.0
-                self.gnss_jam_rem_s = 30.0
-                self.cfg["gnss_jammed"] = True
-                if not self.cfg["tempco"] or not self.cfg["tcn_comp"]:
+            if self._demo_mode == "vib_slew":
+                if target_stage == 1:
+                    self.vib_burst_rem_s = 12.0
+                    if not self.cfg["slew_freeze"]:
+                        self.cfg["slew_freeze"] = True
+                        self._hw_dirty = True
+                elif target_stage == 2:
+                    self.cfg["slew_freeze"] = False
+                    self.vib_burst_rem_s = max(self.vib_burst_rem_s, 12.0)
+                    self._hw_dirty = True
+                elif target_stage == 3:
+                    self.cfg["slew_freeze"] = True
+                    self.vib_burst_rem_s = 0.0
+                    self._hw_dirty = True
+            else:
+                if target_stage == 1:
+                    self.thermal_shock_rem_s = 18.0
+                    self.gnss_jam_rem_s = 30.0
+                    self.cfg["gnss_jammed"] = True
+                    if not self.cfg["tempco"] or not self.cfg["tcn_comp"]:
+                        self.cfg["tempco"] = True
+                        self.cfg["tcn_comp"] = True
+                        self._hw_dirty = True
+                elif target_stage == 2:
+                    self.cfg["tempco"] = False
+                    self.cfg["tcn_comp"] = False
+                    self.cfg["gnss_jammed"] = True
+                    self.thermal_shock_rem_s = max(self.thermal_shock_rem_s, 14.0)
+                    self.gnss_jam_rem_s = max(self.gnss_jam_rem_s, 14.0)
+                    self._hw_dirty = True
+                elif target_stage == 3:
                     self.cfg["tempco"] = True
                     self.cfg["tcn_comp"] = True
+                    self.cfg["gnss_jammed"] = False
+                    self.thermal_shock_rem_s = 0.0
+                    self.gnss_jam_rem_s = 0.0
                     self._hw_dirty = True
-            elif target_stage == 2:
-                self.cfg["tempco"] = False
-                self.cfg["tcn_comp"] = False
-                self.cfg["gnss_jammed"] = True
-                self.thermal_shock_rem_s = max(self.thermal_shock_rem_s, 14.0)
-                self.gnss_jam_rem_s = max(self.gnss_jam_rem_s, 14.0)
-                self._hw_dirty = True
-            elif target_stage == 3:
-                self.cfg["tempco"] = True
-                self.cfg["tcn_comp"] = True
-                self.cfg["gnss_jammed"] = False
-                self.thermal_shock_rem_s = 0.0
-                self.gnss_jam_rem_s = 0.0
-                self._hw_dirty = True
 
-        # Keep thermal shock and GNSS jam active throughout Stages 1 & 2 regardless of Time Warp
+        # Keep active fault running across Stages 1 & 2 regardless of Time Warp
         if self._demo_stage in (1, 2):
-            self.thermal_shock_rem_s = max(self.thermal_shock_rem_s, 10.0)
-            self.gnss_jam_rem_s = max(self.gnss_jam_rem_s, 10.0)
-            self.cfg["gnss_jammed"] = True
+            if self._demo_mode == "vib_slew":
+                self.vib_burst_rem_s = max(self.vib_burst_rem_s, 10.0)
+            else:
+                self.thermal_shock_rem_s = max(self.thermal_shock_rem_s, 10.0)
+                self.gnss_jam_rem_s = max(self.gnss_jam_rem_s, 10.0)
+                self.cfg["gnss_jammed"] = True
 
     def _snapshot_guided_demo_locked(self) -> dict[str, Any]:
         total_s = sum(self._demo_stage_durs)
+        phases = self._GUIDED_DEMO_PRESETS.get(self._demo_mode, self._GUIDED_DEMO_PRESETS["thermal_gnss"])
+        bands_list = [dict(v) for v in self._demo_bands.values()]
         if not self._demo_active:
             return {
                 "active": False,
+                "mode": self._demo_mode,
                 "stage": -1,
-                "total_stages": len(self._GUIDED_DEMO_PHASES),
+                "total_stages": len(phases),
                 "phase_title": "",
                 "phase_detail": "",
                 "elapsed_s": 0.0,
                 "total_s": round(total_s, 1),
                 "progress_pct": 0.0,
                 "summary": self._demo_summary,
+                "bands": bands_list,
             }
         elapsed = min(total_s, max(0.0, time.monotonic() - self._demo_start_mono))
-        stg = max(0, min(len(self._GUIDED_DEMO_PHASES) - 1, self._demo_stage))
-        title, detail = self._GUIDED_DEMO_PHASES[stg]
+        stg = max(0, min(len(phases) - 1, self._demo_stage))
+        title, detail = phases[stg]
         return {
             "active": True,
+            "mode": self._demo_mode,
             "stage": stg,
-            "total_stages": len(self._GUIDED_DEMO_PHASES),
+            "total_stages": len(phases),
             "phase_title": title,
             "phase_detail": detail,
             "elapsed_s": round(elapsed, 1),
             "total_s": round(total_s, 1),
             "progress_pct": round(100.0 * elapsed / max(total_s, 1e-6), 1),
             "summary": None,
+            "bands": bands_list,
         }
 
     def update_config(self, updates: dict[str, Any]) -> dict[str, Any]:
@@ -2481,7 +2664,7 @@ class LiveIMUServerState:
                         reset_needed = True
             if "time_warp" in updates:
                 tw = int(updates["time_warp"])
-                if tw in (1, 3, 6):
+                if tw in (1, 3, 6, 15, 30, 60):
                     self.cfg["time_warp"] = tw
             if updates.get("action") == "reset":
                 if self._demo_active and self._stop_guided_demo_locked(completed=False):
@@ -2497,9 +2680,19 @@ class LiveIMUServerState:
                 req_s = float(updates.get("rewind_s", default_step))
                 self._pending_rewind_s = max(1.0, req_s)
                 self._force_one_chunk = True
+            elif updates.get("action") == "seek":
+                if self._demo_active and self._stop_guided_demo_locked(completed=False):
+                    hw_needed = True
+                self._pending_seek_s = max(0.0, float(updates.get("target_t_s", 0.0)))
+                self._force_one_chunk = True
             elif updates.get("action") == "guided_fault_demo":
                 scale = float(updates.get("guided_demo_scale", 1.0))
-                self._start_guided_demo_locked(scale=scale)
+                self._start_guided_demo_locked(scale=scale, mode="thermal_gnss")
+                reset_needed = True
+                hw_needed = True
+            elif updates.get("action") == "guided_slew_demo":
+                scale = float(updates.get("guided_demo_scale", 1.0))
+                self._start_guided_demo_locked(scale=scale, mode="vib_slew")
                 reset_needed = True
                 hw_needed = True
             elif updates.get("action") == "stop_guided_demo":
@@ -2530,6 +2723,8 @@ class LiveIMUServerState:
                 with self.lock:
                     if self._reset_mission_flag:
                         self._reset_mission_locked()
+                    elif self._pending_seek_s is not None:
+                        self._apply_seek_locked(self._pending_seek_s)
                     elif self._pending_rewind_s is not None:
                         self._apply_rewind_locked(self._pending_rewind_s)
                     self._tick_guided_demo_locked()
@@ -2595,24 +2790,28 @@ class LiveIMUServerState:
         baseline_mode = cfg.get("baseline_mode", "consumer_openloop")
         ghost_cfg = tier_cfg if baseline_mode == "active_openloop" else TIERS["consumer_mems"]
 
-        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x / 3x / 6x)
+        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x / 3x / 6x / 15x / 30x / 60x)
         warp = int(cfg["time_warp"])
-        base_chunk_s = 0.12 * warp
-        if sc == "auto" and warp >= 3:
-            base_chunk_s = 0.20 * warp
-        elif sc in ("bqm", "t38") and warp >= 3:
-            base_chunk_s = 0.18 * warp
-        elif sc == "flight737":
-            base_chunk_s = 0.65 * warp
-        elif sc == "submarine":
-            base_chunk_s = 1.05 * warp
-        elif sc in ("pikes_peak", "stelvio", "sf_ggb") and warp >= 3:
-            base_chunk_s = 0.22 * warp
-        elif sc == "booster_rtls":
-            base_chunk_s = 0.16 * warp
-        elif sc == "satellite":
-            base_chunk_s = 0.25 * warp
-        chunk_n = max(2, min(48, int(round(base_chunk_s * fs_hz))))
+        if warp > 6:
+            base_chunk_s = 0.11 * warp
+            chunk_n = max(4, min(260, int(round(base_chunk_s * fs_hz))))
+        else:
+            base_chunk_s = 0.12 * warp
+            if sc == "auto" and warp >= 3:
+                base_chunk_s = 0.20 * warp
+            elif sc in ("bqm", "t38") and warp >= 3:
+                base_chunk_s = 0.18 * warp
+            elif sc == "flight737":
+                base_chunk_s = 0.65 * warp
+            elif sc == "submarine":
+                base_chunk_s = 1.05 * warp
+            elif sc in ("pikes_peak", "stelvio", "sf_ggb") and warp >= 3:
+                base_chunk_s = 0.22 * warp
+            elif sc == "booster_rtls":
+                base_chunk_s = 0.16 * warp
+            elif sc == "satellite":
+                base_chunk_s = 0.25 * warp
+            chunk_n = max(2, min(48, int(round(base_chunk_s * fs_hz))))
 
         if self.idx + chunk_n >= n_total:
             # Loop cleanly at mission end
@@ -2704,13 +2903,21 @@ class LiveIMUServerState:
             p = self.p
             osr = self._osr
             fs_hw = self._fs_hw
-            n_hw = cnt * osr
-            if osr > 1:
+            fast_fwd = warp > 6
+            if fast_fwd:
+                # Live-silicon fast-forward burst (16-32 real PL frames per tick, ~25-45 ms wall)
+                n_hw = max(16, min(32, cnt))
                 x_out = np.arange(cnt, dtype=np.float64)
                 x_hw = np.linspace(0.0, max(cnt - 1, 0), n_hw, dtype=np.float64)
                 w_hw_cmd = np.column_stack([np.interp(x_hw, x_out, w_cmd_dps[:, ax]) for ax in range(3)])
             else:
-                w_hw_cmd = w_cmd_dps
+                n_hw = cnt * osr
+                if osr > 1:
+                    x_out = np.arange(cnt, dtype=np.float64)
+                    x_hw = np.linspace(0.0, max(cnt - 1, 0), n_hw, dtype=np.float64)
+                    w_hw_cmd = np.column_stack([np.interp(x_hw, x_out, w_cmd_dps[:, ax]) for ax in range(3)])
+                else:
+                    w_hw_cmd = w_cmd_dps
 
             # Apply live thermal shift + g-sensitivity shift atomically on PL silicon!
             df_t_hz = p.df_per_c_hz * (self.thermal_temp_c - 25.0)
@@ -2749,7 +2956,16 @@ class LiveIMUServerState:
                 if ax == 0:
                     pll_hw = res_ax.pll_adj_hz
 
-            if osr > 1:
+            if fast_fwd:
+                x_out = np.arange(cnt, dtype=np.float64)
+                x_hw = np.linspace(0.0, max(cnt - 1, 0), n_hw, dtype=np.float64)
+                res_hw = w_hw_out - w_hw_cmd
+                # Interpolate live silicon residual onto full nav chunk (preserving bias & variance)
+                w_meas_dps = w_cmd_dps + np.column_stack([np.interp(x_out, x_hw, res_hw[:, ax]) for ax in range(3)])
+                clq_chunk = np.column_stack([np.interp(x_out, x_hw, clq_hw[:, ax]) for ax in range(3)])
+                sx_chunk = np.column_stack([np.interp(x_out, x_hw, sx_hw[:, ax]) for ax in range(3)])
+                pll_hz_chunk = np.interp(x_out, x_hw, pll_hw)
+            elif osr > 1:
                 w_meas_dps = w_hw_out.reshape(cnt, osr, 3).mean(axis=1)
                 clq_chunk = clq_hw.reshape(cnt, osr, 3).mean(axis=1)
                 sx_chunk = sx_hw.reshape(cnt, osr, 3).mean(axis=1)
@@ -2894,25 +3110,38 @@ class LiveIMUServerState:
 
         pos_err_m = float(np.linalg.norm(last_nav["p"] - p_true_end))
         ghost_err_m = float(np.linalg.norm(self.ghost_p - p_true_end))
+        rate_err_chunk = w_meas_dps - w_cmd_dps
+        rate_rms_dps = float(np.sqrt(np.mean(rate_err_chunk**2)))
         if self._demo_active:
             self._demo_metrics["peak_temp_c"] = max(self._demo_metrics.get("peak_temp_c", 25.0), self.thermal_temp_c)
             if self._demo_stage == 0:
                 self._demo_metrics["base_err_m"] = pos_err_m
             elif self._demo_stage == 1:
                 self._demo_metrics["comp_on_peak_err_m"] = max(self._demo_metrics.get("comp_on_peak_err_m", 0.0), pos_err_m)
+                self._demo_metrics["comp_on_peak_rate_rms"] = max(self._demo_metrics.get("comp_on_peak_rate_rms", 0.0), rate_rms_dps)
                 self._demo_metrics["ghost_peak_err_m"] = max(self._demo_metrics.get("ghost_peak_err_m", 0.0), ghost_err_m)
+                lbl_s1 = "Stage 2 · CTRL[11] ON" if self._demo_mode == "vib_slew" else "Stage 2 · Comp ON (0xB4+TCN)"
+                b1 = self._demo_bands.get("s1")
+                if b1 is None:
+                    self._demo_bands["s1"] = {"x0": round(t_cur, 2), "x1": round(t_cur, 2), "label": lbl_s1, "tone": "live"}
+                else:
+                    b1["x1"] = round(t_cur, 2)
             elif self._demo_stage == 2:
                 self._demo_metrics["comp_off_peak_err_m"] = max(self._demo_metrics.get("comp_off_peak_err_m", 0.0), pos_err_m)
+                self._demo_metrics["comp_off_peak_rate_rms"] = max(self._demo_metrics.get("comp_off_peak_rate_rms", 0.0), rate_rms_dps)
                 self._demo_metrics["ghost_peak_err_m"] = max(self._demo_metrics.get("ghost_peak_err_m", 0.0), ghost_err_m)
+                lbl_s2 = "Stage 3 · CTRL[11] OFF (Raw FTR)" if self._demo_mode == "vib_slew" else "Stage 3 · Uncomp OFF (0xB4+TCN)"
+                b2 = self._demo_bands.get("s2")
+                if b2 is None:
+                    self._demo_bands["s2"] = {"x0": round(t_cur, 2), "x1": round(t_cur, 2), "label": lbl_s2, "tone": "warn"}
+                else:
+                    b2["x1"] = round(t_cur, 2)
             elif self._demo_stage == 3:
                 self._demo_metrics["recov_err_m"] = pos_err_m
         hdg_err_deg = _yaw_err_deg(last_nav["R"], R_true_end)
         att_err_deg = _attitude_err_deg(last_nav["R"], R_true_end)
         ghost_att_deg = _attitude_err_deg(self.ghost_R, R_true_end)
         p_std_3d = float(np.linalg.norm(last_nav["p_std"]))
-
-        rate_err_chunk = w_meas_dps - w_cmd_dps
-        rate_rms_dps = float(np.sqrt(np.mean(rate_err_chunk**2)))
         clq_peak = float(np.max(np.abs(clq_chunk)))
         sx_peak = float(np.max(np.abs(sx_chunk)))
         slew_hold_any = int(np.max(hold_chunk))
