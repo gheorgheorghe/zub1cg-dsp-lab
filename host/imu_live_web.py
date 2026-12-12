@@ -701,22 +701,21 @@ class LiveIMUServerState:
         elif key == "walk":
             tr = build_pedestrian_loop_truth(duration_s=50.0, fs_hz=100.0)
         elif key == "startracker":
-            raw = build_startracker_truth(mode="vib", duration_s=2.0, fs_hz=1000.0)
-            # Tile 10x (20 s loop) decimated to 100 Hz for continuous interactive pointing demo
-            stride = 10
-            f_b_dec = raw["f_b"][::stride]
-            f_g_dec = raw["f_g_shock"][::stride] if "f_g_shock" in raw else (np.linalg.norm(f_b_dec, axis=1) / G0)
+            # Generate a continuous 20 s @ 100 Hz SO(3) trajectory directly (no 2 s tiling seam!)
+            raw = build_startracker_truth(mode="vib", duration_s=20.0, fs_hz=100.0)
+            f_b = raw["f_b"]
+            f_g = raw["f_g_shock"] if "f_g_shock" in raw else (np.linalg.norm(f_b, axis=1) / G0)
             tr = {
                 "name": "startracker",
                 "fs_hz": 100.0,
-                "t": np.arange(len(f_b_dec) * 10, dtype=np.float64) * 0.01,
-                "pos_w": np.zeros((len(f_b_dec) * 10, 3), dtype=np.float64),
-                "vel_w": np.zeros((len(f_b_dec) * 10, 3), dtype=np.float64),
-                "R_wb": np.tile(raw["R_wb"][::stride], (10, 1, 1)),
-                "w_b": np.tile(raw["w_b"][::stride], (10, 1)),
-                "f_b": np.tile(f_b_dec, (10, 1)),
-                "f_g_shock": np.tile(f_g_dec, 10),
-                "stop_mask": np.ones(len(f_b_dec) * 10, dtype=int),
+                "t": raw["t"],
+                "pos_w": np.zeros((len(f_b), 3), dtype=np.float64),
+                "vel_w": np.zeros((len(f_b), 3), dtype=np.float64),
+                "R_wb": raw["R_wb"],
+                "w_b": raw["w_b"],
+                "f_b": f_b,
+                "f_g_shock": f_g,
+                "stop_mask": np.ones(len(f_b), dtype=int),
             }
         else:
             raise ValueError(f"Unknown scenario: {key}")

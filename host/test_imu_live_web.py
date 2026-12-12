@@ -99,6 +99,9 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "open-street-map" in html
     assert "btnTheme" in html
     assert '[data-theme="dark"]' in html
+    assert "selStarView" in html
+    assert "selStarCmap" in html
+    assert "synthesizeStarfieldDb" in html
 
 
 def test_pause_resume_and_reset_while_paused(mock_cockpit_server) -> None:
