@@ -200,12 +200,205 @@ TIER_LABELS = {
     "consumer_mems": "Consumer MEMS (450 dph + RRW)",
 }
 
+TIER_SHORT_LABELS = {
+    "stage1_v4_selfcal": "Stage 1 v4 SelfCal",
+    "tactical_uncal_130": "Uncal Tactical",
+    "consumer_mems": "Consumer MEMS",
+}
+
 FILTER_LABELS = {
     "r5f_eskf_ai": "Live R5F SO(3) ESKF + INT8 AI-IMU (IPC)",
     "eskf_ai": "Adaptive AI-IMU ESKF (15-State SO(3))",
     "eskf_fixed": "Fixed-Cov ESKF (15-State SO(3))",
     "strapdown": "Pure Open-Loop Strapdown INS",
 }
+
+FILTER_SHORT_LABELS = {
+    "r5f_eskf_ai": "R5F AI-ESKF",
+    "eskf_ai": "AI-ESKF",
+    "eskf_fixed": "Fixed ESKF",
+    "strapdown": "Strapdown",
+}
+
+BASELINE_MODES = {
+    "consumer_openloop": "Baseline: Consumer MEMS (Open-Loop)",
+    "active_openloop": "Baseline: Active Sensor (Open-Loop)",
+    "off": "Baseline: Hidden",
+}
+
+# Calibrated physical gyro performance presets matching live ZUBoard 1CG silicon measurements
+PRESET_GYRO_PARAMS: dict[str, dict[str, Any]] = {
+    "stage1_v4_selfcal": {
+        "bias_dph": 0.08,
+        "arw_deg_rt_hr": 0.0342,
+        "bi_dph": 0.0335,
+        "rrw_deg_hr32": 0.162,
+        "sy_setpoint_pct": 0.0,
+        "g_sens_hz_per_g": 0.05,
+        "is_custom": False,
+    },
+    "tactical_uncal_130": {
+        "bias_dph": 132.0,
+        "arw_deg_rt_hr": 0.216,
+        "bi_dph": 3.40,
+        "rrw_deg_hr32": 259.2,
+        "sy_setpoint_pct": 0.15,
+        "g_sens_hz_per_g": 0.05,
+        "is_custom": False,
+    },
+    "consumer_mems": {
+        "bias_dph": 450.0,
+        "arw_deg_rt_hr": 2.30,
+        "bi_dph": 56.6,
+        "rrw_deg_hr32": 2592.0,
+        "sy_setpoint_pct": 0.25,
+        "g_sens_hz_per_g": 0.08,
+        "is_custom": False,
+    },
+}
+
+
+def _preset_gyro_params(tier_key: str) -> dict[str, Any]:
+    base = PRESET_GYRO_PARAMS.get(tier_key, PRESET_GYRO_PARAMS["stage1_v4_selfcal"])
+    return dict(base)
+
+
+def _build_effective_tier_cfg(tier_key: str, gyro_params: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build effective hardware + model tier dictionary from base tier and user gyro knobs.
+
+    Returns ``(eff_tier_cfg, hw_regs_preview)`` where ``eff_tier_cfg`` drives both live
+    ZUBoard 1CG PL AXI-Lite registers and ``StreamingMockTriad`` / ``StreamingNavFilter``.
+    """
+    base = dict(TIERS[tier_key])
+    ref = PRESET_GYRO_PARAMS[tier_key]
+
+    bias_dph = float(np.clip(gyro_params.get("bias_dph", ref["bias_dph"]), 0.0, 1000.0))
+    arw_deg_rt_hr = float(np.clip(gyro_params.get("arw_deg_rt_hr", ref["arw_deg_rt_hr"]), 0.005, 5.0))
+    bi_dph = float(np.clip(gyro_params.get("bi_dph", ref["bi_dph"]), 0.01, 200.0))
+    rrw_deg_hr32 = float(np.clip(gyro_params.get("rrw_deg_hr32", ref["rrw_deg_hr32"]), 0.05, 3000.0))
+    sy_pct = float(np.clip(gyro_params.get("sy_setpoint_pct", ref["sy_setpoint_pct"]), 0.0, 0.50))
+
+    # Preserve realistic 3-axis bias sign/ratio diversity from the base tier
+    b_base = np.array(base["bias_dph"], dtype=np.float64)
+    b_scale = bias_dph / max(abs(float(b_base[0])), 1e-6)
+    bias_axes = [round(float(x * b_scale), 4) for x in b_base]
+
+    # Map ARW (deg/rt-hr) linearly onto PL REG_NOISE_AMP & mock arw_dps_sqrt_hz
+    arw_ratio = arw_deg_rt_hr / max(float(ref["arw_deg_rt_hr"]), 1e-6)
+    adc_noise = int(np.clip(round(base["adc_noise"] * arw_ratio), 0, 65535))
+    force_noise = int(np.clip(round(base["force_noise"] * arw_ratio), 0, 65535))
+    arw_dps_sqrt_hz = float(base["arw_dps_sqrt_hz"]) * arw_ratio
+
+    # Map RRW (deg/hr^1.5) linearly onto PL REG_RRW_STEP & mock rrw_dps_sqrt_s
+    rrw_ratio = rrw_deg_hr32 / max(float(ref["rrw_deg_hr32"]), 1e-6)
+    rrw_step = int(np.clip(round(base["rrw_step"] * rrw_ratio), 0, 65535))
+    rrw_dps_sqrt_s = float(base["rrw_dps_sqrt_s"]) * rrw_ratio
+
+    # Map SY_SETPOINT (%) directly onto PL REG_SY_SETPOINT (0xA0)
+    sy_frac = sy_pct / 100.0
+    sy_reg = int(round(sy_frac * (1 << 22))) & 0xFFFFFF
+    noise_amp_reg = ((adc_noise & 0xFFFF) << 16) | (force_noise & 0xFFFF)
+
+    eff = dict(base)
+    eff["bias_dph"] = bias_axes
+    eff["adc_noise"] = adc_noise
+    eff["force_noise"] = force_noise
+    eff["rrw_step"] = rrw_step
+    eff["sy_setpoint_frac"] = sy_frac
+    eff["arw_dps_sqrt_hz"] = arw_dps_sqrt_hz
+    eff["rrw_dps_sqrt_s"] = rrw_dps_sqrt_s
+    eff["bi_dph"] = bi_dph
+
+    hw_regs = {
+        "bias_dph_axes": [round(x, 2) for x in bias_axes],
+        "reg_noise_amp_hex": f"0x{noise_amp_reg:08X}",
+        "adc_noise": adc_noise,
+        "force_noise": force_noise,
+        "reg_rrw_step": rrw_step,
+        "reg_sy_setpoint_hex": f"0x{sy_reg:06X}",
+        "sy_setpoint_pct": round(sy_pct, 3),
+    }
+    return eff, hw_regs
+
+
+def _load_saved_adev_presets() -> dict[str, Any]:
+    """Load saved live-silicon IEEE Std 952 ADEV curves for all 3 sensor tier presets."""
+    studies = _REPO_ROOT / "studies"
+    missions_path = studies / "hil_imu_missions_data.json"
+    bt4h_path = studies / "hil_datasets" / "stage1_4hr_bathtub_box13_live.json"
+
+    presets_out: dict[str, Any] = {}
+    missions_tiers: dict[str, Any] = {}
+    if missions_path.exists():
+        try:
+            missions_tiers = json.loads(missions_path.read_text(encoding="utf-8")).get("gyro_specs", {}).get("tiers", {})
+        except Exception:
+            missions_tiers = {}
+
+    bt4h_data: dict[str, Any] | None = None
+    if bt4h_path.exists():
+        try:
+            bt4h_data = json.loads(bt4h_path.read_text(encoding="utf-8"))
+        except Exception:
+            bt4h_data = None
+
+    # Common dense log-tau grid (0.01 s -> 4,800 s) for smooth real-time knob adjustment
+    tau_grid = np.geomspace(0.01, 4800.0, 48)
+
+    def _ieee_curve(taus: np.ndarray, n_arw: float, b_bi: float, k_rrw: float) -> np.ndarray:
+        return np.sqrt((60.0 * n_arw) ** 2 / taus + b_bi**2 + (k_rrw**2) * taus / 10800.0)
+
+    for tk in ("stage1_v4_selfcal", "tactical_uncal_130", "consumer_mems"):
+        defaults = _preset_gyro_params(tk)
+        src_label = "IEEE Std 952 Model"
+        raw_taus: list[float] = []
+        raw_dph: list[float] = []
+
+        if tk == "stage1_v4_selfcal" and bt4h_data is not None:
+            raw_taus = [float(x) for x in bt4h_data.get("taus_s", [])]
+            raw_dph = [float(x) for x in bt4h_data.get("adev_rms_ftr_dph", [])]
+            src_label = "Saved 4-Hr Live Silicon (100 Hz Boxcar N=8192)"
+        elif tk in missions_tiers:
+            mt = missions_tiers[tk]
+            soak_t = [float(x) for x in mt.get("live_soak_taus", [])]
+            soak_y = [float(x) for x in mt.get("live_soak_dph", [])]
+            fit_t = [float(x) for x in mt.get("fit_taus", [])]
+            fit_y = [float(x) for x in mt.get("fit_dph", [])]
+            if soak_t and soak_y:
+                raw_taus, raw_dph = soak_t, soak_y
+                src_label = "Saved 600 s Live Silicon + IEEE 952 Fit"
+            elif fit_t and fit_y:
+                raw_taus, raw_dph = fit_t, fit_y
+                src_label = "Saved IEEE 952 Fit"
+
+        if len(raw_taus) >= 4:
+            # Interpolate in log-log onto tau_grid inside measured range; extrapolate outside via IEEE 952
+            rt = np.asarray(raw_taus, dtype=np.float64)
+            ry = np.maximum(np.asarray(raw_dph, dtype=np.float64), 1e-4)
+            model_y = _ieee_curve(tau_grid, defaults["arw_deg_rt_hr"], defaults["bi_dph"], defaults["rrw_deg_hr32"])
+            interp_y = np.exp(np.interp(np.log(tau_grid), np.log(rt), np.log(ry)))
+            # Smoothly use measured curve inside [rt[0], rt[-1]] and scale IEEE model continuously outside
+            lo_ratio = float(ry[0] / _ieee_curve(np.array([rt[0]]), defaults["arw_deg_rt_hr"], defaults["bi_dph"], defaults["rrw_deg_hr32"])[0])
+            hi_ratio = float(ry[-1] / _ieee_curve(np.array([rt[-1]]), defaults["arw_deg_rt_hr"], defaults["bi_dph"], defaults["rrw_deg_hr32"])[0])
+            saved_dph = np.where(
+                tau_grid < rt[0],
+                model_y * lo_ratio,
+                np.where(tau_grid > rt[-1], model_y * hi_ratio, interp_y),
+            )
+        else:
+            saved_dph = _ieee_curve(tau_grid, defaults["arw_deg_rt_hr"], defaults["bi_dph"], defaults["rrw_deg_hr32"])
+
+        presets_out[tk] = {
+            "key": tk,
+            "label": TIER_SHORT_LABELS[tk],
+            "source": src_label,
+            "defaults": defaults,
+            "taus_s": [round(float(x), 4) for x in tau_grid],
+            "saved_dph": [round(float(x), 5) for x in saved_dph],
+            "raw_live_taus": [round(float(x), 4) for x in raw_taus],
+            "raw_live_dph": [round(float(x), 5) for x in raw_dph],
+        }
+    return {"presets": presets_out}
 
 # Representative Pleiades (M45) star catalog in detector pixel coordinates (64x64 patch)
 PLEIADES_STARS = [
@@ -270,6 +463,7 @@ class StreamingMockTriad:
         self.ftr_int = np.zeros(3, dtype=np.float64)
         self.clq_int = np.zeros(3, dtype=np.float64)
         self.rrw_dps = np.zeros(3, dtype=np.float64)
+        self.bi_flicker_dps = np.zeros(3, dtype=np.float64)
         self.hyst_state = 0.0
         self.last_temp_c = 25.0
         self.sim_time_s = 0.0
@@ -287,6 +481,7 @@ class StreamingMockTriad:
         self.ftr_int[:] = 2.0 * ag * (w0_dps + bias_dps) * DEG2RAD
         self.clq_int[:] = -k_xy + gamma_y * sy_sp
         self.rrw_dps[:] = 0.0
+        self.bi_flicker_dps[:] = 0.0
         self.hyst_state = 0.0
         self.last_temp_c = 25.0
         self.sim_time_s = 0.0
@@ -321,6 +516,10 @@ class StreamingMockTriad:
         box_fold = 1.0 if boxcar_log2 >= 13 else (1.8 if boxcar_log2 >= 11 else (3.5 if boxcar_log2 >= 9 else 6.1))
         arw_std = float(tier_cfg["arw_dps_sqrt_hz"]) * math.sqrt(fs_hz) * box_fold
         rrw_step_std = float(tier_cfg["rrw_dps_sqrt_s"]) * math.sqrt(dt)
+        # First-order Ornstein-Uhlenbeck flicker floor approximation (tau_corr ~ 25 s) for BI knob
+        bi_dps = float(tier_cfg.get("bi_dph", 0.0)) / 3600.0
+        bi_alpha = math.exp(-dt / 25.0)
+        bi_noise_std = bi_dps * math.sqrt(max(1.0 - bi_alpha * bi_alpha, 0.0))
 
         df_t_hz = self.p.df_per_c_hz * (temp_c - 25.0)
         # Hardware DRIVE_PHI_TEMPCO cancels 0.020 deg/Hz phase leakage into quad (~0.41 dps over 30 C)
@@ -350,7 +549,9 @@ class StreamingMockTriad:
             hold_i = 0
             for _ in range(sub):
                 self.rrw_dps += self.rng.normal(0.0, rrw_step_std, 3)
-                omega_eff = (w_cmd_dps[i] + bias_dps + self.rrw_dps + phi_leak_dps + hyst_resid_dps) * DEG2RAD
+                if bi_noise_std > 0.0:
+                    self.bi_flicker_dps = bi_alpha * self.bi_flicker_dps + self.rng.normal(0.0, bi_noise_std, 3)
+                omega_eff = (w_cmd_dps[i] + bias_dps + self.rrw_dps + self.bi_flicker_dps + phi_leak_dps + hyst_resid_dps) * DEG2RAD
                 self.ftr_int += ki_ftr * self.sx * dt
                 u_ftr = kp_ftr * self.sx + self.ftr_int
                 in_hold = slew_freeze_en & (np.abs(self.sx) > sx_thresh)
@@ -628,6 +829,8 @@ class LiveIMUServerState:
         self.cfg: dict[str, Any] = {
             "scenario": args.scenario,
             "tier": args.tier,
+            "gyro_params": _preset_gyro_params(args.tier),
+            "baseline_mode": "consumer_openloop",
             "tempco": True,
             "slew_freeze": True,
             "notch_2f0": True,
@@ -638,6 +841,7 @@ class LiveIMUServerState:
             "gnss_jammed": False,
             "paused": False,
         }
+        self.adev_presets = _load_saved_adev_presets()
 
         # Fault injection timers (in mission seconds)
         self.thermal_shock_rem_s = 0.0
@@ -1002,6 +1206,11 @@ class LiveIMUServerState:
             "nees_3d": nees_3d,
         }
 
+    def _snapshot_cfg_locked(self) -> dict[str, Any]:
+        c = dict(self.cfg)
+        c["gyro_params"] = dict(self.cfg["gyro_params"])
+        return c
+
     def _reset_mission_locked(self) -> None:
         sc = self.cfg["scenario"]
         self.truth = self._load_scenario(sc)
@@ -1023,14 +1232,16 @@ class LiveIMUServerState:
         v0 = self.truth["vel_w"][0]
         R0 = self.truth["R_wb"][0]
         w0_dps = self.truth["w_b"][0] / DEG2RAD
+        eff_tier, _ = _build_effective_tier_cfg(self.cfg["tier"], self.cfg["gyro_params"])
+        ghost_tier = eff_tier if self.cfg.get("baseline_mode") == "active_openloop" else TIERS["consumer_mems"]
         self.nav = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
         # Defer any R5F IPC mailbox I/O outside self.lock so HTTP /api/state & /api/config never stall.
         self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
         self.ghost_p = p0.copy()
         self.ghost_v = v0.copy()
         self.ghost_R = R0.copy()
-        self.mock_triad.reset(TIERS[self.cfg["tier"]], w0_dps)
-        self.ghost_triad.reset(TIERS["consumer_mems"], w0_dps)
+        self.mock_triad.reset(eff_tier, w0_dps)
+        self.ghost_triad.reset(ghost_tier, w0_dps)
         self._reset_mission_flag = False
         self._hw_dirty = True
         self._force_one_chunk = True
@@ -1048,6 +1259,31 @@ class LiveIMUServerState:
             if "tier" in updates and updates["tier"] in TIERS:
                 if updates["tier"] != self.cfg["tier"]:
                     self.cfg["tier"] = updates["tier"]
+                    self.cfg["gyro_params"] = _preset_gyro_params(updates["tier"])
+                    hw_needed = True
+            if "baseline_mode" in updates and updates["baseline_mode"] in BASELINE_MODES:
+                if updates["baseline_mode"] != self.cfg["baseline_mode"]:
+                    self.cfg["baseline_mode"] = updates["baseline_mode"]
+            if isinstance(updates.get("gyro_params"), dict):
+                gp = dict(self.cfg["gyro_params"])
+                gp_in = updates["gyro_params"]
+                bounds = {
+                    "bias_dph": (0.0, 1000.0),
+                    "arw_deg_rt_hr": (0.005, 5.0),
+                    "bi_dph": (0.01, 200.0),
+                    "rrw_deg_hr32": (0.05, 3000.0),
+                    "sy_setpoint_pct": (0.0, 0.50),
+                }
+                changed = False
+                for k, (lo, hi) in bounds.items():
+                    if k in gp_in:
+                        val = float(np.clip(float(gp_in[k]), lo, hi))
+                        if abs(val - float(gp.get(k, val))) > 1e-9:
+                            gp[k] = val
+                            changed = True
+                if changed:
+                    gp["is_custom"] = True
+                    self.cfg["gyro_params"] = gp
                     hw_needed = True
             for bk in ("tempco", "slew_freeze", "notch_2f0", "tcn_comp", "gnss_jammed", "paused"):
                 if bk in updates:
@@ -1074,6 +1310,9 @@ class LiveIMUServerState:
                 reset_needed = True
                 self.cfg["paused"] = False
                 self.cfg["gnss_jammed"] = False
+            elif updates.get("action") == "reset_gyro_params":
+                self.cfg["gyro_params"] = _preset_gyro_params(self.cfg["tier"])
+                hw_needed = True
             elif updates.get("action") == "thermal_shock":
                 self.thermal_shock_rem_s = 18.0
             elif updates.get("action") == "vib_burst":
@@ -1087,7 +1326,7 @@ class LiveIMUServerState:
                 self._force_one_chunk = True
             if hw_needed:
                 self._hw_dirty = True
-            return dict(self.cfg)
+            return self._snapshot_cfg_locked()
 
     def _run_loop(self) -> None:
         while not self.stop_event.is_set():
@@ -1096,7 +1335,7 @@ class LiveIMUServerState:
                 with self.lock:
                     if self._reset_mission_flag:
                         self._reset_mission_locked()
-                    cfg = dict(self.cfg)
+                    cfg = self._snapshot_cfg_locked()
                     need_hw_reinit = self._hw_dirty
                     self._hw_dirty = False
                     force_one = self._force_one_chunk
@@ -1111,13 +1350,14 @@ class LiveIMUServerState:
 
                 if need_r5f_reset:
                     tr0 = self.truth
+                    eff_r5f_tier, _ = _build_effective_tier_cfg(cfg["tier"], cfg["gyro_params"])
                     self._reset_r5f_ipc_nav(
                         cfg["scenario"],
                         tr0["pos_w"][0],
                         tr0["vel_w"][0],
                         tr0["R_wb"][0],
                         tr0["f_b"][0],
-                        TIERS[cfg["tier"]],
+                        eff_r5f_tier,
                     )
 
                 payload = self._acquire_chunk(cfg, need_hw_reinit)
@@ -1134,7 +1374,7 @@ class LiveIMUServerState:
                         "error": str(exc),
                         "seq": self.seq,
                         "reset_gen": self.reset_gen,
-                        "cfg": dict(self.cfg),
+                        "cfg": self._snapshot_cfg_locked(),
                         "mode_label": "MOCK" if self.mock else f"LIVE ZUBoard 1CG ({self.host}:{self.port})",
                     }
                 time.sleep(0.4)
@@ -1153,8 +1393,9 @@ class LiveIMUServerState:
         fs_hz = float(tr["fs_hz"])
         dt = 1.0 / fs_hz
         n_total = len(tr["t"])
-        tier_cfg = TIERS[cfg["tier"]]
-        ghost_cfg = TIERS["consumer_mems"]
+        tier_cfg, hw_regs = _build_effective_tier_cfg(cfg["tier"], cfg["gyro_params"])
+        baseline_mode = cfg.get("baseline_mode", "consumer_openloop")
+        ghost_cfg = tier_cfg if baseline_mode == "active_openloop" else TIERS["consumer_mems"]
 
         # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x / 3x / 6x)
         warp = int(cfg["time_warp"])
@@ -1548,6 +1789,17 @@ class LiveIMUServerState:
                 "fwhm_ghost_px": fwhm_ghost,
             }
 
+        gp = cfg["gyro_params"]
+        base_short = TIER_SHORT_LABELS[cfg["tier"]]
+        active_sensor_label = f"Custom ({base_short})" if gp.get("is_custom") else base_short
+        active_track_label = f"{active_sensor_label} + {FILTER_SHORT_LABELS[cfg['filter_mode']]}"
+        if baseline_mode == "active_openloop":
+            baseline_label = f"Baseline: {active_sensor_label} (Open-Loop)"
+        elif baseline_mode == "off":
+            baseline_label = "Baseline: Off"
+        else:
+            baseline_label = "Baseline: Consumer MEMS (Open-Loop)"
+
         frame_ms = (time.perf_counter() - t0) * 1000.0
         return {
             "seq": self.seq,
@@ -1567,7 +1819,11 @@ class LiveIMUServerState:
             "status_hex": status_hex,
             "cfg": cfg,
             "scenario_meta": SCENARIO_META[sc],
-            "tier_label": TIER_LABELS[cfg["tier"]],
+            "tier_label": f"Custom ({base_short} · {gp['bias_dph']:.1f} dph)" if gp.get("is_custom") else TIER_LABELS[cfg["tier"]],
+            "active_sensor_label": active_sensor_label,
+            "active_track_label": active_track_label,
+            "baseline_label": baseline_label,
+            "hw_regs": hw_regs,
             "filter_label": FILTER_LABELS[cfg["filter_mode"]],
             "plan": {
                 "x": tr["plan_x"],
@@ -1649,11 +1905,13 @@ def make_handler(state: LiveIMUServerState):
                     self.wfile.write(raw)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+            elif self.path.startswith("/api/adev_presets"):
+                self._send_json(state.adev_presets)
             elif self.path.startswith("/api/state"):
                 with state.lock:
                     if state.latest_payload:
                         payload = dict(state.latest_payload)
-                        live_cfg = dict(state.cfg)
+                        live_cfg = state._snapshot_cfg_locked()
                         # Keep payload.reset_gen & scenario atomic with the committed chunk so
                         # callers waiting on reset_gen > prev never observe a torn old-scenario payload.
                         if payload.get("reset_gen", 0) != state.reset_gen and "cfg" in payload:
@@ -1668,7 +1926,7 @@ def make_handler(state: LiveIMUServerState):
                         payload = {
                             "seq": 0,
                             "reset_gen": 0,
-                            "cfg": dict(state.cfg),
+                            "cfg": state._snapshot_cfg_locked(),
                             "faults": {"thermal_rem_s": 0.0, "vib_rem_s": 0.0, "jam_rem_s": 0.0},
                         }
                 self._send_json(payload)

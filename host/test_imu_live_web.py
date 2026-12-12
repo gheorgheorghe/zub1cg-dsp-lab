@@ -103,18 +103,23 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "selStarCmap" in html
     assert "synthesizeGoldeyeIrFrame" in html
     assert "zsmooth: false" in html
+    assert "plotAdev" in html
+    assert "computeAdjustedAdev" in html
+    assert "selBaseline" in html
+    for knob_id in ("knobBias", "knobArw", "knobBi", "knobRrw", "knobSy", "btnResetKnobs"):
+        assert knob_id in html
 
 
 def test_pause_resume_and_reset_while_paused(mock_cockpit_server) -> None:
     _base, _opener, get_json, post_json = mock_cockpit_server
 
-    # Let mission advance past t = 2 s
+    # Let mission advance past t = 5 s (~4-5 chunks) so post-reset t_s < t_paused has ample timing margin
     deadline = time.perf_counter() + 4.0
     st = get_json("/api/state")
-    while st.get("t_s", 0.0) < 2.0 and time.perf_counter() < deadline:
-        time.sleep(0.08)
+    while st.get("t_s", 0.0) < 5.0 and time.perf_counter() < deadline:
+        time.sleep(0.06)
         st = get_json("/api/state")
-    assert st["t_s"] >= 2.0
+    assert st["t_s"] >= 5.0
 
     # Pause must reflect IMMEDIATELY in /api/state (never revert to paused=False)
     res = post_json("/api/config", {"paused": True})
@@ -225,3 +230,92 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
                 assert -125.0 <= st["plan"]["center_lon"] <= -115.0
                 assert 30.0 <= trk0["t_lat"] <= 40.0
                 assert -125.0 <= trk0["t_lon"] <= -115.0
+
+
+def test_adev_presets_endpoint(mock_cockpit_server) -> None:
+    _base, _opener, get_json, _post_json = mock_cockpit_server
+    data = get_json("/api/adev_presets")
+    assert "presets" in data
+    presets = data["presets"]
+    for tier_key in ("stage1_v4_selfcal", "tactical_uncal_130", "consumer_mems"):
+        assert tier_key in presets
+        pr = presets[tier_key]
+        assert len(pr["taus_s"]) >= 32
+        assert len(pr["saved_dph"]) == len(pr["taus_s"])
+        assert all(t > 0.0 for t in pr["taus_s"])
+        assert all(y > 0.0 for y in pr["saved_dph"])
+        for k in ("bias_dph", "arw_deg_rt_hr", "bi_dph", "rrw_deg_hr32", "sy_setpoint_pct"):
+            assert k in pr["defaults"]
+    # Stage 1 v4 SelfCal must sit well below tactical & consumer MEMS at 100 s
+    assert min(presets["stage1_v4_selfcal"]["saved_dph"]) < 0.14
+    assert min(presets["consumer_mems"]["saved_dph"]) > min(presets["tactical_uncal_130"]["saved_dph"])
+
+
+def test_gyro_knobs_baseline_modes_and_custom_registers(mock_cockpit_server) -> None:
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    # 1. Verify initial preset naming and hw_regs readout
+    st0 = get_json("/api/state")
+    assert st0["active_sensor_label"] == "Stage 1 v4 SelfCal"
+    assert st0["active_track_label"] == "Stage 1 v4 SelfCal + AI-ESKF"
+    assert st0["baseline_label"] == "Baseline: Consumer MEMS (Open-Loop)"
+    assert st0["cfg"]["gyro_params"]["is_custom"] is False
+    assert "reg_noise_amp_hex" in st0["hw_regs"]
+
+    # 2. Customize gyro knobs -> marks Custom, updates PL register preview, and increases rate residual
+    res_cust = post_json(
+        "/api/config",
+        {
+            "filter_mode": "strapdown",
+            "gyro_params": {
+                "bias_dph": 500.0,
+                "arw_deg_rt_hr": 1.8,
+                "bi_dph": 25.0,
+                "rrw_deg_hr32": 400.0,
+                "sy_setpoint_pct": 0.25,
+            },
+        },
+    )
+    assert res_cust["cfg"]["gyro_params"]["is_custom"] is True
+    assert res_cust["cfg"]["gyro_params"]["bias_dph"] == pytest.approx(500.0)
+    assert res_cust["cfg"]["gyro_params"]["sy_setpoint_pct"] == pytest.approx(0.25)
+
+    seq_before = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st1 = get_json("/api/state")
+    while (st1["seq"] <= seq_before + 1 or not st1["active_sensor_label"].startswith("Custom")) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st1 = get_json("/api/state")
+    assert st1["active_sensor_label"].startswith("Custom")
+    assert "Strapdown" in st1["active_track_label"]
+    assert abs(st1["hw_regs"]["bias_dph_axes"][0]) == pytest.approx(500.0, rel=0.02)
+    assert st1["hw_regs"]["sy_setpoint_pct"] == pytest.approx(0.25)
+    assert st1["kpi"]["rate_rms_dps"] > 0.08  # 500 dph (~0.139 dps) + 1.8 deg/rt-hr noise
+
+    # 3. Reset knobs back to preset cleanly
+    res_rst = post_json("/api/config", {"action": "reset_gyro_params"})
+    assert res_rst["cfg"]["gyro_params"]["is_custom"] is False
+    assert res_rst["cfg"]["gyro_params"]["bias_dph"] == pytest.approx(0.08)
+
+    # 4. Switch Baseline mode: active_openloop & off, plus tier switch auto-resets gyro_params
+    post_json("/api/config", {"tier": "consumer_mems", "baseline_mode": "active_openloop"})
+    seq_b = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st2 = get_json("/api/state")
+    while (st2["seq"] <= seq_b + 1 or st2["active_sensor_label"] != "Consumer MEMS") and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st2 = get_json("/api/state")
+    assert st2["active_sensor_label"] == "Consumer MEMS"
+    assert st2["active_track_label"] == "Consumer MEMS + Strapdown"
+    assert st2["baseline_label"] == "Baseline: Consumer MEMS (Open-Loop)"
+    assert st2["cfg"]["gyro_params"]["is_custom"] is False
+    assert st2["cfg"]["gyro_params"]["bias_dph"] == pytest.approx(450.0)
+
+    post_json("/api/config", {"baseline_mode": "off"})
+    seq_c = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st3 = get_json("/api/state")
+    while (st3["seq"] <= seq_c + 1 or st3["baseline_label"] != "Baseline: Off") and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st3 = get_json("/api/state")
+    assert st3["baseline_label"] == "Baseline: Off"

@@ -189,6 +189,117 @@
     .plot-main { width: 100%; height: 558px; }
     .plot-sub  { width: 100%; height: 290px; }
     .plot-meas { width: 100%; height: 300px; }
+    .plot-adev { width: 100%; height: 335px; }
+    .knob-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 14px 11px;
+      margin-bottom: 10px;
+    }
+    .knob-panel.collapsed { display: none; }
+    .knob-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .knob-hdr-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .knob-title { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+    .knob-note { font-size: 11px; color: var(--muted); }
+    .knob-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(160px, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 1100px) { .knob-grid { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }
+    @media (max-width: 720px) { .knob-grid { grid-template-columns: repeat(2, minmax(140px, 1fr)); } }
+    .knob-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .knob-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+    .knob-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
+    .knob-val { font-size: 13px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .knob-card input[type="range"] {
+      width: 100%;
+      margin: 2px 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .knob-foot { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 10.5px; color: var(--muted); }
+    .reg-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .grid-adev {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    @media (max-width: 1050px) { .grid-adev { grid-template-columns: 1fr; } }
+    .spec-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .spec-tbl th, .spec-tbl td {
+      padding: 5px 6px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+    }
+    .spec-tbl th {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.03em;
+    }
+    .spec-tbl td.mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .spec-adev-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .spec-mini {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 8px;
+    }
+    .spec-mini .sm-k { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .spec-mini .sm-v { font-size: 13.5px; font-weight: 700; color: var(--accent); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .spec-callout {
+      margin-top: 8px;
+      font-size: 11px;
+      line-height: 1.42;
+      color: var(--muted);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 9px;
+    }
+    .spec-callout b { color: var(--ink); }
     .status-strip {
       display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted);
       margin-top: 8px; padding: 0 4px;
@@ -281,6 +392,14 @@
       </select>
     </div>
     <div class="ctrl-group">
+      <label>Reference Baseline</label>
+      <select id="selBaseline" title="Open-loop strapdown reference curve (zero aiding, zero compensation)">
+        <option value="consumer_openloop">Consumer MEMS (Open-Loop)</option>
+        <option value="active_openloop">Active Sensor (Open-Loop)</option>
+        <option value="off">Off (Hide Baseline)</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
       <label>Time Warp</label>
       <select id="selWarp">
         <option value="1">1× Real-Time</option>
@@ -289,11 +408,65 @@
       </select>
     </div>
     <div class="btn-row">
+      <button id="btnToggleKnobs" title="Show or hide physical gyro performance knobs">Hide Gyro Knobs</button>
       <button class="fault" id="btnThermal">+30 °C Thermal Shock</button>
       <button class="fault" id="btnVib">Inject Shock / Vib</button>
       <button class="fault" id="btnJam">Jam GNSS (30 s)</button>
       <button id="btnPause">Pause</button>
       <button class="primary" id="btnReset">Reset</button>
+    </div>
+  </div>
+
+  <div class="knob-panel" id="knobBar">
+    <div class="knob-hdr">
+      <div class="knob-hdr-left">
+        <span class="knob-title">Gyro Performance Knobs</span>
+        <span id="pillKnobState" class="pill live">Preset: Stage 1 v4 SelfCal</span>
+        <span class="knob-note">Bias, ARW, RRW &amp; SY% drive live ZUBoard 1CG PL AXI-Lite registers; BI updates ADEV, Mock &amp; ESKF Q.</span>
+      </div>
+      <button class="mini" id="btnResetKnobs" title="Restore active Sensor Tier calibrated preset defaults">Reset to Preset</button>
+    </div>
+    <div class="knob-grid">
+      <div class="knob-card" title="Static turn-on bias magnitude programmed into PL bias/drift registers 0x8C/0x90">
+        <div class="knob-top">
+          <span class="knob-lbl">Turn-On Bias</span>
+          <span class="knob-val" id="valKnobBias">0.08 dph</span>
+        </div>
+        <input type="range" id="knobBias" min="0" max="1000" step="1" value="150" aria-label="Turn-On Bias (dph)" />
+        <div class="knob-foot"><span>0 – 1000 dph</span><span class="reg-badge">PL 0x8C/90</span></div>
+      </div>
+      <div class="knob-card" title="Angle Random Walk (white rate noise) programmed into PL REG_NOISE_AMP (0xA4)">
+        <div class="knob-top">
+          <span class="knob-lbl">ARW</span>
+          <span class="knob-val" id="valKnobArw">0.034 °/√hr</span>
+        </div>
+        <input type="range" id="knobArw" min="0" max="1000" step="1" value="278" aria-label="ARW (deg/rt-hr)" />
+        <div class="knob-foot"><span>0.005 – 5.0 °/√hr</span><span class="reg-badge">PL 0xA4</span></div>
+      </div>
+      <div class="knob-card" title="1/f flicker Bias Instability bathtub floor (updates live ADEV curve, offline mock flicker, and ESKF Q)">
+        <div class="knob-top">
+          <span class="knob-lbl">Bias Instability</span>
+          <span class="knob-val" id="valKnobBi">0.034 dph</span>
+        </div>
+        <input type="range" id="knobBi" min="0" max="1000" step="1" value="122" aria-label="Bias Instability (dph)" />
+        <div class="knob-foot"><span>0.01 – 200 dph</span><span class="reg-badge">ADEV + Model/EKF</span></div>
+      </div>
+      <div class="knob-card" title="Rate Random Walk (long-term bias drift) programmed into PL REG_RRW_STEP (0xA8)">
+        <div class="knob-top">
+          <span class="knob-lbl">RRW</span>
+          <span class="knob-val" id="valKnobRrw">0.16 °/hr¹·⁵</span>
+        </div>
+        <input type="range" id="knobRrw" min="0" max="1000" step="1" value="107" aria-label="RRW (deg/hr^1.5)" />
+        <div class="knob-foot"><span>0.05 – 3000 °/hr¹·⁵</span><span class="reg-badge">PL 0xA8</span></div>
+      </div>
+      <div class="knob-card" title="Sense-axis quadrature offset SY_SETPOINT (%) driving g-sensitivity & VRE on PL REG_SY_SETPOINT (0xA0)">
+        <div class="knob-top">
+          <span class="knob-lbl">g-Sens / SY Offset</span>
+          <span class="knob-val" id="valKnobSy">0.00%</span>
+        </div>
+        <input type="range" id="knobSy" min="0" max="500" step="5" value="0" aria-label="SY_SETPOINT Offset (%)" />
+        <div class="knob-foot"><span>0.00 – 0.50%</span><span class="reg-badge">PL 0xA0</span></div>
+      </div>
     </div>
   </div>
 
@@ -394,6 +567,44 @@
     </div>
   </div>
 
+  <div class="grid-adev">
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title">IEEE Std 952 Allan Deviation (ADEV) — Saved Silicon Presets &amp; Live Adjusted Curve</span>
+        <span id="lblAdevSource" class="pill">Loading presets…</span>
+      </div>
+      <div id="plotAdev" class="plot-adev"></div>
+    </div>
+    <div class="card" id="specCard">
+      <div class="card-hdr">
+        <span class="card-hdr-title">Active Sensor Spec &amp; Live PL Register Readout</span>
+        <span id="lblSpecBadge" class="pill live">Preset</span>
+      </div>
+      <table class="spec-tbl">
+        <thead>
+          <tr><th>Parameter</th><th>Active Value</th><th>PL Target / Scope</th></tr>
+        </thead>
+        <tbody id="specBody">
+          <tr><td>Active Track</td><td id="spTrack">—</td><td class="mono" id="spBaseline">—</td></tr>
+          <tr><td>Turn-On Bias</td><td id="spBias">—</td><td class="mono" id="spBiasReg">0x8C/90</td></tr>
+          <tr><td>ARW (White Noise)</td><td id="spArw">—</td><td class="mono" id="spArwReg">0xA4 —</td></tr>
+          <tr><td>Bias Instability (BI)</td><td id="spBi">—</td><td class="mono">ADEV + Model/EKF</td></tr>
+          <tr><td>RRW (Long-Term)</td><td id="spRrw">—</td><td class="mono" id="spRrwReg">0xA8 —</td></tr>
+          <tr><td>g-Sens / SY Offset</td><td id="spSy">—</td><td class="mono" id="spSyReg">0xA0 —</td></tr>
+          <tr><td>PL Front-End</td><td id="spFe">—</td><td class="mono" id="spFeReg">CTRL[10] · Boxcar</td></tr>
+        </tbody>
+      </table>
+      <div class="spec-adev-row">
+        <div class="spec-mini"><div class="sm-k">OADEV @ 1 s</div><div class="sm-v" id="spAdev1">—</div></div>
+        <div class="spec-mini"><div class="sm-k">OADEV @ 100 s</div><div class="sm-v" id="spAdev100">—</div></div>
+        <div class="spec-mini"><div class="sm-k">OADEV @ 1 hr</div><div class="sm-v" id="spAdev3600">—</div></div>
+      </div>
+      <div class="spec-callout" id="spExplain">
+        <b>Active vs. Baseline:</b> The primary trace runs the selected <b>Sensor Tier / Custom Knobs</b> through the active <b>Nav Filter</b> and PL switches (estimating static bias during GNSS lock + aiding). The coral <b>Baseline</b> always integrates pure open-loop strapdown with zero aiding or compensation.
+      </div>
+    </div>
+  </div>
+
   <div class="status-strip" id="statusStrip">
     Observatory Light · Live 3-Axis Lockstep MEMS DRG Triad (XCZU1CG PL) + 15-State SO(3) Navigation Cockpit
   </div>
@@ -452,6 +663,116 @@ let starCmapMode = 'parula';
 let lastMapRenderKind = null;
 let posAxisMode = 'en';
 let lastState = null;
+let adevPresetsData = null;
+let localGyroParams = null;
+let knobDragging = false;
+let knobPendingTimer = null;
+
+// Log/linear slider helpers so Bias/ARW/BI/RRW have smooth precision across 4+ orders of magnitude
+function biasToSlider(v) {
+  if (v <= 0.005) return 0;
+  const clamped = Math.max(0.02, Math.min(1000.0, v));
+  const t = Math.log(clamped / 0.02) / Math.log(1000.0 / 0.02);
+  return Math.round(20 + t * 980);
+}
+function sliderToBias(s) {
+  if (s <= 10) return 0.0;
+  const t = (Math.max(20, Math.min(1000, s)) - 20) / 980.0;
+  return Number((0.02 * Math.pow(1000.0 / 0.02, t)).toPrecision(3));
+}
+function logToSlider(v, vmin, vmax) {
+  const clamped = Math.max(vmin, Math.min(vmax, v));
+  return Math.round((Math.log(clamped / vmin) / Math.log(vmax / vmin)) * 1000);
+}
+function sliderToLog(s, vmin, vmax) {
+  const t = Math.max(0, Math.min(1000, s)) / 1000.0;
+  return Number((vmin * Math.pow(vmax / vmin, t)).toPrecision(3));
+}
+function fmtDph(v) {
+  if (v === 0) return '0.00 dph';
+  if (v < 0.1) return v.toFixed(3) + ' dph';
+  if (v < 10) return v.toFixed(2) + ' dph';
+  if (v < 100) return v.toFixed(1) + ' dph';
+  return Math.round(v) + ' dph';
+}
+function fmtArw(v) {
+  if (v < 0.1) return v.toFixed(4) + ' °/√hr';
+  if (v < 1) return v.toFixed(3) + ' °/√hr';
+  return v.toFixed(2) + ' °/√hr';
+}
+function fmtRrw(v) {
+  if (v < 1) return v.toFixed(3) + ' °/hr¹·⁵';
+  if (v < 100) return v.toFixed(1) + ' °/hr¹·⁵';
+  return Math.round(v) + ' °/hr¹·⁵';
+}
+function fmtAdevShort(v) {
+  if (!Number.isFinite(v)) return '—';
+  if (v < 0.1) return v.toFixed(4) + ' dph';
+  if (v < 10) return v.toFixed(3) + ' dph';
+  if (v < 100) return v.toFixed(1) + ' dph';
+  return Math.round(v) + ' dph';
+}
+
+function computeAdjustedAdev(preset, gp, notchOn, boxcarLog2) {
+  const taus = preset.taus_s || [];
+  const saved = preset.saved_dph || [];
+  const def = preset.defaults || {};
+  const N0 = Math.max(Number(def.arw_deg_rt_hr || 0.0342), 1e-6);
+  const B0 = Math.max(Number(def.bi_dph || 0.0335), 1e-6);
+  const K0 = Math.max(Number(def.rrw_deg_hr32 || 0.162), 1e-6);
+
+  const bk = Number(boxcarLog2 ?? 13);
+  const boxMult = bk >= 13 ? 1.0 : (bk >= 11 ? 1.8 : (bk >= 9 ? 3.5 : 6.1));
+  const N_eff = Math.max(Number(gp.arw_deg_rt_hr ?? N0), 1e-6) * boxMult;
+  const B_adj = Math.max(Number(gp.bi_dph ?? B0), 1e-6);
+  const K_adj = Math.max(Number(gp.rrw_deg_hr32 ?? K0), 1e-6);
+
+  const out = new Array(taus.length);
+  for (let i = 0; i < taus.length; i++) {
+    const tau = taus[i];
+    const varBase = (3600.0 * N0 * N0) / tau + B0 * B0 + (K0 * K0 * tau) / 10800.0;
+    let varAlias = 0.0;
+    if (!notchOn) {
+      const z = Math.log(tau / 45.0) / 1.1;
+      const a = 2.525 * Math.exp(-0.5 * z * z);
+      varAlias = a * a;
+    }
+    const varAdj = (3600.0 * N_eff * N_eff) / tau + B_adj * B_adj + (K_adj * K_adj * tau) / 10800.0 + varAlias;
+    out[i] = saved[i] * Math.sqrt(varAdj / Math.max(varBase, 1e-12));
+  }
+  return out;
+}
+
+function interpLogLog(taus, vals, targetTau) {
+  if (!taus || !vals || taus.length === 0) return NaN;
+  if (targetTau <= taus[0]) return vals[0];
+  if (targetTau >= taus[taus.length - 1]) return vals[vals.length - 1];
+  const lt = Math.log(targetTau);
+  for (let i = 0; i < taus.length - 1; i++) {
+    if (targetTau >= taus[i] && targetTau <= taus[i + 1]) {
+      const l0 = Math.log(taus[i]), l1 = Math.log(taus[i + 1]);
+      const frac = (lt - l0) / Math.max(l1 - l0, 1e-9);
+      return Math.exp(Math.log(Math.max(vals[i], 1e-9)) * (1 - frac) + Math.log(Math.max(vals[i + 1], 1e-9)) * frac);
+    }
+  }
+  return vals[vals.length - 1];
+}
+
+async function fetchAdevPresets() {
+  try {
+    const r = await fetch('/api/adev_presets', { cache: 'no-store' });
+    if (r.ok) {
+      const data = await r.json();
+      if (data && data.presets) {
+        adevPresetsData = data.presets;
+        if (lastState) renderAdevAndSpec(lastState);
+        return;
+      }
+    }
+  } catch (e) {}
+  setTimeout(fetchAdevPresets, 1500);
+}
+fetchAdevPresets();
 
 // COTS Allied Vision Goldeye G-034 SWIR InGaAs ROI (160x160 native crisp pixels, 15 um pitch, 52"/px)
 // Modeled directly on Lost Hills night captures (ST_Update_062625): crisp 1-3 px linear pinpoint stars
@@ -656,6 +977,10 @@ async function postCfg(body) {
       const res = await r.json();
       if (res && res.cfg) {
         syncDropdowns(res.cfg, true);
+        if (lastState) {
+          lastState.cfg = res.cfg;
+          renderAdevAndSpec(lastState);
+        }
       }
       return res;
     }
@@ -677,7 +1002,211 @@ document.getElementById('selNotch').addEventListener('change', e => postCfg({ no
 document.getElementById('selBoxcar').addEventListener('change', e => postCfg({ boxcar_log2: parseInt(e.target.value, 10) }));
 document.getElementById('selTcn').addEventListener('change', e => postCfg({ tcn_comp: e.target.value === 'true' }));
 document.getElementById('selFilter').addEventListener('change', e => postCfg({ filter_mode: e.target.value }));
+document.getElementById('selBaseline').addEventListener('change', e => postCfg({ baseline_mode: e.target.value }));
 document.getElementById('selWarp').addEventListener('change', e => postCfg({ time_warp: parseInt(e.target.value, 10) }));
+document.getElementById('btnToggleKnobs').addEventListener('click', () => {
+  const bar = document.getElementById('knobBar');
+  const collapsed = bar.classList.toggle('collapsed');
+  document.getElementById('btnToggleKnobs').textContent = collapsed ? 'Show Gyro Knobs' : 'Hide Gyro Knobs';
+});
+document.getElementById('btnResetKnobs').addEventListener('click', async () => {
+  if (knobPendingTimer) {
+    clearTimeout(knobPendingTimer);
+    knobPendingTimer = null;
+  }
+  knobDragging = false;
+  const res = await postCfg({ action: 'reset_gyro_params' });
+  if (res && res.cfg && res.cfg.gyro_params) {
+    localGyroParams = Object.assign({}, res.cfg.gyro_params);
+    syncKnobsFromParams(localGyroParams, res.cfg.tier, true);
+    if (lastState) {
+      lastState.cfg.gyro_params = Object.assign({}, localGyroParams);
+      renderAdevAndSpec(lastState);
+    }
+  }
+});
+
+function updateKnobLabelsAndBadge(gp, tierKey) {
+  document.getElementById('valKnobBias').textContent = fmtDph(Number(gp.bias_dph || 0));
+  document.getElementById('valKnobArw').textContent = fmtArw(Number(gp.arw_deg_rt_hr || 0.0342));
+  document.getElementById('valKnobBi').textContent = fmtDph(Number(gp.bi_dph || 0.0335));
+  document.getElementById('valKnobRrw').textContent = fmtRrw(Number(gp.rrw_deg_hr32 || 0.162));
+  document.getElementById('valKnobSy').textContent = Number(gp.sy_setpoint_pct || 0).toFixed(2) + '%';
+  const tierNames = {
+    stage1_v4_selfcal: 'Stage 1 v4 SelfCal',
+    tactical_uncal_130: 'Uncal Tactical',
+    consumer_mems: 'Consumer MEMS'
+  };
+  const baseName = tierNames[tierKey] || tierKey || 'Preset';
+  const pill = document.getElementById('pillKnobState');
+  if (gp.is_custom) {
+    pill.textContent = 'Custom (from ' + baseName + ')';
+    pill.className = 'pill mock';
+  } else {
+    pill.textContent = 'Preset: ' + baseName;
+    pill.className = 'pill live';
+  }
+}
+
+function syncKnobsFromParams(gp, tierKey, force = false) {
+  if (!gp) return;
+  if (!force && (knobDragging || knobPendingTimer !== null || cfgInFlight > 0)) return;
+  localGyroParams = Object.assign({}, gp);
+  document.getElementById('knobBias').value = String(biasToSlider(Number(gp.bias_dph || 0)));
+  document.getElementById('knobArw').value = String(logToSlider(Number(gp.arw_deg_rt_hr || 0.0342), 0.005, 5.0));
+  document.getElementById('knobBi').value = String(logToSlider(Number(gp.bi_dph || 0.0335), 0.01, 200.0));
+  document.getElementById('knobRrw').value = String(logToSlider(Number(gp.rrw_deg_hr32 || 0.162), 0.05, 3000.0));
+  document.getElementById('knobSy').value = String(Math.round(Number(gp.sy_setpoint_pct || 0) * 1000));
+  updateKnobLabelsAndBadge(localGyroParams, tierKey);
+}
+
+function onKnobInput() {
+  knobDragging = true;
+  const tierKey = document.getElementById('selTier').value;
+  localGyroParams = {
+    bias_dph: sliderToBias(Number(document.getElementById('knobBias').value)),
+    arw_deg_rt_hr: sliderToLog(Number(document.getElementById('knobArw').value), 0.005, 5.0),
+    bi_dph: sliderToLog(Number(document.getElementById('knobBi').value), 0.01, 200.0),
+    rrw_deg_hr32: sliderToLog(Number(document.getElementById('knobRrw').value), 0.05, 3000.0),
+    sy_setpoint_pct: Number((Number(document.getElementById('knobSy').value) / 1000.0).toFixed(3)),
+    is_custom: true
+  };
+  updateKnobLabelsAndBadge(localGyroParams, tierKey);
+  if (lastState) renderAdevAndSpec(lastState);
+
+  if (knobPendingTimer) clearTimeout(knobPendingTimer);
+  knobPendingTimer = setTimeout(async () => {
+    const payload = Object.assign({}, localGyroParams);
+    knobPendingTimer = null;
+    knobDragging = false;
+    await postCfg({ gyro_params: payload });
+  }, 150);
+}
+
+['knobBias', 'knobArw', 'knobBi', 'knobRrw', 'knobSy'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', onKnobInput);
+  el.addEventListener('change', () => { knobDragging = false; });
+});
+
+function renderAdevAndSpec(d) {
+  if (!d || !d.cfg) return;
+  const tierKey = d.cfg.tier || 'stage1_v4_selfcal';
+  const gp = (knobDragging || knobPendingTimer !== null) && localGyroParams
+    ? localGyroParams
+    : (d.cfg.gyro_params || localGyroParams || {});
+  const notchOn = d.cfg.notch_2f0 !== false;
+  const bk = Number(d.cfg.boxcar_log2 ?? 13);
+  const plotCfg = { responsive: true, displaylogo: false, scrollZoom: true };
+
+  let adev1 = NaN, adev100 = NaN, adev3600 = NaN;
+  if (adevPresetsData && adevPresetsData[tierKey]) {
+    const activePreset = adevPresetsData[tierKey];
+    const adjDph = computeAdjustedAdev(activePreset, gp, notchOn, bk);
+    adev1 = interpLogLog(activePreset.taus_s, adjDph, 1.0);
+    adev100 = interpLogLog(activePreset.taus_s, adjDph, 100.0);
+    adev3600 = interpLogLog(activePreset.taus_s, adjDph, 3600.0);
+
+    const srcPill = document.getElementById('lblAdevSource');
+    srcPill.textContent = (gp.is_custom || !notchOn || bk !== 13)
+      ? ('Adjusted from ' + activePreset.label)
+      : activePreset.source;
+    srcPill.className = 'pill ' + ((gp.is_custom || !notchOn || bk !== 13) ? 'mock' : 'live');
+
+    const traces = [];
+    const presetStyles = [
+      { key: 'stage1_v4_selfcal', color: C.green, name: 'Stage 1 v4 SelfCal (4-Hr Silicon)' },
+      { key: 'tactical_uncal_130', color: C.amber, name: 'Uncal Tactical 130 dph (600 s Silicon)' },
+      { key: 'consumer_mems', color: C.coral, name: 'Consumer MEMS 450 dph (600 s Silicon)' }
+    ];
+    for (const ps of presetStyles) {
+      const pr = adevPresetsData[ps.key];
+      if (!pr) continue;
+      traces.push({
+        x: pr.taus_s,
+        y: pr.saved_dph,
+        mode: 'lines',
+        name: ps.name,
+        line: { color: ps.color, width: ps.key === tierKey ? 1.8 : 1.4, dash: 'dash' },
+        opacity: ps.key === tierKey ? 0.85 : 0.55,
+        hovertemplate: ps.name + '<br>τ = %{x:.2f} s<br>OADEV = %{y:.4g} dph<extra></extra>'
+      });
+    }
+    const suffixParts = [];
+    if (!notchOn) suffixParts.push('Notch OFF');
+    if (bk !== 13) suffixParts.push(bk > 0 ? ('Box N=' + (1 << bk)) : 'Box OFF');
+    const activeName = 'Active: ' + (gp.is_custom ? ('Custom (' + activePreset.label + ')') : activePreset.label)
+      + (suffixParts.length ? (' · ' + suffixParts.join(', ')) : '');
+    traces.push({
+      x: activePreset.taus_s,
+      y: adjDph,
+      mode: 'lines',
+      name: activeName,
+      line: { color: C.blue, width: 3.2 },
+      hovertemplate: '<b>' + activeName + '</b><br>τ = %{x:.2f} s<br>OADEV = %{y:.4g} dph<extra></extra>'
+    });
+
+    const tHorizon = Math.max(0.01, Math.min(4800.0, Number(d.t_s || 0.01)));
+    const shapes = [
+      { type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: 0.14, y1: 0.14, line: { color: C.green, width: 1.1, dash: 'dot' } },
+      { type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: 10.0, y1: 10.0, line: { color: C.amber, width: 1.1, dash: 'dot' } },
+      { type: 'line', xref: 'x', x0: tHorizon, x1: tHorizon, yref: 'paper', y0: 0, y1: 1, line: { color: C.purple, width: 1.3, dash: 'dashdot' } }
+    ];
+    const annotations = [
+      { xref: 'paper', x: 0.99, xanchor: 'right', yref: 'y', y: Math.log10(0.14), yshift: 9, text: 'Nav-Grade Target (0.14 dph)', showarrow: false, font: { size: 9.5, color: C.green } },
+      { xref: 'paper', x: 0.99, xanchor: 'right', yref: 'y', y: Math.log10(10.0), yshift: 9, text: 'Tactical Threshold (10 dph)', showarrow: false, font: { size: 9.5, color: C.amber } },
+      { xref: 'x', x: Math.log10(tHorizon), yref: 'paper', y: 0.98, yanchor: 'top', xanchor: 'left', xshift: 4, text: 'Mission τ = ' + tHorizon.toFixed(1) + ' s', showarrow: false, font: { size: 9.5, color: C.purple } }
+    ];
+
+    Plotly.react('plotAdev', traces, {
+      uirevision: 'adev:' + themeMode,
+      paper_bgcolor: C.paper,
+      plot_bgcolor: C.plot,
+      font: { color: C.ink },
+      margin: { l: 58, r: 16, t: 46, b: 44 },
+      xaxis: {
+        title: 'Averaging Time τ (s)',
+        type: 'log',
+        range: [-2.0, 3.7],
+        gridcolor: C.grid,
+        zerolinecolor: C.zero
+      },
+      yaxis: {
+        title: 'Overlapping ADEV (deg/hr)',
+        type: 'log',
+        range: [-2.0, 4.3],
+        gridcolor: C.grid,
+        zerolinecolor: C.zero
+      },
+      shapes,
+      annotations,
+      legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.2 } }
+    }, plotCfg);
+  }
+
+  // Update Spec & PL Register Readout Card
+  const regs = d.hw_regs || {};
+  const badge = document.getElementById('lblSpecBadge');
+  badge.textContent = gp.is_custom ? 'Custom Knobs' : 'Calibrated Preset';
+  badge.className = 'pill ' + (gp.is_custom ? 'mock' : 'live');
+  document.getElementById('spTrack').textContent = d.active_track_label || '—';
+  document.getElementById('spBaseline').textContent = d.baseline_label || '—';
+  const axes = regs.bias_dph_axes ? (' [' + regs.bias_dph_axes.join(', ') + ']') : '';
+  document.getElementById('spBias').textContent = fmtDph(Number(gp.bias_dph || 0));
+  document.getElementById('spBiasReg').textContent = '0x8C/90' + axes;
+  document.getElementById('spArw').textContent = fmtArw(Number(gp.arw_deg_rt_hr || 0));
+  document.getElementById('spArwReg').textContent = '0xA4 ' + (regs.reg_noise_amp_hex || '—');
+  document.getElementById('spBi').textContent = fmtDph(Number(gp.bi_dph || 0));
+  document.getElementById('spRrw').textContent = fmtRrw(Number(gp.rrw_deg_hr32 || 0));
+  document.getElementById('spRrwReg').textContent = '0xA8 step=' + (regs.reg_rrw_step ?? '—');
+  document.getElementById('spSy').textContent = Number(gp.sy_setpoint_pct || 0).toFixed(2) + '%';
+  document.getElementById('spSyReg').textContent = '0xA0 ' + (regs.reg_sy_setpoint_hex || '—');
+  document.getElementById('spFe').textContent = (notchOn ? '2f0 Notch ON' : '2f0 Notch OFF') + ' · ' + (bk > 0 ? ('Boxcar N=' + (1 << bk)) : 'Boxcar OFF');
+  document.getElementById('spFeReg').textContent = 'CTRL[10]=' + (notchOn ? '1' : '0') + ' · [23:20]=' + bk;
+  document.getElementById('spAdev1').textContent = fmtAdevShort(adev1);
+  document.getElementById('spAdev100').textContent = fmtAdevShort(adev100);
+  document.getElementById('spAdev3600').textContent = fmtAdevShort(adev3600);
+}
 document.getElementById('btnThermal').addEventListener('click', () => postCfg({ action: 'thermal_shock' }));
 document.getElementById('btnVib').addEventListener('click', () => postCfg({ action: 'vib_burst' }));
 document.getElementById('btnJam').addEventListener('click', () => postCfg({ action: 'jam_gnss' }));
@@ -736,7 +1265,11 @@ function syncDropdowns(cfg, force = false) {
   setSelectSafe('selBoxcar', String(cfg.boxcar_log2 ?? 13), force);
   setSelectSafe('selTcn', String(cfg.tcn_comp), force);
   setSelectSafe('selFilter', cfg.filter_mode, force);
+  setSelectSafe('selBaseline', cfg.baseline_mode || 'consumer_openloop', force);
   setSelectSafe('selWarp', String(cfg.time_warp), force);
+  if (cfg.gyro_params) {
+    syncKnobsFromParams(cfg.gyro_params, cfg.tier, force);
+  }
   if (force || cfgInFlight === 0) {
     pausedLocal = !!cfg.paused;
     document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
@@ -812,16 +1345,29 @@ function renderState(d) {
   document.getElementById('lblMs').textContent = d.frame_ms.toFixed(1);
   document.getElementById('lblHwMs').textContent = d.hw_ms.toFixed(1);
 
+  const baseMode = d.cfg.baseline_mode || 'consumer_openloop';
+  const showBaseline = (baseMode !== 'off');
+  const activeSensorLbl = d.active_sensor_label || d.tier_label || 'Active Sensor';
+  const activeTrackLbl = d.active_track_label || (activeSensorLbl + ' + ' + d.filter_label.split(' ')[0]);
+  const baselineLbl = d.baseline_label || 'Baseline: Consumer MEMS (Open-Loop)';
+  const baseShort = baseMode === 'active_openloop' ? 'Open-Loop' : 'Consumer Base';
+
   // KPIs
   if (d.cfg.scenario === 'startracker' && d.startracker) {
     document.getElementById('kPos').textContent = d.startracker.fwhm_fpga_px.toFixed(2) + ' px';
-    document.getElementById('kPosSub').textContent = 'Ghost PSF: ' + d.startracker.fwhm_ghost_px.toFixed(2) + ' px';
+    document.getElementById('kPosSub').textContent = showBaseline
+      ? (baseShort + ' PSF: ' + d.startracker.fwhm_ghost_px.toFixed(2) + ' px')
+      : ('Active: ' + activeSensorLbl);
   } else {
     document.getElementById('kPos').textContent = d.kpi.pos_err_m.toFixed(2) + ' m';
-    document.getElementById('kPosSub').textContent = 'Ghost ' + d.kpi.ghost_err_m.toFixed(1) + ' m · 3σ ' + d.kpi.sig3_m.toFixed(1) + ' m';
+    document.getElementById('kPosSub').textContent = showBaseline
+      ? (baseShort + ' ' + d.kpi.ghost_err_m.toFixed(1) + ' m · 3σ ' + d.kpi.sig3_m.toFixed(1) + ' m')
+      : ('3σ ' + d.kpi.sig3_m.toFixed(1) + ' m · ' + activeTrackLbl);
   }
   document.getElementById('kHdg').textContent = d.kpi.hdg_err_deg.toFixed(2) + '°';
-  document.getElementById('kHdgSub').textContent = '3D Att ' + d.kpi.att_err_deg.toFixed(2) + '° · Ghost ' + d.kpi.ghost_att_deg.toFixed(2) + '°';
+  document.getElementById('kHdgSub').textContent = showBaseline
+    ? ('3D Att ' + d.kpi.att_err_deg.toFixed(2) + '° · ' + baseShort + ' ' + d.kpi.ghost_att_deg.toFixed(2) + '°')
+    : ('3D Att ' + d.kpi.att_err_deg.toFixed(2) + '°');
   document.getElementById('kRate').textContent = d.kpi.rate_rms_dps.toFixed(4) + ' dps';
   document.getElementById('kRateSub').textContent = d.tier_label;
   document.getElementById('kTemp').textContent = d.kpi.temp_c.toFixed(1) + ' °C';
@@ -899,15 +1445,17 @@ function renderState(d) {
         }
         fx.push(null); fy.push(null);
       }
-      traces.push({
-        x: gx, y: gy, mode: 'lines',
-        name: 'Consumer MEMS Jitter (' + st.fwhm_ghost_px + ' px)',
-        visible: starViewMode === 'trails' ? true : 'legendonly',
-        line: { color: '#F06A50', width: 1.8 }
-      });
+      if (showBaseline) {
+        traces.push({
+          x: gx, y: gy, mode: 'lines',
+          name: baselineLbl + ' (' + st.fwhm_ghost_px + ' px)',
+          visible: starViewMode === 'trails' ? true : 'legendonly',
+          line: { color: '#F06A50', width: 1.8 }
+        });
+      }
       traces.push({
         x: fx, y: fy, mode: 'lines',
-        name: 'Live FPGA Track (' + st.fwhm_fpga_px + ' px)',
+        name: activeTrackLbl + ' (' + st.fwhm_fpga_px + ' px)',
         visible: starViewMode === 'trails' ? true : 'legendonly',
         line: { color: '#4DA3FF', width: 2.2 }
       });
@@ -932,7 +1480,8 @@ function renderState(d) {
       },
       {
         x: 154, y: 11, xanchor: 'right',
-        text: 'FPGA FWHM ' + st.fwhm_fpga_px.toFixed(2) + ' px · Ghost ' + st.fwhm_ghost_px.toFixed(2) + ' px',
+        text: activeSensorLbl + ' FWHM ' + st.fwhm_fpga_px.toFixed(2) + ' px'
+          + (showBaseline ? (' · ' + baseShort + ' ' + st.fwhm_ghost_px.toFixed(2) + ' px') : ''),
         showarrow: false,
         font: { size: 10, color: lblColor },
         bgcolor: isLightPlate ? 'rgba(250,249,246,0.82)' : 'rgba(13,18,28,0.72)',
@@ -942,8 +1491,8 @@ function renderState(d) {
     if (starViewMode === 'split_ab') {
       shapes.push({ type: 'line', x0: 80, x1: 80, y0: 0, y1: 160, line: { color: '#E8B339', width: 2, dash: 'dash' } });
       annotations.push(
-        { x: 40, y: 152, text: '← Raw / MEMS Blur (' + st.fwhm_ghost_px + ' px)', showarrow: false, font: { size: 10.5, color: '#F06A50' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 },
-        { x: 120, y: 152, text: 'Live FPGA MCI (' + st.fwhm_fpga_px + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 }
+        { x: 40, y: 152, text: '← ' + baseShort + ' (' + st.fwhm_ghost_px + ' px)', showarrow: false, font: { size: 10.5, color: '#F06A50' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 },
+        { x: 120, y: 152, text: activeSensorLbl + ' MCI (' + st.fwhm_fpga_px + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 }
       );
     }
     Plotly.react('plotMap', traces, {
@@ -969,23 +1518,27 @@ function renderState(d) {
         type: 'scattermap', mode: 'lines', name: 'Planned Route',
         lat: d.plan.lat, lon: d.plan.lon,
         line: { color: planCol, width: 3.0 }
-      },
-      {
-        type: 'scattermap', mode: 'lines', name: 'Uncomp Consumer MEMS (Ghost)',
+      }
+    ];
+    if (showBaseline) {
+      traces.push({
+        type: 'scattermap', mode: 'lines', name: baselineLbl,
         lat: trk.map(p => p.g_lat), lon: trk.map(p => p.g_lon),
         line: { color: ghostCol, width: 2.4 }
-      },
+      });
+    }
+    traces.push(
       {
         type: 'scattermap', mode: 'lines', name: 'Ground Truth',
         lat: trk.map(p => p.t_lat), lon: trk.map(p => p.t_lon),
         line: { color: truthCol, width: 3.6 }
       },
       {
-        type: 'scattermap', mode: 'lines', name: 'Live FPGA + ' + d.filter_label.split(' ')[0],
+        type: 'scattermap', mode: 'lines', name: activeTrackLbl,
         lat: trk.map(p => p.e_lat), lon: trk.map(p => p.e_lon),
         line: { color: fpgaCol, width: 4.0 }
       }
-    ];
+    );
     if (trk.length > 0) {
       const cur = trk[trk.length - 1];
       traces.push({
@@ -1034,11 +1587,13 @@ function renderState(d) {
       x: d.plan.x, y: d.plan.y, mode: 'lines', name: 'Planned Route',
       line: { color: C.planEnu, width: 2, dash: 'dash' }
     });
-    traces.push({
-      x: trk.map(p => p.gx), y: trk.map(p => p.gy), mode: 'lines',
-      name: 'Uncompensated Consumer MEMS (Ghost)',
-      line: { color: C.coral, width: 1.8, dash: 'dot' }
-    });
+    if (showBaseline) {
+      traces.push({
+        x: trk.map(p => p.gx), y: trk.map(p => p.gy), mode: 'lines',
+        name: baselineLbl,
+        line: { color: C.coral, width: 1.8, dash: 'dot' }
+      });
+    }
     traces.push({
       x: trk.map(p => p.tx), y: trk.map(p => p.ty), mode: 'lines',
       name: 'Ground Truth',
@@ -1046,7 +1601,7 @@ function renderState(d) {
     });
     traces.push({
       x: trk.map(p => p.ex), y: trk.map(p => p.ey), mode: 'lines',
-      name: 'Live FPGA + ' + d.filter_label.split(' ')[0],
+      name: activeTrackLbl,
       line: { color: C.blue, width: 3.0 }
     });
     if (trk.length > 0) {
@@ -1095,12 +1650,15 @@ function renderState(d) {
   // Plot 3: Navigation Drift & 3-Sigma Covariance Bound
   const er = d.hist_err;
   const tEr = er.map(p => p.t);
-  Plotly.react('plotErr', [
-    { x: tEr, y: er.map(p => p.pos_err_m), mode: 'lines', name: 'Live FPGA Pos Err (m)', line: { color: C.blue, width: 2.3 } },
-    { x: tEr, y: er.map(p => p.sig3_m), mode: 'lines', name: 'ESKF 3σ Bound (m)', line: { color: C.amber, width: 1.6, dash: 'dash' } },
-    { x: tEr, y: er.map(p => p.ghost_err_m), mode: 'lines', name: 'Uncomp Ghost Err (m)', line: { color: C.coral, width: 1.6, dash: 'dot' } },
-    { x: tEr, y: er.map(p => p.att_err_deg), mode: 'lines', name: '3D Att Err (°)', yaxis: 'y2', line: { color: C.green, width: 1.6 } }
-  ], {
+  const errTraces = [
+    { x: tEr, y: er.map(p => p.pos_err_m), mode: 'lines', name: activeTrackLbl + ' Err (m)', line: { color: C.blue, width: 2.3 } },
+    { x: tEr, y: er.map(p => p.sig3_m), mode: 'lines', name: 'ESKF 3σ Bound (m)', line: { color: C.amber, width: 1.6, dash: 'dash' } }
+  ];
+  if (showBaseline) {
+    errTraces.push({ x: tEr, y: er.map(p => p.ghost_err_m), mode: 'lines', name: baselineLbl + ' (m)', line: { color: C.coral, width: 1.6, dash: 'dot' } });
+  }
+  errTraces.push({ x: tEr, y: er.map(p => p.att_err_deg), mode: 'lines', name: '3D Att Err (°)', yaxis: 'y2', line: { color: C.green, width: 1.6 } });
+  Plotly.react('plotErr', errTraces, {
     uirevision: subUiRev,
     title: { text: 'Navigation Error, 3σ Uncertainty & 3D Attitude Drift', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
     paper_bgcolor: C.paper, plot_bgcolor: C.plot,
@@ -1119,37 +1677,43 @@ function renderState(d) {
   if (posAxisMode === 'en') {
     posTraces.push(
       { x: tTrk, y: trk.map(p => p.tx_m), mode: 'lines', name: 'East Truth (m)', line: { color: C.green, width: 2.0, dash: 'dash' } },
-      { x: tTrk, y: trk.map(p => p.ex_m), mode: 'lines', name: 'East FPGA Est (m)', line: { color: C.blue, width: 2.3 } },
+      { x: tTrk, y: trk.map(p => p.ex_m), mode: 'lines', name: 'East Est (' + activeSensorLbl + ')', line: { color: C.blue, width: 2.3 } },
       { x: tTrk, y: trk.map(p => p.gnss_x_m), mode: 'markers', name: 'East GNSS Meas (m)', marker: { color: C.blue, size: 4.5, symbol: 'circle-open' } },
       { x: tTrk, y: trk.map(p => p.ty_m), mode: 'lines', name: 'North Truth (m)', line: { color: C.purple, width: 2.0, dash: 'dash' } },
-      { x: tTrk, y: trk.map(p => p.ey_m), mode: 'lines', name: 'North FPGA Est (m)', line: { color: C.coral, width: 2.3 } },
+      { x: tTrk, y: trk.map(p => p.ey_m), mode: 'lines', name: 'North Est (' + activeSensorLbl + ')', line: { color: C.coral, width: 2.3 } },
       { x: tTrk, y: trk.map(p => p.gnss_y_m), mode: 'markers', name: 'North GNSS Meas (m)', marker: { color: C.coral, size: 4.5, symbol: 'circle-open' } }
     );
     posYTitle = 'East / North (m)';
   } else if (posAxisMode === 'e') {
     posTraces.push(
       { x: tTrk, y: trk.map(p => p.tx_m), mode: 'lines', name: 'East Truth (m)', line: { color: C.green, width: 2.2, dash: 'dash' } },
-      { x: tTrk, y: trk.map(p => p.ex_m), mode: 'lines', name: 'East FPGA Est (m)', line: { color: C.blue, width: 2.5 } },
-      { x: tTrk, y: trk.map(p => p.gnss_x_m), mode: 'markers', name: 'GNSS Meas (m)', marker: { color: C.amber, size: 5.5, symbol: 'diamond-open' } },
-      { x: tTrk, y: trk.map(p => p.gx_m), mode: 'lines', name: 'Uncomp Ghost (m)', line: { color: C.coral, width: 1.7, dash: 'dot' } }
+      { x: tTrk, y: trk.map(p => p.ex_m), mode: 'lines', name: 'East Est (' + activeTrackLbl + ')', line: { color: C.blue, width: 2.5 } },
+      { x: tTrk, y: trk.map(p => p.gnss_x_m), mode: 'markers', name: 'GNSS Meas (m)', marker: { color: C.amber, size: 5.5, symbol: 'diamond-open' } }
     );
+    if (showBaseline) {
+      posTraces.push({ x: tTrk, y: trk.map(p => p.gx_m), mode: 'lines', name: baselineLbl, line: { color: C.coral, width: 1.7, dash: 'dot' } });
+    }
     posYTitle = 'East Position (m)';
   } else if (posAxisMode === 'n') {
     posTraces.push(
       { x: tTrk, y: trk.map(p => p.ty_m), mode: 'lines', name: 'North Truth (m)', line: { color: C.green, width: 2.2, dash: 'dash' } },
-      { x: tTrk, y: trk.map(p => p.ey_m), mode: 'lines', name: 'North FPGA Est (m)', line: { color: C.blue, width: 2.5 } },
-      { x: tTrk, y: trk.map(p => p.gnss_y_m), mode: 'markers', name: 'GNSS Meas (m)', marker: { color: C.amber, size: 5.5, symbol: 'diamond-open' } },
-      { x: tTrk, y: trk.map(p => p.gy_m), mode: 'lines', name: 'Uncomp Ghost (m)', line: { color: C.coral, width: 1.7, dash: 'dot' } }
+      { x: tTrk, y: trk.map(p => p.ey_m), mode: 'lines', name: 'North Est (' + activeTrackLbl + ')', line: { color: C.blue, width: 2.5 } },
+      { x: tTrk, y: trk.map(p => p.gnss_y_m), mode: 'markers', name: 'GNSS Meas (m)', marker: { color: C.amber, size: 5.5, symbol: 'diamond-open' } }
     );
+    if (showBaseline) {
+      posTraces.push({ x: tTrk, y: trk.map(p => p.gy_m), mode: 'lines', name: baselineLbl, line: { color: C.coral, width: 1.7, dash: 'dot' } });
+    }
     posYTitle = 'North Position (m)';
   } else {
     const hasBaro = trk.some(p => p.baro_z_m !== null && p.baro_z_m !== undefined);
     posTraces.push(
       { x: tTrk, y: trk.map(p => p.tz_m), mode: 'lines', name: 'Up / Alt Truth (m)', line: { color: C.green, width: 2.2, dash: 'dash' } },
-      { x: tTrk, y: trk.map(p => p.ez_m), mode: 'lines', name: 'Up FPGA Est (m)', line: { color: C.blue, width: 2.5 } },
-      { x: tTrk, y: trk.map(p => (hasBaro ? p.baro_z_m : p.gnss_z_m)), mode: 'markers', name: hasBaro ? 'Baro/RadAlt Meas (m)' : 'GNSS Up Meas (m)', marker: { color: C.amber, size: 5, symbol: 'diamond-open' } },
-      { x: tTrk, y: trk.map(p => p.gz_m), mode: 'lines', name: 'Uncomp Ghost Up (m)', line: { color: C.coral, width: 1.7, dash: 'dot' } }
+      { x: tTrk, y: trk.map(p => p.ez_m), mode: 'lines', name: 'Up Est (' + activeTrackLbl + ')', line: { color: C.blue, width: 2.5 } },
+      { x: tTrk, y: trk.map(p => (hasBaro ? p.baro_z_m : p.gnss_z_m)), mode: 'markers', name: hasBaro ? 'Baro/RadAlt Meas (m)' : 'GNSS Up Meas (m)', marker: { color: C.amber, size: 5, symbol: 'diamond-open' } }
     );
+    if (showBaseline) {
+      posTraces.push({ x: tTrk, y: trk.map(p => p.gz_m), mode: 'lines', name: baselineLbl + ' Up', line: { color: C.coral, width: 1.7, dash: 'dot' } });
+    }
     posYTitle = 'Up / Altitude (m)';
   }
   Plotly.react('plotPosMeas', posTraces, {
@@ -1165,11 +1729,11 @@ function renderState(d) {
   // Plot 5: Live PL 3-Axis Gyro Rate Measurement vs. Ground Truth (dps)
   Plotly.react('plotRateMeas', [
     { x: tPl, y: pl.map(p => p.wx_true), mode: 'lines', name: 'ωx Truth (dps)', line: { color: C.blue, width: 1.6, dash: 'dash' } },
-    { x: tPl, y: pl.map(p => p.wx_meas), mode: 'lines', name: 'ωx FPGA Meas (dps)', line: { color: C.blue, width: 2.2 } },
+    { x: tPl, y: pl.map(p => p.wx_meas), mode: 'lines', name: 'ωx Meas (' + activeSensorLbl + ')', line: { color: C.blue, width: 2.2 } },
     { x: tPl, y: pl.map(p => p.wy_true), mode: 'lines', name: 'ωy Truth (dps)', line: { color: C.green, width: 1.6, dash: 'dash' } },
-    { x: tPl, y: pl.map(p => p.wy_meas), mode: 'lines', name: 'ωy FPGA Meas (dps)', line: { color: C.green, width: 2.2 } },
+    { x: tPl, y: pl.map(p => p.wy_meas), mode: 'lines', name: 'ωy Meas (' + activeSensorLbl + ')', line: { color: C.green, width: 2.2 } },
     { x: tPl, y: pl.map(p => p.wz_true), mode: 'lines', name: 'ωz Truth (dps)', line: { color: C.coral, width: 1.6, dash: 'dash' } },
-    { x: tPl, y: pl.map(p => p.wz_meas), mode: 'lines', name: 'ωz FPGA Meas (dps)', line: { color: C.coral, width: 2.2 } }
+    { x: tPl, y: pl.map(p => p.wz_meas), mode: 'lines', name: 'ωz Meas (' + activeSensorLbl + ')', line: { color: C.coral, width: 2.2 } }
   ], {
     uirevision: subUiRev,
     paper_bgcolor: C.paper, plot_bgcolor: C.plot,
@@ -1180,10 +1744,13 @@ function renderState(d) {
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
+  // Row 3: Interactive IEEE Std 952 ADEV Bathtub & Live Spec/Register Readout
+  renderAdevAndSpec(d);
+
   document.getElementById('statusStrip').textContent =
-    'Aiding: ' + d.scenario_meta.aiding_label +
-    ' · Filter: ' + d.filter_label +
-    ' · Tier: ' + d.tier_label +
+    'Track: ' + activeTrackLbl +
+    ' · ' + baselineLbl +
+    ' · Aiding: ' + d.scenario_meta.aiding_label +
     ' · PL Tempco: ' + (d.cfg.tempco ? 'ON' : 'OFF') +
     ' · PL SlewFreeze: ' + (d.cfg.slew_freeze ? 'ON' : 'OFF') +
     ' · CTRL[10] Notch: ' + (d.cfg.notch_2f0 ? 'ON' : 'OFF') +
