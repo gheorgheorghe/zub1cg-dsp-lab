@@ -221,6 +221,109 @@
       padding: 7px 10px;
       border-color: color-mix(in srgb, var(--accent) 55%, var(--ctrl-border));
     }
+    .quick-try-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 2px;
+    }
+    .quick-try-lbl {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+    button.quick-chip {
+      font-size: 10.8px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+    button.quick-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    }
+    button.quick-chip.active {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    .phase-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 5px 8px;
+      margin: 0 2px 6px;
+      border-radius: 7px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .phase-bar-lbl {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-right: 3px;
+    }
+    .phase-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .phase-step.done {
+      color: var(--ink);
+      opacity: 0.72;
+    }
+    .phase-step.now {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+      color: var(--accent);
+    }
+    .phase-step.now.warn {
+      border-color: var(--pill-warn-bd);
+      background: var(--pill-warn-bg);
+      color: var(--pill-warn-fg);
+    }
+    .phase-step.now.amber {
+      border-color: var(--pill-mock-bd);
+      background: var(--pill-mock-bg);
+      color: var(--pill-mock-fg);
+    }
+    .phase-step.now.live {
+      border-color: var(--pill-live-bd);
+      background: var(--pill-live-bg);
+      color: var(--pill-live-fg);
+    }
+    .phase-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      display: inline-block;
+    }
+    .phase-arr {
+      font-size: 10px;
+      color: var(--muted);
+      font-weight: 700;
+    }
     .mission-col {
       background: var(--surface-alt);
       border: 1px solid var(--border);
@@ -931,6 +1034,16 @@
             <option value="walk">Multi-Floor Walk (ZUPT)</option>
           </optgroup>
         </select>
+        <div class="quick-try-row" id="quickTryRow" aria-label="Quick Try Scenario Presets">
+          <span class="quick-try-lbl">Quick Try:</span>
+          <button type="button" class="quick-chip" data-sc="submarine">Submarine · No GNSS</button>
+          <button type="button" class="quick-chip" data-sc="booster_rtls">Booster RTLS</button>
+          <button type="button" class="quick-chip" data-sc="stelvio">Stelvio 48 Hairpins</button>
+          <button type="button" class="quick-chip" data-sc="wingsuit">Alps Wingsuit</button>
+          <button type="button" class="quick-chip" data-sc="startracker">Star-Tracker M45</button>
+          <button type="button" class="quick-chip" data-sc="satellite">ISS Orbit</button>
+          <button type="button" class="quick-chip" data-sc="monaco_gp">Monaco GP</button>
+        </div>
         <div class="ctrl-desc">Streams real OpenStreetMap roads, AWS DEMs, live ADS-B, TLE orbit, or submerged bathymetry straight into the ZUBoard 1CG 3-axis gyro.</div>
       </div>
 
@@ -1125,6 +1238,7 @@
           <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds">Reset Zoom</button>
         </div>
       </div>
+      <div id="phaseBadgeBar" class="phase-bar" style="display:none" aria-label="Live Mission Flight Phase"></div>
       <div id="irKnobPanel" class="ir-subpanel" style="display:none">
         <div class="ir-subpanel-hdr">
           <div class="ir-subpanel-left">
@@ -2235,7 +2349,135 @@ async function postCfg(body) {
   return null;
 }
 
-document.getElementById('selScenario').addEventListener('change', e => postCfg({ scenario: e.target.value }));
+function syncQuickTryChips(activeSc) {
+  document.querySelectorAll('#quickTryRow .quick-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.sc === activeSc);
+  });
+}
+document.getElementById('selScenario').addEventListener('change', e => {
+  syncQuickTryChips(e.target.value);
+  postCfg({ scenario: e.target.value });
+});
+document.querySelectorAll('#quickTryRow .quick-chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const sc = btn.dataset.sc;
+    if (!sc) return;
+    const sel = document.getElementById('selScenario');
+    if (sel && sel.value !== sc) sel.value = sc;
+    awaitingResetGen = lastResetGen;
+    mapZoomRev += 1;
+    syncQuickTryChips(sc);
+    postCfg({ scenario: sc });
+  });
+});
+
+const MISSION_PHASES = {
+  booster_rtls: [
+    { label: '180° FLIP', t0: 0, t1: 26, tone: 'amber' },
+    { label: 'BOOSTBACK BURN', t0: 26, t1: 60, tone: '' },
+    { label: 'APOGEE COAST (82 km)', t0: 60, t1: 160, tone: '' },
+    { label: 'ENTRY BURN · PLASMA BLACKOUT', t0: 160, t1: 210, tone: 'warn' },
+    { label: 'GRID-FIN GLIDE', t0: 210, t1: 268, tone: '' },
+    { label: 'HOVER-SLAM · LZ-1', t0: 268, t1: 9999, tone: 'live' }
+  ],
+  wingsuit: [
+    { label: 'CLIFF EXIT (1,656 m)', t0: 0, t1: 14, tone: 'amber' },
+    { label: 'PROXIMITY GLIDE · CLIFF SHADOW', t0: 14, t1: 82, tone: 'warn' },
+    { label: '5g CANOPY FLARE', t0: 82, t1: 96, tone: 'amber' },
+    { label: 'MEADOW LANDING', t0: 96, t1: 9999, tone: 'live' }
+  ],
+  submarine: [
+    { label: 'SUBMERGED DEPART · DVL LOCK', t0: 0, t1: 650, tone: 'live' },
+    { label: 'CANYON DESCENT (-320 m)', t0: 650, t1: 1900, tone: '' },
+    { label: 'DEEP TRENCH · NO DVL / NO GNSS', t0: 1900, t1: 3900, tone: 'warn' },
+    { label: 'PERISCOPE ASCENT (-26 m)', t0: 3900, t1: 9999, tone: 'live' }
+  ],
+  bqm: [
+    { label: 'VANDENBERG LAUNCH', t0: 0, t1: 45, tone: 'live' },
+    { label: 'PACIFIC RACETRACKS (GNSS DENIED)', t0: 45, t1: 475, tone: 'warn' },
+    { label: 'SPLASHDOWN DESCENT', t0: 475, t1: 9999, tone: 'amber' }
+  ],
+  t38: [
+    { label: 'EDWARDS TAKEOFF', t0: 0, t1: 45, tone: 'live' },
+    { label: 'HIGH-G AEROBATICS (R-2508)', t0: 45, t1: 290, tone: 'amber' },
+    { label: 'RECOVERY APPROACH', t0: 290, t1: 9999, tone: 'live' }
+  ],
+  sf_ggb: [
+    { label: 'EMBARCADERO & MARINA', t0: 0, t1: 245, tone: 'live' },
+    { label: 'PRESIDIO TUNNEL · BLACKOUT', t0: 245, t1: 295, tone: 'warn' },
+    { label: 'GOLDEN GATE BRIDGE', t0: 295, t1: 475, tone: 'live' },
+    { label: 'ROBIN WILLIAMS TUNNEL · BLACKOUT', t0: 475, t1: 560, tone: 'warn' },
+    { label: 'SAUSALITO WATERFRONT', t0: 560, t1: 9999, tone: 'live' }
+  ],
+  stelvio: [
+    { label: 'TRAFOI APPROACH', t0: 0, t1: 180, tone: 'live' },
+    { label: '48 ALPINE HAIRPINS', t0: 180, t1: 780, tone: 'amber' },
+    { label: 'STELVIO SUMMIT (2,752 m)', t0: 780, t1: 9999, tone: 'live' }
+  ],
+  pikes_peak: [
+    { label: 'TOLL GATE & FOREST', t0: 0, t1: 320, tone: 'live' },
+    { label: 'GLEN COVE SWITCHBACKS', t0: 320, t1: 720, tone: 'amber' },
+    { label: '4,289 m SUMMIT PUSH', t0: 720, t1: 9999, tone: 'live' }
+  ],
+  satellite: [
+    { label: 'CALIFORNIA AOS PASS', t0: 0, t1: 120, tone: 'live' },
+    { label: 'ORBITAL ROLL SLEW (±16°)', t0: 120, t1: 360, tone: 'amber' },
+    { label: 'BAJA / PACIFIC LOS', t0: 360, t1: 9999, tone: '' }
+  ],
+  flight737: [
+    { label: 'SMF DEPARTURE', t0: 0, t1: 480, tone: 'live' },
+    { label: 'SIERRA NEVADA FL370', t0: 480, t1: 1550, tone: '' },
+    { label: 'GREAT BASIN CRUISE (GNSS DENIED)', t0: 1550, t1: 9999, tone: 'warn' }
+  ]
+};
+let lastPhaseHtmlKey = '';
+function updatePhaseBadges(d) {
+  const bar = document.getElementById('phaseBadgeBar');
+  if (!bar || !d || !d.cfg) return;
+  const sc = d.cfg.scenario;
+  const t = Number(d.t_s || 0);
+  if (sc === 'monaco_gp') {
+    const lap = Math.min(3, Math.floor(t / 80.0) + 1);
+    const inTunnel = Boolean(d.kpi && d.kpi.gnss_denied && !d.cfg.gnss_hold_off && !(d.faults && d.faults.jam_rem_s > 0));
+    const key = 'monaco:' + lap + ':' + (inTunnel ? 1 : 0);
+    if (key === lastPhaseHtmlKey) return;
+    lastPhaseHtmlKey = key;
+    bar.style.display = 'flex';
+    const steps = [
+      { label: 'LAP ' + lap + '/3 · STREET CIRCUIT', active: !inTunnel, tone: 'live' },
+      { label: 'TUNNEL LOUIS II · GNSS BLACKOUT', active: inTunnel, tone: 'warn' }
+    ];
+    bar.innerHTML = '<span class="phase-bar-lbl">Phase:</span>' + steps.map((s, idx) =>
+      (idx > 0 ? '<span class="phase-arr">⇄</span>' : '')
+      + '<span class="phase-step ' + (s.active ? ('now ' + s.tone) : '') + '">'
+      + (s.active ? '<span class="phase-dot"></span>' : '') + s.label + '</span>'
+    ).join('');
+    return;
+  }
+  const defs = MISSION_PHASES[sc];
+  if (!defs) {
+    if (lastPhaseHtmlKey !== 'none') {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      lastPhaseHtmlKey = 'none';
+    }
+    return;
+  }
+  let activeIdx = defs.length - 1;
+  for (let i = 0; i < defs.length; i++) {
+    if (t >= defs[i].t0 && t < defs[i].t1) { activeIdx = i; break; }
+  }
+  const key = sc + ':' + activeIdx;
+  if (key === lastPhaseHtmlKey) return;
+  lastPhaseHtmlKey = key;
+  bar.style.display = 'flex';
+  bar.innerHTML = '<span class="phase-bar-lbl">Phase:</span>' + defs.map((p, i) => {
+    const cls = i === activeIdx ? ('now ' + (p.tone || '')) : (i < activeIdx ? 'done' : '');
+    return (i > 0 ? '<span class="phase-arr">→</span>' : '')
+      + '<span class="phase-step ' + cls + '">'
+      + (i === activeIdx ? '<span class="phase-dot"></span>' : '') + p.label + '</span>';
+  }).join('');
+}
 document.getElementById('selTier').addEventListener('change', e => postCfg({ tier: e.target.value }));
 document.getElementById('selTempco').addEventListener('change', e => postCfg({ tempco: e.target.value === 'true' }));
 document.getElementById('selSlew').addEventListener('change', e => postCfg({ slew_freeze: e.target.value === 'true' }));
@@ -2766,6 +3008,8 @@ function renderState(d) {
 
   if (d.pl_regs) updatePlRegBadges(d.pl_regs);
   updateGuidedDemoUi(d.guided_demo || null);
+  syncQuickTryChips(d.cfg.scenario);
+  updatePhaseBadges(d);
 
   const isMock = d.mode_label.startsWith('MOCK');
   const pm = document.getElementById('pillMode');

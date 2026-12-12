@@ -129,6 +129,10 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert '<details class="rail-acc" id="accPlRegs">' in html
     assert '<details class="rail-acc" id="accNavFusion">' in html
     assert html.index('id="missionRail"') < html.index("1 · Live Mission Controls, Trajectory")
+    assert "quickTryRow" in html
+    assert "phaseBadgeBar" in html
+    assert "180° FLIP" in html
+    assert "5g CANOPY FLARE" in html
     assert "btnGnssHold" in html
     assert "btnDvlHold" in html
     assert "btnRewind" in html
