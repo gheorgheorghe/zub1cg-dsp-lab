@@ -149,63 +149,149 @@
     .pill.live { background: var(--pill-live-bg); border-color: var(--pill-live-bd); color: var(--pill-live-fg); }
     .pill.mock { background: var(--pill-mock-bg); border-color: var(--pill-mock-bd); color: var(--pill-mock-fg); }
     .pill.warn { background: var(--pill-warn-bg); border-color: var(--pill-warn-bd); color: var(--pill-warn-fg); }
+    .mission-deck {
+      background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--surface)) 0%, var(--surface) 44%);
+      border: 1.5px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+      border-top: 3px solid var(--accent);
+      border-radius: 11px;
+      padding: 11px 14px 12px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 9%, transparent);
+    }
+    .deck-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .deck-hdr-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .start-badge {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    .deck-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .deck-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .mission-main-grid {
+      display: grid;
+      grid-template-columns: minmax(300px, 1.55fr) minmax(240px, 0.95fr) minmax(290px, 1.15fr);
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) {
+      .mission-main-grid { grid-template-columns: 1fr 1fr; }
+      .mission-scenario-box { grid-column: 1 / -1; }
+    }
+    @media (max-width: 720px) {
+      .mission-main-grid { grid-template-columns: 1fr; }
+    }
+    .mission-scenario-box {
+      background: var(--surface-alt);
+      border: 1.5px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+      border-radius: 9px;
+      padding: 8px 10px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .mission-scenario-box select {
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--ctrl-border));
+    }
+    .mission-col {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .hold-btn-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .hold-btn-row button { flex: 1 1 130px; }
+    .deck-drawers {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 10px;
+      align-items: start;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    @media (max-width: 980px) { .deck-drawers { grid-template-columns: 1fr; } }
+    .deck-reg-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      padding-top: 8px;
+    }
+    .deck-nav-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 10px;
+      padding-top: 8px;
+    }
     .hero-grid {
       display: grid;
-      grid-template-columns: 336px minmax(0, 1fr) 292px;
+      grid-template-columns: minmax(0, 1fr);
       gap: 10px;
       align-items: stretch;
     }
-    .hero-grid.rail-hidden { grid-template-columns: minmax(0, 1fr); }
-    .hero-grid.rail-hidden .ctrl-rail { display: none; }
     .ctrl-rail {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px 11px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 790px;
-      overflow-y: auto;
-      scrollbar-width: thin;
+      display: block;
     }
-    .rail-sec-hdr {
-      font-size: 10.5px;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--accent);
-      border-top: 1px solid var(--border);
-      padding-top: 7px;
-      margin-top: 2px;
-    }
-    .rail-sec-hdr.first { border-top: none; padding-top: 0; margin-top: 0; }
     details.rail-acc {
-      border-top: 1px solid var(--border);
-      padding-top: 6px;
-      margin-top: 2px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-alt);
+      padding: 6px 9px;
     }
-    details.rail-acc.first { border-top: none; padding-top: 0; margin-top: 0; }
+    details.rail-acc[open] {
+      border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    }
     summary.rail-acc-sum {
       list-style: none;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      padding: 4px 6px;
-      border-radius: 6px;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
+      gap: 8px;
+      padding: 2px 2px;
       user-select: none;
     }
     summary.rail-acc-sum::-webkit-details-marker { display: none; }
-    summary.rail-acc-sum:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+    summary.rail-acc-sum:hover .rail-acc-left { text-decoration: underline; }
     .rail-acc-left {
       display: flex;
       align-items: center;
-      gap: 5px;
-      font-size: 10.5px;
+      gap: 6px;
+      font-size: 11px;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.04em;
@@ -221,29 +307,23 @@
     details.rail-acc:not([open]) .rail-acc-chev { transform: rotate(-90deg); }
     .rail-acc-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 9.5px;
+      font-size: 10px;
       font-weight: 700;
       color: var(--muted);
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 4px;
-      padding: 1px 5px;
+      padding: 1px 6px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 118px;
-    }
-    .rail-acc-body {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding-top: 8px;
+      max-width: 170px;
     }
     button.gnss-hold-btn {
       width: 100%;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 700;
-      padding: 6px 8px;
+      padding: 5px 7px;
       text-align: center;
     }
     .ctrl-item {
@@ -290,14 +370,13 @@
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
     }
     button.demo-btn {
-      width: 100%;
       font-size: 11.5px;
       font-weight: 700;
-      padding: 6px 10px;
+      padding: 5px 11px;
       border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
       background: color-mix(in srgb, var(--accent) 12%, var(--surface-alt));
       color: var(--accent);
-      margin-top: 2px;
+      white-space: nowrap;
     }
     button.demo-btn:hover {
       background: color-mix(in srgb, var(--accent) 20%, var(--surface-alt));
@@ -410,14 +489,6 @@
       gap: 10px;
       margin-top: 10px;
     }
-    @media (max-width: 1260px) {
-      .hero-grid { grid-template-columns: 1fr 1fr; }
-      .hero-grid .card-map { grid-column: 1 / -1; order: -1; }
-      .ctrl-rail { max-height: none; }
-    }
-    @media (max-width: 780px) {
-      .hero-grid { grid-template-columns: 1fr; }
-    }
     @media (max-width: 1050px) {
       .grid-diag, .grid-meas { grid-template-columns: 1fr; }
     }
@@ -449,7 +520,7 @@
       margin: 2px 2px 6px;
     }
     .star-banner b { color: var(--ink); }
-    .plot-main { width: 100%; flex: 1 1 auto; min-height: 680px; }
+    .plot-main { width: 100%; height: 550px; min-height: 500px; }
     .plot-sub  { width: 100%; height: 300px; }
     .plot-meas { width: 100%; height: 300px; }
     .plot-adev { width: 100%; height: 335px; }
@@ -779,7 +850,7 @@
         (<span id="lblPct">0%</span>) · Loop <b id="lblMs" style="color:var(--ink)">—</b> ms
         (HW <span id="lblHwMs">—</span> ms)
       </div>
-      <button id="btnToggleRail" class="theme-btn" title="Show or hide the left Controls Rail">Hide Controls</button>
+      <button id="btnToggleRail" class="theme-btn" title="Expand or collapse the FPGA PL Registers and Thermal Comp &amp; Navigation Fusion drawers">Expand FPGA &amp; Nav</button>
       <button id="btnTheme" class="theme-btn" title="Switch between Observatory Light and Carbon Graphite Dark">Dark Mode</button>
     </div>
   </div>
@@ -817,23 +888,100 @@
     </div>
   </div>
 
-  <!-- BAND 1: LIVE FPGA/NAV RAIL + HERO TRAJECTORY MAP + MISSION & PLAYBACK RAIL -->
-  <div class="band-hdr first">
-    <div class="band-hdr-left">
-      <span class="band-dot live"></span>
-      <span class="band-title">1 · Live Mission Controls, Trajectory &amp; Telemetry</span>
-      <span class="band-sub">FPGA registers &amp; nav fusion on the left, live Lat-Long / 3D DEM / Star-Tracker canvas in the center, and Mission &amp; Playback on the right</span>
+  <!-- START HERE: MISSION & PLAYBACK + DEFAULT-COLLAPSED FPGA & NAV DRAWERS -->
+  <section class="mission-deck" id="missionRail" aria-label="Mission Setup, Playback, and Fine-Tuning Controls">
+    <div class="deck-hdr">
+      <div class="deck-hdr-left">
+        <span class="start-badge">Start Here</span>
+        <span class="deck-title">Mission &amp; Playback</span>
+        <span class="deck-sub">Pick a vehicle or route first, test live faults, then expand the FPGA or Navigation drawers below to fine-tune your exact setup.</span>
+      </div>
+      <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Guided Fault Demo (24 s A/B)</button>
     </div>
-  </div>
 
-  <div class="hero-grid" id="heroGrid">
-    <aside class="ctrl-rail" id="ctrlRail" aria-label="FPGA PL Register and Navigation Controls">
-      <details open class="rail-acc first" id="accPlRegs">
+    <div class="mission-main-grid">
+      <div class="mission-scenario-box">
+        <div class="ctrl-head">
+          <label for="selScenario" style="font-size:11.5px;font-weight:800;color:var(--accent);text-transform:uppercase;letter-spacing:0.03em;">1 · Choose Your Scenario / Vehicle</label>
+          <span class="pill live" style="font-size:10px;padding:1px 7px;">13 Live Routes</span>
+        </div>
+        <select id="selScenario">
+          <optgroup label="Road &amp; Driving Routes">
+            <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
+            <option value="pikes_peak">Pikes Peak Hill Climb — 4,289 m (Real OSM)</option>
+            <option value="stelvio">Stelvio Pass — 48 Alpine Hairpins (Italy · Real OSM)</option>
+            <option value="monaco_gp">Circuit de Monaco — 3 Laps &amp; Tunnel (Real OSM)</option>
+            <option value="sf_ggb">SF Embarcadero → Golden Gate → Marin Tunnel</option>
+          </optgroup>
+          <optgroup label="Subsurface Marine (No GNSS)">
+            <option value="submarine">Monterey Canyon Submarine (Zero GNSS · -320 m)</option>
+          </optgroup>
+          <optgroup label="Extreme &amp; Experimental">
+            <option value="booster_rtls">Reusable Orbital Booster RTLS — Cape Canaveral LZ-1 (82 km)</option>
+            <option value="wingsuit">Swiss Alps Wingsuit Proximity Flight (Lauterbrunnen)</option>
+          </optgroup>
+          <optgroup label="Airborne &amp; Space">
+            <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
+            <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
+            <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
+            <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
+            <option value="startracker">Space Star-Tracker (M45)</option>
+          </optgroup>
+          <optgroup label="Indoor">
+            <option value="walk">Multi-Floor Walk (ZUPT)</option>
+          </optgroup>
+        </select>
+        <div class="ctrl-desc">Streams real OpenStreetMap roads, AWS DEMs, live ADS-B, TLE orbit, or submerged bathymetry straight into the ZUBoard 1CG 3-axis gyro.</div>
+      </div>
+
+      <div class="mission-col">
+        <div class="ctrl-item">
+          <label for="selWarp">Time Warp &amp; Playback</label>
+          <select id="selWarp">
+            <option value="1">1× Real-Time</option>
+            <option value="3">3× Turbo</option>
+            <option value="6">6× PL Turbo</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button id="btnRewind" title="Rewind mission playback back one step (click repeatedly to step further back)">⟲ Rewind</button>
+          <button id="btnPause">Pause</button>
+          <button class="primary" id="btnReset">Reset</button>
+        </div>
+        <div class="ctrl-desc">Hardware <code>TICK_DIV</code> time-base scaling with instant multi-step checkpoint rewind.</div>
+      </div>
+
+      <div class="mission-col">
+        <label style="font-size:11px;font-weight:700;color:var(--ink);">Live Stress Tests &amp; Sensor Blackouts</label>
+        <div class="fault-row">
+          <button class="fault" id="btnThermal">+30 °C Shock</button>
+          <button class="fault" id="btnVib">Shock / Vib</button>
+          <button class="fault" id="btnJam">Jam 30s</button>
+        </div>
+        <div class="hold-btn-row">
+          <button class="fault gnss-hold-btn" id="btnGnssHold" title="Turn GNSS OFF and keep it off indefinitely until clicked again">GNSS: ON — Hold OFF</button>
+          <button class="fault gnss-hold-btn" id="btnDvlHold" style="display:none" title="Turn submarine Doppler Velocity Log (DVL) bottom-lock OFF to observe pure inertial + depth drift">DVL: ON — Hold OFF (Pure INS)</button>
+        </div>
+        <div class="ctrl-desc">Inject a 30 °C die shock, angular vibration burst, 30 s GNSS jam, or latch GNSS / DVL permanently OFF.</div>
+      </div>
+    </div>
+
+    <div class="demo-box" id="demoBox" style="display:none;">
+      <div class="demo-top">
+        <span id="demoPhaseTitle">Guided Fault Demo</span>
+        <span class="demo-timer" id="demoTimer">0.0s / 24.0s</span>
+      </div>
+      <div class="demo-bar" id="demoBarWrap"><div class="demo-bar-fill" id="demoBarFill"></div></div>
+      <div class="demo-detail" id="demoPhaseDetail"></div>
+    </div>
+
+    <div class="deck-drawers" id="ctrlRail" aria-label="Fine-Tuning FPGA PL Register and Navigation Controls">
+      <details class="rail-acc" id="accPlRegs">
         <summary class="rail-acc-sum">
-          <span class="rail-acc-left"><span class="rail-acc-chev">▾</span><span>Live FPGA PL Registers (XCZU1CG)</span></span>
+          <span class="rail-acc-left"><span class="rail-acc-chev">▾</span><span>2 · Live FPGA PL Registers (XCZU1CG)</span></span>
           <span class="rail-acc-pill" id="sumPlRegs">0x00 —</span>
         </summary>
-        <div class="rail-acc-body">
+        <div class="deck-reg-grid">
           <div class="ctrl-item">
             <div class="ctrl-head">
               <label for="selTier">Sensor Tier (PL Regs)</label>
@@ -895,12 +1043,12 @@
         </div>
       </details>
 
-      <details open class="rail-acc" id="accNavFusion">
+      <details class="rail-acc" id="accNavFusion">
         <summary class="rail-acc-sum">
-          <span class="rail-acc-left"><span class="rail-acc-chev">▾</span><span>Thermal Comp &amp; Navigation Fusion</span></span>
+          <span class="rail-acc-left"><span class="rail-acc-chev">▾</span><span>3 · Thermal Comp &amp; Navigation Fusion</span></span>
           <span class="rail-acc-pill" id="sumNavFusion">AI-ESKF</span>
         </summary>
-        <div class="rail-acc-body">
+        <div class="deck-nav-grid">
           <div class="ctrl-item">
             <label for="selTcn">TCN Thermal Comp</label>
             <select id="selTcn">
@@ -930,8 +1078,19 @@
           </div>
         </div>
       </details>
-    </aside>
+    </div>
+  </section>
 
+  <!-- BAND 1: LIVE MISSION TRAJECTORY & TELEMETRY -->
+  <div class="band-hdr first">
+    <div class="band-hdr-left">
+      <span class="band-dot live"></span>
+      <span class="band-title">1 · Live Mission Controls, Trajectory &amp; Telemetry</span>
+      <span class="band-sub">Full-width Lat-Long / 3D DEM / Star-Tracker canvas with live estimation error, PL diagnostics, and measurements vs. truth</span>
+    </div>
+  </div>
+
+  <div class="hero-grid" id="heroGrid">
     <div class="card card-map">
       <div class="card-hdr">
         <span class="card-hdr-title" id="lblMapTitle">Trajectory Map</span>
@@ -1020,72 +1179,6 @@
       </div>
       <div id="plotMap" class="plot-main"></div>
     </div>
-
-    <aside class="ctrl-rail" id="missionRail" aria-label="Mission and Playback Controls">
-      <div class="rail-sec-hdr first">Mission &amp; Playback</div>
-      <div class="ctrl-item">
-        <label for="selScenario">Scenario</label>
-        <select id="selScenario">
-          <optgroup label="Road &amp; Driving Routes">
-            <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
-            <option value="pikes_peak">Pikes Peak Hill Climb — 4,289 m (Real OSM)</option>
-            <option value="stelvio">Stelvio Pass — 48 Alpine Hairpins (Italy · Real OSM)</option>
-            <option value="monaco_gp">Circuit de Monaco — 3 Laps &amp; Tunnel (Real OSM)</option>
-            <option value="sf_ggb">SF Embarcadero → Golden Gate → Marin Tunnel</option>
-          </optgroup>
-          <optgroup label="Subsurface Marine (No GNSS)">
-            <option value="submarine">Monterey Canyon Submarine (Zero GNSS · -320 m)</option>
-          </optgroup>
-          <optgroup label="Extreme &amp; Experimental">
-            <option value="booster_rtls">Reusable Orbital Booster RTLS — Cape Canaveral LZ-1 (82 km)</option>
-            <option value="wingsuit">Swiss Alps Wingsuit Proximity Flight (Lauterbrunnen)</option>
-          </optgroup>
-          <optgroup label="Airborne &amp; Space">
-            <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
-            <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
-            <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
-            <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
-            <option value="startracker">Space Star-Tracker (M45)</option>
-          </optgroup>
-          <optgroup label="Indoor">
-            <option value="walk">Multi-Floor Walk (ZUPT)</option>
-          </optgroup>
-        </select>
-        <div class="ctrl-desc">Selects vehicle kinematics, aiding sensors, and real DEM / ADS-B / TLE trajectory streamed into the FPGA.</div>
-      </div>
-      <div class="ctrl-item">
-        <label for="selWarp">Time Warp</label>
-        <select id="selWarp">
-          <option value="1">1× Real-Time</option>
-          <option value="3">3× Turbo</option>
-          <option value="6">6× PL Turbo</option>
-        </select>
-        <div class="ctrl-desc">Accelerates mission playback (<code>1×</code>–<code>6×</code>) using PL hardware <code>TICK_DIV</code> time-base scaling.</div>
-      </div>
-      <div class="btn-row">
-        <button id="btnRewind" title="Rewind mission playback back one step (click repeatedly to step further back)">⟲ Rewind</button>
-        <button id="btnPause">Pause</button>
-        <button class="primary" id="btnReset">Reset</button>
-      </div>
-      <div class="rail-sec-hdr">Fault Injection &amp; Guided Demo</div>
-      <div class="fault-row">
-        <button class="fault" id="btnThermal">+30 °C Shock</button>
-        <button class="fault" id="btnVib">Shock / Vib</button>
-        <button class="fault" id="btnJam">Jam 30s</button>
-      </div>
-      <button class="fault gnss-hold-btn" id="btnGnssHold" title="Turn GNSS OFF and keep it off indefinitely until clicked again">GNSS: ON — Hold OFF</button>
-      <button class="fault gnss-hold-btn" id="btnDvlHold" style="display:none" title="Turn submarine Doppler Velocity Log (DVL) bottom-lock OFF to observe pure inertial + depth drift">DVL: ON — Hold OFF (Pure INS)</button>
-      <div class="ctrl-desc">Live stress tests: inject a 30 °C shock, vibration burst, 30 s jam, or latch GNSS / DVL permanently OFF.</div>
-      <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Guided Fault Demo (24 s A/B)</button>
-      <div class="demo-box" id="demoBox" style="display:none;">
-        <div class="demo-top">
-          <span id="demoPhaseTitle">Guided Fault Demo</span>
-          <span class="demo-timer" id="demoTimer">0.0s / 24.0s</span>
-        </div>
-        <div class="demo-bar" id="demoBarWrap"><div class="demo-bar-fill" id="demoBarFill"></div></div>
-        <div class="demo-detail" id="demoPhaseDetail"></div>
-      </div>
-    </aside>
   </div>
 
   <div class="grid-diag">
@@ -2087,15 +2180,26 @@ applyTheme(themeMode, false);
 document.getElementById('btnTheme').addEventListener('click', () => {
   applyTheme(themeMode === 'dark' ? 'light' : 'dark', true);
 });
+function syncAdvToggleBtn() {
+  const a1 = document.getElementById('accPlRegs');
+  const a2 = document.getElementById('accNavFusion');
+  const anyOpen = Boolean((a1 && a1.open) || (a2 && a2.open));
+  const btn = document.getElementById('btnToggleRail');
+  if (btn) btn.textContent = anyOpen ? 'Collapse FPGA & Nav' : 'Expand FPGA & Nav';
+}
 document.getElementById('btnToggleRail').addEventListener('click', () => {
-  const hg = document.getElementById('heroGrid');
-  const hidden = hg.classList.toggle('rail-hidden');
-  document.getElementById('btnToggleRail').textContent = hidden ? 'Show Controls' : 'Hide Controls';
-  setTimeout(() => {
-    const pm = document.getElementById('plotMap');
-    if (pm && window.Plotly && Plotly.Plots) Plotly.Plots.resize(pm);
-  }, 60);
+  const a1 = document.getElementById('accPlRegs');
+  const a2 = document.getElementById('accNavFusion');
+  const anyOpen = Boolean((a1 && a1.open) || (a2 && a2.open));
+  if (a1) a1.open = !anyOpen;
+  if (a2) a2.open = !anyOpen;
+  syncAdvToggleBtn();
 });
+['accPlRegs', 'accNavFusion'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('toggle', syncAdvToggleBtn);
+});
+syncAdvToggleBtn();
 
 async function postCfg(body) {
   cfgInFlight += 1;
