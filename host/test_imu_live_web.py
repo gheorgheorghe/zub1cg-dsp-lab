@@ -109,6 +109,9 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     for knob_id in ("knobBias", "knobArw", "knobBi", "knobRrw", "knobSy", "btnResetKnobs"):
         assert knob_id in html
     assert "IMU HOOTL" in html
+    assert "ctrlRail" in html
+    assert "btnToggleRail" in html
+    assert "ctrl-desc" in html
     assert "terrain3d" in html
     assert "btnToggle3d" in html
     assert "selTerrainExag" in html
