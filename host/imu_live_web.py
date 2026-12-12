@@ -1823,6 +1823,10 @@ class LiveIMUServerState:
 
         # Fault injection timers (in mission seconds)
         self.thermal_shock_rem_s = 0.0
+        self.thermal_cycle_active = False
+        self.thermal_cycle_t0 = 0.0
+        self.thermal_cycle_dur_s = 14.0
+        self._last_temp_wall_t = time.perf_counter()
         self.thermal_temp_c = 25.0
         self.vib_burst_rem_s = 0.0
         self.gnss_jam_rem_s = 0.0
@@ -2324,6 +2328,10 @@ class LiveIMUServerState:
         self.truth = self._load_scenario(sc)
         self.idx = 0
         self.thermal_shock_rem_s = 0.0
+        self.thermal_cycle_active = False
+        self.thermal_cycle_t0 = 0.0
+        self.thermal_cycle_dur_s = 14.0
+        self._last_temp_wall_t = time.perf_counter()
         self.thermal_temp_c = 25.0
         self.vib_burst_rem_s = 0.0
         self.gnss_jam_rem_s = 0.0
@@ -2477,6 +2485,10 @@ class LiveIMUServerState:
 
         self.idx = idx_target
         self.thermal_shock_rem_s = 0.0
+        self.thermal_cycle_active = False
+        self.thermal_cycle_t0 = 0.0
+        self.thermal_cycle_dur_s = 14.0
+        self._last_temp_wall_t = time.perf_counter()
         self.thermal_temp_c = 25.0
         self.vib_burst_rem_s = 0.0
         self.gnss_jam_rem_s = 0.0
@@ -2881,7 +2893,19 @@ class LiveIMUServerState:
                 self.cfg["gyro_params"] = _preset_gyro_params(self.cfg["tier"])
                 hw_needed = True
             elif updates.get("action") == "thermal_shock":
+                self.thermal_cycle_active = False
                 self.thermal_shock_rem_s = 18.0
+            elif updates.get("action") == "thermal_cycle":
+                self.thermal_shock_rem_s = 0.0
+                self.thermal_temp_c = 25.0
+                self.thermal_cycle_active = True
+                self.thermal_cycle_t0 = time.perf_counter()
+                self.thermal_cycle_dur_s = max(0.5, min(60.0, float(updates.get("thermal_cycle_dur_s", 14.0))))
+                self.cfg["paused"] = False
+            elif updates.get("action") == "clear_pl_hist":
+                self.hist_pl.clear()
+                if self.latest_payload is not None:
+                    self.latest_payload["hist_pl"] = []
             elif updates.get("action") == "vib_burst":
                 self.vib_burst_rem_s = 5.0
             elif updates.get("action") == "jam_gnss":
@@ -3006,13 +3030,31 @@ class LiveIMUServerState:
 
         # Update fault-injection state
         prev_temp_c = self.thermal_temp_c
-        if self.thermal_shock_rem_s > 0.0:
+        now_wall = time.perf_counter()
+        wall_dt = max(now_wall - self._last_temp_wall_t, 0.04)
+        self._last_temp_wall_t = now_wall
+        thermal_cycle_pct = 0
+        if self.thermal_cycle_active:
+            u = (now_wall - self.thermal_cycle_t0) / max(self.thermal_cycle_dur_s, 0.2)
+            if u < 0.45:
+                self.thermal_temp_c = 25.0 + 30.0 * (u / 0.45)
+            elif u < 0.55:
+                self.thermal_temp_c = 55.0
+            elif u < 1.0:
+                self.thermal_temp_c = 55.0 - 30.0 * ((u - 0.55) / 0.45)
+            else:
+                self.thermal_temp_c = 25.0
+                self.thermal_cycle_active = False
+            thermal_cycle_pct = int(round(min(100.0, max(0.0, 100.0 * u))))
+            dtemp_dt = (self.thermal_temp_c - prev_temp_c) / wall_dt
+        elif self.thermal_shock_rem_s > 0.0:
             self.thermal_shock_rem_s = max(0.0, self.thermal_shock_rem_s - chunk_dt_s)
             self.thermal_temp_c = min(55.0, self.thermal_temp_c + 4.0 * chunk_dt_s)
+            dtemp_dt = (self.thermal_temp_c - prev_temp_c) / max(chunk_dt_s, 1e-6)
         else:
             # Gentle thermal relaxation back toward ambient 25 C
             self.thermal_temp_c = max(25.0, self.thermal_temp_c - 1.2 * chunk_dt_s)
-        dtemp_dt = (self.thermal_temp_c - prev_temp_c) / max(chunk_dt_s, 1e-6)
+            dtemp_dt = (self.thermal_temp_c - prev_temp_c) / max(chunk_dt_s, 1e-6)
 
         vib_active = self.vib_burst_rem_s > 0.0
         if vib_active:
@@ -3483,6 +3525,8 @@ class LiveIMUServerState:
             "reset_gen": self.reset_gen,
             "faults": {
                 "thermal_rem_s": round(self.thermal_shock_rem_s, 1),
+                "thermal_cycle_active": bool(self.thermal_cycle_active),
+                "thermal_cycle_pct": thermal_cycle_pct,
                 "vib_rem_s": round(self.vib_burst_rem_s, 1),
                 "jam_rem_s": round(self.gnss_jam_rem_s, 1),
             },
@@ -3623,6 +3667,20 @@ def make_handler(state: LiveIMUServerState):
                         payload["cfg"] = live_cfg
                         payload["faults"] = {
                             "thermal_rem_s": round(state.thermal_shock_rem_s, 1),
+                            "thermal_cycle_active": bool(state.thermal_cycle_active),
+                            "thermal_cycle_pct": int(
+                                round(
+                                    min(
+                                        100.0,
+                                        max(
+                                            0.0,
+                                            100.0 * (time.perf_counter() - state.thermal_cycle_t0) / max(state.thermal_cycle_dur_s, 0.2),
+                                        ),
+                                    )
+                                )
+                            )
+                            if state.thermal_cycle_active
+                            else 0,
                             "vib_rem_s": round(state.vib_burst_rem_s, 1),
                             "jam_rem_s": round(state.gnss_jam_rem_s, 1),
                         }
@@ -3632,7 +3690,13 @@ def make_handler(state: LiveIMUServerState):
                             "seq": 0,
                             "reset_gen": 0,
                             "cfg": state._snapshot_cfg_locked(),
-                            "faults": {"thermal_rem_s": 0.0, "vib_rem_s": 0.0, "jam_rem_s": 0.0},
+                            "faults": {
+                                "thermal_rem_s": 0.0,
+                                "thermal_cycle_active": False,
+                                "thermal_cycle_pct": 0,
+                                "vib_rem_s": 0.0,
+                                "jam_rem_s": 0.0,
+                            },
                             "guided_demo": state._snapshot_guided_demo_locked(),
                         }
                 self._send_json(payload)

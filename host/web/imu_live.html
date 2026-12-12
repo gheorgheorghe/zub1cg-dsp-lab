@@ -1460,6 +1460,8 @@
         <div class="card-hdr-actions">
           <button id="btnBiasUnit" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px" title="Toggle bias / rate error units between °/hr (dph) and deg/s (dps)">Units: °/hr</button>
           <button id="btnHystToggle" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px" title="Toggle live Bias vs. Die Temperature Hysteresis Loop view">Hysteresis Loop</button>
+          <button id="btnThermalCycle" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px;border-color:rgba(232,179,57,0.55)" title="Run an automatic 25 → 55 → 25 °C heating &amp; cooling sweep to trace a full closed thermal hysteresis loop">Thermal Cycle</button>
+          <button id="btnClearHyst" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px;display:none" title="Clear accumulated bias/temperature history to trace a clean new pass (e.g. after toggling TCN)">Clear Loop</button>
           <select id="selPlOverlay" aria-label="Plot Mode and Right-Axis Overlay">
             <option value="temp" selected>Time Series · Die Temp (°C)</option>
             <option value="hyst">Hysteresis Loop · ωz vs. Temp (°C)</option>
@@ -3163,13 +3165,29 @@ function syncPlModeButtons() {
   const sel = document.getElementById('selPlOverlay');
   const btnHyst = document.getElementById('btnHystToggle');
   const btnUnit = document.getElementById('btnBiasUnit');
+  const btnClear = document.getElementById('btnClearHyst');
   const isHyst = sel && sel.value === 'hyst';
   if (btnUnit) btnUnit.textContent = biasUnit === 'dph' ? 'Units: °/hr' : 'Units: dps';
   if (btnHyst) {
     btnHyst.textContent = isHyst ? 'Time Series' : 'Hysteresis Loop';
     btnHyst.classList.toggle('primary', Boolean(isHyst));
   }
+  if (btnClear) {
+    btnClear.style.display = isHyst ? 'inline-flex' : 'none';
+  }
 }
+document.getElementById('btnThermalCycle').addEventListener('click', () => {
+  pausedLocal = false;
+  document.getElementById('btnPause').textContent = 'Pause';
+  postCfg({ action: 'thermal_cycle' });
+});
+document.getElementById('btnClearHyst').addEventListener('click', () => {
+  postCfg({ action: 'clear_pl_hist' });
+  if (lastState) {
+    lastState.hist_pl = [];
+    renderState(lastState);
+  }
+});
 document.getElementById('btnBiasUnit').addEventListener('click', () => {
   biasUnit = biasUnit === 'dph' ? 'dps' : 'dph';
   syncPlModeButtons();
@@ -3919,6 +3937,13 @@ function renderState(d) {
     });
   }
 
+  const btnTc = document.getElementById('btnThermalCycle');
+  if (btnTc) {
+    const tcAct = Boolean(d.faults && d.faults.thermal_cycle_active);
+    const tcPct = Number((d.faults && d.faults.thermal_cycle_pct) || 0);
+    btnTc.textContent = tcAct ? ('Sweeping ' + tcPct + '%') : 'Thermal Cycle';
+    btnTc.classList.toggle('warn', tcAct);
+  }
   const plOverlayMode = (document.getElementById('selPlOverlay')?.value) || 'temp';
   const uScale = biasUnit === 'dph' ? 3600.0 : 1.0;
   const uLbl = biasUnit === 'dph' ? '°/hr' : 'dps';
@@ -3993,7 +4018,7 @@ function renderState(d) {
     ];
     const statusText = (tcnNow ? 'TCN ON (Collapsed)' : 'TCN OFF (Open Loop)')
       + ' · ΔT ' + dTempSpan.toFixed(1) + ' °C · Δωz ' + (biasUnit === 'dph' ? dBiasSpan.toFixed(1) : dBiasSpan.toFixed(4)) + ' ' + uLbl
-      + (dTempSpan < 1.5 ? ' — click Thermal Shock (+30 °C) to sweep loop' : '');
+      + (dTempSpan < 1.5 ? ' — click Thermal Cycle to trace a 25↔55 °C loop' : '');
     Plotly.react('plotPl', hystTraces, {
       uirevision: plUiRev,
       paper_bgcolor: C.paper, plot_bgcolor: C.plot,

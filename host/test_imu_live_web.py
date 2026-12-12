@@ -146,6 +146,10 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "Die Temp (°C)" in html
     assert "btnBiasUnit" in html
     assert "btnHystToggle" in html
+    assert "btnThermalCycle" in html
+    assert "btnClearHyst" in html
+    assert "thermal_cycle" in html
+    assert "clear_pl_hist" in html
     assert "Units: °/hr" in html
     assert "let biasUnit = 'dph'" in html
     assert "Heating (dT/dt > 0)" in html
@@ -671,3 +675,34 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
         st_inv = get_json("/api/state")
     assert st_inv["kpi"]["inverted"] is True
     assert st_inv["kpi"]["g_load"] >= 1.5
+
+    # 7. Verify Thermal Cycle Sweep (25 -> 55 -> 25 C) and Clear Loop (clear_pl_hist)
+    post_json("/api/config", {"action": "clear_pl_hist"})
+    post_json("/api/config", {"action": "thermal_cycle", "thermal_cycle_dur_s": 0.9})
+    max_temp_seen = 25.0
+    saw_heat = False
+    saw_cool = False
+    deadline = time.perf_counter() + 4.0
+    st_tc = get_json("/api/state")
+    while time.perf_counter() < deadline:
+        st_tc = get_json("/api/state")
+        for pt in st_tc.get("hist_pl", []):
+            max_temp_seen = max(max_temp_seen, float(pt["temp_c"]))
+            if float(pt["dtemp_dt"]) > 0.5:
+                saw_heat = True
+            if float(pt["dtemp_dt"]) < -0.5:
+                saw_cool = True
+        if saw_heat and saw_cool and not st_tc["faults"]["thermal_cycle_active"]:
+            break
+        time.sleep(0.05)
+    assert max_temp_seen >= 40.0
+    assert saw_heat is True
+    assert saw_cool is True
+    assert st_tc["faults"]["thermal_cycle_active"] is False
+
+    post_json("/api/config", {"paused": True})
+    time.sleep(0.12)
+    post_json("/api/config", {"action": "clear_pl_hist"})
+    st_clr = get_json("/api/state")
+    assert st_clr["hist_pl"] == []
+    post_json("/api/config", {"paused": False})
