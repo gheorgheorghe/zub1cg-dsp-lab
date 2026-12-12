@@ -67,12 +67,64 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 14px 18px 22px;
+      padding: 12px 16px 24px;
       background: var(--bg);
       color: var(--ink);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
       font-size: 13.5px;
       transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .page-wrap { max-width: 1760px; margin: 0 auto; }
+    .band-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 14px 2px 7px;
+      padding: 0 2px;
+    }
+    .band-hdr.first { margin-top: 8px; }
+    .band-hdr-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .band-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .band-dot.live { background: var(--green); }
+    .band-dot.tune { background: var(--accent); }
+    .band-dot.arch { background: var(--purple); }
+    .band-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink);
+    }
+    .band-sub { font-size: 11.5px; color: var(--muted); }
+    .bench-shell {
+      background: color-mix(in srgb, var(--surface-alt) 52%, var(--bg));
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .bench-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 12px 2px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .bench-divider::after {
+      content: "";
+      flex: 1 1 auto;
+      height: 1px;
+      background: var(--border);
     }
     .topbar {
       display: flex;
@@ -140,9 +192,9 @@
       border-radius: 9px;
       padding: 8px 11px;
     }
-    .kpi .k-lbl { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
-    .kpi .k-val { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-    .kpi .k-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; font-variant-numeric: tabular-nums; }
+    .kpi .k-lbl { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi .k-val { font-size: 18px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi .k-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .grid {
       display: grid;
       grid-template-columns: 1.2fr 1fr;
@@ -198,7 +250,9 @@
       padding: 9px 14px 11px;
       margin-bottom: 10px;
     }
-    .knob-panel.collapsed { display: none; }
+    .knob-panel.collapsed .knob-grid { display: none; }
+    .knob-panel.collapsed .knob-hdr { margin-bottom: 0; }
+    .knob-hdr-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .knob-hdr {
       display: flex;
       flex-wrap: wrap;
@@ -408,6 +462,7 @@
   </style>
 </head>
 <body>
+<div class="page-wrap">
   <div class="topbar">
     <div class="title-wrap">
       <div class="title">IMU HOOTL</div>
@@ -510,7 +565,6 @@
       </select>
     </div>
     <div class="btn-row">
-      <button id="btnToggleKnobs" title="Show or hide physical gyro performance knobs">Hide Gyro Knobs</button>
       <button class="fault" id="btnThermal">+30 °C Thermal Shock</button>
       <button class="fault" id="btnVib">Inject Shock / Vib</button>
       <button class="fault" id="btnJam">Jam GNSS (30 s)</button>
@@ -519,69 +573,16 @@
     </div>
   </div>
 
-  <div class="knob-panel" id="knobBar">
-    <div class="knob-hdr">
-      <div class="knob-hdr-left">
-        <span class="knob-title">Gyro Performance Knobs</span>
-        <span id="pillKnobState" class="pill live">Preset: Stage 1 v4 SelfCal</span>
-        <span class="knob-note">Bias, ARW, RRW &amp; SY% drive live ZUBoard 1CG PL AXI-Lite registers; BI updates ADEV, Mock &amp; ESKF Q.</span>
-      </div>
-      <button class="mini" id="btnResetKnobs" title="Restore active Sensor Tier calibrated preset defaults">Reset to Preset</button>
-    </div>
-    <div class="knob-grid">
-      <div class="knob-card" title="Static turn-on bias magnitude programmed into PL bias/drift registers 0x8C/0x90">
-        <div class="knob-top">
-          <span class="knob-lbl">Turn-On Bias</span>
-          <span class="knob-val" id="valKnobBias">0.08 dph</span>
-        </div>
-        <input type="range" id="knobBias" min="0" max="1000" step="1" value="150" aria-label="Turn-On Bias (dph)" />
-        <div class="knob-foot"><span>0 – 1000 dph</span><span class="reg-badge">PL 0x8C/90</span></div>
-      </div>
-      <div class="knob-card" title="Angle Random Walk (white rate noise) programmed into PL REG_NOISE_AMP (0xA4)">
-        <div class="knob-top">
-          <span class="knob-lbl">ARW</span>
-          <span class="knob-val" id="valKnobArw">0.034 °/√hr</span>
-        </div>
-        <input type="range" id="knobArw" min="0" max="1000" step="1" value="278" aria-label="ARW (deg/rt-hr)" />
-        <div class="knob-foot"><span>0.005 – 5.0 °/√hr</span><span class="reg-badge">PL 0xA4</span></div>
-      </div>
-      <div class="knob-card" title="1/f flicker Bias Instability bathtub floor (updates live ADEV curve, offline mock flicker, and ESKF Q)">
-        <div class="knob-top">
-          <span class="knob-lbl">Bias Instability</span>
-          <span class="knob-val" id="valKnobBi">0.034 dph</span>
-        </div>
-        <input type="range" id="knobBi" min="0" max="1000" step="1" value="122" aria-label="Bias Instability (dph)" />
-        <div class="knob-foot"><span>0.01 – 200 dph</span><span class="reg-badge">ADEV + Model/EKF</span></div>
-      </div>
-      <div class="knob-card" title="Rate Random Walk (long-term bias drift) programmed into PL REG_RRW_STEP (0xA8)">
-        <div class="knob-top">
-          <span class="knob-lbl">RRW</span>
-          <span class="knob-val" id="valKnobRrw">0.16 °/hr¹·⁵</span>
-        </div>
-        <input type="range" id="knobRrw" min="0" max="1000" step="1" value="107" aria-label="RRW (deg/hr^1.5)" />
-        <div class="knob-foot"><span>0.05 – 3000 °/hr¹·⁵</span><span class="reg-badge">PL 0xA8</span></div>
-      </div>
-      <div class="knob-card" title="Sense-axis quadrature offset SY_SETPOINT (%) driving g-sensitivity & VRE on PL REG_SY_SETPOINT (0xA0)">
-        <div class="knob-top">
-          <span class="knob-lbl">g-Sens / SY Offset</span>
-          <span class="knob-val" id="valKnobSy">0.00%</span>
-        </div>
-        <input type="range" id="knobSy" min="0" max="500" step="5" value="0" aria-label="SY_SETPOINT Offset (%)" />
-        <div class="knob-foot"><span>0.00 – 0.50%</span><span class="reg-badge">PL 0xA0</span></div>
-      </div>
-    </div>
-  </div>
-
   <div class="kpis">
     <div class="kpi">
       <div class="k-lbl">3D Position Error</div>
       <div class="k-val" id="kPos" style="color:var(--accent)">—</div>
-      <div class="k-sub" id="kPosSub">Ghost — · 3σ —</div>
+      <div class="k-sub" id="kPosSub">Base — · 3σ —</div>
     </div>
     <div class="kpi">
       <div class="k-lbl">Heading / 3D Attitude</div>
       <div class="k-val" id="kHdg" style="color:var(--green)">—</div>
-      <div class="k-sub" id="kHdgSub">3D Att — · Ghost —</div>
+      <div class="k-sub" id="kHdgSub">3D Att — · Base —</div>
     </div>
     <div class="kpi">
       <div class="k-lbl">PL Gyro Rate RMS</div>
@@ -602,6 +603,15 @@
       <div class="k-lbl">ESKF Adaptive Q / R</div>
       <div class="k-val" id="kQr">—</div>
       <div class="k-sub" id="kQrSub">3D NEES —</div>
+    </div>
+  </div>
+
+  <!-- BAND 1: LIVE MISSION TRAJECTORY & TIME-SERIES TELEMETRY -->
+  <div class="band-hdr first">
+    <div class="band-hdr-left">
+      <span class="band-dot live"></span>
+      <span class="band-title">1 · Live Mission Trajectory &amp; Telemetry</span>
+      <span class="band-sub">Spatial track (2D GeoMap / 3D Real DEM / Star-Tracker), navigation error, PL residuals, and truth measurements</span>
     </div>
   </div>
 
@@ -691,10 +701,10 @@
     </div>
     <div class="right-col">
       <div class="card">
-        <div id="plotPl" class="plot-sub"></div>
+        <div id="plotErr" class="plot-sub"></div>
       </div>
       <div class="card">
-        <div id="plotErr" class="plot-sub"></div>
+        <div id="plotPl" class="plot-sub"></div>
       </div>
     </div>
   </div>
@@ -720,82 +730,160 @@
     </div>
   </div>
 
-  <div class="grid-adev">
-    <div class="card">
-      <div class="card-hdr">
-        <span class="card-hdr-title">IEEE Std 952 Allan Deviation (ADEV) — Saved Silicon Presets &amp; Live Adjusted Curve</span>
-        <span id="lblAdevSource" class="pill">Loading presets…</span>
-      </div>
-      <div id="plotAdev" class="plot-adev"></div>
+  <!-- BAND 2: GYRO PERFORMANCE KNOBS & SENSOR CHARACTERIZATION BENCH (IMU ADEV + IR NEA) -->
+  <div class="band-hdr">
+    <div class="band-hdr-left">
+      <span class="band-dot tune"></span>
+      <span class="band-title">2 · Gyro Performance Knobs &amp; Sensor Characterization</span>
+      <span class="band-sub">Live PL AXI-Lite gyro tuning directly above IEEE Std 952 ADEV, PL register readouts, and SWIR IR camera NEA equivalents</span>
     </div>
-    <div class="card" id="specCard">
-      <div class="card-hdr">
-        <span class="card-hdr-title">Active Sensor Spec &amp; Live PL Register Readout</span>
-        <span id="lblSpecBadge" class="pill live">Preset</span>
+  </div>
+
+  <div class="bench-shell" id="sensorBench">
+    <div class="knob-panel" id="knobBar">
+      <div class="knob-hdr">
+        <div class="knob-hdr-left">
+          <span class="knob-title">Gyro Performance Knobs</span>
+          <span id="pillKnobState" class="pill live">Preset: Stage 1 v4 SelfCal</span>
+          <span class="knob-note">Bias, ARW, RRW &amp; SY% drive live ZUBoard 1CG PL AXI-Lite registers; BI updates ADEV, Mock &amp; ESKF Q.</span>
+        </div>
+        <div class="knob-hdr-actions">
+          <button class="mini" id="btnToggleKnobs" title="Collapse or expand gyro tuning sliders">Hide Sliders</button>
+          <button class="mini" id="btnResetKnobs" title="Restore active Sensor Tier calibrated preset defaults">Reset to Preset</button>
+        </div>
       </div>
-      <table class="spec-tbl">
-        <thead>
-          <tr><th>Parameter</th><th>Active Value</th><th>PL Target / Scope</th></tr>
-        </thead>
-        <tbody id="specBody">
-          <tr><td>Active Track</td><td id="spTrack">—</td><td class="mono" id="spBaseline">—</td></tr>
-          <tr><td>Turn-On Bias</td><td id="spBias">—</td><td class="mono" id="spBiasReg">0x8C/90</td></tr>
-          <tr><td>ARW (White Noise)</td><td id="spArw">—</td><td class="mono" id="spArwReg">0xA4 —</td></tr>
-          <tr><td>Bias Instability (BI)</td><td id="spBi">—</td><td class="mono">ADEV + Model/EKF</td></tr>
-          <tr><td>RRW (Long-Term)</td><td id="spRrw">—</td><td class="mono" id="spRrwReg">0xA8 —</td></tr>
-          <tr><td>g-Sens / SY Offset</td><td id="spSy">—</td><td class="mono" id="spSyReg">0xA0 —</td></tr>
-          <tr><td>PL Front-End</td><td id="spFe">—</td><td class="mono" id="spFeReg">CTRL[10] · Boxcar</td></tr>
-        </tbody>
-      </table>
-      <div class="spec-adev-row">
-        <div class="spec-mini"><div class="sm-k">OADEV @ 1 s</div><div class="sm-v" id="spAdev1">—</div></div>
-        <div class="spec-mini"><div class="sm-k">OADEV @ 100 s</div><div class="sm-v" id="spAdev100">—</div></div>
-        <div class="spec-mini"><div class="sm-k">OADEV @ 1 hr</div><div class="sm-v" id="spAdev3600">—</div></div>
+      <div class="knob-grid">
+        <div class="knob-card" title="Static turn-on bias magnitude programmed into PL bias/drift registers 0x8C/0x90">
+          <div class="knob-top">
+            <span class="knob-lbl">Turn-On Bias</span>
+            <span class="knob-val" id="valKnobBias">0.08 dph</span>
+          </div>
+          <input type="range" id="knobBias" min="0" max="1000" step="1" value="150" aria-label="Turn-On Bias (dph)" />
+          <div class="knob-foot"><span>0 – 1000 dph</span><span class="reg-badge">PL 0x8C/90</span></div>
+        </div>
+        <div class="knob-card" title="Angle Random Walk (white rate noise) programmed into PL REG_NOISE_AMP (0xA4)">
+          <div class="knob-top">
+            <span class="knob-lbl">ARW</span>
+            <span class="knob-val" id="valKnobArw">0.034 °/√hr</span>
+          </div>
+          <input type="range" id="knobArw" min="0" max="1000" step="1" value="278" aria-label="ARW (deg/rt-hr)" />
+          <div class="knob-foot"><span>0.005 – 5.0 °/√hr</span><span class="reg-badge">PL 0xA4</span></div>
+        </div>
+        <div class="knob-card" title="1/f flicker Bias Instability bathtub floor (updates live ADEV curve, offline mock flicker, and ESKF Q)">
+          <div class="knob-top">
+            <span class="knob-lbl">Bias Instability</span>
+            <span class="knob-val" id="valKnobBi">0.034 dph</span>
+          </div>
+          <input type="range" id="knobBi" min="0" max="1000" step="1" value="122" aria-label="Bias Instability (dph)" />
+          <div class="knob-foot"><span>0.01 – 200 dph</span><span class="reg-badge">ADEV + Model/EKF</span></div>
+        </div>
+        <div class="knob-card" title="Rate Random Walk (long-term bias drift) programmed into PL REG_RRW_STEP (0xA8)">
+          <div class="knob-top">
+            <span class="knob-lbl">RRW</span>
+            <span class="knob-val" id="valKnobRrw">0.16 °/hr¹·⁵</span>
+          </div>
+          <input type="range" id="knobRrw" min="0" max="1000" step="1" value="107" aria-label="RRW (deg/hr^1.5)" />
+          <div class="knob-foot"><span>0.05 – 3000 °/hr¹·⁵</span><span class="reg-badge">PL 0xA8</span></div>
+        </div>
+        <div class="knob-card" title="Sense-axis quadrature offset SY_SETPOINT (%) driving g-sensitivity & VRE on PL REG_SY_SETPOINT (0xA0)">
+          <div class="knob-top">
+            <span class="knob-lbl">g-Sens / SY Offset</span>
+            <span class="knob-val" id="valKnobSy">0.00%</span>
+          </div>
+          <input type="range" id="knobSy" min="0" max="500" step="5" value="0" aria-label="SY_SETPOINT Offset (%)" />
+          <div class="knob-foot"><span>0.00 – 0.50%</span><span class="reg-badge">PL 0xA0</span></div>
+        </div>
       </div>
-      <div class="spec-callout" id="spExplain">
-        <b>Active vs. Baseline:</b> The primary trace runs the selected <b>Sensor Tier / Custom Knobs</b> through the active <b>Nav Filter</b> and PL switches (estimating static bias during GNSS lock + aiding). The coral <b>Baseline</b> always integrates pure open-loop strapdown with zero aiding or compensation.
+    </div>
+
+    <div class="grid-adev" style="margin-top:0">
+      <div class="card">
+        <div class="card-hdr">
+          <span class="card-hdr-title">IEEE Std 952 Allan Deviation (ADEV) — Saved Silicon Presets &amp; Live Adjusted Curve</span>
+          <span id="lblAdevSource" class="pill">Loading presets…</span>
+        </div>
+        <div id="plotAdev" class="plot-adev"></div>
+      </div>
+      <div class="card" id="specCard">
+        <div class="card-hdr">
+          <span class="card-hdr-title">Active Sensor Spec &amp; Live PL Register Readout</span>
+          <span id="lblSpecBadge" class="pill live">Preset</span>
+        </div>
+        <table class="spec-tbl">
+          <thead>
+            <tr><th>Parameter</th><th>Active Value</th><th>PL Target / Scope</th></tr>
+          </thead>
+          <tbody id="specBody">
+            <tr><td>Active Track</td><td id="spTrack">—</td><td class="mono" id="spBaseline">—</td></tr>
+            <tr><td>Turn-On Bias</td><td id="spBias">—</td><td class="mono" id="spBiasReg">0x8C/90</td></tr>
+            <tr><td>ARW (White Noise)</td><td id="spArw">—</td><td class="mono" id="spArwReg">0xA4 —</td></tr>
+            <tr><td>Bias Instability (BI)</td><td id="spBi">—</td><td class="mono">ADEV + Model/EKF</td></tr>
+            <tr><td>RRW (Long-Term)</td><td id="spRrw">—</td><td class="mono" id="spRrwReg">0xA8 —</td></tr>
+            <tr><td>g-Sens / SY Offset</td><td id="spSy">—</td><td class="mono" id="spSyReg">0xA0 —</td></tr>
+            <tr><td>PL Front-End</td><td id="spFe">—</td><td class="mono" id="spFeReg">CTRL[10] · Boxcar</td></tr>
+          </tbody>
+        </table>
+        <div class="spec-adev-row">
+          <div class="spec-mini"><div class="sm-k">OADEV @ 1 s</div><div class="sm-v" id="spAdev1">—</div></div>
+          <div class="spec-mini"><div class="sm-k">OADEV @ 100 s</div><div class="sm-v" id="spAdev100">—</div></div>
+          <div class="spec-mini"><div class="sm-k">OADEV @ 1 hr</div><div class="sm-v" id="spAdev3600">—</div></div>
+        </div>
+        <div class="spec-callout" id="spExplain">
+          <b>Active vs. Baseline:</b> The primary trace runs the selected <b>Sensor Tier / Custom Knobs</b> through the active <b>Nav Filter</b> and PL switches (estimating static bias during GNSS lock + aiding). The coral <b>Baseline</b> always integrates pure open-loop strapdown with zero aiding or compensation.
+        </div>
+      </div>
+    </div>
+
+    <div class="bench-divider">SWIR IR Camera Performance Equivalents (Coupled to Active Gyro Jitter)</div>
+
+    <div class="grid-adev" id="rowIrPerf" style="margin-top:0">
+      <div class="card">
+        <div class="card-hdr">
+          <span class="card-hdr-title">SWIR IR Camera Performance Curve — Centroiding NEA (1σ arcsec) vs. Star Magnitude (ADEV Equivalent)</span>
+          <span id="lblIrPerfBadge" class="pill live">Goldeye G-034 · Live Gyro Coupled</span>
+        </div>
+        <div id="plotIrPerf" class="plot-adev"></div>
+      </div>
+      <div class="card" id="irSpecCard">
+        <div class="card-hdr">
+          <span class="card-hdr-title">SWIR IR Camera Link Budget &amp; Centroiding Spec</span>
+          <span id="lblIrSpecState" class="pill live">Goldeye G-034 Preset</span>
+        </div>
+        <table class="spec-tbl">
+          <thead>
+            <tr><th>Camera Parameter</th><th>Active Value</th><th>Optical / Detector Basis</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Sensor / Band</td><td>Goldeye G-034 InGaAs</td><td class="mono">900–1700 nm · 15 µm · 52″/px</td></tr>
+            <tr><td>Co-Add Integration</td><td id="spIrFrames">64 fr (2.00 s)</td><td class="mono" id="spIrGain">32 fps · √N = 8.0× noise cut</td></tr>
+            <tr><td>Aperture / Flux Gain</td><td id="spIrFlux">1.00×</td><td class="mono">50 mm f/1.4 SWIR equiv.</td></tr>
+            <tr><td>Optics vs. Effective PSF</td><td id="spIrPsf">1.32 px → 1.45 px</td><td class="mono" id="spIrJit">Live Gyro Jitter coupled</td></tr>
+            <tr><td>Read + Dark Floor</td><td id="spIrRead">11.5 ADU (1-fr)</td><td class="mono" id="spIrStackNoise">Stack σ = 1.44 ADU</td></tr>
+            <tr><td>Sky &amp; ROIC Banding</td><td id="spIrBand">1.00×</td><td class="mono">Horizontal ROIC row pattern</td></tr>
+          </tbody>
+        </table>
+        <div class="spec-adev-row">
+          <div class="spec-mini"><div class="sm-k">5σ Limiting Mag</div><div class="sm-v" id="spIrMlim">—</div></div>
+          <div class="spec-mini"><div class="sm-k">NEA @ m_H = 5</div><div class="sm-v" id="spIrNea5">—</div></div>
+          <div class="spec-mini"><div class="sm-k">SNR @ m_H = 5</div><div class="sm-v" id="spIrSnr5">—</div></div>
+        </div>
+        <div class="spec-callout">
+          <b>Why NEA vs. Magnitude is the Optical ADEV:</b> Bright stars sit on the <b>photon shot-noise</b> slope, faint stars hit the <b>InGaAs read/dark + ROIC noise wall</b>, and gyro attitude jitter widens the PSF (<code>N_pix ∝ FWHM²</code>), lifting NEA and costing limiting magnitude.
+        </div>
       </div>
     </div>
   </div>
 
-  <div class="grid-adev" id="rowIrPerf">
-    <div class="card">
-      <div class="card-hdr">
-        <span class="card-hdr-title">SWIR IR Camera Performance Curve — Centroiding NEA (1σ arcsec) vs. Star Magnitude (ADEV Equivalent)</span>
-        <span id="lblIrPerfBadge" class="pill live">Goldeye G-034 · Live Gyro Coupled</span>
-      </div>
-      <div id="plotIrPerf" class="plot-adev"></div>
-    </div>
-    <div class="card" id="irSpecCard">
-      <div class="card-hdr">
-        <span class="card-hdr-title">SWIR IR Camera Link Budget &amp; Centroiding Spec</span>
-        <span id="lblIrSpecState" class="pill live">Goldeye G-034 Preset</span>
-      </div>
-      <table class="spec-tbl">
-        <thead>
-          <tr><th>Camera Parameter</th><th>Active Value</th><th>Optical / Detector Basis</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Sensor / Band</td><td>Goldeye G-034 InGaAs</td><td class="mono">900–1700 nm · 15 µm · 52″/px</td></tr>
-          <tr><td>Co-Add Integration</td><td id="spIrFrames">64 fr (2.00 s)</td><td class="mono" id="spIrGain">32 fps · √N = 8.0× noise cut</td></tr>
-          <tr><td>Aperture / Flux Gain</td><td id="spIrFlux">1.00×</td><td class="mono">50 mm f/1.4 SWIR equiv.</td></tr>
-          <tr><td>Optics vs. Effective PSF</td><td id="spIrPsf">1.32 px → 1.45 px</td><td class="mono" id="spIrJit">Live Gyro Jitter coupled</td></tr>
-          <tr><td>Read + Dark Floor</td><td id="spIrRead">11.5 ADU (1-fr)</td><td class="mono" id="spIrStackNoise">Stack σ = 1.44 ADU</td></tr>
-          <tr><td>Sky &amp; ROIC Banding</td><td id="spIrBand">1.00×</td><td class="mono">Horizontal ROIC row pattern</td></tr>
-        </tbody>
-      </table>
-      <div class="spec-adev-row">
-        <div class="spec-mini"><div class="sm-k">5σ Limiting Mag</div><div class="sm-v" id="spIrMlim">—</div></div>
-        <div class="spec-mini"><div class="sm-k">NEA @ m_H = 5</div><div class="sm-v" id="spIrNea5">—</div></div>
-        <div class="spec-mini"><div class="sm-k">SNR @ m_H = 5</div><div class="sm-v" id="spIrSnr5">—</div></div>
-      </div>
-      <div class="spec-callout">
-        <b>Why NEA vs. Magnitude is the Optical ADEV:</b> Bright stars sit on the <b>photon shot-noise</b> slope, faint stars hit the <b>InGaAs read/dark + ROIC noise wall</b>, and gyro attitude jitter widens the PSF (<code>N_pix ∝ FWHM²</code>), lifting NEA and costing limiting magnitude.
-      </div>
+  <!-- BAND 3: SYSTEM ARCHITECTURE & MODEL REFERENCE -->
+  <div class="band-hdr">
+    <div class="band-hdr-left">
+      <span class="band-dot arch"></span>
+      <span class="band-title">3 · Physics &amp; Hardware Model Reference</span>
+      <span class="band-sub">How the live ZUBoard 1CG MEMS DRG resonator and Goldeye G-034 SWIR star-tracker pipelines work</span>
     </div>
   </div>
 
-  <div class="grid-models">
+  <div class="grid-models" style="margin-top:0">
     <div class="model-card" id="modelImuCard">
       <h3>
         <span>How the IMU / MEMS DRG Model Works</span>
@@ -843,6 +931,7 @@
   <div class="status-strip" id="statusStrip">
     Observatory Light · Live 3-Axis Lockstep MEMS DRG Triad (XCZU1CG PL) + 15-State SO(3) Navigation Cockpit
   </div>
+</div>
 
 <script>
 const PALETTES = {
@@ -1512,7 +1601,7 @@ document.getElementById('selWarp').addEventListener('change', e => postCfg({ tim
 document.getElementById('btnToggleKnobs').addEventListener('click', () => {
   const bar = document.getElementById('knobBar');
   const collapsed = bar.classList.toggle('collapsed');
-  document.getElementById('btnToggleKnobs').textContent = collapsed ? 'Show Gyro Knobs' : 'Hide Gyro Knobs';
+  document.getElementById('btnToggleKnobs').textContent = collapsed ? 'Show Sliders' : 'Hide Sliders';
 });
 document.getElementById('btnResetKnobs').addEventListener('click', async () => {
   if (knobPendingTimer) {
@@ -1883,6 +1972,11 @@ function renderState(d) {
   const baselineLbl = d.baseline_label || 'Baseline: Consumer MEMS (Open-Loop)';
   const baseShort = baseMode === 'active_openloop' ? 'Open-Loop' : 'Consumer Base';
 
+  const fmtDist = (m) => {
+    const v = Number(m || 0);
+    return Math.abs(v) >= 1000 ? ((v / 1000).toFixed(2) + ' km') : (v.toFixed(1) + ' m');
+  };
+
   // KPIs
   if (d.cfg.scenario === 'startracker' && d.startracker) {
     document.getElementById('kPos').textContent = d.startracker.fwhm_fpga_px.toFixed(2) + ' px';
@@ -1890,10 +1984,10 @@ function renderState(d) {
       ? (baseShort + ' PSF: ' + d.startracker.fwhm_ghost_px.toFixed(2) + ' px')
       : ('Active: ' + activeSensorLbl);
   } else {
-    document.getElementById('kPos').textContent = d.kpi.pos_err_m.toFixed(2) + ' m';
+    document.getElementById('kPos').textContent = fmtDist(d.kpi.pos_err_m);
     document.getElementById('kPosSub').textContent = showBaseline
-      ? (baseShort + ' ' + d.kpi.ghost_err_m.toFixed(1) + ' m · 3σ ' + d.kpi.sig3_m.toFixed(1) + ' m')
-      : ('3σ ' + d.kpi.sig3_m.toFixed(1) + ' m · ' + activeTrackLbl);
+      ? (baseShort + ' ' + fmtDist(d.kpi.ghost_err_m) + ' · 3σ ' + fmtDist(d.kpi.sig3_m))
+      : ('3σ ' + fmtDist(d.kpi.sig3_m) + ' · ' + activeTrackLbl);
   }
   document.getElementById('kHdg').textContent = d.kpi.hdg_err_deg.toFixed(2) + '°';
   document.getElementById('kHdgSub').textContent = showBaseline

@@ -113,6 +113,13 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "btnToggle3d" in html
     assert "scatter3d" in html
     assert "fetchTerrainDem" in html
+    assert "sensorBench" in html
+    # Verify Band 1 plots appear ABOVE Band 2 (Gyro Knobs -> ADEV/Spec -> IR NEA/Spec)
+    assert html.index('id="plotMap"') < html.index('id="plotPosMeas"')
+    assert html.index('id="plotPosMeas"') < html.index('id="knobBar"')
+    assert html.index('id="knobBar"') < html.index('id="plotAdev"')
+    assert html.index('id="plotAdev"') < html.index('id="plotIrPerf"')
+    assert html.index('id="plotIrPerf"') < html.index('id="modelImuCard"')
     assert "irKnobPanel" in html
     assert "bw_black" in html
     assert "plotIrPerf" in html
