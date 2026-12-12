@@ -127,7 +127,9 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "accPlRegs" in html
     assert "accNavFusion" in html
     assert "btnGnssHold" in html
-    for sc_id in ("pikes_peak", "monaco_gp", "sf_ggb", "submarine"):
+    assert "btnDvlHold" in html
+    assert "pillDvl" in html
+    for sc_id in ("pikes_peak", "stelvio", "monaco_gp", "sf_ggb", "submarine", "wingsuit", "booster_rtls"):
         assert f'value="{sc_id}"' in html
     assert "terrain3d" in html
     assert "btnToggle3d" in html
@@ -466,17 +468,19 @@ def test_pl_reg_badges_and_guided_fault_demo(mock_cockpit_server) -> None:
 def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> None:
     _base, _opener, get_json, post_json = mock_cockpit_server
 
-    # 1. Verify all 4 new DEMs exist in /api/terrain (including Monterey submarine bathymetry)
+    # 1. Verify all new DEMs exist in /api/terrain (including Monterey bathymetry, Stelvio, Wingsuit, Booster LZ-1)
     dem = get_json("/api/terrain")
-    for k in ("pikes_peak", "monaco_gp", "sf_ggb", "submarine"):
+    for k in ("pikes_peak", "stelvio", "monaco_gp", "sf_ggb", "submarine", "wingsuit", "booster_rtls"):
         assert k in dem
         assert len(dem[k]["z"]) >= 32
     assert dem["submarine"]["z_min_m"] < -400.0
     assert dem["pikes_peak"]["z_max_m"] > 4200.0
+    assert dem["stelvio"]["z_max_m"] > 3500.0
+    assert dem["wingsuit"]["z_max_m"] > 3000.0
 
-    # 2. Switch to Monterey Submarine Canyon -> always GNSS-denied, negative depth profile
+    # 2. Switch to Monterey Submarine Canyon -> always GNSS-denied, negative depth profile, live DVL toggle
     r0 = get_json("/api/state")["reset_gen"]
-    post_json("/api/config", {"scenario": "submarine", "gnss_hold_off": False})
+    post_json("/api/config", {"scenario": "submarine", "gnss_hold_off": False, "dvl_hold_off": False})
     deadline = time.perf_counter() + 5.0
     st_sub = get_json("/api/state")
     while (st_sub["reset_gen"] <= r0 or st_sub["cfg"]["scenario"] != "submarine" or not st_sub["hist_track"]) and time.perf_counter() < deadline:
@@ -484,11 +488,24 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
         st_sub = get_json("/api/state")
     assert st_sub["cfg"]["scenario"] == "submarine"
     assert st_sub["kpi"]["gnss_denied"] is True
+    assert st_sub["kpi"]["seafloor_hab_m"] is not None
     assert min(st_sub["plan"]["z"]) < -250.0
     assert st_sub["hist_track"][-1]["gnss_x_m"] is None
 
-    # 3. Verify new driving routes load cleanly and GNSS Hold OFF latches GNSS off persistently
-    for sc_key in ("pikes_peak", "monaco_gp", "sf_ggb"):
+    # Hold DVL OFF -> dvl_locked becomes False immediately (pure inertial + depth)
+    post_json("/api/config", {"dvl_hold_off": True})
+    seq_dvl = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st_dvl = get_json("/api/state")
+    while (st_dvl["seq"] <= seq_dvl + 1 or st_dvl["kpi"]["dvl_locked"]) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_dvl = get_json("/api/state")
+    assert st_dvl["cfg"]["dvl_hold_off"] is True
+    assert st_dvl["kpi"]["dvl_locked"] is False
+    post_json("/api/config", {"dvl_hold_off": False})
+
+    # 3. Verify new driving & extreme vehicle routes load cleanly and GNSS Hold OFF latches GNSS off persistently
+    for sc_key in ("pikes_peak", "stelvio", "monaco_gp", "wingsuit", "booster_rtls", "sf_ggb"):
         prev_r = get_json("/api/state")["reset_gen"]
         post_json("/api/config", {"scenario": sc_key, "gnss_hold_off": False})
         deadline = time.perf_counter() + 5.0
