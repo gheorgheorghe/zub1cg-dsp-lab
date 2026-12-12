@@ -3426,6 +3426,9 @@ class LiveIMUServerState:
             "pll_df_hz": round(pll_df_hz, 3),
             "temp_c": round(self.thermal_temp_c, 2),
             "tcn_mdph": round(tcn_mdph, 1),
+            "bg_x_dps": round(float(self.nav.bg[0] * RAD2DEG), 5),
+            "bg_y_dps": round(float(self.nav.bg[1] * RAD2DEG), 5),
+            "bg_z_dps": round(float(self.nav.bg[2] * RAD2DEG), 5),
         })
         self._record_rewind_snapshot(t_cur)
 

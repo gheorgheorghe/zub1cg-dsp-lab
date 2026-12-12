@@ -1449,9 +1449,22 @@
 
   <div class="grid-diag">
     <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title">Navigation Error, 3σ Uncertainty &amp; 3D Attitude Drift</span>
+      </div>
       <div id="plotErr" class="plot-sub"></div>
     </div>
     <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblPlTitle">Estimated Bias (Rate Error from Truth) &amp; Die Temperature</span>
+        <div class="card-hdr-actions">
+          <select id="selPlOverlay" aria-label="Right-Axis Overlay">
+            <option value="temp" selected>Overlay: Die Temp (°C)</option>
+            <option value="temp_bg">Overlay: Temp (°C) + ESKF Bias</option>
+            <option value="clq">Overlay: |CLQ| Quadrature</option>
+          </select>
+        </div>
+      </div>
       <div id="plotPl" class="plot-sub"></div>
     </div>
   </div>
@@ -3141,6 +3154,9 @@ document.getElementById('selPosAxis').addEventListener('change', e => {
   posAxisMode = e.target.value;
   if (lastState) renderState(lastState);
 });
+document.getElementById('selPlOverlay').addEventListener('change', () => {
+  if (lastState) renderState(lastState);
+});
 document.getElementById('btnPause').addEventListener('click', () => {
   pausedLocal = !pausedLocal;
   document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
@@ -3868,23 +3884,59 @@ function renderState(d) {
     });
   }
 
-  Plotly.react('plotPl', [
-    { x: tPl, y: pl.map(p => p.wx_err), mode: 'lines', name: 'ωx Err (dps)', line: { color: C.blue, width: 1.7 } },
+  const plOverlayMode = (document.getElementById('selPlOverlay')?.value) || 'temp';
+  const lblPlTitle = document.getElementById('lblPlTitle');
+  if (lblPlTitle) {
+    lblPlTitle.textContent = plOverlayMode === 'clq'
+      ? 'Estimated Bias (Rate Error from Truth) & CLQ Quadrature Loop'
+      : 'Estimated Bias (Rate Error from Truth) & Die Temperature';
+  }
+  const plTraces = [
+    { x: tPl, y: pl.map(p => p.wx_err), mode: 'lines', name: 'ωx Err (dps)', line: { color: C.blue, width: 1.6 } },
     { x: tPl, y: pl.map(p => p.wy_err), mode: 'lines', name: 'ωy Err (dps)', line: { color: C.green, width: 1.5 } },
-    { x: tPl, y: pl.map(p => p.wz_err), mode: 'lines', name: 'ωz Err (dps)', line: { color: C.coral, width: 1.9 } },
-    { x: tPl, y: pl.map(p => p.clq_peak), mode: 'lines', name: '|CLQ| Peak', yaxis: 'y2', line: { color: C.purple, width: 1.7, dash: 'dot' } }
-  ], {
+    { x: tPl, y: pl.map(p => p.wz_err), mode: 'lines', name: 'ωz Err (dps)', line: { color: C.coral, width: 1.8 } }
+  ];
+  let plY2Layout;
+  if (plOverlayMode === 'clq') {
+    plTraces.push({
+      x: tPl, y: pl.map(p => p.clq_peak), mode: 'lines', name: '|CLQ| Peak', yaxis: 'y2',
+      line: { color: C.purple, width: 1.8, dash: 'dot' }
+    });
+    plY2Layout = { title: '|CLQ|', overlaying: 'y', side: 'right', showgrid: false, font: { color: C.purple }, tickfont: { color: C.purple } };
+  } else {
+    if (plOverlayMode === 'temp_bg') {
+      plTraces.push({
+        x: tPl, y: pl.map(p => p.bg_z_dps ?? 0), mode: 'lines', name: 'ESKF b_z (dps)',
+        line: { color: C.purple, width: 1.9, dash: 'dash' }
+      });
+    }
+    const temps = pl.map(p => Number(p.temp_c ?? 25.0));
+    const tMin = temps.length ? Math.min(...temps) : 25.0;
+    const tMax = temps.length ? Math.max(...temps) : 25.0;
+    plTraces.push({
+      x: tPl, y: temps, mode: 'lines', name: 'Die Temp (°C)', yaxis: 'y2',
+      line: { color: C.amber, width: 2.4 },
+      hovertemplate: 't=%{x:.1f}s<br>Die Temp=%{y:.2f} °C<extra></extra>'
+    });
+    plY2Layout = {
+      title: { text: 'Die Temp (°C)', font: { color: C.amber } },
+      overlaying: 'y', side: 'right', showgrid: false,
+      tickfont: { color: C.amber },
+      range: [Math.min(20, tMin - 2), Math.max(58, tMax + 2)]
+    };
+  }
+
+  Plotly.react('plotPl', plTraces, {
     uirevision: subUiRev,
-    title: { text: 'Live PL 3-Axis Gyro Residual & CLQ Quadrature Loop', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
     paper_bgcolor: C.paper, plot_bgcolor: C.plot,
     font: { color: C.ink },
-    margin: { l: 50, r: 54, t: 66, b: 36 },
+    margin: { l: 54, r: 58, t: 38, b: 36 },
     xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
-    yaxis: { title: 'Rate Residual (dps)', gridcolor: C.grid, zerolinecolor: C.zero },
-    yaxis2: { title: '|CLQ|', overlaying: 'y', side: 'right', showgrid: false, font: { color: C.purple } },
+    yaxis: { title: 'Bias / Rate Err (dps)', gridcolor: C.grid, zerolinecolor: C.zero },
+    yaxis2: plY2Layout,
     shapes: demoShapes,
     annotations: demoAnnots,
-    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
+    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
   // Plot 3: Navigation Drift & 3-Sigma Covariance Bound
@@ -3900,16 +3952,15 @@ function renderState(d) {
   errTraces.push({ x: tEr, y: er.map(p => p.att_err_deg), mode: 'lines', name: '3D Att Err (°)', yaxis: 'y2', line: { color: C.green, width: 1.6 } });
   Plotly.react('plotErr', errTraces, {
     uirevision: subUiRev,
-    title: { text: 'Navigation Error, 3σ Uncertainty & 3D Attitude Drift', font: { size: 13, color: C.ink }, x: 0.01, y: 0.97, yanchor: 'top' },
     paper_bgcolor: C.paper, plot_bgcolor: C.plot,
     font: { color: C.ink },
-    margin: { l: 50, r: 54, t: 66, b: 38 },
+    margin: { l: 50, r: 54, t: 38, b: 36 },
     xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis: { title: '3D Pos Error (m)', gridcolor: C.grid, zerolinecolor: C.zero },
     yaxis2: { title: '3D Att Err (°)', overlaying: 'y', side: 'right', showgrid: false },
     shapes: demoShapes,
     annotations: demoAnnots,
-    legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
+    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
   // Plot 4: Position Measurements & Estimate vs. Ground Truth (m)

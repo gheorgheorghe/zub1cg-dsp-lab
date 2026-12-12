@@ -142,6 +142,8 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "hudInvBadge" in html
     assert "hudGFill" in html
     assert "updateAttitudeHud" in html
+    assert "selPlOverlay" in html
+    assert "Die Temp (°C)" in html
     assert "btnGuidedSlewDemo" in html
     assert 'value="15"' in html and 'value="30"' in html and 'value="60"' in html
     assert "demoShapes" in html
@@ -285,7 +287,7 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
         for key in ("tx_m", "ty_m", "tz_m", "ex_m", "ey_m", "ez_m", "gx_m", "gy_m", "gz_m", "gnss_x_m"):
             assert key in trk0
         pl0 = st["hist_pl"][-1]
-        for key in ("wx_true", "wy_true", "wz_true", "wx_meas", "wy_meas", "wz_meas"):
+        for key in ("wx_true", "wy_true", "wz_true", "wx_meas", "wy_meas", "wz_meas", "temp_c", "bg_x_dps", "bg_y_dps", "bg_z_dps"):
             assert key in pl0
         if sc == "startracker":
             assert st["plan"]["has_geo"] is False
