@@ -210,7 +210,14 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
         else:
             assert st["plan"]["has_geo"] is True
             assert len(st["plan"]["lat"]) == len(st["plan"]["x"])
-            assert 30.0 <= st["plan"]["center_lat"] <= 40.0
-            assert -125.0 <= st["plan"]["center_lon"] <= -115.0
-            assert 30.0 <= trk0["t_lat"] <= 40.0
-            assert -125.0 <= trk0["t_lon"] <= -115.0
+            if sc == "bqm":
+                # Tyndall AFB, FL -> Gulf of Mexico Test Range
+                assert 29.0 <= st["plan"]["center_lat"] <= 31.0
+                assert -86.5 <= st["plan"]["center_lon"] <= -83.5
+                assert 29.0 <= trk0["t_lat"] <= 31.0
+                assert -86.5 <= trk0["t_lon"] <= -83.5
+            else:
+                assert 30.0 <= st["plan"]["center_lat"] <= 40.0
+                assert -125.0 <= st["plan"]["center_lon"] <= -115.0
+                assert 30.0 <= trk0["t_lat"] <= 40.0
+                assert -125.0 <= trk0["t_lon"] <= -115.0

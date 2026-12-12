@@ -210,7 +210,7 @@
       <label>Scenario</label>
       <select id="selScenario">
         <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
-        <option value="bqm">High-G BQM-167A Flight (7G)</option>
+        <option value="bqm">High-G BQM-167A Flight (Tyndall AFB · 7G)</option>
         <option value="walk">Multi-Floor Walk (ZUPT)</option>
         <option value="startracker">Space Star-Tracker (M45)</option>
       </select>
@@ -758,7 +758,7 @@ function renderState(d) {
     const traces = [];
     if (d.plan.coast_x) {
       traces.push({
-        x: d.plan.coast_x, y: d.plan.coast_y, mode: 'lines', name: 'CA Coastline',
+        x: d.plan.coast_x, y: d.plan.coast_y, mode: 'lines', name: 'Coastline',
         line: { color: C.coast, width: 1.5, dash: 'dot' }, hoverinfo: 'skip'
       });
     }

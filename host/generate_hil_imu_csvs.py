@@ -634,34 +634,69 @@ def build_737_lax_sfo_truth(duration_s: float = 2880.0, fs_hz: float = 5.0) -> d
     }
 
 
-def build_bqm_missile_truth(duration_s: float = 570.0, fs_hz: float = 20.0) -> dict:
+FL_GULF_COAST_LL = np.array([
+    [30.18, -85.81], [30.11, -85.67], [30.06, -85.58], [29.96, -85.43],
+    [29.88, -85.35], [29.78, -85.41], [29.67, -85.36], [29.69, -85.17],
+    [29.64, -84.99], [29.68, -84.84], [29.79, -84.62], [29.89, -84.38],
+], dtype=np.float64)
+
+
+def build_bqm_missile_truth(
+    duration_s: float = 570.0,
+    fs_hz: float = 20.0,
+    site: str = "point_mugu",
+) -> dict:
     """Mission D: Exact spherical-Earth SO(3) x R^3 fast BQM-167A / BQM-34-class cruise missile.
 
-    9.5 min, ~166 km (90 nm), Mach 0.91 (~310 m/s / 693 mph): Point Mugu RATO rail launch (~7 g) ->
-    35 m sea-skimming dash -> coastal cliff pop-over -> three high-g 76 deg banked evasive S-turns
-    (up to ~7.5 g load factor) -> 1,180 m terminal pop-up & Mach 0.92 dive to bullseye!
+    9.5 min, ~166-177 km, Mach 0.91+: RATO rail launch (~7 g) -> 35 m sea-skimming dash ->
+    coastal pop-over -> three high-g 76 deg banked evasive S-turns (up to ~7.5 g load factor) ->
+    1,180 m terminal pop-up & Mach 0.92 dive to bullseye.
+
+    ``site="tyndall"`` launches off Tyndall AFB, FL (82nd Aerial Targets Squadron beachfront
+    BQM-167A launch rail) over the Gulf of Mexico / Eglin Gulf Test Range.
+    ``site="point_mugu"`` retains the California coastal route for legacy HIL CSV compatibility.
     """
-    lat0, lon0 = 34.1150, -119.1200
-    wps = np.array([
-        [34.1150, -119.1200,   15.0],  # Point Mugu Launch Rail
-        [34.1000, -119.1800,  420.0],  # RATO Boost Peak
-        [34.0750, -119.3800,   40.0],  # Sea-Skim Entry (130 ft MSL)
-        [34.0850, -119.7200,   35.0],  # Mach 0.91 Sea-Skim Dash
-        [34.1450, -119.9500,   40.0],  # Coastal Ingress Turn
-        [34.2600, -119.9200,  620.0],  # Ridge Pop-Over
-        [34.3400, -120.0500,  160.0],  # Evasive S-Turn 1 (Left High-g)
-        [34.4200, -119.9300,  480.0],  # Evasive S-Turn 2 (Right High-g)
-        [34.5100, -120.0800,  140.0],  # Evasive S-Turn 3 (Left High-g)
-        [34.6100, -119.9600,  320.0],  # Terminal IP Dash
-        [34.7100, -120.0600, 1180.0],  # Pop-Up Apex
-        [34.7750, -120.1100,   25.0],  # Terminal Target Bullseye
-    ], dtype=np.float64)
-    lm_idx = [0, 3, 5, 7, 10, 11]
-    lm_names = ["Point Mugu Rail", "Sea-Skim (35 m)", "Ridge Pop-Over", "High-g S-Weave", "Pop-Up (1.18 km)", "Target Bullseye"]
+    if site == "tyndall":
+        lat0, lon0 = 30.0630, -85.5840
+        wps = np.array([
+            [30.0630, -85.5840,   15.0],  # Tyndall AFB Drone Launch Rail (82 ATRS)
+            [30.0050, -85.6250,  420.0],  # RATO Boost Peak (off Crooked Island)
+            [29.8750, -85.5750,   40.0],  # Sea-Skim Entry (Gulf of Mexico)
+            [29.7100, -85.4650,   35.0],  # Mach 0.91 Sea-Skim Dash (St. Joseph Peninsula)
+            [29.6200, -85.3000,   40.0],  # Cape San Blas Ingress Turn
+            [29.6750, -85.1300,  620.0],  # Barrier Island Pop-Over
+            [29.5950, -84.9700,  160.0],  # Evasive S-Turn 1 (High-g)
+            [29.6850, -84.8200,  480.0],  # Evasive S-Turn 2 (High-g)
+            [29.5750, -84.6600,  140.0],  # Evasive S-Turn 3 (High-g)
+            [29.6550, -84.4900,  320.0],  # Terminal IP Dash
+            [29.7400, -84.3600, 1180.0],  # Pop-Up Apex
+            [29.8100, -84.2700,   25.0],  # Gulf Range Offshore Target Bullseye
+        ], dtype=np.float64)
+        lm_idx = [0, 3, 5, 7, 10, 11]
+        lm_names = ["Tyndall AFB Rail", "Gulf Sea-Skim (35 m)", "Cape San Blas", "High-g S-Weave", "Pop-Up (1.18 km)", "Gulf Bullseye"]
+        coast_sub = FL_GULF_COAST_LL
+    else:
+        lat0, lon0 = 34.1150, -119.1200
+        wps = np.array([
+            [34.1150, -119.1200,   15.0],  # Point Mugu Launch Rail
+            [34.1000, -119.1800,  420.0],  # RATO Boost Peak
+            [34.0750, -119.3800,   40.0],  # Sea-Skim Entry (130 ft MSL)
+            [34.0850, -119.7200,   35.0],  # Mach 0.91 Sea-Skim Dash
+            [34.1450, -119.9500,   40.0],  # Coastal Ingress Turn
+            [34.2600, -119.9200,  620.0],  # Ridge Pop-Over
+            [34.3400, -120.0500,  160.0],  # Evasive S-Turn 1 (Left High-g)
+            [34.4200, -119.9300,  480.0],  # Evasive S-Turn 2 (Right High-g)
+            [34.5100, -120.0800,  140.0],  # Evasive S-Turn 3 (Left High-g)
+            [34.6100, -119.9600,  320.0],  # Terminal IP Dash
+            [34.7100, -120.0600, 1180.0],  # Pop-Up Apex
+            [34.7750, -120.1100,   25.0],  # Terminal Target Bullseye
+        ], dtype=np.float64)
+        lm_idx = [0, 3, 5, 7, 10, 11]
+        lm_names = ["Point Mugu Rail", "Sea-Skim (35 m)", "Ridge Pop-Over", "High-g S-Weave", "Pop-Up (1.18 km)", "Target Bullseye"]
+        # Coastal subset near Point Mugu -> Vandenberg
+        coast_sub = CA_COAST_LL[3:12]
     lm_xyz = _llh_to_spherical_xyz(wps[lm_idx, 0], wps[lm_idx, 1], wps[lm_idx, 2], lat0, lon0)
     lm_alt = wps[lm_idx, 2]
-    # Coastal subset near Point Mugu -> Vandenberg
-    coast_sub = CA_COAST_LL[3:12]
     coast_xyz = _llh_to_spherical_xyz(coast_sub[:, 0], coast_sub[:, 1], np.zeros(len(coast_sub)), lat0, lon0)
 
     u_sm, pos_d, _ = _smooth_llh_path(wps, lat0, lon0, smooth_frac=0.0155)
