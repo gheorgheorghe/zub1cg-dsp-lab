@@ -1456,12 +1456,15 @@
     </div>
     <div class="card">
       <div class="card-hdr">
-        <span class="card-hdr-title" id="lblPlTitle">Estimated Bias (Rate Error from Truth) &amp; Die Temperature</span>
+        <span class="card-hdr-title" id="lblPlTitle">Estimated Bias (Rate Error from Truth) &amp; Die Temp</span>
         <div class="card-hdr-actions">
-          <select id="selPlOverlay" aria-label="Right-Axis Overlay">
-            <option value="temp" selected>Overlay: Die Temp (°C)</option>
-            <option value="temp_bg">Overlay: Temp (°C) + ESKF Bias</option>
-            <option value="clq">Overlay: |CLQ| Quadrature</option>
+          <button id="btnBiasUnit" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px" title="Toggle bias / rate error units between °/hr (dph) and deg/s (dps)">Units: °/hr</button>
+          <button id="btnHystToggle" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px" title="Toggle live Bias vs. Die Temperature Hysteresis Loop view">Hysteresis Loop</button>
+          <select id="selPlOverlay" aria-label="Plot Mode and Right-Axis Overlay">
+            <option value="temp" selected>Time Series · Die Temp (°C)</option>
+            <option value="hyst">Hysteresis Loop · ωz vs. Temp (°C)</option>
+            <option value="temp_bg">Time Series · Temp + ESKF Bias</option>
+            <option value="clq">Time Series · |CLQ| Quadrature</option>
           </select>
         </div>
       </div>
@@ -3154,7 +3157,39 @@ document.getElementById('selPosAxis').addEventListener('change', e => {
   posAxisMode = e.target.value;
   if (lastState) renderState(lastState);
 });
-document.getElementById('selPlOverlay').addEventListener('change', () => {
+let biasUnit = 'dph';
+let lastNonHystOverlay = 'temp';
+function syncPlModeButtons() {
+  const sel = document.getElementById('selPlOverlay');
+  const btnHyst = document.getElementById('btnHystToggle');
+  const btnUnit = document.getElementById('btnBiasUnit');
+  const isHyst = sel && sel.value === 'hyst';
+  if (btnUnit) btnUnit.textContent = biasUnit === 'dph' ? 'Units: °/hr' : 'Units: dps';
+  if (btnHyst) {
+    btnHyst.textContent = isHyst ? 'Time Series' : 'Hysteresis Loop';
+    btnHyst.classList.toggle('primary', Boolean(isHyst));
+  }
+}
+document.getElementById('btnBiasUnit').addEventListener('click', () => {
+  biasUnit = biasUnit === 'dph' ? 'dps' : 'dph';
+  syncPlModeButtons();
+  if (lastState) renderState(lastState);
+});
+document.getElementById('btnHystToggle').addEventListener('click', () => {
+  const sel = document.getElementById('selPlOverlay');
+  if (!sel) return;
+  if (sel.value === 'hyst') {
+    sel.value = lastNonHystOverlay || 'temp';
+  } else {
+    lastNonHystOverlay = sel.value;
+    sel.value = 'hyst';
+  }
+  syncPlModeButtons();
+  if (lastState) renderState(lastState);
+});
+document.getElementById('selPlOverlay').addEventListener('change', e => {
+  if (e.target.value !== 'hyst') lastNonHystOverlay = e.target.value;
+  syncPlModeButtons();
   if (lastState) renderState(lastState);
 });
 document.getElementById('btnPause').addEventListener('click', () => {
@@ -3885,59 +3920,180 @@ function renderState(d) {
   }
 
   const plOverlayMode = (document.getElementById('selPlOverlay')?.value) || 'temp';
+  const uScale = biasUnit === 'dph' ? 3600.0 : 1.0;
+  const uLbl = biasUnit === 'dph' ? '°/hr' : 'dps';
+  const uFmt = biasUnit === 'dph' ? '.2f' : '.5f';
   const lblPlTitle = document.getElementById('lblPlTitle');
   if (lblPlTitle) {
-    lblPlTitle.textContent = plOverlayMode === 'clq'
-      ? 'Estimated Bias (Rate Error from Truth) & CLQ Quadrature Loop'
-      : 'Estimated Bias (Rate Error from Truth) & Die Temperature';
-  }
-  const plTraces = [
-    { x: tPl, y: pl.map(p => p.wx_err), mode: 'lines', name: 'ωx Err (dps)', line: { color: C.blue, width: 1.6 } },
-    { x: tPl, y: pl.map(p => p.wy_err), mode: 'lines', name: 'ωy Err (dps)', line: { color: C.green, width: 1.5 } },
-    { x: tPl, y: pl.map(p => p.wz_err), mode: 'lines', name: 'ωz Err (dps)', line: { color: C.coral, width: 1.8 } }
-  ];
-  let plY2Layout;
-  if (plOverlayMode === 'clq') {
-    plTraces.push({
-      x: tPl, y: pl.map(p => p.clq_peak), mode: 'lines', name: '|CLQ| Peak', yaxis: 'y2',
-      line: { color: C.purple, width: 1.8, dash: 'dot' }
-    });
-    plY2Layout = { title: '|CLQ|', overlaying: 'y', side: 'right', showgrid: false, font: { color: C.purple }, tickfont: { color: C.purple } };
-  } else {
-    if (plOverlayMode === 'temp_bg') {
-      plTraces.push({
-        x: tPl, y: pl.map(p => p.bg_z_dps ?? 0), mode: 'lines', name: 'ESKF b_z (dps)',
-        line: { color: C.purple, width: 1.9, dash: 'dash' }
-      });
+    if (plOverlayMode === 'hyst') {
+      lblPlTitle.textContent = 'Thermal Hysteresis Loop — ωz Bias (' + uLbl + ') vs. Die Temp (°C)';
+    } else if (plOverlayMode === 'clq') {
+      lblPlTitle.textContent = 'Estimated Bias (' + uLbl + ') & CLQ Quadrature Loop';
+    } else {
+      lblPlTitle.textContent = 'Estimated Bias (Rate Error from Truth, ' + uLbl + ') & Die Temp';
     }
+  }
+  const plUiRev = subUiRev + ':' + plOverlayMode + ':' + biasUnit;
+
+  if (plOverlayMode === 'hyst') {
     const temps = pl.map(p => Number(p.temp_c ?? 25.0));
+    const wzVals = pl.map(p => Number(p.wz_err ?? 0.0) * uScale);
     const tMin = temps.length ? Math.min(...temps) : 25.0;
     const tMax = temps.length ? Math.max(...temps) : 25.0;
-    plTraces.push({
-      x: tPl, y: temps, mode: 'lines', name: 'Die Temp (°C)', yaxis: 'y2',
-      line: { color: C.amber, width: 2.4 },
-      hovertemplate: 't=%{x:.1f}s<br>Die Temp=%{y:.2f} °C<extra></extra>'
-    });
-    plY2Layout = {
-      title: { text: 'Die Temp (°C)', font: { color: C.amber } },
-      overlaying: 'y', side: 'right', showgrid: false,
-      tickfont: { color: C.amber },
-      range: [Math.min(20, tMin - 2), Math.max(58, tMax + 2)]
-    };
-  }
+    const dTempSpan = tMax - tMin;
+    const wzMin = wzVals.length ? Math.min(...wzVals) : 0.0;
+    const wzMax = wzVals.length ? Math.max(...wzVals) : 0.0;
+    const dBiasSpan = wzMax - wzMin;
+    const heatX = [], heatY = [], heatTxt = [];
+    const coolX = [], coolY = [], coolTxt = [];
+    const steadyX = [], steadyY = [], steadyTxt = [];
+    for (let i = 0; i < pl.length; i++) {
+      const p = pl[i];
+      const tc = Number(p.temp_c ?? 25.0);
+      const wy = Number(p.wz_err ?? 0.0) * uScale;
+      const dtRate = Number(p.dtemp_dt ?? (i > 0 ? tc - Number(pl[i - 1].temp_c ?? tc) : 0.0));
+      const tag = 't=' + Number(p.t ?? 0).toFixed(1) + 's · TCN ' + (p.tcn_on === 0 ? 'OFF' : 'ON');
+      if (dtRate > 0.08) {
+        heatX.push(tc); heatY.push(wy); heatTxt.push(tag + ' · Heating');
+      } else if (dtRate < -0.08) {
+        coolX.push(tc); coolY.push(wy); coolTxt.push(tag + ' · Cooling');
+      } else {
+        steadyX.push(tc); steadyY.push(wy); steadyTxt.push(tag + ' · Steady');
+      }
+    }
+    const lastTc = temps.length ? temps[temps.length - 1] : 25.0;
+    const lastWz = wzVals.length ? wzVals[wzVals.length - 1] : 0.0;
+    const tcnNow = Boolean(d.cfg && d.cfg.tcn_comp);
+    const hystTraces = [
+      {
+        x: temps, y: wzVals, mode: 'lines', name: 'Loop Path',
+        line: { color: themeMode === 'dark' ? 'rgba(190,196,206,0.45)' : 'rgba(90,100,115,0.42)', width: 1.7 },
+        hoverinfo: 'skip'
+      },
+      {
+        x: heatX, y: heatY, text: heatTxt, mode: 'markers', name: 'Heating (dT/dt > 0)',
+        marker: { color: C.coral, size: 6.5, symbol: 'triangle-right' },
+        hovertemplate: 'T=%{x:.2f} °C<br>ωz Err=%{y:' + uFmt + '} ' + uLbl + '<br>%{text}<extra></extra>'
+      },
+      {
+        x: coolX, y: coolY, text: coolTxt, mode: 'markers', name: 'Cooling (dT/dt < 0)',
+        marker: { color: C.blue, size: 6.5, symbol: 'triangle-left' },
+        hovertemplate: 'T=%{x:.2f} °C<br>ωz Err=%{y:' + uFmt + '} ' + uLbl + '<br>%{text}<extra></extra>'
+      },
+      {
+        x: steadyX, y: steadyY, text: steadyTxt, mode: 'markers', name: 'Ambient / Steady',
+        marker: { color: C.green, size: 5, opacity: 0.75 },
+        hovertemplate: 'T=%{x:.2f} °C<br>ωz Err=%{y:' + uFmt + '} ' + uLbl + '<br>%{text}<extra></extra>'
+      },
+      {
+        x: [lastTc], y: [lastWz], mode: 'markers', name: 'Live Now',
+        marker: { color: C.amber, size: 11, symbol: 'star', line: { color: themeMode === 'dark' ? '#0D0E10' : '#FFFFFF', width: 1.2 } },
+        hovertemplate: 'LIVE: T=%{x:.2f} °C · ωz=%{y:' + uFmt + '} ' + uLbl + '<extra></extra>'
+      }
+    ];
+    const statusText = (tcnNow ? 'TCN ON (Collapsed)' : 'TCN OFF (Open Loop)')
+      + ' · ΔT ' + dTempSpan.toFixed(1) + ' °C · Δωz ' + (biasUnit === 'dph' ? dBiasSpan.toFixed(1) : dBiasSpan.toFixed(4)) + ' ' + uLbl
+      + (dTempSpan < 1.5 ? ' — click Thermal Shock (+30 °C) to sweep loop' : '');
+    Plotly.react('plotPl', hystTraces, {
+      uirevision: plUiRev,
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+      font: { color: C.ink },
+      margin: { l: 62, r: 22, t: 40, b: 42 },
+      xaxis: {
+        title: 'Die Temperature (°C)',
+        gridcolor: C.grid, zerolinecolor: C.zero,
+        range: [Math.min(22, tMin - 1.5), Math.max(57, tMax + 1.5)],
+        automargin: true
+      },
+      yaxis: {
+        title: 'ωz Bias / Rate Err (' + uLbl + ')',
+        gridcolor: C.grid, zerolinecolor: C.zero,
+        automargin: true
+      },
+      annotations: [{
+        xref: 'paper', yref: 'paper', x: 0.99, y: 0.98, xanchor: 'right', yanchor: 'top',
+        text: statusText,
+        showarrow: false,
+        font: { size: 10, color: tcnNow ? C.green : C.coral },
+        bgcolor: themeMode === 'dark' ? 'rgba(21,23,26,0.88)' : 'rgba(255,255,255,0.9)',
+        bordercolor: tcnNow ? C.green : C.coral,
+        borderwidth: 1,
+        borderpad: 4
+      }],
+      legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10 } }
+    }, plotCfg);
+  } else {
+    const plTraces = [
+      {
+        x: tPl, y: pl.map(p => Number(p.wx_err ?? 0) * uScale), mode: 'lines', name: 'ωx Err (' + uLbl + ')',
+        line: { color: C.blue, width: 1.6 },
+        hovertemplate: 't=%{x:.1f}s<br>ωx Err=%{y:' + uFmt + '} ' + uLbl + '<extra></extra>'
+      },
+      {
+        x: tPl, y: pl.map(p => Number(p.wy_err ?? 0) * uScale), mode: 'lines', name: 'ωy Err (' + uLbl + ')',
+        line: { color: C.green, width: 1.5 },
+        hovertemplate: 't=%{x:.1f}s<br>ωy Err=%{y:' + uFmt + '} ' + uLbl + '<extra></extra>'
+      },
+      {
+        x: tPl, y: pl.map(p => Number(p.wz_err ?? 0) * uScale), mode: 'lines', name: 'ωz Err (' + uLbl + ')',
+        line: { color: C.coral, width: 1.8 },
+        hovertemplate: 't=%{x:.1f}s<br>ωz Err=%{y:' + uFmt + '} ' + uLbl + '<extra></extra>'
+      }
+    ];
+    let plY2Layout;
+    if (plOverlayMode === 'clq') {
+      const clqVals = pl.map(p => Number(p.clq_peak ?? 0));
+      const clqMax = clqVals.length ? Math.max(...clqVals) : 0.01;
+      plTraces.push({
+        x: tPl, y: clqVals, mode: 'lines', name: '|CLQ| Peak', yaxis: 'y2',
+        line: { color: C.purple, width: 1.8, dash: 'dot' },
+        hovertemplate: 't=%{x:.1f}s<br>|CLQ|=%{y:.4f}<extra></extra>'
+      });
+      plY2Layout = {
+        title: { text: '|CLQ| Peak', font: { color: C.purple } },
+        overlaying: 'y', side: 'right', showgrid: false,
+        tickfont: { color: C.purple },
+        range: [0, Math.max(clqMax * 1.22, 0.01)],
+        automargin: true
+      };
+    } else {
+      if (plOverlayMode === 'temp_bg') {
+        plTraces.push({
+          x: tPl, y: pl.map(p => Number(p.bg_z_dps ?? 0) * uScale), mode: 'lines', name: 'ESKF b_z (' + uLbl + ')',
+          line: { color: C.purple, width: 1.9, dash: 'dash' },
+          hovertemplate: 't=%{x:.1f}s<br>ESKF b_z=%{y:' + uFmt + '} ' + uLbl + '<extra></extra>'
+        });
+      }
+      const temps = pl.map(p => Number(p.temp_c ?? 25.0));
+      const tMin = temps.length ? Math.min(...temps) : 25.0;
+      const tMax = temps.length ? Math.max(...temps) : 25.0;
+      plTraces.push({
+        x: tPl, y: temps, mode: 'lines', name: 'Die Temp (°C)', yaxis: 'y2',
+        line: { color: C.amber, width: 2.4 },
+        hovertemplate: 't=%{x:.1f}s<br>Die Temp=%{y:.2f} °C<extra></extra>'
+      });
+      plY2Layout = {
+        title: { text: 'Die Temp (°C)', font: { color: C.amber } },
+        overlaying: 'y', side: 'right', showgrid: false,
+        tickfont: { color: C.amber },
+        range: [Math.min(20, tMin - 2), Math.max(58, tMax + 2)],
+        automargin: true
+      };
+    }
 
-  Plotly.react('plotPl', plTraces, {
-    uirevision: subUiRev,
-    paper_bgcolor: C.paper, plot_bgcolor: C.plot,
-    font: { color: C.ink },
-    margin: { l: 54, r: 58, t: 38, b: 36 },
-    xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
-    yaxis: { title: 'Bias / Rate Err (dps)', gridcolor: C.grid, zerolinecolor: C.zero },
-    yaxis2: plY2Layout,
-    shapes: demoShapes,
-    annotations: demoAnnots,
-    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
-  }, plotCfg);
+    Plotly.react('plotPl', plTraces, {
+      uirevision: plUiRev,
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot,
+      font: { color: C.ink },
+      margin: { l: 60, r: 64, t: 40, b: 36 },
+      xaxis: { title: 'Mission Time (s)', gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis: { title: 'Bias / Rate Err (' + uLbl + ')', gridcolor: C.grid, zerolinecolor: C.zero, automargin: true },
+      yaxis2: plY2Layout,
+      shapes: demoShapes,
+      annotations: demoAnnots,
+      legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10 } }
+    }, plotCfg);
+  }
 
   // Plot 3: Navigation Drift & 3-Sigma Covariance Bound
   const er = d.hist_err;

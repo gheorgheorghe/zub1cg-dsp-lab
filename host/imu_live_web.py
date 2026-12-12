@@ -3005,12 +3005,14 @@ class LiveIMUServerState:
         chunk_dt_s = cnt * dt
 
         # Update fault-injection state
+        prev_temp_c = self.thermal_temp_c
         if self.thermal_shock_rem_s > 0.0:
             self.thermal_shock_rem_s = max(0.0, self.thermal_shock_rem_s - chunk_dt_s)
             self.thermal_temp_c = min(55.0, self.thermal_temp_c + 4.0 * chunk_dt_s)
         else:
             # Gentle thermal relaxation back toward ambient 25 C
             self.thermal_temp_c = max(25.0, self.thermal_temp_c - 1.2 * chunk_dt_s)
+        dtemp_dt = (self.thermal_temp_c - prev_temp_c) / max(chunk_dt_s, 1e-6)
 
         vib_active = self.vib_burst_rem_s > 0.0
         if vib_active:
@@ -3411,9 +3413,9 @@ class LiveIMUServerState:
         })
         self.hist_pl.append({
             "t": round(t_cur, 2),
-            "wx_err": round(float(rate_err_chunk[-1, 0]), 4),
-            "wy_err": round(float(rate_err_chunk[-1, 1]), 4),
-            "wz_err": round(float(rate_err_chunk[-1, 2]), 4),
+            "wx_err": round(float(np.mean(rate_err_chunk[:, 0])), 6),
+            "wy_err": round(float(np.mean(rate_err_chunk[:, 1])), 6),
+            "wz_err": round(float(np.mean(rate_err_chunk[:, 2])), 6),
             "wx_true": round(float(w_cmd_dps[-1, 0]), 4),
             "wy_true": round(float(w_cmd_dps[-1, 1]), 4),
             "wz_true": round(float(w_cmd_dps[-1, 2]), 4),
@@ -3425,10 +3427,12 @@ class LiveIMUServerState:
             "slew_hold": slew_hold_any,
             "pll_df_hz": round(pll_df_hz, 3),
             "temp_c": round(self.thermal_temp_c, 2),
+            "dtemp_dt": round(dtemp_dt, 3),
+            "tcn_on": int(bool(cfg["tcn_comp"])),
             "tcn_mdph": round(tcn_mdph, 1),
-            "bg_x_dps": round(float(self.nav.bg[0] * RAD2DEG), 5),
-            "bg_y_dps": round(float(self.nav.bg[1] * RAD2DEG), 5),
-            "bg_z_dps": round(float(self.nav.bg[2] * RAD2DEG), 5),
+            "bg_x_dps": round(float(self.nav.bg[0] * RAD2DEG), 6),
+            "bg_y_dps": round(float(self.nav.bg[1] * RAD2DEG), 6),
+            "bg_z_dps": round(float(self.nav.bg[2] * RAD2DEG), 6),
         })
         self._record_rewind_snapshot(t_cur)
 
