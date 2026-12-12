@@ -185,11 +185,106 @@
       flex-direction: column;
       gap: 3px;
     }
+    .ctrl-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
     .ctrl-item label {
       font-size: 11px;
       font-weight: 700;
       color: var(--ink);
       letter-spacing: 0.01em;
+    }
+    .reg-hex {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--muted);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+    }
+    .reg-hex.on {
+      border-color: var(--pill-live-bd);
+      background: var(--pill-live-bg);
+      color: var(--pill-live-fg);
+    }
+    .reg-hex.off {
+      border-color: var(--pill-warn-bd);
+      background: var(--pill-warn-bg);
+      color: var(--pill-warn-fg);
+    }
+    .reg-hex.flash {
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    button.demo-btn {
+      width: 100%;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface-alt));
+      color: var(--accent);
+      margin-top: 2px;
+    }
+    button.demo-btn:hover {
+      background: color-mix(in srgb, var(--accent) 20%, var(--surface-alt));
+    }
+    button.demo-btn.running {
+      border-color: var(--coral);
+      background: var(--coral);
+      color: #FFFFFF;
+    }
+    .demo-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .demo-box.active {
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    }
+    .demo-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .demo-timer {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .demo-bar {
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .demo-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.2s linear;
+    }
+    .demo-detail {
+      font-size: 10.5px;
+      line-height: 1.34;
+      color: var(--muted);
     }
     .ctrl-item select { width: 100%; }
     .ctrl-desc {
@@ -606,10 +701,22 @@
         <button class="fault" id="btnJam">Jam GNSS</button>
       </div>
       <div class="ctrl-desc">Live stress tests: inject a 30 °C die thermal shock, a high-rate angular vibration burst, or a 30 s GNSS blackout.</div>
+      <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Guided Fault Demo (24 s A/B)</button>
+      <div class="demo-box" id="demoBox" style="display:none;">
+        <div class="demo-top">
+          <span id="demoPhaseTitle">Guided Fault Demo</span>
+          <span class="demo-timer" id="demoTimer">0.0s / 24.0s</span>
+        </div>
+        <div class="demo-bar" id="demoBarWrap"><div class="demo-bar-fill" id="demoBarFill"></div></div>
+        <div class="demo-detail" id="demoPhaseDetail"></div>
+      </div>
 
       <div class="rail-sec-hdr">Live FPGA PL Registers (XCZU1CG)</div>
       <div class="ctrl-item">
-        <label for="selTier">Sensor Tier (PL Regs)</label>
+        <div class="ctrl-head">
+          <label for="selTier">Sensor Tier (PL Regs)</label>
+          <span class="reg-hex" id="regHexTier" title="Live PL REG_NOISE_AMP (0xA4) readback">0xA4 —</span>
+        </div>
         <select id="selTier">
           <option value="stage1_v4_selfcal">Stage 1 v4 SelfCal DRG</option>
           <option value="tactical_uncal_130">Uncal Tactical (130 dph)</option>
@@ -618,7 +725,10 @@
         <div class="ctrl-desc">Programs calibrated bias, ARW, RRW, and g-sensitivity presets directly into PL registers (<code>0x8C–0xA8</code>).</div>
       </div>
       <div class="ctrl-item">
-        <label for="selTempco">PL DRIVE_PHI_TEMPCO</label>
+        <div class="ctrl-head">
+          <label for="selTempco">PL DRIVE_PHI_TEMPCO</label>
+          <span class="reg-hex" id="regHexTempco" title="Live PL REG_DRIVE_PHI_FREQCO (0xB4) readback">0xB4 —</span>
+        </div>
         <select id="selTempco">
           <option value="true">ON (0xB4 Active)</option>
           <option value="false">OFF (Raw Lag)</option>
@@ -626,7 +736,10 @@
         <div class="ctrl-desc">Hardware <code>0xB4</code> phase-lag compensation keeping drive/sense demodulation aligned across temperature shifts.</div>
       </div>
       <div class="ctrl-item">
-        <label for="selSlew">PL CTRL[11] SlewFreeze</label>
+        <div class="ctrl-head">
+          <label for="selSlew">PL CTRL[11] SlewFreeze</label>
+          <span class="reg-hex" id="regHexSlew" title="Live PL REG_CTRL (0x00) bit [11] readback">0x00 —</span>
+        </div>
         <select id="selSlew">
           <option value="true">ON (Schmitt + FF)</option>
           <option value="false">OFF (Raw FTR)</option>
@@ -634,7 +747,10 @@
         <div class="ctrl-desc">Freezes the quadrature loop during high-rate shocks and switches to wideband <code>omega_ff</code> to avoid lag or saturation.</div>
       </div>
       <div class="ctrl-item">
-        <label for="selNotch">PL CTRL[10] 2f0 Notch</label>
+        <div class="ctrl-head">
+          <label for="selNotch">PL CTRL[10] 2f0 Notch</label>
+          <span class="reg-hex" id="regHexNotch" title="Live PL REG_CTRL (0x00) bit [10] readback">0x00 —</span>
+        </div>
         <select id="selNotch">
           <option value="true">ON (22 kHz Comb)</option>
           <option value="false">OFF (Raw Alias)</option>
@@ -642,7 +758,10 @@
         <div class="ctrl-desc">Zero-DSP 22 kHz comb notch rejecting <code>2f0</code> demodulation ripple before decimation so it cannot alias into mid-τ ADEV.</div>
       </div>
       <div class="ctrl-item">
-        <label for="selBoxcar">PL REG_DECIM[23:20] Boxcar</label>
+        <div class="ctrl-head">
+          <label for="selBoxcar">PL REG_DECIM[23:20] Boxcar</label>
+          <span class="reg-hex" id="regHexBoxcar" title="Live PL REG_DECIM (0x04) readback">0x04 —</span>
+        </div>
         <select id="selBoxcar">
           <option value="13">N=8192 (8.19 ms · 0 DSP)</option>
           <option value="11">N=2048 (2.05 ms)</option>
@@ -1914,6 +2033,110 @@ function renderAdevAndSpec(d) {
 document.getElementById('btnThermal').addEventListener('click', () => postCfg({ action: 'thermal_shock' }));
 document.getElementById('btnVib').addEventListener('click', () => postCfg({ action: 'vib_burst' }));
 document.getElementById('btnJam').addEventListener('click', () => postCfg({ action: 'jam_gnss' }));
+let guidedDemoActive = false;
+const lastRegBadgeTxt = {};
+document.getElementById('btnGuidedDemo').addEventListener('click', async () => {
+  if (guidedDemoActive) {
+    await postCfg({ action: 'stop_guided_demo' });
+  } else {
+    awaitingResetGen = lastResetGen;
+    mapZoomRev += 1;
+    await postCfg({ action: 'guided_fault_demo' });
+  }
+});
+function setRegHexBadge(id, text, stateCls, tooltip) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const prev = lastRegBadgeTxt[id];
+  el.textContent = text;
+  el.title = tooltip;
+  el.classList.remove('on', 'off');
+  if (stateCls) el.classList.add(stateCls);
+  if (prev !== undefined && prev !== text) {
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 650);
+  }
+  lastRegBadgeTxt[id] = text;
+}
+function updatePlRegBadges(pr) {
+  if (!pr) return;
+  const src = pr.source === 'live_axil_readback' ? 'Live ZUBoard 1CG AXI-Lite readback' : 'Mock PL register model';
+  setRegHexBadge(
+    'regHexTier',
+    '0xA4 ' + (pr.noise_amp_hex || '—'),
+    '',
+    'REG_NOISE_AMP (0xA4) = ' + pr.noise_amp_hex + ' (' + src + ')'
+  );
+  const tempcoOn = Number(pr.tempco_u32 || 0) !== 0;
+  setRegHexBadge(
+    'regHexTempco',
+    '0xB4 ' + (pr.tempco_hex || '—'),
+    tempcoOn ? 'on' : 'off',
+    'REG_DRIVE_PHI_FREQCO (0xB4) = ' + pr.tempco_hex + ' · ' + (tempcoOn ? 'Active' : 'Disabled') + ' (' + src + ')'
+  );
+  const b11 = Number(pr.ctrl_b11 || 0);
+  setRegHexBadge(
+    'regHexSlew',
+    '0x00 ' + (pr.ctrl_hex || '—') + ' [' + b11 + ']',
+    b11 ? 'on' : 'off',
+    'REG_CTRL (0x00) = ' + pr.ctrl_hex + ' · CTRL[11] SlewFreeze=' + b11 + ' (' + src + ')'
+  );
+  const b10 = Number(pr.ctrl_b10 || 0);
+  setRegHexBadge(
+    'regHexNotch',
+    '0x00 ' + (pr.ctrl_hex || '—') + ' [' + b10 + ']',
+    b10 ? 'on' : 'off',
+    'REG_CTRL (0x00) = ' + pr.ctrl_hex + ' · CTRL[10] 2f0 Notch=' + b10 + ' (' + src + ')'
+  );
+  const bkNib = Number(pr.boxcar_nibble || 0);
+  setRegHexBadge(
+    'regHexBoxcar',
+    '0x04 ' + (pr.decim_hex || '—'),
+    bkNib > 0 ? 'on' : 'off',
+    'REG_DECIM (0x04) = ' + pr.decim_hex + ' · [23:20]=0x' + bkNib.toString(16).toUpperCase() + ' (' + src + ')'
+  );
+}
+function updateGuidedDemoUi(gd) {
+  const btn = document.getElementById('btnGuidedDemo');
+  const box = document.getElementById('demoBox');
+  const titleEl = document.getElementById('demoPhaseTitle');
+  const timerEl = document.getElementById('demoTimer');
+  const barWrap = document.getElementById('demoBarWrap');
+  const barFill = document.getElementById('demoBarFill');
+  const detEl = document.getElementById('demoPhaseDetail');
+  if (!btn || !box) return;
+  if (!gd) {
+    guidedDemoActive = false;
+    btn.classList.remove('running');
+    btn.textContent = 'Guided Fault Demo (24 s A/B)';
+    box.style.display = 'none';
+    return;
+  }
+  guidedDemoActive = Boolean(gd.active);
+  btn.classList.toggle('running', guidedDemoActive);
+  if (guidedDemoActive) {
+    btn.textContent = 'Stop Guided Demo (' + (Number(gd.stage ?? 0) + 1) + '/' + (gd.total_stages || 4) + ')';
+    box.style.display = 'flex';
+    box.classList.add('active');
+    titleEl.textContent = gd.phase_title || 'Running Guided Demo…';
+    timerEl.textContent = Number(gd.elapsed_s || 0).toFixed(1) + 's / ' + Number(gd.total_s || 24).toFixed(0) + 's';
+    barWrap.style.display = '';
+    barFill.style.width = Math.max(0, Math.min(100, Number(gd.progress_pct || 0))).toFixed(1) + '%';
+    detEl.textContent = gd.phase_detail || '';
+  } else {
+    btn.textContent = 'Guided Fault Demo (24 s A/B)';
+    box.classList.remove('active');
+    if (gd.summary) {
+      box.style.display = 'flex';
+      titleEl.textContent = 'Last Guided Demo Result';
+      timerEl.textContent = 'Done';
+      barWrap.style.display = 'none';
+      detEl.textContent = gd.summary;
+    } else {
+      box.style.display = 'none';
+    }
+  }
+}
 document.getElementById('btnReset').addEventListener('click', async () => {
   const btn = document.getElementById('btnReset');
   btn.disabled = true;
@@ -2052,6 +2275,9 @@ function renderState(d) {
   btnJm.textContent = faults.jam_rem_s > 0
     ? ('Jammed (' + Math.ceil(faults.jam_rem_s) + 's)')
     : 'Jam GNSS';
+
+  if (d.pl_regs) updatePlRegBadges(d.pl_regs);
+  updateGuidedDemoUi(d.guided_demo || null);
 
   const isMock = d.mode_label.startsWith('MOCK');
   const pm = document.getElementById('pillMode');

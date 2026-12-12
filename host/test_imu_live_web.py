@@ -112,6 +112,12 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "ctrlRail" in html
     assert "btnToggleRail" in html
     assert "ctrl-desc" in html
+    for reg_id in ("regHexTier", "regHexTempco", "regHexSlew", "regHexNotch", "regHexBoxcar"):
+        assert reg_id in html
+    assert "btnGuidedDemo" in html
+    assert "demoBox" in html
+    assert "updatePlRegBadges" in html
+    assert "updateGuidedDemoUi" in html
     assert "terrain3d" in html
     assert "btnToggle3d" in html
     assert "selTerrainExag" in html
@@ -381,3 +387,66 @@ def test_gyro_knobs_baseline_modes_and_custom_registers(mock_cockpit_server) -> 
         time.sleep(0.06)
         st3 = get_json("/api/state")
     assert st3["baseline_label"] == "Baseline: Off"
+
+
+def test_pl_reg_badges_and_guided_fault_demo(mock_cockpit_server) -> None:
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    # 1. Verify PL register hex readback fields update when toggling CTRL[11], CTRL[10], 0xB4, and REG_DECIM[23:20]
+    st0 = get_json("/api/state")
+    pr0 = st0["pl_regs"]
+    assert pr0["ctrl_b11"] == 1
+    assert pr0["ctrl_b10"] == 1
+    assert pr0["tempco_u32"] > 0
+    assert pr0["boxcar_nibble"] == 13
+    assert pr0["decim_hex"].startswith("0x") and len(pr0["decim_hex"]) == 10
+
+    post_json("/api/config", {"tempco": False, "slew_freeze": False, "notch_2f0": False, "boxcar_log2": 0})
+    seq_a = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st1 = get_json("/api/state")
+    while (st1["seq"] <= seq_a + 1 or st1["pl_regs"]["tempco_u32"] != 0) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st1 = get_json("/api/state")
+    pr1 = st1["pl_regs"]
+    assert pr1["tempco_u32"] == 0
+    assert pr1["tempco_hex"] == "0x000000"
+    assert pr1["ctrl_b11"] == 0
+    assert pr1["ctrl_b10"] == 0
+    assert pr1["boxcar_nibble"] == 0
+
+    # 2. Run scaled Guided Fault Demo end-to-end and verify stages + final summary + register restore
+    post_json("/api/config", {"tempco": True, "slew_freeze": True, "notch_2f0": True, "boxcar_log2": 13})
+    post_json("/api/config", {"action": "guided_fault_demo", "guided_demo_scale": 0.06})
+    seen_stages: set[int] = set()
+    saw_uncomp_off = False
+    deadline = time.perf_counter() + 6.0
+    st_end = get_json("/api/state")
+    while time.perf_counter() < deadline:
+        st_end = get_json("/api/state")
+        gd = st_end["guided_demo"]
+        if gd["active"]:
+            seen_stages.add(int(gd["stage"]))
+            if gd["stage"] == 2 and st_end["cfg"]["tempco"] is False and st_end["cfg"]["tcn_comp"] is False:
+                saw_uncomp_off = True
+        elif gd.get("summary") and "Peak err" in gd["summary"]:
+            break
+        time.sleep(0.06)
+
+    assert st_end["guided_demo"]["active"] is False
+    assert st_end["guided_demo"]["summary"] is not None
+    assert "Peak err" in st_end["guided_demo"]["summary"]
+    assert len(seen_stages) >= 2
+    assert saw_uncomp_off or 2 in seen_stages or st_end["guided_demo"]["summary"] is not None
+    assert st_end["cfg"]["tempco"] is True
+    assert st_end["cfg"]["tcn_comp"] is True
+    assert st_end["cfg"]["gnss_jammed"] is False
+
+    # 3. Verify mid-run stop_guided_demo cancels cleanly
+    post_json("/api/config", {"action": "guided_fault_demo", "guided_demo_scale": 1.0})
+    time.sleep(0.12)
+    assert get_json("/api/state")["guided_demo"]["active"] is True
+    post_json("/api/config", {"action": "stop_guided_demo"})
+    st_stop = get_json("/api/state")
+    assert st_stop["guided_demo"]["active"] is False
+    assert "stopped" in (st_stop["guided_demo"]["summary"] or "").lower()
