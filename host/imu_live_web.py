@@ -110,7 +110,7 @@ R_WGS84_M = 6378137.0
 # Exact geodetic origin anchors (lat0_deg, lon0_deg, spherical_earth) for geographic map overlays
 SCENARIO_GEO_ANCHORS: dict[str, tuple[float, float, bool]] = {
     "auto": (34.036766, -118.677907, False),  # PCH Malibu Start -> Malibu Canyon Rd (malibu_canyon_route.npz)
-    "bqm": (30.0630, -85.5840, True),         # Tyndall AFB, FL (82 ATRS) -> Gulf of Mexico Test Range
+    "bqm": (34.7328, -120.5767, True),        # Vandenberg AFB / SFB, CA -> Pacific Racetrack Loops & Splashdown
     "walk": (33.9192, -118.3935, False),      # El Segundo aerospace engineering campus
 }
 
@@ -169,8 +169,8 @@ SCENARIO_META = {
         "gnss_denied_window": (60.0, 900.0),  # Canyon/tunnel GNSS-denied after initial 60 s alignment
     },
     "bqm": {
-        "label": "High-G BQM-167A Flight (Tyndall AFB · 7G Gulf Range)",
-        "short": "BQM-167A (Tyndall)",
+        "label": "BQM-167A Pacific Racetracks & Splashdown (Vandenberg AFB · 3 Laps)",
+        "short": "BQM-167A (Vandenberg)",
         "fs_hz": 20.0,
         "default_warp": 6,
         "aiding_label": "RadAlt + Air-Data + GNSS",
@@ -697,7 +697,7 @@ class LiveIMUServerState:
         if key == "auto":
             tr = build_automotive_truth(duration_s=900.0, fs_hz=20.0)
         elif key == "bqm":
-            tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="tyndall")
+            tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
         elif key == "walk":
             tr = build_pedestrian_loop_truth(duration_s=50.0, fs_hz=100.0)
         elif key == "startracker":

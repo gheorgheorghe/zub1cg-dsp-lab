@@ -214,11 +214,11 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
             assert st["plan"]["has_geo"] is True
             assert len(st["plan"]["lat"]) == len(st["plan"]["x"])
             if sc == "bqm":
-                # Tyndall AFB, FL -> Gulf of Mexico Test Range
-                assert 29.0 <= st["plan"]["center_lat"] <= 31.0
-                assert -86.5 <= st["plan"]["center_lon"] <= -83.5
-                assert 29.0 <= trk0["t_lat"] <= 31.0
-                assert -86.5 <= trk0["t_lon"] <= -83.5
+                # Vandenberg AFB / SFB, CA -> Pacific Western Range Racetracks & Splashdown
+                assert 34.4 <= st["plan"]["center_lat"] <= 34.9
+                assert -121.3 <= st["plan"]["center_lon"] <= -120.5
+                assert 34.4 <= trk0["t_lat"] <= 34.9
+                assert -121.3 <= trk0["t_lon"] <= -120.5
             else:
                 assert 30.0 <= st["plan"]["center_lat"] <= 40.0
                 assert -125.0 <= st["plan"]["center_lon"] <= -115.0

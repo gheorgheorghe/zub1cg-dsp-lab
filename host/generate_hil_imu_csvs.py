@@ -656,7 +656,58 @@ def build_bqm_missile_truth(
     BQM-167A launch rail) over the Gulf of Mexico / Eglin Gulf Test Range.
     ``site="point_mugu"`` retains the California coastal route for legacy HIL CSV compatibility.
     """
-    if site == "tyndall":
+    if site == "vandenberg":
+        # Vandenberg AFB / SFB, CA (West Coast Pacific Range): RATO launch out to sea ->
+        # 3 crisp over-water racetrack orbits -> recovery parachute descent & ocean splashdown!
+        lat0, lon0 = 34.7328, -120.5767
+
+        def _racetrack_lap(
+            lat_c: float,
+            lon_c: float,
+            half_len_lon: float,
+            r_lat: float,
+            r_lon: float,
+            alt_m: float,
+            close_east_turn: bool = True,
+        ) -> list[list[float]]:
+            pts = [
+                [lat_c + r_lat, lon_c + half_len_lon, alt_m],
+                [lat_c + r_lat, lon_c, alt_m],
+                [lat_c + r_lat, lon_c - half_len_lon, alt_m],
+            ]
+            for th in np.linspace(0.5 * math.pi, 1.5 * math.pi, 9)[1:-1]:
+                pts.append([lat_c + r_lat * math.sin(th), lon_c - half_len_lon + r_lon * math.cos(th), alt_m])
+            pts += [
+                [lat_c - r_lat, lon_c - half_len_lon, alt_m],
+                [lat_c - r_lat, lon_c, alt_m],
+                [lat_c - r_lat, lon_c + half_len_lon, alt_m],
+            ]
+            if close_east_turn:
+                for th in np.linspace(-0.5 * math.pi, 0.5 * math.pi, 9)[1:-1]:
+                    pts.append([lat_c + r_lat * math.sin(th), lon_c + half_len_lon + r_lon * math.cos(th), alt_m])
+            return pts
+
+        wp_list: list[list[float]] = [
+            [34.7328, -120.5767,  18.0],  # Vandenberg AFB coastal RATO rail
+            [34.7150, -120.6650, 380.0],  # RATO Boost Peak offshore
+            [34.6880, -120.7800, 230.0],  # Outbound ingress over Pacific Ocean
+            [34.6760, -120.8800, 165.0],  # Tangential racetrack entry IP
+        ]
+        wp_list += _racetrack_lap(34.640, -120.990, 0.050, 0.036, 0.044, 150.0, close_east_turn=True)
+        wp_list += _racetrack_lap(34.634, -120.996, 0.054, 0.039, 0.047, 320.0, close_east_turn=True)
+        wp_list += _racetrack_lap(34.628, -121.002, 0.050, 0.036, 0.044, 210.0, close_east_turn=False)
+        wp_list += [
+            [34.5920, -120.8900, 175.0],  # Breakout eastbound toward recovery zone
+            [34.5920, -120.8300,  95.0],  # Recovery parachute deployment
+            [34.5920, -120.7850,  25.0],  # Parachute descent
+            [34.5920, -120.7600,   0.0],  # Pacific Ocean water splashdown (0 m MSL)
+        ]
+        wps = np.array(wp_list, dtype=np.float64)
+        lm_idx = [0, 3, 14, 34, len(wps) - 3, len(wps) - 1]
+        lm_names = ["Vandenberg AFB Rail", "Racetrack Entry", "Lap 1 Turn", "Lap 2 Orbit", "Chute Deploy", "Ocean Splashdown"]
+        coast_sub = CA_COAST_LL[5:13]
+        smooth_frac = 0.0085
+    elif site == "tyndall":
         lat0, lon0 = 30.0630, -85.5840
         wps = np.array([
             [30.0630, -85.5840,   15.0],  # Tyndall AFB Drone Launch Rail (82 ATRS)
@@ -695,28 +746,49 @@ def build_bqm_missile_truth(
         lm_names = ["Point Mugu Rail", "Sea-Skim (35 m)", "Ridge Pop-Over", "High-g S-Weave", "Pop-Up (1.18 km)", "Target Bullseye"]
         # Coastal subset near Point Mugu -> Vandenberg
         coast_sub = CA_COAST_LL[3:12]
+        smooth_frac = 0.0155
+    if site == "tyndall":
+        smooth_frac = 0.0155
     lm_xyz = _llh_to_spherical_xyz(wps[lm_idx, 0], wps[lm_idx, 1], wps[lm_idx, 2], lat0, lon0)
     lm_alt = wps[lm_idx, 2]
     coast_xyz = _llh_to_spherical_xyz(coast_sub[:, 0], coast_sub[:, 1], np.zeros(len(coast_sub)), lat0, lon0)
 
-    u_sm, pos_d, _ = _smooth_llh_path(wps, lat0, lon0, smooth_frac=0.0155)
+    u_sm, pos_d, _ = _smooth_llh_path(wps, lat0, lon0, smooth_frac=smooth_frac)
     n = int(round(duration_s * fs_hz))
     dt = 1.0 / fs_hz
     t = np.arange(n, dtype=np.float64) * dt
-    stop_mask = (t <= 1.0).astype(int)
-
-    v_prof = np.zeros(n, dtype=np.float64)
-    for i, ti in enumerate(t):
-        if ti <= 1.0:
-            v_prof[i] = 0.0
-        elif ti < 5.0:
-            v_prof[i] = 180.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 1.0) / 4.0))
-        elif ti < 45.0:
-            v_prof[i] = 180.0 + (304.0 - 180.0) * 0.5 * (1.0 - math.cos(math.pi * (ti - 5.0) / 40.0))
-        elif ti < 495.0:
-            v_prof[i] = 304.0
-        else:
-            v_prof[i] = 304.0 + 18.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 495.0) / (duration_s - 495.0)))
+    if site == "vandenberg":
+        stop_mask = ((t <= 1.0) | (t >= duration_s - 5.0)).astype(int)
+        v_prof = np.zeros(n, dtype=np.float64)
+        for i, ti in enumerate(t):
+            if ti <= 1.0 or ti >= duration_s - 5.0:
+                v_prof[i] = 0.0
+            elif ti < 5.0:
+                v_prof[i] = 175.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 1.0) / 4.0))
+            elif ti < 35.0:
+                v_prof[i] = 175.0 + (280.0 - 175.0) * 0.5 * (1.0 - math.cos(math.pi * (ti - 5.0) / 30.0))
+            elif ti < 515.0:
+                v_prof[i] = 280.0
+            elif ti < 548.0:
+                # Parachute deployment deceleration 280 -> 35 m/s
+                v_prof[i] = 280.0 - 245.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 515.0) / 33.0))
+            else:
+                # Final water splashdown 35 -> 0 m/s
+                v_prof[i] = 35.0 * 0.5 * (1.0 + math.cos(math.pi * (ti - 548.0) / (duration_s - 5.0 - 548.0)))
+    else:
+        stop_mask = (t <= 1.0).astype(int)
+        v_prof = np.zeros(n, dtype=np.float64)
+        for i, ti in enumerate(t):
+            if ti <= 1.0:
+                v_prof[i] = 0.0
+            elif ti < 5.0:
+                v_prof[i] = 180.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 1.0) / 4.0))
+            elif ti < 45.0:
+                v_prof[i] = 180.0 + (304.0 - 180.0) * 0.5 * (1.0 - math.cos(math.pi * (ti - 5.0) / 40.0))
+            elif ti < 495.0:
+                v_prof[i] = 304.0
+            else:
+                v_prof[i] = 304.0 + 18.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 495.0) / (duration_s - 495.0)))
 
     s_norm = np.cumsum(v_prof) * dt
     s_norm /= max(s_norm[-1], 1e-12)
