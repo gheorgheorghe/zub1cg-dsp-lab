@@ -1683,6 +1683,8 @@ class LiveIMUServerState:
         self._reset_mission_flag = True
         self._force_one_chunk = True
         self._need_r5f_reset = False
+        self._pending_rewind_s: float | None = None
+        self._rewind_snaps: deque[dict[str, Any]] = deque(maxlen=200)
         self.reset_gen = 0
         self.latest_payload: dict[str, Any] = {}
         self._last_df_hw = 0.0
@@ -2151,6 +2153,8 @@ class LiveIMUServerState:
         self.hist_pl.clear()
         self.star_att_hist.clear()
         self.star_ghost_hist.clear()
+        self._rewind_snaps.clear()
+        self._pending_rewind_s = None
 
         p0 = self.truth["pos_w"][0]
         v0 = self.truth["vel_w"][0]
@@ -2167,6 +2171,89 @@ class LiveIMUServerState:
         self.mock_triad.reset(eff_tier, w0_dps)
         self.ghost_triad.reset(ghost_tier, w0_dps)
         self._reset_mission_flag = False
+        self._hw_dirty = True
+        self._force_one_chunk = True
+        self.reset_gen += 1
+
+    def _record_rewind_snapshot(self, t_cur: float) -> None:
+        """Save a lightweight checkpoint for instant multi-step mission Rewind."""
+        if self.nav is None:
+            return
+        dur = float(self.truth["t"][-1]) if "t" in self.truth and len(self.truth["t"]) else 60.0
+        min_gap_s = 0.5 if dur <= 120.0 else (1.5 if dur <= 600.0 else 4.0)
+        if self._rewind_snaps and (t_cur - self._rewind_snaps[-1]["t_s"]) < min_gap_s:
+            return
+        self._rewind_snaps.append({
+            "idx": int(self.idx),
+            "t_s": float(t_cur),
+            "nav_p": self.nav.p.copy(),
+            "nav_v": self.nav.v.copy(),
+            "nav_R": self.nav.R.copy(),
+            "nav_ba": self.nav.ba.copy(),
+            "nav_bg": self.nav.bg.copy(),
+            "nav_P": self.nav.P.copy(),
+            "nav_steps": int(self.nav.step_count),
+            "ghost_p": self.ghost_p.copy(),
+            "ghost_v": self.ghost_v.copy(),
+            "ghost_R": self.ghost_R.copy(),
+            "thermal_temp_c": float(self.thermal_temp_c),
+            "thermal_shock_rem_s": float(self.thermal_shock_rem_s),
+            "vib_burst_rem_s": float(self.vib_burst_rem_s),
+            "gnss_jam_rem_s": float(self.gnss_jam_rem_s),
+            "hyst_state_live": float(self.hyst_state_live),
+            "last_temp_live": float(self.last_temp_live),
+        })
+
+    def _apply_rewind_locked(self, rewind_s: float) -> None:
+        """Step mission playback backward cleanly by ``rewind_s`` mission seconds."""
+        self._pending_rewind_s = None
+        if not self.truth or "t" not in self.truth or len(self.truth["t"]) == 0:
+            self._reset_mission_locked()
+            return
+        t_arr = self.truth["t"]
+        cur_t = float(t_arr[min(max(self.idx - 1, 0), len(t_arr) - 1)])
+        target_t = max(0.0, cur_t - max(float(rewind_s), 1.0))
+
+        # Drop checkpoints newer than target_t (and ensure we step back at least 1 checkpoint if available)
+        while len(self._rewind_snaps) > 1 and self._rewind_snaps[-1]["t_s"] > target_t:
+            self._rewind_snaps.pop()
+        if self._rewind_snaps and self._rewind_snaps[-1]["t_s"] >= cur_t - 0.15:
+            self._rewind_snaps.pop()
+
+        if not self._rewind_snaps or target_t <= 0.5 or self.nav is None:
+            paused_before = bool(self.cfg["paused"])
+            self._reset_mission_locked()
+            self.cfg["paused"] = paused_before
+            return
+
+        snap = self._rewind_snaps[-1]
+        self.idx = int(snap["idx"])
+        self.nav.p = snap["nav_p"].copy()
+        self.nav.v = snap["nav_v"].copy()
+        self.nav.R = snap["nav_R"].copy()
+        self.nav.ba = snap["nav_ba"].copy()
+        self.nav.bg = snap["nav_bg"].copy()
+        self.nav.P = snap["nav_P"].copy()
+        self.nav.step_count = int(snap["nav_steps"])
+        self.ghost_p = snap["ghost_p"].copy()
+        self.ghost_v = snap["ghost_v"].copy()
+        self.ghost_R = snap["ghost_R"].copy()
+        self.thermal_temp_c = float(snap["thermal_temp_c"])
+        self.thermal_shock_rem_s = float(snap["thermal_shock_rem_s"])
+        self.vib_burst_rem_s = float(snap["vib_burst_rem_s"])
+        self.gnss_jam_rem_s = float(snap["gnss_jam_rem_s"])
+        self.hyst_state_live = float(snap["hyst_state_live"])
+        self.last_temp_live = float(snap["last_temp_live"])
+
+        t_cut = float(snap["t_s"]) + 1e-6
+        while self.hist_track and self.hist_track[-1]["t"] > t_cut:
+            self.hist_track.pop()
+        while self.hist_err and self.hist_err[-1]["t"] > t_cut:
+            self.hist_err.pop()
+        while self.hist_pl and self.hist_pl[-1]["t"] > t_cut:
+            self.hist_pl.pop()
+
+        self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
         self._hw_dirty = True
         self._force_one_chunk = True
         self.reset_gen += 1
@@ -2402,6 +2489,14 @@ class LiveIMUServerState:
                 reset_needed = True
                 self.cfg["paused"] = False
                 self.cfg["gnss_jammed"] = False
+            elif updates.get("action") == "rewind":
+                if self._demo_active and self._stop_guided_demo_locked(completed=False):
+                    hw_needed = True
+                dur_s = float(self.truth["t"][-1]) if self.truth and "t" in self.truth and len(self.truth["t"]) else 120.0
+                default_step = float(np.clip(round(0.10 * dur_s), 5.0, 60.0))
+                req_s = float(updates.get("rewind_s", default_step))
+                self._pending_rewind_s = max(1.0, req_s)
+                self._force_one_chunk = True
             elif updates.get("action") == "guided_fault_demo":
                 scale = float(updates.get("guided_demo_scale", 1.0))
                 self._start_guided_demo_locked(scale=scale)
@@ -2435,6 +2530,8 @@ class LiveIMUServerState:
                 with self.lock:
                     if self._reset_mission_flag:
                         self._reset_mission_locked()
+                    elif self._pending_rewind_s is not None:
+                        self._apply_rewind_locked(self._pending_rewind_s)
                     self._tick_guided_demo_locked()
                     cfg = self._snapshot_cfg_locked()
                     need_hw_reinit = self._hw_dirty
@@ -2920,6 +3017,7 @@ class LiveIMUServerState:
             "temp_c": round(self.thermal_temp_c, 2),
             "tcn_mdph": round(tcn_mdph, 1),
         })
+        self._record_rewind_snapshot(t_cur)
 
         # Star-tracker live 64-frame trail coordinates
         star_payload: dict[str, Any] | None = None

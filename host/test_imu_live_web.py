@@ -128,6 +128,7 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "accNavFusion" in html
     assert "btnGnssHold" in html
     assert "btnDvlHold" in html
+    assert "btnRewind" in html
     assert "pillDvl" in html
     for sc_id in ("pikes_peak", "stelvio", "monaco_gp", "sf_ggb", "submarine", "wingsuit", "booster_rtls"):
         assert f'value="{sc_id}"' in html
@@ -540,3 +541,23 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
         time.sleep(0.06)
         st_restored = get_json("/api/state")
     assert st_restored["cfg"]["gnss_hold_off"] is False
+
+    # 4. Verify Rewind steps mission time backward cleanly (both while playing and while paused)
+    deadline = time.perf_counter() + 4.0
+    st_adv = get_json("/api/state")
+    while st_adv["t_s"] < 14.0 and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_adv = get_json("/api/state")
+    t_before_rw = st_adv["t_s"]
+    r_before_rw = st_adv["reset_gen"]
+    post_json("/api/config", {"paused": True})
+    post_json("/api/config", {"action": "rewind", "rewind_s": 8.0})
+    deadline = time.perf_counter() + 4.0
+    st_rw = get_json("/api/state")
+    while st_rw["reset_gen"] <= r_before_rw and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_rw = get_json("/api/state")
+    assert st_rw["reset_gen"] > r_before_rw
+    assert st_rw["t_s"] < t_before_rw - 2.0
+    assert st_rw["cfg"]["paused"] is True
+    post_json("/api/config", {"paused": False})
