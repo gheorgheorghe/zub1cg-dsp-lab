@@ -135,6 +135,13 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "5g CANOPY FLARE" in html
     assert "CUBAN-8" in html
     assert "720° DOUBLE ROLL" in html
+    assert "PDI BRAKING" in html
+    assert "RIM TOUCHDOWN" in html
+    assert "hudOverlay" in html
+    assert "btnToggleHud" in html
+    assert "hudInvBadge" in html
+    assert "hudGFill" in html
+    assert "updateAttitudeHud" in html
     assert "btnGuidedSlewDemo" in html
     assert 'value="15"' in html and 'value="30"' in html and 'value="60"' in html
     assert "demoShapes" in html
@@ -143,7 +150,16 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "btnDvlHold" in html
     assert "btnRewind" in html
     assert "pillDvl" in html
-    for sc_id in ("pikes_peak", "stelvio", "monaco_gp", "sf_ggb", "submarine", "wingsuit", "booster_rtls"):
+    for sc_id in (
+        "pikes_peak",
+        "stelvio",
+        "monaco_gp",
+        "sf_ggb",
+        "submarine",
+        "wingsuit",
+        "booster_rtls",
+        "lunar_lander",
+    ):
         assert f'value="{sc_id}"' in html
     assert "terrain3d" in html
     assert "btnToggle3d" in html
@@ -482,15 +498,17 @@ def test_pl_reg_badges_and_guided_fault_demo(mock_cockpit_server) -> None:
 def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> None:
     _base, _opener, get_json, post_json = mock_cockpit_server
 
-    # 1. Verify all new DEMs exist in /api/terrain (including Monterey bathymetry, Stelvio, Wingsuit, Booster LZ-1)
+    # 1. Verify all new DEMs exist in /api/terrain (including Monterey bathymetry, Stelvio, Wingsuit, Booster LZ-1, Lunar Shackleton)
     dem = get_json("/api/terrain")
-    for k in ("pikes_peak", "stelvio", "monaco_gp", "sf_ggb", "submarine", "wingsuit", "booster_rtls"):
+    for k in ("pikes_peak", "stelvio", "monaco_gp", "sf_ggb", "submarine", "wingsuit", "booster_rtls", "lunar_lander"):
         assert k in dem
         assert len(dem[k]["z"]) >= 32
     assert dem["submarine"]["z_min_m"] < -400.0
     assert dem["pikes_peak"]["z_max_m"] > 4200.0
     assert dem["stelvio"]["z_max_m"] > 3500.0
     assert dem["wingsuit"]["z_max_m"] > 3000.0
+    assert dem["lunar_lander"]["z_min_m"] < -2.5
+    assert dem["lunar_lander"]["z_max_m"] > 1.4
 
     # 2. Switch to Monterey Submarine Canyon -> always GNSS-denied, negative depth profile, live DVL toggle
     r0 = get_json("/api/state")["reset_gen"]
@@ -610,3 +628,38 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
     assert "SlewFreeze A/B" in (st_sl["guided_demo"]["summary"] or "")
     assert len(st_sl["guided_demo"]["bands"]) >= 1
     assert st_sl["cfg"]["slew_freeze"] is True
+
+    # 6. Verify Lunar South Pole Crater Lander (1/6 g, zero GNSS, Shackleton Crater) + Live HUD attitude KPIs
+    r_lu = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "lunar_lander", "time_warp": 6})
+    deadline = time.perf_counter() + 5.0
+    st_lu = get_json("/api/state")
+    while (st_lu["reset_gen"] <= r_lu or st_lu["cfg"]["scenario"] != "lunar_lander" or not st_lu["hist_track"]) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_lu = get_json("/api/state")
+    assert st_lu["cfg"]["scenario"] == "lunar_lander"
+    assert st_lu["plan"]["has_geo"] is False
+    assert st_lu["kpi"]["gnss_denied"] is True
+    assert st_lu["hist_track"][-1]["gnss_x_m"] is None
+    for hud_k in ("roll_deg", "pitch_deg", "heading_deg", "inverted", "g_load", "speed_mps", "alt_display", "alt_unit"):
+        assert hud_k in st_lu["kpi"]
+    assert isinstance(st_lu["kpi"]["inverted"], bool)
+    assert st_lu["kpi"]["g_load"] > 0.0
+
+    # Verify T-38C HUD reports live inverted flight during the vertical loop apex (inverted window t=49.8..61.3 s)
+    r_t38 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "t38", "time_warp": 1})
+    deadline = time.perf_counter() + 5.0
+    st_t38 = get_json("/api/state")
+    while (st_t38["reset_gen"] <= r_t38 or st_t38["cfg"]["scenario"] != "t38") and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_t38 = get_json("/api/state")
+    r_inv = st_t38["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 54.0})
+    deadline = time.perf_counter() + 4.0
+    st_inv = get_json("/api/state")
+    while (st_inv["reset_gen"] <= r_inv or st_inv["t_s"] < 53.0) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_inv = get_json("/api/state")
+    assert st_inv["kpi"]["inverted"] is True
+    assert st_inv["kpi"]["g_load"] >= 1.5

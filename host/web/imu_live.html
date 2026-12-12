@@ -582,6 +582,88 @@
     button.theme-btn { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
     .card-map { position: relative; display: flex; flex-direction: column; }
     .map-tools { position: absolute; bottom: 10px; right: 12px; z-index: 5; display: flex; gap: 6px; }
+    .hud-overlay {
+      position: absolute;
+      left: 16px;
+      bottom: 16px;
+      z-index: 8;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: rgba(15, 18, 24, 0.84);
+      border: 1px solid rgba(77, 163, 255, 0.38);
+      backdrop-filter: blur(6px);
+      color: #ECEEF2;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      min-width: 242px;
+    }
+    .hud-overlay.inverted {
+      border-color: rgba(240, 106, 80, 0.85);
+      box-shadow: 0 0 18px rgba(240, 106, 80, 0.32);
+    }
+    .hud-dial-wrap {
+      position: relative;
+      width: 92px;
+      height: 92px;
+      flex: 0 0 92px;
+    }
+    .hud-inv-badge {
+      position: absolute;
+      top: -6px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #F06A50;
+      color: #FFFFFF;
+      display: none;
+      white-space: nowrap;
+    }
+    .hud-overlay.inverted .hud-inv-badge { display: inline-block; }
+    .hud-readouts {
+      display: grid;
+      grid-template-columns: auto auto;
+      gap: 2px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+      min-width: 124px;
+    }
+    .hud-k { color: #8F97A3; font-weight: 600; }
+    .hud-v { color: #ECEEF2; font-weight: 700; text-align: right; }
+    .hud-g-wrap {
+      grid-column: 1 / -1;
+      margin-top: 3px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .hud-g-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .hud-g-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .hud-g-fill {
+      height: 100%;
+      width: 14%;
+      background: #2EC492;
+      transition: width 0.1s linear, background-color 0.15s ease;
+    }
     .kpis {
       display: grid;
       grid-template-columns: repeat(6, minmax(135px, 1fr));
@@ -1021,7 +1103,7 @@
       <div class="mission-scenario-box">
         <div class="ctrl-head">
           <label for="selScenario" style="font-size:11.5px;font-weight:800;color:var(--accent);text-transform:uppercase;letter-spacing:0.03em;">1 · Choose Your Scenario / Vehicle</label>
-          <span class="pill live" style="font-size:10px;padding:1px 7px;">13 Live Routes</span>
+          <span class="pill live" style="font-size:10px;padding:1px 7px;">14 Live Routes</span>
         </div>
         <select id="selScenario">
           <optgroup label="Road &amp; Driving Routes">
@@ -1036,11 +1118,12 @@
           </optgroup>
           <optgroup label="Extreme &amp; Experimental">
             <option value="booster_rtls">Reusable Orbital Booster RTLS — Cape Canaveral LZ-1 (82 km)</option>
+            <option value="lunar_lander">Lunar South Pole Lander — Shackleton Rim (1.62 m/s² · Zero GNSS)</option>
             <option value="wingsuit">Swiss Alps Wingsuit Proximity Flight (Lauterbrunnen)</option>
           </optgroup>
           <optgroup label="Airborne &amp; Space">
             <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
-            <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
+            <option value="t38">T-38C Talon 6-DOF Inverted Aerobatics (Edwards R-2508)</option>
             <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
             <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
             <option value="startracker">Space Star-Tracker (M45)</option>
@@ -1053,12 +1136,12 @@
           <span class="quick-try-lbl">Quick Try:</span>
           <button type="button" class="quick-chip" data-sc="submarine">Submarine · No GNSS</button>
           <button type="button" class="quick-chip" data-sc="booster_rtls">Booster RTLS</button>
+          <button type="button" class="quick-chip" data-sc="lunar_lander">Lunar Lander (1/6 g)</button>
           <button type="button" class="quick-chip" data-sc="t38">T-38C Aerobatics</button>
           <button type="button" class="quick-chip" data-sc="stelvio">Stelvio 48 Hairpins</button>
           <button type="button" class="quick-chip" data-sc="wingsuit">Alps Wingsuit</button>
           <button type="button" class="quick-chip" data-sc="startracker">Star-Tracker M45</button>
           <button type="button" class="quick-chip" data-sc="satellite">ISS Orbit</button>
-          <button type="button" class="quick-chip" data-sc="monaco_gp">Monaco GP</button>
         </div>
         <div class="ctrl-desc">Streams real OpenStreetMap roads, AWS DEMs, live ADS-B, TLE orbit, or submerged bathymetry straight into the ZUBoard 1CG 3-axis gyro.</div>
       </div>
@@ -1254,6 +1337,7 @@
             <option value="gray">IR Grayscale (Raw ADU)</option>
             <option value="dss">Inverted IR Plate</option>
           </select>
+          <button class="mini" id="btnToggleHud" title="Show or hide the Live 3D Attitude Artificial Horizon &amp; G-Meter HUD">Hide HUD</button>
           <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds">Reset Zoom</button>
         </div>
       </div>
@@ -1311,6 +1395,55 @@
         </div>
       </div>
       <div id="plotMap" class="plot-main"></div>
+      <div id="hudOverlay" class="hud-overlay" aria-label="Live 3D Attitude Artificial Horizon and G-Meter HUD">
+        <div class="hud-dial-wrap">
+          <span class="hud-inv-badge" id="hudInvBadge">INVERTED</span>
+          <svg viewBox="0 0 92 92" width="92" height="92" role="img" aria-label="Artificial Horizon">
+            <defs>
+              <clipPath id="hudClip"><circle cx="46" cy="46" r="41" /></clipPath>
+            </defs>
+            <g clip-path="url(#hudClip)">
+              <g id="hudHorizon" transform="translate(46,46) rotate(0) translate(0,0)">
+                <rect id="hudSky" x="-110" y="-140" width="220" height="140" fill="#1D63B8" />
+                <rect id="hudGround" x="-110" y="0" width="220" height="140" fill="#6B4226" />
+                <line x1="-110" y1="0" x2="110" y2="0" stroke="#FFFFFF" stroke-width="1.6" />
+                <g stroke="rgba(255,255,255,0.72)" stroke-width="1.0" fill="none">
+                  <line x1="-14" y1="-16" x2="14" y2="-16" />
+                  <line x1="-22" y1="-32" x2="22" y2="-32" />
+                  <line x1="-14" y1="-48" x2="14" y2="-48" />
+                  <line x1="-14" y1="16" x2="14" y2="16" />
+                  <line x1="-22" y1="32" x2="22" y2="32" />
+                  <line x1="-14" y1="48" x2="14" y2="48" />
+                </g>
+              </g>
+            </g>
+            <circle cx="46" cy="46" r="41" fill="none" stroke="rgba(236,238,242,0.55)" stroke-width="1.5" />
+            <g stroke="rgba(236,238,242,0.7)" stroke-width="1.1">
+              <line x1="46" y1="5" x2="46" y2="10" />
+              <line x1="25.5" y1="10.5" x2="28" y2="14.8" />
+              <line x1="66.5" y1="10.5" x2="64" y2="14.8" />
+              <line x1="10.5" y1="25.5" x2="14.8" y2="28" />
+              <line x1="81.5" y1="25.5" x2="77.2" y2="28" />
+            </g>
+            <path d="M24 46 H38 L41 50 L46 46 L51 50 L54 46 H68" fill="none" stroke="#F6C437" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="46" cy="46" r="2" fill="#F6C437" />
+          </svg>
+        </div>
+        <div class="hud-readouts">
+          <span class="hud-k">ROLL</span><span class="hud-v" id="hudRoll">0.0°</span>
+          <span class="hud-k">PITCH</span><span class="hud-v" id="hudPitch">0.0°</span>
+          <span class="hud-k">HDG</span><span class="hud-v" id="hudHdg">000°</span>
+          <span class="hud-k">SPD</span><span class="hud-v" id="hudSpd">0.0 m/s</span>
+          <span class="hud-k">ALT</span><span class="hud-v" id="hudAlt">0 m</span>
+          <div class="hud-g-wrap">
+            <div class="hud-g-head">
+              <span class="hud-k" id="hudGLbl">G-LOAD</span>
+              <span class="hud-v" id="hudGVal" style="color:#2EC492">1.00 g</span>
+            </div>
+            <div class="hud-g-track"><div class="hud-g-fill" id="hudGFill"></div></div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -2399,6 +2532,12 @@ const MISSION_PHASES = {
     { label: 'GRID-FIN GLIDE', t0: 210, t1: 268, tone: '' },
     { label: 'HOVER-SLAM · LZ-1', t0: 268, t1: 9999, tone: 'live' }
   ],
+  lunar_lander: [
+    { label: 'PDI BRAKING (15 km · 1/6 g)', t0: 0, t1: 95, tone: 'amber' },
+    { label: 'PITCH-OVER & TRN LOCK', t0: 95, t1: 155, tone: '' },
+    { label: 'HAZARD-AVOIDANCE DIVERT', t0: 155, t1: 205, tone: 'warn' },
+    { label: 'SHACKLETON RIM TOUCHDOWN', t0: 205, t1: 9999, tone: 'live' }
+  ],
   wingsuit: [
     { label: 'CLIFF EXIT (1,656 m)', t0: 0, t1: 14, tone: 'amber' },
     { label: 'PROXIMITY GLIDE · CLIFF SHADOW', t0: 14, t1: 82, tone: 'warn' },
@@ -2884,6 +3023,70 @@ document.getElementById('btnReset').addEventListener('click', async () => {
     btn.textContent = 'Reset';
   }, 1500);
 });
+let hudVisible = true;
+document.getElementById('btnToggleHud').addEventListener('click', () => {
+  hudVisible = !hudVisible;
+  document.getElementById('btnToggleHud').textContent = hudVisible ? 'Hide HUD' : 'Show HUD';
+  if (lastState) updateAttitudeHud(lastState);
+});
+function updateAttitudeHud(d) {
+  const box = document.getElementById('hudOverlay');
+  if (!box || !d || !d.kpi || !d.cfg) return;
+  const sc = d.cfg.scenario;
+  if (!hudVisible || sc === 'startracker') {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = 'flex';
+  const roll = Number(d.kpi.roll_deg ?? 0);
+  const pitch = Number(d.kpi.pitch_deg ?? 0);
+  const hdg = Number(d.kpi.heading_deg ?? 0);
+  const inv = Boolean(d.kpi.inverted);
+  const gLoad = Number(d.kpi.g_load ?? 1.0);
+  const spd = Number(d.kpi.speed_mps ?? 0);
+  const alt = Number(d.kpi.alt_display ?? 0);
+  const altU = d.kpi.alt_unit || 'm';
+
+  box.classList.toggle('inverted', inv);
+  const horizon = document.getElementById('hudHorizon');
+  if (horizon) {
+    // 1.1 px per degree of pitch, clamped cleanly inside dial; rotate by -roll so horizon tilts authentically
+    const pitchPx = Math.max(-52, Math.min(52, pitch * 1.1));
+    horizon.setAttribute('transform', 'translate(46,46) rotate(' + (-roll).toFixed(1) + ') translate(0,' + pitchPx.toFixed(1) + ')');
+  }
+  const skyEl = document.getElementById('hudSky');
+  const gndEl = document.getElementById('hudGround');
+  if (skyEl && gndEl) {
+    if (sc === 'lunar_lander' || sc === 'satellite') {
+      skyEl.setAttribute('fill', '#090D16');
+      gndEl.setAttribute('fill', sc === 'lunar_lander' ? '#4F545E' : '#184A7A');
+    } else if (sc === 'submarine') {
+      skyEl.setAttribute('fill', '#0D3B5E');
+      gndEl.setAttribute('fill', '#092238');
+    } else {
+      skyEl.setAttribute('fill', '#1D63B8');
+      gndEl.setAttribute('fill', '#6B4226');
+    }
+  }
+  document.getElementById('hudRoll').textContent = (roll >= 0 ? '+' : '') + roll.toFixed(1) + '°';
+  document.getElementById('hudPitch').textContent = (pitch >= 0 ? '+' : '') + pitch.toFixed(1) + '°';
+  document.getElementById('hudHdg').textContent = String(Math.round(hdg) % 360).padStart(3, '0') + '°';
+  document.getElementById('hudSpd').textContent = spd.toFixed(1) + ' m/s';
+  document.getElementById('hudAlt').textContent = (Math.abs(alt) >= 100 ? alt.toFixed(0) : alt.toFixed(2)) + ' ' + altU.replace(' MSL', '');
+  const gLbl = document.getElementById('hudGLbl');
+  const gVal = document.getElementById('hudGVal');
+  const gFill = document.getElementById('hudGFill');
+  if (gLbl) gLbl.textContent = sc === 'lunar_lander' ? 'LOAD (1/6 g)' : 'G-LOAD';
+  if (gVal) {
+    gVal.textContent = gLoad.toFixed(2) + ' g';
+    gVal.style.color = gLoad >= 5.2 ? '#F06A50' : (gLoad >= 3.0 ? '#E8B339' : (sc === 'lunar_lander' ? '#4DA3FF' : '#2EC492'));
+  }
+  if (gFill) {
+    gFill.style.width = Math.max(4, Math.min(100, (gLoad / 7.5) * 100)).toFixed(1) + '%';
+    gFill.style.backgroundColor = gLoad >= 5.2 ? '#F06A50' : (gLoad >= 3.0 ? '#E8B339' : (sc === 'lunar_lander' ? '#4DA3FF' : '#2EC492'));
+  }
+}
+
 document.getElementById('btnResetZoom').addEventListener('click', () => {
   mapZoomRev += 1;
   terrain3dInitKey = null;
@@ -3062,6 +3265,7 @@ function renderState(d) {
   updateGuidedDemoUi(d.guided_demo || null);
   syncQuickTryChips(d.cfg.scenario);
   updatePhaseBadges(d);
+  updateAttitudeHud(d);
 
   const isMock = d.mode_label.startsWith('MOCK');
   const pm = document.getElementById('pillMode');
@@ -3072,6 +3276,9 @@ function renderState(d) {
   const pg = document.getElementById('pillGnss');
   if (d.cfg.scenario === 'submarine') {
     pg.textContent = 'SUBMERGED · NO GNSS';
+    pg.className = 'pill warn';
+  } else if (d.cfg.scenario === 'lunar_lander') {
+    pg.textContent = 'LUNAR · NO GNSS (1.62 m/s²)';
     pg.className = 'pill warn';
   } else if (gnssHoldOffLocal) {
     pg.textContent = 'GNSS HELD OFF';
@@ -3155,10 +3362,11 @@ function renderState(d) {
   const irKnobPanelEl = document.getElementById('irKnobPanel');
   const lblMapEl = document.getElementById('lblMapTitle');
   const isStarMode = (d.cfg.scenario === 'startracker');
-  const useTerrain3d = !isStarMode && (mapStyle === 'terrain3d');
+  const isLunarMode = (d.cfg.scenario === 'lunar_lander');
+  const useTerrain3d = !isStarMode && (mapStyle === 'terrain3d' || (isLunarMode && mapStyle !== 'enu'));
   const useGeoMap = !isStarMode && !useTerrain3d && !!d.plan.has_geo && mapStyle !== 'enu';
   selMapEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
-  btnToggle3dEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
+  btnToggle3dEl.style.display = (isStarMode || (!d.plan.has_geo && !isLunarMode)) ? 'none' : '';
   selTerrainExagEl.style.display = useTerrain3d ? '' : 'none';
   selStarViewEl.style.display = isStarMode ? '' : 'none';
   selStarCmapEl.style.display = isStarMode ? '' : 'none';
@@ -3297,7 +3505,8 @@ function renderState(d) {
       xMax = Math.max(dem.x[0], dem.x[dem.x.length - 1]);
       yMin = Math.min(dem.y[0], dem.y[dem.y.length - 1]);
       yMax = Math.max(dem.y[0], dem.y[dem.y.length - 1]);
-      zMaxRef = Math.max(Number(dem.z_max_m || 200), 100);
+      const isKmZ = (dem.unit_z === 'km' || dem.unit_z === 'km MSL');
+      zMaxRef = isKmZ ? Math.max(Number(dem.z_max_m || 2.0), 1.0) : Math.max(Number(dem.z_max_m || 200), 100);
     } else if (sc === 'walk') {
       zMaxRef = 5.0;
     }
@@ -3359,7 +3568,7 @@ function renderState(d) {
           opacity: 0.88,
           showscale: true,
           colorbar: {
-            title: { text: (sc === 'satellite' || sc === 'booster_rtls') ? 'Terrain (km)' : (sc === 'submarine' ? 'Depth/Elev (m)' : 'Elev (m)'), font: { size: 10.5, color: C.ink } },
+            title: { text: sc === 'lunar_lander' ? 'Lunar Elev (km)' : ((sc === 'satellite' || sc === 'booster_rtls') ? 'Terrain (km)' : (sc === 'submarine' ? 'Depth/Elev (m)' : 'Elev (m)')), font: { size: 10.5, color: C.ink } },
             thickness: 12,
             len: 0.72,
             tickfont: { size: 9.5, color: C.ink }

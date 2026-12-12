@@ -135,6 +135,7 @@ _ISS_TLE_PATH = Path(__file__).resolve().parent / "web" / "iss_tle_real.json"
 _OSM_ROUTES_PATH = Path(__file__).resolve().parent / "web" / "osm_routes_real.json"
 MU_EARTH = 3.986004418e14
 J2_EARTH = 1.08262668e-3
+G_MOON = 1.622  # Lunar South Pole surface gravity (m/s^2, ~1/6 Earth g)
 
 
 def build_t38_maneuvers_truth(duration_s: float = 280.0, fs_hz: float = 20.0) -> dict[str, Any]:
@@ -862,6 +863,103 @@ def build_booster_rtls_truth(duration_s: float = 300.0, fs_hz: float = 10.0) -> 
     }
 
 
+def build_lunar_lander_truth(duration_s: float = 240.0, fs_hz: float = 10.0) -> dict[str, Any]:
+    """Autonomous Lunar South Pole Crater Lander powered descent onto Shackleton Crater Rim.
+
+    Operates under true 1.622 m/s^2 lunar gravity with ZERO GNSS:
+      - 0-95 s   : PDI Braking Burn (15.0 km -> 3.4 km, horizontal retrograde thruster attitude)
+      - 95-155 s : Pitch-Over & Approach (tilting upright as Optical TRN locks onto crater rim)
+      - 155-205 s: Hazard-Avoidance Divert (180 m lateral dodge around rim boulder field)
+      - 205-240 s: Terminal Vertical Touchdown (0.0 m/s on sunlit rim crest at +1,420 m)
+    """
+    from scipy.interpolate import PchipInterpolator
+    from scipy.ndimage import gaussian_filter1d
+
+    t_kp = np.array([0.0, 45.0, 95.0, 130.0, 155.0, 178.0, 205.0, 228.0, 240.0], dtype=np.float64)
+    # Approach from East (+18.5 km) over Shackleton Crater rim toward landing pad at (0, 0, +1420 m)
+    e_kp = np.array([18500.0, 11200.0, 4600.0, 1700.0, 520.0, 190.0, 28.0, 2.0, 0.0], dtype=np.float64)
+    n_kp = np.array([-3600.0, -2100.0, -820.0, -260.0, -60.0, +165.0, +18.0, +1.0, 0.0], dtype=np.float64)
+    z_kp = np.array([15000.0, 9400.0, 4800.0, 2950.0, 2050.0, 1690.0, 1505.0, 1435.0, 1420.0], dtype=np.float64)
+
+    dt = 1.0 / fs_hz
+    n = int(round(duration_s * fs_hz)) + 1
+    t = np.arange(n, dtype=np.float64) * dt
+    px = gaussian_filter1d(PchipInterpolator(t_kp, e_kp)(t), sigma=max(1.0, 2.4 * fs_hz), mode="nearest")
+    py = gaussian_filter1d(PchipInterpolator(t_kp, n_kp)(t), sigma=max(1.0, 2.4 * fs_hz), mode="nearest")
+    pz = gaussian_filter1d(PchipInterpolator(t_kp, z_kp)(t), sigma=max(1.0, 2.4 * fs_hz), mode="nearest")
+    pz = np.maximum(pz, 1420.0)
+
+    # Smooth terminal hover deceleration to exact 0.0 m/s touchdown over final 12 s
+    ramp_end = 0.5 * (1.0 + np.cos(math.pi * np.clip((t - (duration_s - 12.0)) / 12.0, 0.0, 1.0)))
+    vx = np.gradient(px, dt) * np.where(t > duration_s - 12.0, ramp_end, 1.0)
+    vy = np.gradient(py, dt) * np.where(t > duration_s - 12.0, ramp_end, 1.0)
+    vz = np.gradient(pz, dt) * np.where(t > duration_s - 12.0, ramp_end, 1.0)
+    vel_ex = np.column_stack([vx, vy, vz])
+    pos_ex = np.zeros((n, 3), dtype=np.float64)
+    pos_ex[0] = [px[0], py[0], pz[0]]
+    for i in range(n - 1):
+        pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+
+    # Lunar lander attitude: starts near-horizontal retrograde braking (+16 deg pitch), pitches upright
+    # through Apollo-style pitch-over (~95-155 s), tilts slightly during lateral divert, then vertical (+89 deg)
+    po = 0.5 * (1.0 + np.tanh((t - 118.0) / 16.0))
+    div_tilt = math.radians(14.0) * np.exp(-0.5 * ((t - 176.0) / 11.0) ** 2)
+    pitch_rad = math.radians(16.0) * (1.0 - po) + math.radians(88.5) * po - div_tilt
+    yaw_rad = math.radians(170.0) + math.radians(18.0) * np.exp(-0.5 * ((t - 176.0) / 14.0) ** 2)
+    roll_rad = math.radians(12.0) * np.sin(math.pi * np.clip((t - 155.0) / 48.0, 0.0, 1.0)) * np.where((t >= 155.0) & (t <= 203.0), 1.0, 0.0)
+
+    Rmats = np.zeros((n, 3, 3), dtype=np.float64)
+    for i in range(n):
+        cy, sy = math.cos(yaw_rad[i]), math.sin(yaw_rad[i])
+        cp, sp = math.cos(pitch_rad[i]), math.sin(pitch_rad[i])
+        cr, sr = math.cos(roll_rad[i]), math.sin(roll_rad[i])
+        Rz = np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]])
+        Ry = np.array([[cp, 0.0, sp], [0.0, 1.0, 0.0], [-sp, 0.0, cp]])
+        Rx = np.array([[1.0, 0.0, 0.0], [0.0, cr, -sr], [0.0, sr, cr]])
+        Rmats[i] = Rz @ Ry @ Rx
+
+    w_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        w_b[i] = Rotation.from_matrix(Rmats[i].T @ Rmats[i + 1]).as_rotvec() / dt
+    w_b[-1] = w_b[-2]
+
+    # Exact trapezoidal specific force under true 1.622 m/s^2 lunar gravity!
+    g_moon_up = np.array([0.0, 0.0, G_MOON], dtype=np.float64)
+    a_w = np.zeros((n, 3), dtype=np.float64)
+    a_w[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
+    a_w[-1] = a_w[-2]
+    f_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
+        f_b[i] = np.linalg.solve(R_mid, a_w[i] + g_moon_up)
+    f_b[-1] = f_b[-2]
+
+    v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
+    rng = np.random.default_rng(1969)
+    engine_vib = 0.04 * np.abs(rng.normal(0.0, 1.0, n)) * (t < duration_s - 2.0)
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + engine_vib
+    stop_mask = (t >= duration_s - 2.5).astype(int)
+    # Zero GNSS on the Moon; Optical TRN velocity aiding locks on below 6.0 km altitude (t >= 85 s)
+    gnss_denied_mask = np.ones(n, dtype=bool)
+    dvl_valid = (pos_ex[:, 2] <= 6000.0)
+    return {
+        "name": "lunar_lander",
+        "fs_hz": fs_hz,
+        "t": t,
+        "pos_w": pos_ex,
+        "vel_w": vel_ex,
+        "v_b_true": v_b_true,
+        "alt_msl": pos_ex[:, 2].copy(),
+        "R_wb": Rmats,
+        "w_b": w_b,
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": stop_mask,
+        "gnss_denied_mask": gnss_denied_mask,
+        "dvl_valid": dvl_valid,
+    }
+
+
 def _xyz_to_latlon(
     xyz: np.ndarray,
     lat0_deg: float,
@@ -970,6 +1068,14 @@ SCENARIO_META = {
         "default_warp": 3,
         "aiding_label": "Radar Alt + GNSS (Entry Burn Blackout)",
         "gnss_denied_window": (-1.0, -1.0),  # Plume/plasma entry-burn blackout mask + GNSS Hold OFF
+    },
+    "lunar_lander": {
+        "label": "Lunar South Pole Crater Lander — Shackleton Rim Descent (1.62 m/s² · Zero GNSS)",
+        "short": "Lunar Lander (Shackleton)",
+        "fs_hz": 10.0,
+        "default_warp": 3,
+        "aiding_label": "Laser Altimeter + Optical TRN (Zero GNSS · 1/6 g)",
+        "gnss_denied_window": (0.0, 240.0),  # Moon — zero GNSS!
     },
     "bqm": {
         "label": "BQM-167A Pacific Racetracks & Splashdown (Vandenberg AFB · 3 Laps)",
@@ -1431,6 +1537,7 @@ class StreamingNavFilter:
         self.scenario = scenario
         self.spherical = scenario in ("bqm", "t38", "flight737", "satellite")
         self.orbital = scenario == "satellite"
+        self.lunar = scenario == "lunar_lander"
         self.p = p0.astype(np.float64).copy()
         self.v = v0.astype(np.float64).copy()
         self.R = R0.astype(np.float64).copy()
@@ -1456,6 +1563,8 @@ class StreamingNavFilter:
         ).astype(np.float64)
 
     def _grav_up(self, pos: np.ndarray) -> np.ndarray:
+        if self.lunar:
+            return np.array([0.0, 0.0, G_MOON], dtype=np.float64)
         if not self.spherical:
             return np.array([0.0, 0.0, G0], dtype=np.float64)
         center = np.array([0.0, 0.0, -R_EARTH], dtype=np.float64)
@@ -1577,19 +1686,21 @@ class StreamingNavFilter:
                     H_alt[0, 2] = 1.0
                     R_alt = np.array([[(1.8 * r_mult) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_alt, R_alt)
-            elif self.scenario in ("wingsuit", "booster_rtls") and (self.step_count % 2 == 0):
+            elif self.scenario in ("wingsuit", "booster_rtls", "lunar_lander") and (self.step_count % 2 == 0):
                 if alt_baro_m is not None:
                     H_alt = np.zeros((1, 15))
                     H_alt[0, 2] = 1.0
-                    alt_sig = 3.0 if self.scenario == "booster_rtls" else 1.5
+                    alt_sig = 0.45 if self.scenario == "lunar_lander" else (3.0 if self.scenario == "booster_rtls" else 1.5)
                     R_alt = np.array([[(alt_sig * r_mult) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_alt, R_alt)
-                if self.scenario == "wingsuit" and v_odo_mps is not None:
+                if self.scenario in ("wingsuit", "lunar_lander") and v_odo_mps is not None:
                     v_b_hat = self.R.T @ self.v
                     H_n = np.zeros((3, 15))
                     H_n[:, 3:6] = self.R.T
                     H_n[:, 6:9] = _skew(v_b_hat)
-                    R_n = np.diag([(0.7 * r_mult) ** 2, (1.8 * r_mult) ** 2, (1.4 * r_mult) ** 2])
+                    s_v = 0.35 if self.scenario == "lunar_lander" else 0.7
+                    s_lat = 0.65 if self.scenario == "lunar_lander" else 1.8
+                    R_n = np.diag([(s_v * r_mult) ** 2, (s_lat * r_mult) ** 2, (s_lat * r_mult) ** 2])
                     self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
             elif self.scenario == "submarine" and (self.step_count % 2 == 0):
                 # Pressure depth sensor (always available underwater) + DVL bottom-lock when seafloor < 220 m below hull
@@ -1796,6 +1907,8 @@ class LiveIMUServerState:
             tr = build_wingsuit_truth(duration_s=120.0, fs_hz=20.0)
         elif key == "booster_rtls":
             tr = build_booster_rtls_truth(duration_s=300.0, fs_hz=10.0)
+        elif key == "lunar_lander":
+            tr = build_lunar_lander_truth(duration_s=240.0, fs_hz=10.0)
         elif key == "bqm":
             tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
         elif key == "t38":
@@ -1851,11 +1964,11 @@ class LiveIMUServerState:
             tr["plan_z"] = np.round(pos[::step, 2], 1).tolist()
             tr["plan_z_unit"] = "m MSL"
             tr["plan_unit"] = "km"
-        elif key == "booster_rtls":
+        elif key in ("booster_rtls", "lunar_lander"):
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
             tr["plan_z"] = np.round(pos[::step, 2] / 1000.0, 2).tolist()
-            tr["plan_z_unit"] = "km MSL"
+            tr["plan_z_unit"] = "km" if key == "lunar_lander" else "km MSL"
             tr["plan_unit"] = "km"
         elif key == "monaco_gp":
             tr["plan_x"] = np.round(pos[::step, 0], 1).tolist()
@@ -2397,7 +2510,7 @@ class LiveIMUServerState:
                 zk = float(tr["alt_msl"][ks]) if "alt_msl" in tr else float(np.linalg.norm(pk - center_earth) - R_EARTH)
                 if sc == "satellite":
                     zk /= 1000.0
-            elif sc == "booster_rtls":
+            elif sc in ("booster_rtls", "lunar_lander"):
                 zk = float(pk[2]) / 1000.0
             else:
                 zk = float(pk[2])
@@ -2873,7 +2986,7 @@ class LiveIMUServerState:
                 base_chunk_s = 1.05 * warp
             elif sc in ("pikes_peak", "stelvio", "sf_ggb") and warp >= 3:
                 base_chunk_s = 0.22 * warp
-            elif sc == "booster_rtls":
+            elif sc in ("booster_rtls", "lunar_lander"):
                 base_chunk_s = 0.16 * warp
             elif sc == "satellite":
                 base_chunk_s = 0.25 * warp
@@ -3146,6 +3259,8 @@ class LiveIMUServerState:
                     g_loc = (MU_EARTH / (rn * rn)) * (rv / rn)
                 else:
                     g_loc = G0 * (rv / rn)
+            elif sc == "lunar_lander":
+                g_loc = np.array([0.0, 0.0, G_MOON])
             else:
                 g_loc = g_up_flat
             a_g = 0.5 * (self.ghost_R @ f_ghost_chunk[j] + Rg_next @ f_ghost_chunk[j]) - g_loc
@@ -3241,7 +3356,7 @@ class LiveIMUServerState:
                 t_alt_3d /= 1000.0
                 e_alt_3d /= 1000.0
                 g_alt_3d /= 1000.0
-        elif sc == "booster_rtls":
+        elif sc in ("booster_rtls", "lunar_lander"):
             t_alt_3d = float(p_true_end[2]) / 1000.0
             e_alt_3d = float(last_nav["p"][2]) / 1000.0
             g_alt_3d = float(self.ghost_p[2]) / 1000.0
@@ -3347,6 +3462,14 @@ class LiveIMUServerState:
         else:
             pl_regs_now = dict(self.pl_reg_readback)
 
+        R_hud = R_true_end
+        roll_hud_deg = math.atan2(float(R_hud[2, 1]), float(R_hud[2, 2])) * RAD2DEG
+        pitch_hud_deg = math.asin(float(np.clip(R_hud[2, 0], -1.0, 1.0))) * RAD2DEG
+        hdg_hud_deg = (90.0 - math.atan2(float(R_hud[1, 0]), float(R_hud[0, 0])) * RAD2DEG) % 360.0
+        inverted_hud = bool(R_hud[2, 2] < 0.0)
+        g_load_hud = float(np.linalg.norm(f_true_chunk[-1]) / G0)
+        speed_hud_mps = float(np.linalg.norm(tr["vel_w"][k_end]))
+
         frame_ms = (time.perf_counter() - t0) * 1000.0
         return {
             "seq": self.seq,
@@ -3416,6 +3539,14 @@ class LiveIMUServerState:
                 "r5f_p_zupt": self.r5f_last_mb["p_zupt"],
                 "r5f_steps": self.r5f_last_mb["steps"],
                 "r5f_ai_evals": self.r5f_last_mb["ai_evals"],
+                "roll_deg": round(roll_hud_deg, 1),
+                "pitch_deg": round(pitch_hud_deg, 1),
+                "heading_deg": round(hdg_hud_deg, 1),
+                "inverted": inverted_hud,
+                "g_load": round(g_load_hud, 2),
+                "speed_mps": round(speed_hud_mps, 1),
+                "alt_display": round(t_alt_3d, 2),
+                "alt_unit": tr.get("plan_z_unit", "m MSL"),
             },
             "hist_track": list(self.hist_track),
             "hist_err": list(self.hist_err),
