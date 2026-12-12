@@ -45,6 +45,8 @@ from typing import Any
 import webbrowser
 
 import numpy as np
+from scipy.interpolate import CubicSpline, PchipInterpolator
+from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +79,10 @@ from host.generate_hil_imu_csvs import (
     REG_SLEW_SX_THRESH,
     REG_SY_SETPOINT,
     TIERS,
+    _llh_to_spherical_xyz,
+    _make_coordinated_aerospace_R,
+    _reconstruct_trapezoidal_exact,
+    _smooth_llh_path,
     build_automotive_truth,
     build_bqm_missile_truth,
     build_pedestrian_loop_truth,
@@ -111,8 +117,305 @@ R_WGS84_M = 6378137.0
 SCENARIO_GEO_ANCHORS: dict[str, tuple[float, float, bool]] = {
     "auto": (34.036766, -118.677907, False),  # PCH Malibu Start -> Malibu Canyon Rd (malibu_canyon_route.npz)
     "bqm": (34.7328, -120.5767, True),        # Vandenberg AFB / SFB, CA -> Pacific Racetrack Loops & Splashdown
+    "t38": (34.9054, -117.8837, True),        # Edwards AFB, CA -> Mojave R-2508 Aerobatic Maneuvers
+    "flight737": (38.6934, -121.6013, True),  # Sacramento (SMF) -> Sierra Nevada -> Utah (Real OpenSky ADS-B)
+    "satellite": (33.5300, -120.1300, True),  # ISS (ZARYA) NORAD 25544 -> California / Western US LEO Pass
     "walk": (33.9192, -118.3935, False),      # El Segundo aerospace engineering campus
 }
+
+_ADSB_737_PATH = Path(__file__).resolve().parent / "web" / "adsb_b737_track.json"
+_ISS_TLE_PATH = Path(__file__).resolve().parent / "web" / "iss_tle_real.json"
+MU_EARTH = 3.986004418e14
+J2_EARTH = 1.08262668e-3
+
+
+def build_t38_maneuvers_truth(duration_s: float = 360.0, fs_hz: float = 20.0) -> dict[str, Any]:
+    """T-38C Talon tactical aerobatic sortie out of Edwards AFB / Mojave R-2508.
+
+    High-G break turns (4.5g, 78 deg bank), Immelmann climb (1.8 -> 4.8 km),
+    Split-S diving pull-out (4.8g), rapid aileron S-turns (>100 dps roll rate),
+    and overhead recovery to Edwards AFB Runway 22L.
+    """
+    lat0, lon0 = 34.9054, -117.8837
+    wps = np.array([
+        [34.9054, -117.8837,  702.0],  # Edwards AFB Runway 22L
+        [34.8600, -117.9550, 1250.0],  # Afterburner climb-out SW
+        [34.8250, -118.0650, 2100.0],  # Enter Mojave R-2508 MOA
+        [34.9200, -118.1450, 2250.0],  # 4.2g tactical break turn North
+        [35.0450, -118.0750, 2900.0],  # Accelerate 430 kt on north leg
+        [35.1250, -117.9400, 4650.0],  # Immelmann climbing reversal to 15,200 ft
+        [35.0850, -117.7700, 4450.0],  # Over-the-top eastbound roll-out
+        [34.9700, -117.6850, 1950.0],  # Split-S diving reversal & 4.5g pull-out
+        [34.8750, -117.7400, 1750.0],  # High-G S-turn bank reversal #1
+        [34.9450, -117.8150, 2150.0],  # High-G S-turn bank reversal #2
+        [34.8650, -117.8550, 1450.0],  # Overhead break downwind
+        [34.8750, -117.9200, 1020.0],  # Base-to-final turn
+        [34.9054, -117.8837,  702.0],  # Edwards AFB Runway 22L recovery
+    ], dtype=np.float64)
+    u_sm, pos_d, _ = _smooth_llh_path(wps, lat0, lon0, smooth_frac=0.048)
+    n = int(round(duration_s * fs_hz))
+    dt = 1.0 / fs_hz
+    t = np.arange(n, dtype=np.float64) * dt
+    stop_mask = ((t <= 2.0) | (t >= duration_s - 4.0)).astype(int)
+
+    v_prof = np.zeros(n, dtype=np.float64)
+    for i, ti in enumerate(t):
+        if ti <= 2.0 or ti >= duration_s - 4.0:
+            v_prof[i] = 0.0
+        elif ti < 24.0:
+            v_prof[i] = 185.0 * 0.5 * (1.0 - math.cos(math.pi * (ti - 2.0) / 22.0))
+        elif ti < 315.0:
+            # C1-continuous integer-period modulation (0 at both t=24 s and t=315 s)
+            v_prof[i] = 185.0 + 25.0 * math.sin(2.0 * math.pi * 3.0 * (ti - 24.0) / (315.0 - 24.0))
+        else:
+            v_prof[i] = 185.0 * 0.5 * (1.0 + math.cos(math.pi * (ti - 315.0) / (duration_s - 4.0 - 315.0)))
+
+    s_norm = np.cumsum(v_prof) * dt
+    s_norm /= max(s_norm[-1], 1e-12)
+    pos_raw = np.zeros((n, 3), dtype=np.float64)
+    tan = np.zeros((n, 3), dtype=np.float64)
+    for j in range(3):
+        cs = CubicSpline(u_sm, pos_d[:, j])
+        pos_raw[:, j] = cs(s_norm)
+        tan[:, j] = cs(s_norm, 1)
+    tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+
+    pos_ex, vel_ex, _acc_c = _reconstruct_trapezoidal_exact(pos_raw, stop_mask, dt)
+    acc = np.zeros((n, 3), dtype=np.float64)
+    acc[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
+    acc[-1] = acc[-2]
+    Rmats, w_b, _f_b_raw, bank = _make_coordinated_aerospace_R(pos_ex, vel_ex, acc, tan, dt, bank_max_deg=78.0, smooth_s=0.45)
+    center = np.array([0.0, 0.0, -R_EARTH])
+    r_vec = pos_ex - center[None, :]
+    r_norm = np.linalg.norm(r_vec, axis=1, keepdims=True)
+    u_hat = r_vec / np.maximum(r_norm, 1.0)
+    a_tot = acc + G0 * u_hat
+    f_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
+        f_b[i] = np.linalg.solve(R_mid, a_tot[i])
+    f_b[-1] = f_b[-2]
+    v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
+    alt_msl = r_norm[:, 0] - R_EARTH
+
+    rng = np.random.default_rng(3800)
+    buffet_g = 0.18 * np.abs(rng.normal(0.0, 1.0, n)) * (1.0 - stop_mask)
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + buffet_g
+    return {
+        "name": "t38",
+        "fs_hz": fs_hz,
+        "t": t,
+        "pos_w": pos_ex,
+        "vel_w": vel_ex,
+        "v_b_true": v_b_true,
+        "alt_msl": alt_msl,
+        "bank_deg": bank / DEG2RAD,
+        "R_wb": Rmats,
+        "w_b": w_b,
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": stop_mask,
+    }
+
+
+def build_real_adsb_737_truth(fs_hz: float = 5.0) -> dict[str, Any]:
+    """Real OpenSky Network ADS-B Boeing 737 long flight (ATN4347: SMF -> Sierra Nevada -> Utah)."""
+    raw = json.loads(_ADSB_737_PATH.read_text(encoding="utf-8"))
+    pts = raw["path"]
+    t_raw: list[float] = []
+    lat_raw: list[float] = []
+    lon_raw: list[float] = []
+    alt_raw: list[float] = []
+    t0 = float(pts[0][0])
+    for row in pts:
+        tr_s = float(row[0]) - t0
+        if t_raw and tr_s <= t_raw[-1] + 0.5:
+            continue
+        la, lo = float(row[1]), float(row[2])
+        al = float(row[3]) if row[3] is not None else (alt_raw[-1] if alt_raw else 8.0)
+        if al < 8.0:
+            al = 8.0
+        t_raw.append(tr_s)
+        lat_raw.append(la)
+        lon_raw.append(lo)
+        alt_raw.append(al)
+
+    t_wp = np.asarray(t_raw, dtype=np.float64)
+    lat_wp = np.asarray(lat_raw, dtype=np.float64)
+    lon_wp = np.asarray(lon_raw, dtype=np.float64)
+    alt_wp = np.asarray(alt_raw, dtype=np.float64)
+    lat0, lon0 = float(lat_wp[0]), float(lon_wp[0])
+    xyz_wp = _llh_to_spherical_xyz(lat_wp, lon_wp, alt_wp, lat0, lon0)
+
+    duration_s = float(t_wp[-1])
+    n = int(round(duration_s * fs_hz))
+    dt = 1.0 / fs_hz
+    t = np.arange(n, dtype=np.float64) * dt
+    stop_mask = np.zeros(n, dtype=int)
+
+    # Shape-preserving PCHIP interpolation + light Gaussian smoothing eliminates irregular ADS-B gap ringing
+    pos_raw = np.zeros((n, 3), dtype=np.float64)
+    for j in range(3):
+        pchip = PchipInterpolator(t_wp, xyz_wp[:, j])
+        pos_raw[:, j] = gaussian_filter1d(pchip(t), sigma=max(2.0, 6.0 * fs_hz), mode="nearest")
+
+    # Exact trapezoidal closure preserving nonzero initial airborne velocity from real ADS-B
+    vel_ex = np.gradient(pos_raw, dt, axis=0)
+    acc = np.zeros((n, 3), dtype=np.float64)
+    acc[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
+    acc[-1] = acc[-2]
+    pos_ex = np.zeros((n, 3), dtype=np.float64)
+    pos_ex[0] = pos_raw[0]
+    for i in range(n - 1):
+        pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+    tan = vel_ex / np.maximum(np.linalg.norm(vel_ex, axis=1, keepdims=True), 1e-9)
+
+    Rmats, w_b, _f_b_raw, bank = _make_coordinated_aerospace_R(pos_ex, vel_ex, acc, tan, dt, bank_max_deg=26.0, smooth_s=2.5)
+    center = np.array([0.0, 0.0, -R_EARTH])
+    r_vec = pos_ex - center[None, :]
+    r_norm = np.linalg.norm(r_vec, axis=1, keepdims=True)
+    u_hat = r_vec / np.maximum(r_norm, 1.0)
+    a_tot = acc + G0 * u_hat
+    f_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
+        f_b[i] = np.linalg.solve(R_mid, a_tot[i])
+    f_b[-1] = f_b[-2]
+    v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
+    alt_msl = r_norm[:, 0] - R_EARTH
+
+    rng = np.random.default_rng(7371)
+    turb_g = 0.04 * np.abs(rng.normal(0.0, 1.0, n)) * (1.0 - stop_mask)
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + turb_g
+    return {
+        "name": "flight737",
+        "fs_hz": fs_hz,
+        "t": t,
+        "pos_w": pos_ex,
+        "vel_w": vel_ex,
+        "v_b_true": v_b_true,
+        "alt_msl": alt_msl,
+        "bank_deg": bank / DEG2RAD,
+        "R_wb": Rmats,
+        "w_b": w_b,
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": stop_mask,
+    }
+
+
+def build_real_iss_leo_truth(duration_s: float = 480.0, fs_hz: float = 10.0) -> dict[str, Any]:
+    """Real CelesTrak NORAD 25544 ISS (ZARYA) J2-perturbed LEO pass over California & Western US."""
+    tle = json.loads(_ISS_TLE_PATH.read_text(encoding="utf-8"))
+    l1, l2 = tle["line1"], tle["line2"]
+    epoch_day = float(l1[20:32])
+    inc = math.radians(float(l2[8:16]))
+    raan0 = math.radians(float(l2[17:25]))
+    ecc = float("0." + l2[26:33].strip())
+    argp0 = math.radians(float(l2[34:42]))
+    m0 = math.radians(float(l2[43:51]))
+    n_rad_s = float(l2[52:63]) * 2.0 * math.pi / 86400.0
+
+    a_orb = (MU_EARTH / (n_rad_s**2)) ** (1.0 / 3.0)
+    p_orb = a_orb * (1.0 - ecc**2)
+    raan_dot = -1.5 * n_rad_s * J2_EARTH * (R_WGS84_M / p_orb) ** 2 * math.cos(inc)
+    argp_dot = 0.75 * n_rad_s * J2_EARTH * (R_WGS84_M / p_orb) ** 2 * (5.0 * math.cos(inc) ** 2 - 1.0)
+    jd0 = 2461041.5 + (epoch_day - 1.0)
+
+    dt_center = 57800.0
+    dt_start = dt_center - 0.5 * duration_s
+    n = int(round(duration_s * fs_hz))
+    dt = 1.0 / fs_hz
+    t = np.arange(n, dtype=np.float64) * dt
+    stop_mask = np.zeros(n, dtype=int)
+
+    lats = np.zeros(n, dtype=np.float64)
+    lons = np.zeros(n, dtype=np.float64)
+    alts = np.zeros(n, dtype=np.float64)
+    for i, ti in enumerate(t):
+        dts = dt_start + float(ti)
+        M = (m0 + n_rad_s * dts) % (2.0 * math.pi)
+        E = M
+        for _ in range(6):
+            E = E - (E - ecc * math.sin(E) - M) / (1.0 - ecc * math.cos(E))
+        nu = math.atan2(math.sqrt(1.0 - ecc * ecc) * math.sin(E), math.cos(E) - ecc)
+        r = a_orb * (1.0 - ecc * math.cos(E))
+        u = argp0 + argp_dot * dts + nu
+        raan = raan0 + raan_dot * dts
+        x_eci = r * (math.cos(raan) * math.cos(u) - math.sin(raan) * math.sin(u) * math.cos(inc))
+        y_eci = r * (math.sin(raan) * math.cos(u) + math.cos(raan) * math.sin(u) * math.cos(inc))
+        z_eci = r * (math.sin(u) * math.sin(inc))
+        jd = jd0 + dts / 86400.0
+        T = (jd - 2451545.0) / 36525.0
+        th = math.radians((280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * T * T) % 360.0)
+        x_ef = math.cos(th) * x_eci + math.sin(th) * y_eci
+        y_ef = -math.sin(th) * x_eci + math.cos(th) * y_eci
+        z_ef = z_eci
+        lats[i] = math.degrees(math.atan2(z_ef, math.hypot(x_ef, y_ef)))
+        lons[i] = math.degrees(math.atan2(y_ef, x_ef))
+        alts[i] = r - R_EARTH
+
+    lat0, lon0 = 33.5300, -120.1300
+    pos_raw = _llh_to_spherical_xyz(lats, lons, alts, lat0, lon0)
+    # Exact trapezoidal closure preserving real 7.66 km/s orbital initial velocity!
+    vel_ex = np.gradient(pos_raw, dt, axis=0)
+    acc = np.zeros((n, 3), dtype=np.float64)
+    acc[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
+    acc[-1] = acc[-2]
+    pos_ex = np.zeros((n, 3), dtype=np.float64)
+    pos_ex[0] = pos_raw[0]
+    for i in range(n - 1):
+        pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+
+    # LVLH Earth-pointing attitude + gentle Earth-observation roll slew (±16 deg)
+    center = np.array([0.0, 0.0, -R_EARTH])
+    r_vec = pos_ex - center[None, :]
+    r_norm = np.linalg.norm(r_vec, axis=1, keepdims=True)
+    u_hat = r_vec / np.maximum(r_norm, 1.0)
+    f_hat = vel_ex / np.maximum(np.linalg.norm(vel_ex, axis=1, keepdims=True), 1.0)
+    y_lvlh = np.cross(u_hat, f_hat)
+    y_lvlh /= np.maximum(np.linalg.norm(y_lvlh, axis=1, keepdims=True), 1e-12)
+    z_lvlh = np.cross(f_hat, y_lvlh)
+
+    roll_slew = np.radians(16.0) * np.sin(2.0 * math.pi * t / 180.0)
+    Rmats = np.zeros((n, 3, 3), dtype=np.float64)
+    for i in range(n):
+        R_lvlh = np.column_stack([f_hat[i], y_lvlh[i], z_lvlh[i]])
+        Rmats[i] = R_lvlh @ Rotation.from_euler("x", float(roll_slew[i])).as_matrix()
+
+    w_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        w_b[i] = Rotation.from_matrix(Rmats[i].T @ Rmats[i + 1]).as_rotvec() / dt
+    w_b[-1] = w_b[-2]
+
+    # Exact trapezoidal-midpoint specific force so strapdown closure error is < 1 mm!
+    g_orb_up = (MU_EARTH / np.maximum(r_norm**2, 1.0)) * u_hat
+    a_tot = acc + g_orb_up
+    f_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
+        f_b[i] = np.linalg.solve(R_mid, a_tot[i])
+    f_b[-1] = f_b[-2]
+    v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
+    alt_msl = r_norm[:, 0] - R_EARTH
+
+    rng = np.random.default_rng(25544)
+    rw_vib_g = 0.002 * np.abs(rng.normal(0.0, 1.0, n))
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + rw_vib_g
+    return {
+        "name": "satellite",
+        "fs_hz": fs_hz,
+        "t": t,
+        "pos_w": pos_ex,
+        "vel_w": vel_ex,
+        "v_b_true": v_b_true,
+        "alt_msl": alt_msl,
+        "R_wb": Rmats,
+        "w_b": w_b,
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": stop_mask,
+    }
 
 
 def _xyz_to_latlon(
@@ -175,6 +478,30 @@ SCENARIO_META = {
         "default_warp": 6,
         "aiding_label": "RadAlt + Air-Data + GNSS",
         "gnss_denied_window": (45.0, 570.0),
+    },
+    "t38": {
+        "label": "T-38C Talon High-G Aerobatic Maneuvers (Edwards AFB · R-2508)",
+        "short": "T-38C Talon (Edwards)",
+        "fs_hz": 20.0,
+        "default_warp": 3,
+        "aiding_label": "Baro + Air-Data + GNSS",
+        "gnss_denied_window": (45.0, 360.0),
+    },
+    "flight737": {
+        "label": "Boeing 737 Long Flight — Real OpenSky ADS-B (ATN4347 · SMF → Sierra → Utah)",
+        "short": "B737 Real ADS-B (ATN4347)",
+        "fs_hz": 5.0,
+        "default_warp": 6,
+        "aiding_label": "Baro + Air-Data + GNSS (Real ADS-B)",
+        "gnss_denied_window": (180.0, 3000.0),
+    },
+    "satellite": {
+        "label": "ISS (ZARYA) LEO Satellite Pass — Real CelesTrak TLE (NORAD 25544 · 419 km)",
+        "short": "ISS LEO (NORAD 25544)",
+        "fs_hz": 10.0,
+        "default_warp": 3,
+        "aiding_label": "Orbital Altimeter + Space GNSS (Real TLE)",
+        "gnss_denied_window": (60.0, 480.0),
     },
     "walk": {
         "label": "Multi-Floor Indoor Patrol (50 s · ZUPT Loop)",
@@ -602,7 +929,8 @@ class StreamingNavFilter:
 
     def __init__(self, scenario: str, p0: np.ndarray, v0: np.ndarray, R0: np.ndarray, tier_key: str) -> None:
         self.scenario = scenario
-        self.spherical = scenario == "bqm"
+        self.spherical = scenario in ("bqm", "t38", "flight737", "satellite")
+        self.orbital = scenario == "satellite"
         self.p = p0.astype(np.float64).copy()
         self.v = v0.astype(np.float64).copy()
         self.R = R0.astype(np.float64).copy()
@@ -632,7 +960,10 @@ class StreamingNavFilter:
             return np.array([0.0, 0.0, G0], dtype=np.float64)
         center = np.array([0.0, 0.0, -R_EARTH], dtype=np.float64)
         r = pos - center
-        return G0 * (r / max(float(np.linalg.norm(r)), 1.0))
+        rn = max(float(np.linalg.norm(r)), 1.0)
+        if self.orbital:
+            return (MU_EARTH / (rn * rn)) * (r / rn)
+        return G0 * (r / rn)
 
     def _eskf_update(self, y_res: np.ndarray, H: np.ndarray, R_cov: np.ndarray) -> None:
         S = H @ self.P @ H.T + R_cov
@@ -741,7 +1072,7 @@ class StreamingNavFilter:
                     H_n[:, 6:9] = _skew(v_b_hat)
                     R_n = np.diag([(0.12 * r_mult) ** 2, (0.25 * r_mult) ** 2, (0.15 * r_mult) ** 2])
                     self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
-            elif self.scenario == "bqm" and (self.step_count % 2 == 0):
+            elif self.scenario in ("bqm", "t38", "flight737", "satellite") and (self.step_count % 2 == 0):
                 if alt_baro_m is not None:
                     center = np.array([0.0, 0.0, -R_EARTH])
                     r_vec = self.p - center
@@ -750,9 +1081,10 @@ class StreamingNavFilter:
                     r_hat = r_vec / r_norm
                     H_alt = np.zeros((1, 15))
                     H_alt[0, 0:3] = r_hat
-                    R_alt = np.array([[(1.8 * r_mult) ** 2]])
+                    alt_sig = 12.0 if self.orbital else 1.8
+                    R_alt = np.array([[(alt_sig * r_mult) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - alt_est]), H_alt, R_alt)
-                if v_odo_mps is not None:
+                if v_odo_mps is not None and not self.orbital:
                     v_b_hat = self.R.T @ self.v
                     H_n = np.zeros((3, 15))
                     H_n[:, 3:6] = self.R.T
@@ -902,6 +1234,12 @@ class LiveIMUServerState:
             tr = build_automotive_truth(duration_s=900.0, fs_hz=20.0)
         elif key == "bqm":
             tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
+        elif key == "t38":
+            tr = build_t38_maneuvers_truth(duration_s=360.0, fs_hz=20.0)
+        elif key == "flight737":
+            tr = build_real_adsb_737_truth(fs_hz=5.0)
+        elif key == "satellite":
+            tr = build_real_iss_leo_truth(duration_s=480.0, fs_hz=10.0)
         elif key == "walk":
             tr = build_pedestrian_loop_truth(duration_s=50.0, fs_hz=100.0)
         elif key == "startracker":
@@ -928,11 +1266,16 @@ class LiveIMUServerState:
         pos = tr["pos_w"]
         n = len(pos)
         step = max(1, n // 240)
-        if key == "bqm":
+        if key in ("bqm", "t38", "flight737", "satellite"):
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
             alt_arr = tr["alt_msl"] if "alt_msl" in tr else pos[:, 2]
-            tr["plan_z"] = np.round(alt_arr[::step], 1).tolist()
+            if key == "satellite":
+                tr["plan_z"] = np.round(alt_arr[::step] / 1000.0, 2).tolist()
+                tr["plan_z_unit"] = "km MSL"
+            else:
+                tr["plan_z"] = np.round(alt_arr[::step], 1).tolist()
+                tr["plan_z_unit"] = "m MSL"
             tr["plan_unit"] = "km"
             if "coast_xyz" in tr:
                 cx = tr["coast_xyz"]
@@ -942,11 +1285,13 @@ class LiveIMUServerState:
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
             tr["plan_z"] = np.round(pos[::step, 2], 1).tolist()
+            tr["plan_z_unit"] = "m MSL"
             tr["plan_unit"] = "km"
         else:
             tr["plan_x"] = np.round(pos[::step, 0], 2).tolist()
             tr["plan_y"] = np.round(pos[::step, 1], 2).tolist()
             tr["plan_z"] = np.round(pos[::step, 2], 2).tolist()
+            tr["plan_z_unit"] = "m"
             tr["plan_unit"] = "m"
 
         if key in SCENARIO_GEO_ANCHORS:
@@ -1107,7 +1452,7 @@ class LiveIMUServerState:
         q_xyzw = Rotation.from_matrix(R0).as_quat()
         q_wxyz = (float(q_xyzw[3]), float(q_xyzw[0]), float(q_xyzw[1]), float(q_xyzw[2]))
         self.r5f_step_id += 1
-        flags = IMU_CMD_FLAG_RESET | IMU_CMD_FLAG_AI_ADAPT | (IMU_CMD_FLAG_SPHERICAL if sc == "bqm" else 0)
+        flags = IMU_CMD_FLAG_RESET | IMU_CMD_FLAG_AI_ADAPT | (IMU_CMD_FLAG_SPHERICAL if sc in ("bqm", "t38", "flight737") else 0)
         sig_a = max(float(tier_cfg.get("accel_noise_mps2", 0.05)), 0.02)
         sig_g = max(float(tier_cfg.get("arw_deg_sqrth", 0.01)) * DEG2RAD / 60.0, 1e-4)
         cmd = ImuNavCmd(
@@ -1406,8 +1751,12 @@ class LiveIMUServerState:
         base_chunk_s = 0.12 * warp
         if sc == "auto" and warp >= 3:
             base_chunk_s = 0.20 * warp
-        elif sc == "bqm" and warp >= 3:
+        elif sc in ("bqm", "t38") and warp >= 3:
             base_chunk_s = 0.18 * warp
+        elif sc == "flight737":
+            base_chunk_s = 0.65 * warp
+        elif sc == "satellite":
+            base_chunk_s = 0.25 * warp
         chunk_n = max(2, min(48, int(round(base_chunk_s * fs_hz))))
 
         if self.idx + chunk_n >= n_total:
@@ -1618,7 +1967,7 @@ class LiveIMUServerState:
             w_nav_dps = w_meas_dps[j] - (w_cmd_dps[j] - w_true_chunk[j])
             w_g_dps = w_ghost_dps[j] - (w_cmd_dps[j] - w_true_chunk[j])
 
-            if cfg["filter_mode"] == "r5f_eskf_ai" and not self.mock and self.client is not None and self.r5f_ready:
+            if cfg["filter_mode"] == "r5f_eskf_ai" and sc != "satellite" and not self.mock and self.client is not None and self.r5f_ready:
                 last_nav = self._step_r5f_ipc_nav(
                     sc=sc,
                     dt=dt,
@@ -1649,10 +1998,13 @@ class LiveIMUServerState:
             # Uncompensated Consumer-MEMS ghost strapdown
             dR_g = _rotvec_to_mat(w_g_dps * DEG2RAD * dt)
             Rg_next = self.ghost_R @ dR_g
-            if sc == "bqm":
+            if sc in ("bqm", "t38", "flight737", "satellite"):
                 rv = self.ghost_p - center_earth
                 rn = max(float(np.linalg.norm(rv)), 1.0)
-                g_loc = G0 * (rv / rn)
+                if sc == "satellite":
+                    g_loc = (MU_EARTH / (rn * rn)) * (rv / rn)
+                else:
+                    g_loc = G0 * (rv / rn)
             else:
                 g_loc = g_up_flat
             a_g = 0.5 * (self.ghost_R @ f_ghost_chunk[j] + Rg_next @ f_ghost_chunk[j]) - g_loc
@@ -1660,7 +2012,7 @@ class LiveIMUServerState:
             self.ghost_p = self.ghost_p + 0.5 * (self.ghost_v + vg_next) * dt
             self.ghost_v = vg_next
             self.ghost_R = Rg_next
-            if sc == "bqm" and alt_baro is not None:
+            if sc in ("bqm", "t38", "flight737", "satellite") and alt_baro is not None:
                 rv = self.ghost_p - center_earth
                 rn = max(float(np.linalg.norm(rv)), 1.0)
                 rhat = rv / rn
@@ -1714,10 +2066,14 @@ class LiveIMUServerState:
         else:
             t_lat = t_lon = e_lat = e_lon = g_lat = g_lon = gn_lat = gn_lon = None
 
-        if sc == "bqm":
+        if sc in ("bqm", "t38", "flight737", "satellite"):
             t_alt_3d = float(tr["alt_msl"][k_end]) if "alt_msl" in tr else float(np.linalg.norm(p_true_end - center_earth) - R_EARTH)
             e_alt_3d = float(np.linalg.norm(last_nav["p"] - center_earth) - R_EARTH)
             g_alt_3d = float(np.linalg.norm(self.ghost_p - center_earth) - R_EARTH)
+            if sc == "satellite":
+                t_alt_3d /= 1000.0
+                e_alt_3d /= 1000.0
+                g_alt_3d /= 1000.0
         else:
             t_alt_3d = float(p_true_end[2])
             e_alt_3d = float(last_nav["p"][2])
@@ -1843,6 +2199,7 @@ class LiveIMUServerState:
                 "x": tr["plan_x"],
                 "y": tr["plan_y"],
                 "z": tr.get("plan_z"),
+                "z_unit": tr.get("plan_z_unit", "m MSL"),
                 "unit": tr["plan_unit"],
                 "coast_x": tr.get("coast_x"),
                 "coast_y": tr.get("coast_y"),

@@ -490,6 +490,9 @@
       <select id="selScenario">
         <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
         <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
+        <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
+        <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
+        <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
         <option value="walk">Multi-Floor Walk (ZUPT)</option>
         <option value="startracker">Space Star-Tracker (M45)</option>
       </select>
@@ -2211,7 +2214,9 @@ function renderState(d) {
     // Build dynamic 3D trajectory arrays (reused cleanly for zero-camera-reset Plotly.restyle!)
     const xPad = Math.max(0.25 * (xMax - xMin), 1.0);
     const yPad = Math.max(0.25 * (yMax - yMin), 1.0);
-    const zCap = Math.max(zMaxRef * 2.2, 600.0);
+    const maxPlanZ = (d.plan.z && d.plan.z.length) ? Math.max(...d.plan.z) : 0.0;
+    const zCap = Math.max(zMaxRef * 2.5, maxPlanZ * 2.2, 600.0);
+    const zUnit = d.plan.z_unit || (sc === 'walk' ? 'm' : 'm MSL');
     const gx = [], gy = [], gz = [];
     if (showBaseline && trk.length > 0) {
       for (const p of trk) {
@@ -2262,7 +2267,7 @@ function renderState(d) {
           opacity: 0.88,
           showscale: true,
           colorbar: {
-            title: { text: 'Elev (m)', font: { size: 10.5, color: C.ink } },
+            title: { text: sc === 'satellite' ? 'Terrain (km)' : 'Elev (m)', font: { size: 10.5, color: C.ink } },
             thickness: 12,
             len: 0.72,
             tickfont: { size: 9.5, color: C.ink }
@@ -2276,7 +2281,7 @@ function renderState(d) {
               width: 1
             }
           },
-          hovertemplate: 'East: %{x:.2f} ' + u + '<br>North: %{y:.2f} ' + u + '<br>Terrain: %{z:.1f} m MSL<extra>' + (dem.source || 'Real DEM') + '</extra>'
+          hovertemplate: 'East: %{x:.2f} ' + u + '<br>North: %{y:.2f} ' + u + '<br>Terrain: %{z:.2f} ' + zUnit + '<extra>' + (dem.source || 'Real DEM') + '</extra>'
         });
       } else if (sc === 'walk') {
         const fx = [xMin - 3.0, xMax + 3.0];
@@ -2301,6 +2306,13 @@ function renderState(d) {
         x: d.plan.x, y: d.plan.y, z: planZ,
         line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.55)' : 'rgba(60,70,84,0.55)', width: 3, dash: 'dash' }
       });
+      if (sc === 'satellite') {
+        traces.push({
+          type: 'scatter3d', mode: 'lines', name: 'Sub-Satellite Ground Track',
+          x: d.plan.x, y: d.plan.y, z: d.plan.x.map(() => 3.0),
+          line: { color: C.amber, width: 2.5, dash: 'dot' }, hoverinfo: 'skip'
+        });
+      }
 
       let baselineIdx = null;
       if (showBaseline) {
@@ -2344,7 +2356,13 @@ function renderState(d) {
 
       const eyePreset = (sc === 'bqm')
         ? { x: -1.45, y: -1.55, z: 0.95 }
-        : (sc === 'walk' ? { x: 1.55, y: -1.45, z: 1.05 } : { x: 1.55, y: -1.35, z: 0.95 });
+        : (sc === 'flight737'
+          ? { x: -0.25, y: -1.85, z: 0.90 }
+          : (sc === 'satellite'
+            ? { x: -1.45, y: -1.35, z: 0.92 }
+            : (sc === 't38'
+              ? { x: 1.50, y: -1.40, z: 0.92 }
+              : (sc === 'walk' ? { x: 1.55, y: -1.45, z: 1.05 } : { x: 1.55, y: -1.35, z: 0.95 }))));
       const plotEl = document.getElementById('plotMap');
       const sameScene = (terrain3dInitKey !== null && terrain3dInitKey.startsWith(sc + '|'));
       const liveCam = (sameScene && plotEl && plotEl._fullLayout && plotEl._fullLayout.scene && plotEl._fullLayout.scene.camera)
@@ -2370,7 +2388,7 @@ function renderState(d) {
           dragmode: liveDrag,
           xaxis: Object.assign({ title: 'East (' + u + ')' }, axStyle),
           yaxis: Object.assign({ title: 'North (' + u + ')' }, axStyle),
-          zaxis: Object.assign({ title: sc === 'walk' ? 'Height (m)' : 'Altitude (m MSL)' }, axStyle),
+          zaxis: Object.assign({ title: sc === 'walk' ? 'Height (m)' : ('Altitude (' + zUnit + ')') }, axStyle),
           aspectmode: 'manual',
           aspectratio: { x: 1.28, y: 1.15, z: exagToAspectZ(terrainExag) },
           camera: liveCam

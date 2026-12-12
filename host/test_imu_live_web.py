@@ -216,8 +216,8 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
     assert st["kpi"]["temp_c"] > 25.5
     assert st["kpi"]["gnss_denied"] is True
 
-    # Switch scenarios (including startracker) and confirm atomic payload schema
-    for sc in ("walk", "startracker", "bqm", "auto"):
+    # Switch scenarios (including new T-38, real ADS-B 737, real ISS LEO satellite, and startracker)
+    for sc in ("walk", "startracker", "bqm", "t38", "flight737", "satellite", "auto"):
         rgen0 = get_json("/api/state")["reset_gen"]
         post_json("/api/config", {"scenario": sc})
         deadline = time.perf_counter() + 6.0
@@ -248,6 +248,21 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
                 assert -121.3 <= st["plan"]["center_lon"] <= -120.5
                 assert 34.4 <= trk0["t_lat"] <= 34.9
                 assert -121.3 <= trk0["t_lon"] <= -120.5
+            elif sc == "t38":
+                # Edwards AFB / Mojave R-2508 Aerobatic Range
+                assert 34.7 <= st["plan"]["center_lat"] <= 35.2
+                assert -118.2 <= st["plan"]["center_lon"] <= -117.6
+            elif sc == "flight737":
+                # Real OpenSky ADS-B ATN4347: Sacramento (SMF) -> Sierra Nevada -> Utah
+                assert 37.5 <= st["plan"]["center_lat"] <= 39.2
+                assert -121.8 <= st["plan"]["center_lon"] <= -113.0
+                assert max(st["plan"]["z"]) > 10000.0
+            elif sc == "satellite":
+                # Real CelesTrak ISS (ZARYA) NORAD 25544 California / Western US pass (~412 km MSL)
+                assert 20.0 <= st["plan"]["center_lat"] <= 45.0
+                assert -136.0 <= st["plan"]["center_lon"] <= -107.0
+                assert st["plan"]["z_unit"] == "km MSL"
+                assert 390.0 <= trk0["tz"] <= 440.0
             else:
                 assert 30.0 <= st["plan"]["center_lat"] <= 40.0
                 assert -125.0 <= st["plan"]["center_lon"] <= -115.0
@@ -277,7 +292,7 @@ def test_adev_presets_endpoint(mock_cockpit_server) -> None:
 def test_terrain_dem_endpoint_and_3d_plan_z(mock_cockpit_server) -> None:
     _base, _opener, get_json, _post_json = mock_cockpit_server
     dem = get_json("/api/terrain")
-    for sc in ("auto", "bqm"):
+    for sc in ("auto", "bqm", "t38", "flight737", "satellite"):
         assert sc in dem
         entry = dem[sc]
         assert len(entry["x"]) >= 40
@@ -285,7 +300,10 @@ def test_terrain_dem_endpoint_and_3d_plan_z(mock_cockpit_server) -> None:
         assert len(entry["z"]) == len(entry["y"])
         assert len(entry["z"][0]) == len(entry["x"])
         assert entry["z_min_m"] >= 0.0
-        assert entry["z_max_m"] > 400.0
+        if sc == "satellite":
+            assert entry["z_max_m"] > 2.5  # km MSL Western North America terrain
+        else:
+            assert entry["z_max_m"] > 400.0
     st = get_json("/api/state")
     assert st["plan"]["z"] is not None
     assert len(st["plan"]["z"]) == len(st["plan"]["x"])
