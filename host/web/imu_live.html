@@ -151,7 +151,7 @@
     .pill.warn { background: var(--pill-warn-bg); border-color: var(--pill-warn-bd); color: var(--pill-warn-fg); }
     .hero-grid {
       display: grid;
-      grid-template-columns: 376px minmax(0, 1fr);
+      grid-template-columns: 336px minmax(0, 1fr) 292px;
       gap: 10px;
       align-items: stretch;
     }
@@ -343,9 +343,13 @@
       gap: 10px;
       margin-top: 10px;
     }
-    @media (max-width: 1120px) {
-      .hero-grid { grid-template-columns: 1fr; }
+    @media (max-width: 1260px) {
+      .hero-grid { grid-template-columns: 1fr 1fr; }
+      .hero-grid .card-map { grid-column: 1 / -1; order: -1; }
       .ctrl-rail { max-height: none; }
+    }
+    @media (max-width: 780px) {
+      .hero-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 1050px) {
       .grid-diag, .grid-meas { grid-template-columns: 1fr; }
@@ -657,61 +661,18 @@
     </div>
   </div>
 
-  <!-- BAND 1: LIVE MISSION CONTROLS RAIL + HERO TRAJECTORY MAP & TELEMETRY -->
+  <!-- BAND 1: LIVE FPGA/NAV RAIL + HERO TRAJECTORY MAP + MISSION & PLAYBACK RAIL -->
   <div class="band-hdr first">
     <div class="band-hdr-left">
       <span class="band-dot live"></span>
       <span class="band-title">1 · Live Mission Controls, Trajectory &amp; Telemetry</span>
-      <span class="band-sub">Hardware/filter controls paired side-by-side with the live Lat-Long / 3D DEM / Star-Tracker canvas, followed by error &amp; measurement traces</span>
+      <span class="band-sub">FPGA registers &amp; nav fusion on the left, live Lat-Long / 3D DEM / Star-Tracker canvas in the center, and Mission &amp; Playback on the right</span>
     </div>
   </div>
 
   <div class="hero-grid" id="heroGrid">
-    <aside class="ctrl-rail" id="ctrlRail" aria-label="Mission and Hardware Controls">
-      <div class="rail-sec-hdr first">Mission &amp; Playback</div>
-      <div class="ctrl-item">
-        <label for="selScenario">Scenario</label>
-        <select id="selScenario">
-          <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
-          <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
-          <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
-          <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
-          <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
-          <option value="walk">Multi-Floor Walk (ZUPT)</option>
-          <option value="startracker">Space Star-Tracker (M45)</option>
-        </select>
-        <div class="ctrl-desc">Selects vehicle kinematics, aiding sensors, and real DEM / ADS-B / TLE trajectory streamed into the FPGA.</div>
-      </div>
-      <div class="ctrl-item">
-        <label for="selWarp">Time Warp</label>
-        <select id="selWarp">
-          <option value="1">1× Real-Time</option>
-          <option value="3">3× Turbo</option>
-          <option value="6">6× PL Turbo</option>
-        </select>
-        <div class="ctrl-desc">Accelerates mission playback (<code>1×</code>–<code>6×</code>) using PL hardware <code>TICK_DIV</code> time-base scaling.</div>
-      </div>
-      <div class="btn-row">
-        <button id="btnPause">Pause</button>
-        <button class="primary" id="btnReset">Reset</button>
-      </div>
-      <div class="fault-row">
-        <button class="fault" id="btnThermal">+30 °C Shock</button>
-        <button class="fault" id="btnVib">Shock / Vib</button>
-        <button class="fault" id="btnJam">Jam GNSS</button>
-      </div>
-      <div class="ctrl-desc">Live stress tests: inject a 30 °C die thermal shock, a high-rate angular vibration burst, or a 30 s GNSS blackout.</div>
-      <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Guided Fault Demo (24 s A/B)</button>
-      <div class="demo-box" id="demoBox" style="display:none;">
-        <div class="demo-top">
-          <span id="demoPhaseTitle">Guided Fault Demo</span>
-          <span class="demo-timer" id="demoTimer">0.0s / 24.0s</span>
-        </div>
-        <div class="demo-bar" id="demoBarWrap"><div class="demo-bar-fill" id="demoBarFill"></div></div>
-        <div class="demo-detail" id="demoPhaseDetail"></div>
-      </div>
-
-      <div class="rail-sec-hdr">Live FPGA PL Registers (XCZU1CG)</div>
+    <aside class="ctrl-rail" id="ctrlRail" aria-label="FPGA PL Register and Navigation Controls">
+      <div class="rail-sec-hdr first">Live FPGA PL Registers (XCZU1CG)</div>
       <div class="ctrl-item">
         <div class="ctrl-head">
           <label for="selTier">Sensor Tier (PL Regs)</label>
@@ -889,6 +850,52 @@
       </div>
       <div id="plotMap" class="plot-main"></div>
     </div>
+
+    <aside class="ctrl-rail" id="missionRail" aria-label="Mission and Playback Controls">
+      <div class="rail-sec-hdr first">Mission &amp; Playback</div>
+      <div class="ctrl-item">
+        <label for="selScenario">Scenario</label>
+        <select id="selScenario">
+          <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
+          <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
+          <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
+          <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
+          <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
+          <option value="walk">Multi-Floor Walk (ZUPT)</option>
+          <option value="startracker">Space Star-Tracker (M45)</option>
+        </select>
+        <div class="ctrl-desc">Selects vehicle kinematics, aiding sensors, and real DEM / ADS-B / TLE trajectory streamed into the FPGA.</div>
+      </div>
+      <div class="ctrl-item">
+        <label for="selWarp">Time Warp</label>
+        <select id="selWarp">
+          <option value="1">1× Real-Time</option>
+          <option value="3">3× Turbo</option>
+          <option value="6">6× PL Turbo</option>
+        </select>
+        <div class="ctrl-desc">Accelerates mission playback (<code>1×</code>–<code>6×</code>) using PL hardware <code>TICK_DIV</code> time-base scaling.</div>
+      </div>
+      <div class="btn-row">
+        <button id="btnPause">Pause</button>
+        <button class="primary" id="btnReset">Reset</button>
+      </div>
+      <div class="rail-sec-hdr">Fault Injection &amp; Guided Demo</div>
+      <div class="fault-row">
+        <button class="fault" id="btnThermal">+30 °C Shock</button>
+        <button class="fault" id="btnVib">Shock / Vib</button>
+        <button class="fault" id="btnJam">Jam GNSS</button>
+      </div>
+      <div class="ctrl-desc">Live stress tests: inject a 30 °C die thermal shock, a high-rate angular vibration burst, or a 30 s GNSS blackout.</div>
+      <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Guided Fault Demo (24 s A/B)</button>
+      <div class="demo-box" id="demoBox" style="display:none;">
+        <div class="demo-top">
+          <span id="demoPhaseTitle">Guided Fault Demo</span>
+          <span class="demo-timer" id="demoTimer">0.0s / 24.0s</span>
+        </div>
+        <div class="demo-bar" id="demoBarWrap"><div class="demo-bar-fill" id="demoBarFill"></div></div>
+        <div class="demo-detail" id="demoPhaseDetail"></div>
+      </div>
+    </aside>
   </div>
 
   <div class="grid-diag">

@@ -110,6 +110,7 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
         assert knob_id in html
     assert "IMU HOOTL" in html
     assert "ctrlRail" in html
+    assert "missionRail" in html
     assert "btnToggleRail" in html
     assert "ctrl-desc" in html
     for reg_id in ("regHexTier", "regHexTempco", "regHexSlew", "regHexNotch", "regHexBoxcar"):
