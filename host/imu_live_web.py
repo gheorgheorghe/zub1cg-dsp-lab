@@ -512,7 +512,7 @@ SCENARIO_META = {
         "gnss_denied_window": (0.0, 50.0),
     },
     "startracker": {
-        "label": "Space / Airborne Star-Tracker (Pleiades M45 · 64-Frame MCI)",
+        "label": "Space / Airborne Star-Tracker (Pleiades M45 · 64-Frame Gyro-Stabilized Stack)",
         "short": "Star-Tracker",
         "fs_hz": 100.0,
         "default_warp": 1,
@@ -522,15 +522,15 @@ SCENARIO_META = {
 }
 
 TIER_LABELS = {
-    "stage1_v4_selfcal": "Stage 1 v4 SelfCal DRG (~0.08 dph)",
-    "tactical_uncal_130": "Uncalibrated Tactical (130 dph + g-sens)",
-    "consumer_mems": "Consumer MEMS (450 dph + RRW)",
+    "stage1_v4_selfcal": "Self-Calibrating Tactical Gyro (~0.08 °/hr)",
+    "tactical_uncal_130": "Uncalibrated Tactical Gyro (130 °/hr + g-sens)",
+    "consumer_mems": "Consumer MEMS Gyro (450 °/hr + RRW)",
 }
 
 TIER_SHORT_LABELS = {
-    "stage1_v4_selfcal": "Stage 1 v4 SelfCal",
-    "tactical_uncal_130": "Uncal Tactical",
-    "consumer_mems": "Consumer MEMS",
+    "stage1_v4_selfcal": "Self-Calibrating Tactical Gyro",
+    "tactical_uncal_130": "Uncalibrated Tactical Gyro",
+    "consumer_mems": "Consumer MEMS Gyro",
 }
 
 FILTER_LABELS = {

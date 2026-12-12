@@ -598,6 +598,94 @@
       padding: 0 4px;
       color: var(--ink);
     }
+    .apps-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 1220px) { .apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 680px) { .apps-grid { grid-template-columns: 1fr; } }
+    .app-tier-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .app-tier-card.featured {
+      border-color: var(--pill-live-bd);
+    }
+    .app-tier-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .app-tier-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    .app-tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .app-tier-card ul {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 11.8px;
+      line-height: 1.46;
+      color: var(--muted);
+    }
+    .app-tier-card li { margin-bottom: 4px; }
+    .app-tier-card b { color: var(--ink); }
+    .app-compare-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px 12px;
+      overflow-x: auto;
+    }
+    .app-compare-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .app-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      line-height: 1.42;
+    }
+    .app-tbl th, .app-tbl td {
+      padding: 7px 9px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    .app-tbl th {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    .app-tbl td:first-child { font-weight: 700; color: var(--ink); white-space: nowrap; }
+    .app-tbl .col-blur { color: var(--coral); }
+    .app-tbl .col-tac { color: var(--amber); }
+    .app-tbl .col-best { color: var(--green); font-weight: 600; }
     .status-strip {
       display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted);
       margin-top: 8px; padding: 0 4px;
@@ -679,9 +767,9 @@
           <span class="reg-hex" id="regHexTier" title="Live PL REG_NOISE_AMP (0xA4) readback">0xA4 —</span>
         </div>
         <select id="selTier">
-          <option value="stage1_v4_selfcal">Stage 1 v4 SelfCal DRG</option>
-          <option value="tactical_uncal_130">Uncal Tactical (130 dph)</option>
-          <option value="consumer_mems">Consumer MEMS (450 dph)</option>
+          <option value="stage1_v4_selfcal">Self-Calibrating Tactical Gyro (~0.08 °/hr)</option>
+          <option value="tactical_uncal_130">Uncalibrated Tactical Gyro (130 °/hr)</option>
+          <option value="consumer_mems">Consumer MEMS Gyro (450 °/hr)</option>
         </select>
         <div class="ctrl-desc">Programs calibrated bias, ARW, RRW, and g-sensitivity presets directly into PL registers (<code>0x8C–0xA8</code>).</div>
       </div>
@@ -781,9 +869,9 @@
             <option value="5">Vert Exag 5×</option>
           </select>
           <select id="selStarView" aria-label="Star-Tracker Exposure View" style="display:none">
-            <option value="mci_fpga">MCI Stack · Live FPGA (64 Frames)</option>
-            <option value="split_ab">Split A/B · Raw Blur | FPGA MCI</option>
-            <option value="smear_ghost">Raw / Consumer MEMS Stack (Blur)</option>
+            <option value="mci_fpga">Gyro-Stabilized Stack (64 Frames)</option>
+            <option value="split_ab">Split A/B · Unstabilized Blur | Gyro-Stabilized</option>
+            <option value="smear_ghost">Unstabilized Consumer MEMS Stack (Blur)</option>
             <option value="single_frame">Single Raw IR Frame (1/64 Exp)</option>
             <option value="trails">IR Focal Plane + Jitter Trails</option>
           </select>
@@ -942,7 +1030,7 @@
       <div class="knob-hdr">
         <div class="knob-hdr-left">
           <span class="knob-title">Gyro Performance Knobs</span>
-          <span id="pillKnobState" class="pill live">Preset: Stage 1 v4 SelfCal</span>
+          <span id="pillKnobState" class="pill live">Preset: Self-Calibrating Tactical Gyro</span>
           <span class="knob-note">Bias, ARW, RRW &amp; SY% drive live ZUBoard 1CG PL AXI-Lite registers; BI updates ADEV, Mock &amp; ESKF Q.</span>
         </div>
         <div class="knob-hdr-actions">
@@ -1115,15 +1203,135 @@
         <span class="pipe-arrow">→</span>
         <span class="pipe-node sim">Goldeye InGaAs 160×160 ROI</span>
         <span class="pipe-arrow">→</span>
-        <span class="pipe-node ps">N-Frame MCI Stack &amp; Centroid NEA</span>
+        <span class="pipe-node ps">Gyro-Stabilized Stack &amp; Centroid NEA</span>
       </div>
       <ul class="model-list">
         <li><b>COTS SWIR Camera Geometry:</b> Models an unsmoothed <code>160×160</code> pixel ROI of the Allied Vision <b>Goldeye G-034</b> InGaAs sensor (<code>900–1700 nm</code>, <code>15 µm</code> pitch, <code>52″/px</code> plate scale) calibrated against Lost Hills SWIR captures (<code>ST_Update_062625</code>).</li>
         <li><b>Linear Detector Noise &amp; Artifacts:</b> Each synthetic frame combines Gaussian diffraction spots (<code>FWHM₀ = 1.32 px</code>), TEC-cooled pixel read and dark noise that averages down by <code>1/√N</code> across co-added frames, horizontal InGaAs ROIC row banding, and stationary vs. smeared cold-pixel diagnostics.</li>
-        <li><b>Gyro-Aided Motion-Compensated Integration (MCI):</b> Co-adding <code>N</code> frames over a multi-second dwell smears stars unless each sub-frame is shifted using high-rate gyro attitude. Tight FPGA stabilization keeps stars pinpoint, while Consumer MEMS drift spreads energy over many pixels.</li>
+        <li><b>Gyro-Stabilized Frame Stacking:</b> Co-adding <code>N</code> frames over a multi-second dwell smears stars unless each sub-frame is shifted using high-rate gyro attitude. Tight stabilization from the Self-Calibrating Tactical Gyro keeps stars pinpoint, while Consumer MEMS drift spreads energy over many pixels.</li>
         <li><b>Centroiding NEA Performance Curve:</b> Evaluates single-star Cramér–Rao Noise Equivalent Angle (<code>NEA = p · σ_eff / SNR</code>) versus SWIR magnitude <code>m_H</code>, linking the five IR camera knobs and live gyro jitter directly to <code>5σ</code> limiting magnitude.</li>
       </ul>
     </div>
+  </div>
+
+  <!-- BAND 4: REAL-WORLD APPLICATIONS & WHAT EACH SYSTEM LEVEL UNLOCKS -->
+  <div class="band-hdr" id="appsBand">
+    <div class="band-hdr-left">
+      <span class="band-dot perf"></span>
+      <span class="band-title">4 · Mission Applications &amp; What Each Sensor Level Unlocks</span>
+      <span class="band-sub">Concrete examples of targets, optical scenes, and GPS-denied missions hidden by Consumer MEMS blur versus resolved with a Self-Calibrating Tactical Gyro and Gyro-Stabilized IR Stack</span>
+    </div>
+  </div>
+
+  <div class="apps-grid" id="appsGrid">
+    <div class="app-tier-card">
+      <div class="app-tier-head">
+        <div>
+          <div class="app-tier-title">Consumer MEMS Gyro (Open-Loop)</div>
+          <div class="app-tier-sub">~450 °/hr bias · high ARW &amp; thermal drift</div>
+        </div>
+        <span class="pill warn">Phone / Hobby Drone</span>
+      </div>
+      <ul>
+        <li><b>Good for:</b> Short-horizon tilt sensing, sub-second gimbal smoothing, and GPS-always-on consumer navigation.</li>
+        <li><b>Hidden by blur:</b> Multi-second IR exposures smear across ~3.8 px, burying faint stars and distant targets in background noise.</li>
+        <li><b>Navigation ceiling:</b> Loses tens of kilometers within minutes once GPS is jammed or blocked.</li>
+      </ul>
+    </div>
+
+    <div class="app-tier-card">
+      <div class="app-tier-head">
+        <div>
+          <div class="app-tier-title">Uncalibrated Tactical Gyro</div>
+          <div class="app-tier-sub">~130 °/hr bias · thermal &amp; g-sensitivity lag</div>
+        </div>
+        <span class="pill mock">Mid-Tier Industrial / UAV</span>
+      </div>
+      <ul>
+        <li><b>Good for:</b> Short GPS dropouts lasting tens of seconds, mapping pods, and steady cruise flights with periodic external aiding.</li>
+        <li><b>Limits under stress:</b> Temperature swings drive bias hysteresis, while engine vibration and high-G turns cause scale rectification drift.</li>
+        <li><b>Optical ceiling:</b> Resolves bright catalog stars but loses faint targets during sustained vibration.</li>
+      </ul>
+    </div>
+
+    <div class="app-tier-card">
+      <div class="app-tier-head">
+        <div>
+          <div class="app-tier-title">Self-Calibrating Tactical Gyro + AI-ESKF</div>
+          <div class="app-tier-sub">~0.08 °/hr bias · hardware phase tempco &amp; TCN</div>
+        </div>
+        <span class="pill">GPS-Denied Nav &amp; High-G</span>
+      </div>
+      <ul>
+        <li><b>GPS-denied autonomy:</b> Holds tight dead reckoning across multi-minute canyon, maritime, and jammed-airspace blackouts.</li>
+        <li><b>High-G &amp; thermal resilience:</b> Hardware slew-freeze and PLL thermal compensation survive 30 °C shocks and fighter maneuvers.</li>
+        <li><b>North-finding:</b> Low enough bias instability to sense Earth rotation for magnetometer-free gyrocompassing.</li>
+      </ul>
+    </div>
+
+    <div class="app-tier-card featured">
+      <div class="app-tier-head">
+        <div>
+          <div class="app-tier-title">Gyro-Stabilized IR Stack</div>
+          <div class="app-tier-sub">Self-Calibrating Tactical Gyro + SWIR InGaAs Camera</div>
+        </div>
+        <span class="pill live">Faint-Target Imaging &amp; Space</span>
+      </div>
+      <ul>
+        <li><b>Faint stars &amp; daytime SWIR tracking:</b> Tight ~1.45 px stacking gains ~1.5–2 magnitudes over blurred stacks, unlocking 5–10× more catalog stars.</li>
+        <li><b>Dim LEO satellites &amp; space debris:</b> Pulls small, low-reflectance orbital objects above the 5σ noise floor without smearing streaks away.</li>
+        <li><b>Vibrating airborne &amp; maritime EO/IR:</b> Resolves distant ships, small UAVs, and optical beacons through haze without a heavy mechanical gimbal.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="app-compare-wrap" id="appsCompareWrap">
+    <div class="app-compare-title">
+      <span>What You Can &amp; Cannot See: Unstabilized Blur vs. Self-Calibrating Tactical Gyro</span>
+      <span class="pill live">Direct System Capability Comparison</span>
+    </div>
+    <table class="app-tbl" id="appsCompareTable">
+      <thead>
+        <tr>
+          <th>Application / Target Example</th>
+          <th>Consumer MEMS (Open-Loop Blur)</th>
+          <th>Uncalibrated Tactical Gyro</th>
+          <th>Self-Calibrating Tactical Gyro (+ Stabilized IR Stack)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Faint Stars (m<sub>H</sub> 7–8.5 · 64-Frame SWIR)</td>
+          <td class="col-blur">Drowned in ~3.8 px motion smear; only bright cluster stars stay above 5σ.</td>
+          <td class="col-tac">Visible in calm air, but jitter and drift cap limiting magnitude early.</td>
+          <td class="col-best">Pinpoint ~1.45 px spots with sub-10″ centroiding for lost-in-space attitude lock.</td>
+        </tr>
+        <tr>
+          <td>Dim LEO Satellites &amp; Space Debris</td>
+          <td class="col-blur">Fast motion smear spreads scarce photons across pixels, hiding dim passes.</td>
+          <td class="col-tac">Limited to short dwells; read noise hides small high-altitude debris.</td>
+          <td class="col-best">Co-adds 64+ aligned frames to lift faint orbital targets cleanly above background noise.</td>
+        </tr>
+        <tr>
+          <td>Long-Range Helicopter / UAV IR Target</td>
+          <td class="col-blur">Rotor vibration blurs distant vessels, vehicles, or small drones into a smudge.</td>
+          <td class="col-tac">Vibration rectification slowly walks the aimpoint off target between frames.</td>
+          <td class="col-best">Slew-freeze plus gyro-aligned stacking preserves crisp point targets under rotor shock.</td>
+        </tr>
+        <tr>
+          <td>Free-Space Optical Comms Acquisition</td>
+          <td class="col-blur">Pointing jitter exceeds beamwidth; frequent link drops during platform motion.</td>
+          <td class="col-tac">Needs bulky fast-steering mirror margin to absorb residual drift.</td>
+          <td class="col-best">Sub-pixel (&lt;0.2 px) inertial hold maintains narrow laser link acquisition and tracking.</td>
+        </tr>
+        <tr>
+          <td>GPS-Denied Flight, Canyon &amp; Maritime Nav</td>
+          <td class="col-blur">Drifts 5–30+ km in minutes; unsuitable for autonomous return or guidance.</td>
+          <td class="col-tac">Drifts hundreds of meters to &gt;1 km during thermal swings or high-G turns.</td>
+          <td class="col-best">Sustains tens-of-meters custody through blackouts, 30 °C shocks, and aerobatic turns.</td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 
   <div class="status-strip" id="statusStrip">
@@ -1653,7 +1861,7 @@ function renderIrPerfAndSpec(d) {
       x: refStatic.mags,
       y: refStatic.neaArcsec,
       mode: 'lines',
-      name: 'Goldeye G-034 Static Limit (Zero Jitter)',
+      name: 'Static SWIR Camera Limit (Zero Motion)',
       line: { color: C.green, width: 1.7, dash: 'dash' },
       hovertemplate: 'Static Diffraction Limit<br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
     },
@@ -1661,17 +1869,17 @@ function renderIrPerfAndSpec(d) {
       x: refConsumer.mags,
       y: refConsumer.neaArcsec,
       mode: 'lines',
-      name: 'Consumer MEMS Open-Loop Blur (' + refConsumer.fwhmEff.toFixed(2) + ' px)',
+      name: 'Unstabilized Consumer MEMS Blur (' + refConsumer.fwhmEff.toFixed(2) + ' px)',
       line: { color: C.coral, width: 1.8, dash: 'dot' },
-      hovertemplate: 'Consumer MEMS Blur<br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
+      hovertemplate: 'Unstabilized Consumer MEMS Blur<br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
     },
     {
       x: activeIr.mags,
       y: activeIr.neaArcsec,
       mode: 'lines',
-      name: 'Active IR + ' + activeSensorLbl + ' MCI (' + activeIr.fwhmEff.toFixed(2) + ' px)',
+      name: 'Gyro-Stabilized IR Stack · ' + activeSensorLbl + ' (' + activeIr.fwhmEff.toFixed(2) + ' px)',
       line: { color: C.blue, width: 3.2 },
-      hovertemplate: '<b>Active IR + ' + activeSensorLbl + '</b><br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
+      hovertemplate: '<b>Gyro-Stabilized IR Stack · ' + activeSensorLbl + '</b><br>m_H = %{x:.2f}<br>NEA = %{y:.2f}″ (1σ)<extra></extra>'
     }
   ];
 
@@ -1860,9 +2068,9 @@ function updateKnobLabelsAndBadge(gp, tierKey) {
   document.getElementById('valKnobRrw').textContent = fmtRrw(Number(gp.rrw_deg_hr32 || 0.162));
   document.getElementById('valKnobSy').textContent = Number(gp.sy_setpoint_pct || 0).toFixed(2) + '%';
   const tierNames = {
-    stage1_v4_selfcal: 'Stage 1 v4 SelfCal',
-    tactical_uncal_130: 'Uncal Tactical',
-    consumer_mems: 'Consumer MEMS'
+    stage1_v4_selfcal: 'Self-Calibrating Tactical Gyro',
+    tactical_uncal_130: 'Uncalibrated Tactical Gyro',
+    consumer_mems: 'Consumer MEMS Gyro'
   };
   const baseName = tierNames[tierKey] || tierKey || 'Preset';
   const pill = document.getElementById('pillKnobState');
@@ -1945,9 +2153,9 @@ function renderAdevAndSpec(d) {
 
     const traces = [];
     const presetStyles = [
-      { key: 'stage1_v4_selfcal', color: C.green, name: 'Stage 1 v4 SelfCal (4-Hr Silicon)' },
-      { key: 'tactical_uncal_130', color: C.amber, name: 'Uncal Tactical 130 dph (600 s Silicon)' },
-      { key: 'consumer_mems', color: C.coral, name: 'Consumer MEMS 450 dph (600 s Silicon)' }
+      { key: 'stage1_v4_selfcal', color: C.green, name: 'Self-Calibrating Tactical Gyro (4-Hr Silicon)' },
+      { key: 'tactical_uncal_130', color: C.amber, name: 'Uncalibrated Tactical Gyro 130 dph (600 s Silicon)' },
+      { key: 'consumer_mems', color: C.coral, name: 'Consumer MEMS Gyro 450 dph (600 s Silicon)' }
     ];
     for (const ps of presetStyles) {
       const pr = adevPresetsData[ps.key];
@@ -2484,7 +2692,7 @@ function renderState(d) {
       shapes.push({ type: 'line', x0: 80, x1: 80, y0: 0, y1: 160, line: { color: '#E8B339', width: 2, dash: 'dash' } });
       annotations.push(
         { x: 40, y: 152, text: '← ' + baseShort + ' (' + effFwhmGhost.toFixed(2) + ' px)', showarrow: false, font: { size: 10.5, color: '#F06A50' }, bgcolor: 'rgba(0,0,0,0.80)', borderpad: 3 },
-        { x: 120, y: 152, text: activeSensorLbl + ' MCI (' + effFwhmFpga.toFixed(2) + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(0,0,0,0.80)', borderpad: 3 }
+        { x: 120, y: 152, text: 'Gyro-Stabilized (' + effFwhmFpga.toFixed(2) + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(0,0,0,0.80)', borderpad: 3 }
       );
     }
     Plotly.react('plotMap', traces, {

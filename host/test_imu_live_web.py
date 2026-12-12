@@ -119,6 +119,11 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "demoBox" in html
     assert "updatePlRegBadges" in html
     assert "updateGuidedDemoUi" in html
+    assert "Self-Calibrating Tactical Gyro" in html
+    assert "Gyro-Stabilized IR Stack" in html
+    assert "Stage 1 v4 SelfCal" not in html
+    assert "appsBand" in html
+    assert "appsCompareTable" in html
     assert "terrain3d" in html
     assert "btnToggle3d" in html
     assert "selTerrainExag" in html
@@ -325,8 +330,8 @@ def test_gyro_knobs_baseline_modes_and_custom_registers(mock_cockpit_server) -> 
 
     # 1. Verify initial preset naming and hw_regs readout
     st0 = get_json("/api/state")
-    assert st0["active_sensor_label"] == "Stage 1 v4 SelfCal"
-    assert st0["active_track_label"] == "Stage 1 v4 SelfCal + AI-ESKF"
+    assert st0["active_sensor_label"] == "Self-Calibrating Tactical Gyro"
+    assert st0["active_track_label"] == "Self-Calibrating Tactical Gyro + AI-ESKF"
     assert st0["baseline_label"] == "Baseline: Consumer MEMS (Open-Loop)"
     assert st0["cfg"]["gyro_params"]["is_custom"] is False
     assert "reg_noise_amp_hex" in st0["hw_regs"]
@@ -371,12 +376,12 @@ def test_gyro_knobs_baseline_modes_and_custom_registers(mock_cockpit_server) -> 
     seq_b = get_json("/api/state")["seq"]
     deadline = time.perf_counter() + 4.0
     st2 = get_json("/api/state")
-    while (st2["seq"] <= seq_b + 1 or st2["active_sensor_label"] != "Consumer MEMS") and time.perf_counter() < deadline:
+    while (st2["seq"] <= seq_b + 1 or st2["active_sensor_label"] != "Consumer MEMS Gyro") and time.perf_counter() < deadline:
         time.sleep(0.06)
         st2 = get_json("/api/state")
-    assert st2["active_sensor_label"] == "Consumer MEMS"
-    assert st2["active_track_label"] == "Consumer MEMS + Strapdown"
-    assert st2["baseline_label"] == "Baseline: Consumer MEMS (Open-Loop)"
+    assert st2["active_sensor_label"] == "Consumer MEMS Gyro"
+    assert st2["active_track_label"] == "Consumer MEMS Gyro + Strapdown"
+    assert st2["baseline_label"] == "Baseline: Consumer MEMS Gyro (Open-Loop)"
     assert st2["cfg"]["gyro_params"]["is_custom"] is False
     assert st2["cfg"]["gyro_params"]["bias_dph"] == pytest.approx(450.0)
 
