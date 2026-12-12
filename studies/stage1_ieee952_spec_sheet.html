@@ -48,6 +48,30 @@
   .idx-title { font-weight: 700; font-size: 0.98rem; color: var(--accent); margin-bottom: 5px; }
   .idx-desc { font-size: 0.86rem; color: #2D3643; line-height: 1.48; }
   .idx-link { margin-top: 8px; font-size: 0.82rem; font-weight: 600; color: var(--ok); }
+  .demo-video-wrap {
+    margin-top: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #15171A;
+  }
+  .demo-video-wrap video {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .demo-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .demo-meta a { color: var(--accent); font-weight: 600; text-decoration: none; }
+  .demo-meta a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -166,7 +190,25 @@
   </div>
 
   <div class="card">
-    <h2>4. Interactive Qualification Report Index</h2>
+    <h2>4. Live-Silicon Cockpit Stress-Test Walkthrough</h2>
+    <p>
+      The recorded browser walkthrough below exercises the live web cockpit against the running hardware triad.
+      It verifies persistent map zoom during live updates, pause and reset recovery, live hardware filter bypass,
+      injected thermal and vibration disturbances, and clean restoration of the hardware noise floor.
+    </p>
+    <div class="demo-video-wrap">
+      <video controls playsinline preload="metadata" src="stage1_imu_cockpit_stress_demo.mp4">
+        Your browser does not support embedded MP4 playback.
+        <a href="stage1_imu_cockpit_stress_demo.mp4">Download stage1_imu_cockpit_stress_demo.mp4</a>.
+      </video>
+    </div>
+    <div class="demo-meta">
+      <span>Live ZUBoard 1CG silicon capture (VER 0x5A550104) · On-screen captions, silent H.264 MP4</span>
+      <a href="stage1_imu_cockpit_stress_demo.mp4" download>Download MP4 clip →</a>
+    </div>
+  </div>
+  <div class="card">
+    <h2>5. Interactive Qualification Report Index</h2>
     <p>
       Each qualification campaign below opens a standalone Observatory-Light interactive report containing raw
       time-series traces, residual plots, spot-check comparisons, and hardware register signoff tables.

@@ -1534,8 +1534,12 @@ def make_handler(state: LiveIMUServerState):
                 with state.lock:
                     if state.latest_payload:
                         payload = dict(state.latest_payload)
-                        payload["cfg"] = dict(state.cfg)
-                        payload["reset_gen"] = state.reset_gen
+                        live_cfg = dict(state.cfg)
+                        # Keep payload.reset_gen & scenario atomic with the committed chunk so
+                        # callers waiting on reset_gen > prev never observe a torn old-scenario payload.
+                        if payload.get("reset_gen", 0) != state.reset_gen and "cfg" in payload:
+                            live_cfg["scenario"] = payload["cfg"].get("scenario", live_cfg["scenario"])
+                        payload["cfg"] = live_cfg
                         payload["faults"] = {
                             "thermal_rem_s": round(state.thermal_shock_rem_s, 1),
                             "vib_rem_s": round(state.vib_burst_rem_s, 1),
@@ -1544,7 +1548,7 @@ def make_handler(state: LiveIMUServerState):
                     else:
                         payload = {
                             "seq": 0,
-                            "reset_gen": state.reset_gen,
+                            "reset_gen": 0,
                             "cfg": dict(state.cfg),
                             "faults": {"thermal_rem_s": 0.0, "vib_rem_s": 0.0, "jam_rem_s": 0.0},
                         }

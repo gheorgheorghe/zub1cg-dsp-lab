@@ -166,22 +166,26 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
     post_json("/api/config", {"action": "vib_burst"})
     post_json("/api/config", {"action": "jam_gnss"})
 
-    time.sleep(0.35)
+    deadline = time.perf_counter() + 4.0
     st = get_json("/api/state")
+    while (st["kpi"]["temp_c"] <= 25.5 or not st["kpi"]["gnss_denied"]) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st = get_json("/api/state")
     assert st["faults"]["thermal_rem_s"] > 0.0
     assert st["faults"]["jam_rem_s"] > 0.0
     assert st["kpi"]["temp_c"] > 25.5
     assert st["kpi"]["gnss_denied"] is True
 
-    # Switch scenarios (including startracker) and confirm clean payload schema
+    # Switch scenarios (including startracker) and confirm atomic payload schema
     for sc in ("walk", "startracker", "bqm", "auto"):
         rgen0 = get_json("/api/state")["reset_gen"]
         post_json("/api/config", {"scenario": sc})
-        deadline = time.perf_counter() + 4.0
+        deadline = time.perf_counter() + 6.0
         st = get_json("/api/state")
         while (st["reset_gen"] <= rgen0 or st["cfg"]["scenario"] != sc) and time.perf_counter() < deadline:
             time.sleep(0.05)
             st = get_json("/api/state")
+        assert st["reset_gen"] > rgen0
         assert st["cfg"]["scenario"] == sc
         assert "kpi" in st and "plan" in st
         if sc == "startracker":
