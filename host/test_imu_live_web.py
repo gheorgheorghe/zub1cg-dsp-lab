@@ -124,6 +124,11 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "Stage 1 v4 SelfCal" not in html
     assert "appsBand" in html
     assert "appsCompareTable" in html
+    assert "accPlRegs" in html
+    assert "accNavFusion" in html
+    assert "btnGnssHold" in html
+    for sc_id in ("pikes_peak", "monaco_gp", "sf_ggb", "submarine"):
+        assert f'value="{sc_id}"' in html
     assert "terrain3d" in html
     assert "btnToggle3d" in html
     assert "selTerrainExag" in html
@@ -456,3 +461,65 @@ def test_pl_reg_badges_and_guided_fault_demo(mock_cockpit_server) -> None:
     st_stop = get_json("/api/state")
     assert st_stop["guided_demo"]["active"] is False
     assert "stopped" in (st_stop["guided_demo"]["summary"] or "").lower()
+
+
+def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> None:
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    # 1. Verify all 4 new DEMs exist in /api/terrain (including Monterey submarine bathymetry)
+    dem = get_json("/api/terrain")
+    for k in ("pikes_peak", "monaco_gp", "sf_ggb", "submarine"):
+        assert k in dem
+        assert len(dem[k]["z"]) >= 32
+    assert dem["submarine"]["z_min_m"] < -400.0
+    assert dem["pikes_peak"]["z_max_m"] > 4200.0
+
+    # 2. Switch to Monterey Submarine Canyon -> always GNSS-denied, negative depth profile
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "submarine", "gnss_hold_off": False})
+    deadline = time.perf_counter() + 5.0
+    st_sub = get_json("/api/state")
+    while (st_sub["reset_gen"] <= r0 or st_sub["cfg"]["scenario"] != "submarine" or not st_sub["hist_track"]) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_sub = get_json("/api/state")
+    assert st_sub["cfg"]["scenario"] == "submarine"
+    assert st_sub["kpi"]["gnss_denied"] is True
+    assert min(st_sub["plan"]["z"]) < -250.0
+    assert st_sub["hist_track"][-1]["gnss_x_m"] is None
+
+    # 3. Verify new driving routes load cleanly and GNSS Hold OFF latches GNSS off persistently
+    for sc_key in ("pikes_peak", "monaco_gp", "sf_ggb"):
+        prev_r = get_json("/api/state")["reset_gen"]
+        post_json("/api/config", {"scenario": sc_key, "gnss_hold_off": False})
+        deadline = time.perf_counter() + 5.0
+        st_sc = get_json("/api/state")
+        while (st_sc["reset_gen"] <= prev_r or st_sc["cfg"]["scenario"] != sc_key or not st_sc["hist_track"]) and time.perf_counter() < deadline:
+            time.sleep(0.06)
+            st_sc = get_json("/api/state")
+        assert st_sc["cfg"]["scenario"] == sc_key
+        assert st_sc["plan"]["has_geo"] is True
+        assert st_sc["plan"]["z"] is not None
+
+    # On sf_ggb (starts in open sky at Embarcadero), GNSS starts ON, then GNSS Hold OFF keeps it OFF
+    st_open = get_json("/api/state")
+    assert st_open["kpi"]["gnss_denied"] is False
+    post_json("/api/config", {"gnss_hold_off": True})
+    seq_h = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st_held = get_json("/api/state")
+    while (st_held["seq"] <= seq_h + 1 or not st_held["kpi"]["gnss_denied"]) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_held = get_json("/api/state")
+    assert st_held["cfg"]["gnss_hold_off"] is True
+    assert st_held["kpi"]["gnss_denied"] is True
+    assert st_held["hist_track"][-1]["gnss_x_m"] is None
+
+    # Releasing GNSS Hold OFF restores GNSS lock cleanly
+    post_json("/api/config", {"gnss_hold_off": False})
+    seq_u = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st_restored = get_json("/api/state")
+    while (st_restored["seq"] <= seq_u + 1 or st_restored["cfg"]["gnss_hold_off"]) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_restored = get_json("/api/state")
+    assert st_restored["cfg"]["gnss_hold_off"] is False

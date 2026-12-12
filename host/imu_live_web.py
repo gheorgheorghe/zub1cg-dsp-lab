@@ -115,16 +115,21 @@ R_WGS84_M = 6378137.0
 
 # Exact geodetic origin anchors (lat0_deg, lon0_deg, spherical_earth) for geographic map overlays
 SCENARIO_GEO_ANCHORS: dict[str, tuple[float, float, bool]] = {
-    "auto": (34.036766, -118.677907, False),  # PCH Malibu Start -> Malibu Canyon Rd (malibu_canyon_route.npz)
-    "bqm": (34.7328, -120.5767, True),        # Vandenberg AFB / SFB, CA -> Pacific Racetrack Loops & Splashdown
-    "t38": (34.9054, -117.8837, True),        # Edwards AFB, CA -> Mojave R-2508 Aerobatic Maneuvers
-    "flight737": (38.6934, -121.6013, True),  # Sacramento (SMF) -> Sierra Nevada -> Utah (Real OpenSky ADS-B)
-    "satellite": (33.5300, -120.1300, True),  # ISS (ZARYA) NORAD 25544 -> California / Western US LEO Pass
-    "walk": (33.9192, -118.3935, False),      # El Segundo aerospace engineering campus
+    "auto": (34.036766, -118.677907, False),       # PCH Malibu Start -> Malibu Canyon Rd (malibu_canyon_route.npz)
+    "pikes_peak": (38.909024, -104.982570, False), # Pikes Peak Highway (Real OSM + Colorado z12 DEM)
+    "monaco_gp": (43.734728, 7.421318, False),     # Circuit de Monaco (Real OSM streets + Monte Carlo z13 DEM)
+    "sf_ggb": (37.795500, -122.393400, False),     # SF Embarcadero -> Golden Gate Bridge -> Robin Williams Tunnel
+    "submarine": (36.798000, -121.845000, False),  # Monterey Submarine Canyon (Zero GNSS + Bathymetry)
+    "bqm": (34.7328, -120.5767, True),             # Vandenberg AFB / SFB, CA -> Pacific Racetrack Loops & Splashdown
+    "t38": (34.9054, -117.8837, True),             # Edwards AFB, CA -> Mojave R-2508 Aerobatic Maneuvers
+    "flight737": (38.6934, -121.6013, True),       # Sacramento (SMF) -> Sierra Nevada -> Utah (Real OpenSky ADS-B)
+    "satellite": (33.5300, -120.1300, True),       # ISS (ZARYA) NORAD 25544 -> California / Western US LEO Pass
+    "walk": (33.9192, -118.3935, False),           # El Segundo aerospace engineering campus
 }
 
 _ADSB_737_PATH = Path(__file__).resolve().parent / "web" / "adsb_b737_track.json"
 _ISS_TLE_PATH = Path(__file__).resolve().parent / "web" / "iss_tle_real.json"
+_OSM_ROUTES_PATH = Path(__file__).resolve().parent / "web" / "osm_routes_real.json"
 MU_EARTH = 3.986004418e14
 J2_EARTH = 1.08262668e-3
 
@@ -418,6 +423,230 @@ def build_real_iss_leo_truth(duration_s: float = 480.0, fs_hz: float = 10.0) -> 
     }
 
 
+def _build_flat_enu_route_truth(
+    name: str,
+    lats_deg: np.ndarray,
+    lons_deg: np.ndarray,
+    alts_m: np.ndarray,
+    duration_s: float,
+    fs_hz: float,
+    *,
+    lat0_deg: float,
+    lon0_deg: float,
+    smooth_s: float = 1.6,
+    bank_gain: float = 0.0,
+    max_bank_deg: float = 0.0,
+    vib_g_std: float = 0.04,
+    rng_seed: int = 1001,
+    dvl_max_hab_m: float | None = None,
+    seafloor_m: np.ndarray | None = None,
+    tunnel_frac_windows: list[tuple[float, float]] | None = None,
+    always_gnss_denied: bool = False,
+) -> dict[str, Any]:
+    """Build exact-closure 6-DOF flat-ENU truth along real WGS-84 route waypoints."""
+    from scipy.interpolate import PchipInterpolator
+    from scipy.ndimage import gaussian_filter1d
+
+    cos0 = math.cos(lat0_deg * DEG2RAD)
+    wx = (lons_deg - lon0_deg) * DEG2RAD * R_WGS84_M * cos0
+    wy = (lats_deg - lat0_deg) * DEG2RAD * R_WGS84_M
+    wz = alts_m.astype(np.float64)
+
+    ds = np.sqrt(np.diff(wx) ** 2 + np.diff(wy) ** 2 + np.diff(wz) ** 2)
+    s_cum = np.concatenate([[0.0], np.cumsum(np.maximum(ds, 1e-3))])
+    s_tot = float(s_cum[-1])
+    u_wp = s_cum / max(s_tot, 1.0)
+
+    dt = 1.0 / fs_hz
+    n = int(round(duration_s * fs_hz)) + 1
+    t = np.arange(n, dtype=np.float64) * dt
+    # Smooth S-curve progress ramp so vehicle starts/ends gently without impulses
+    u_lin = t / max(duration_s, 1e-6)
+    u_t = u_lin - (0.015 / math.pi) * np.sin(2.0 * math.pi * u_lin)
+    u_t = np.clip(u_t, 0.0, 1.0)
+
+    px = PchipInterpolator(u_wp, wx)(u_t)
+    py = PchipInterpolator(u_wp, wy)(u_t)
+    pz = PchipInterpolator(u_wp, wz)(u_t)
+    sig = max(1.0, smooth_s * fs_hz)
+    px = gaussian_filter1d(px, sigma=sig, mode="nearest")
+    py = gaussian_filter1d(py, sigma=sig, mode="nearest")
+    pz = gaussian_filter1d(pz, sigma=sig, mode="nearest")
+
+    vx = np.gradient(px, dt)
+    vy = np.gradient(py, dt)
+    vz = np.gradient(pz, dt)
+    vel_ex = np.column_stack([vx, vy, vz])
+    pos_ex = np.zeros((n, 3), dtype=np.float64)
+    pos_ex[0] = [px[0], py[0], pz[0]]
+    for i in range(n - 1):
+        pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+
+    # Build smooth tangent-aligned body frame (X=forward, Y=left, Z=up) + optional roll bank
+    spd_h = np.maximum(np.hypot(vx, vy), 0.25)
+    yaw = np.unwrap(np.arctan2(vy, vx))
+    yaw_rate = np.gradient(yaw, dt)
+    pitch = np.clip(-np.arctan2(vz, spd_h), -0.35, 0.35)
+    roll = np.zeros(n, dtype=np.float64)
+    if bank_gain > 0.0 and max_bank_deg > 0.0:
+        a_lat = spd_h * yaw_rate
+        roll = np.clip(bank_gain * np.arctan2(a_lat, G0), -math.radians(max_bank_deg), math.radians(max_bank_deg))
+        roll = gaussian_filter1d(roll, sigma=max(1.0, 0.5 * fs_hz), mode="nearest")
+
+    Rmats = np.zeros((n, 3, 3), dtype=np.float64)
+    for i in range(n):
+        cy, sy = math.cos(yaw[i]), math.sin(yaw[i])
+        cp, sp = math.cos(pitch[i]), math.sin(pitch[i])
+        cr, sr = math.cos(roll[i]), math.sin(roll[i])
+        Rz = np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]])
+        Ry = np.array([[cp, 0.0, sp], [0.0, 1.0, 0.0], [-sp, 0.0, cp]])
+        Rx = np.array([[1.0, 0.0, 0.0], [0.0, cr, -sr], [0.0, sr, cr]])
+        Rmats[i] = Rz @ Ry @ Rx
+
+    w_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        w_b[i] = Rotation.from_matrix(Rmats[i].T @ Rmats[i + 1]).as_rotvec() / dt
+    w_b[-1] = w_b[-2]
+
+    g_up = np.array([0.0, 0.0, G0], dtype=np.float64)
+    a_w = np.zeros((n, 3), dtype=np.float64)
+    a_w[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
+    a_w[-1] = a_w[-2]
+    f_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
+        f_b[i] = np.linalg.solve(R_mid, a_w[i] + g_up)
+    f_b[-1] = f_b[-2]
+
+    v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
+    rng = np.random.default_rng(rng_seed)
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0 + vib_g_std * np.abs(rng.normal(0.0, 1.0, n))
+    stop_mask = (np.linalg.norm(vel_ex, axis=1) < 0.2).astype(int)
+
+    gnss_denied_mask = np.ones(n, dtype=bool) if always_gnss_denied else np.zeros(n, dtype=bool)
+    if tunnel_frac_windows and not always_gnss_denied:
+        for f0, f1 in tunnel_frac_windows:
+            gnss_denied_mask |= (u_t >= f0) & (u_t <= f1)
+
+    dvl_valid = None
+    if dvl_max_hab_m is not None and seafloor_m is not None:
+        sf_t = PchipInterpolator(u_wp, seafloor_m)(u_t)
+        hab_m = pos_ex[:, 2] - sf_t
+        dvl_valid = (hab_m <= dvl_max_hab_m)
+
+    out: dict[str, Any] = {
+        "name": name,
+        "fs_hz": fs_hz,
+        "t": t,
+        "pos_w": pos_ex,
+        "vel_w": vel_ex,
+        "v_b_true": v_b_true,
+        "alt_msl": pos_ex[:, 2].copy(),
+        "R_wb": Rmats,
+        "w_b": w_b,
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": stop_mask,
+        "gnss_denied_mask": gnss_denied_mask,
+    }
+    if dvl_valid is not None:
+        out["dvl_valid"] = dvl_valid
+    return out
+
+
+def _load_osm_route_entry(key: str) -> dict[str, Any]:
+    data = json.loads(_OSM_ROUTES_PATH.read_text(encoding="utf-8"))
+    return data[key]
+
+
+def build_pikes_peak_truth(duration_s: float = 1080.0, fs_hz: float = 20.0) -> dict[str, Any]:
+    r = _load_osm_route_entry("pikes_peak")
+    lat0, lon0, _ = SCENARIO_GEO_ANCHORS["pikes_peak"]
+    return _build_flat_enu_route_truth(
+        "pikes_peak",
+        np.asarray(r["lat"], dtype=np.float64),
+        np.asarray(r["lon"], dtype=np.float64),
+        np.asarray(r["alt_m"], dtype=np.float64),
+        duration_s=duration_s,
+        fs_hz=fs_hz,
+        lat0_deg=lat0,
+        lon0_deg=lon0,
+        smooth_s=1.8,
+        vib_g_std=0.06,
+        rng_seed=4302,
+    )
+
+
+def build_monaco_gp_truth(laps: int = 3, lap_s: float = 80.0, fs_hz: float = 20.0) -> dict[str, Any]:
+    r = _load_osm_route_entry("monaco_gp")
+    lat0, lon0, _ = SCENARIO_GEO_ANCHORS["monaco_gp"]
+    base_lat = r["lat"][:-1]
+    base_lon = r["lon"][:-1]
+    base_alt = r["alt_m"][:-1]
+    lats = np.asarray(base_lat * laps + [r["lat"][0]], dtype=np.float64)
+    lons = np.asarray(base_lon * laps + [r["lon"][0]], dtype=np.float64)
+    alts = np.asarray(base_alt * laps + [r["alt_m"][0]], dtype=np.float64)
+    # Tunnel Louis II lies around 48%–60% of each lap
+    tunnel_wins = [((lp + 0.46) / laps, (lp + 0.60) / laps) for lp in range(laps)]
+    return _build_flat_enu_route_truth(
+        "monaco_gp",
+        lats,
+        lons,
+        alts,
+        duration_s=laps * lap_s,
+        fs_hz=fs_hz,
+        lat0_deg=lat0,
+        lon0_deg=lon0,
+        smooth_s=0.9,
+        vib_g_std=0.11,
+        rng_seed=1929,
+        tunnel_frac_windows=tunnel_wins,
+    )
+
+
+def build_sf_ggb_truth(duration_s: float = 660.0, fs_hz: float = 20.0) -> dict[str, Any]:
+    r = _load_osm_route_entry("sf_ggb")
+    lat0, lon0, _ = SCENARIO_GEO_ANCHORS["sf_ggb"]
+    # Presidio Battery Bluff Tunnel (~38–44%) + Robin Williams Waldo Tunnel (~74–84%)
+    return _build_flat_enu_route_truth(
+        "sf_ggb",
+        np.asarray(r["lat"], dtype=np.float64),
+        np.asarray(r["lon"], dtype=np.float64),
+        np.asarray(r["alt_m"], dtype=np.float64),
+        duration_s=duration_s,
+        fs_hz=fs_hz,
+        lat0_deg=lat0,
+        lon0_deg=lon0,
+        smooth_s=2.0,
+        vib_g_std=0.05,
+        rng_seed=4150,
+        tunnel_frac_windows=[(0.37, 0.44), (0.72, 0.85)],
+    )
+
+
+def build_submarine_canyon_truth(duration_s: float = 5400.0, fs_hz: float = 5.0) -> dict[str, Any]:
+    r = _load_osm_route_entry("submarine")
+    lat0, lon0, _ = SCENARIO_GEO_ANCHORS["submarine"]
+    return _build_flat_enu_route_truth(
+        "submarine",
+        np.asarray(r["lat"], dtype=np.float64),
+        np.asarray(r["lon"], dtype=np.float64),
+        np.asarray(r["alt_m"], dtype=np.float64),
+        duration_s=duration_s,
+        fs_hz=fs_hz,
+        lat0_deg=lat0,
+        lon0_deg=lon0,
+        smooth_s=8.0,
+        bank_gain=0.18,
+        max_bank_deg=6.0,
+        vib_g_std=0.015,
+        rng_seed=6880,
+        dvl_max_hab_m=220.0,
+        seafloor_m=np.asarray(r["seafloor_m"], dtype=np.float64),
+        always_gnss_denied=True,
+    )
+
+
 def _xyz_to_latlon(
     xyz: np.ndarray,
     lat0_deg: float,
@@ -470,6 +699,38 @@ SCENARIO_META = {
         "default_warp": 6,
         "aiding_label": "NHC + Wheel-Odo + GNSS",
         "gnss_denied_window": (60.0, 900.0),  # Canyon/tunnel GNSS-denied after initial 60 s alignment
+    },
+    "pikes_peak": {
+        "label": "Pikes Peak International Hill Climb (27.4 km · 4,289 m Summit · Real OSM)",
+        "short": "Pikes Peak Climb",
+        "fs_hz": 20.0,
+        "default_warp": 6,
+        "aiding_label": "NHC + Wheel-Odo + Baro + GNSS",
+        "gnss_denied_window": (90.0, 1080.0),
+    },
+    "monaco_gp": {
+        "label": "Circuit de Monaco Street Race (3 Laps · Tunnel Louis II Blackout · Real OSM)",
+        "short": "Monaco GP Circuit",
+        "fs_hz": 20.0,
+        "default_warp": 3,
+        "aiding_label": "NHC + Wheel-Odo + GNSS (Tunnel Blackouts)",
+        "gnss_denied_window": (-1.0, -1.0),  # Uses exact per-lap Tunnel Louis II mask + GNSS Hold OFF
+    },
+    "sf_ggb": {
+        "label": "SF Embarcadero → Golden Gate Bridge → Marin Tunnel (14.6 km)",
+        "short": "SF Golden Gate Drive",
+        "fs_hz": 20.0,
+        "default_warp": 6,
+        "aiding_label": "NHC + Wheel-Odo + Baro + GNSS (2 Tunnels)",
+        "gnss_denied_window": (-1.0, -1.0),  # Uses Presidio + Robin Williams Tunnel masks + GNSS Hold OFF
+    },
+    "submarine": {
+        "label": "Monterey Submarine Canyon Transit (90 min Submerged · Zero GNSS · DVL + Depth)",
+        "short": "Monterey Submarine",
+        "fs_hz": 5.0,
+        "default_warp": 6,
+        "aiding_label": "Depth Sensor + DVL Bottom-Lock (No GNSS)",
+        "gnss_denied_window": (0.0, 5400.0),  # Permanently submerged — zero GNSS!
     },
     "bqm": {
         "label": "BQM-167A Pacific Racetracks & Splashdown (Vandenberg AFB · 3 Laps)",
@@ -1059,7 +1320,7 @@ class StreamingNavFilter:
                     H_z[:, 3:6] = np.eye(3)
                     R_z = np.eye(3) * ((0.02 * r_mult) ** 2)
                     self._eskf_update(-self.v, H_z, R_z)
-            elif self.scenario == "auto" and (self.step_count % 2 == 0):
+            elif self.scenario in ("auto", "pikes_peak", "monaco_gp", "sf_ggb") and (self.step_count % 2 == 0):
                 if zupt_hint:
                     H_z = np.zeros((3, 15))
                     H_z[:, 3:6] = np.eye(3)
@@ -1072,6 +1333,25 @@ class StreamingNavFilter:
                     H_n[:, 6:9] = _skew(v_b_hat)
                     R_n = np.diag([(0.12 * r_mult) ** 2, (0.25 * r_mult) ** 2, (0.15 * r_mult) ** 2])
                     self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
+                if self.scenario in ("pikes_peak", "sf_ggb") and alt_baro_m is not None:
+                    H_alt = np.zeros((1, 15))
+                    H_alt[0, 2] = 1.0
+                    R_alt = np.array([[(1.8 * r_mult) ** 2]])
+                    self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_alt, R_alt)
+            elif self.scenario == "submarine" and (self.step_count % 2 == 0):
+                # Pressure depth sensor (always available underwater) + DVL bottom-lock when seafloor < 220 m below hull
+                if alt_baro_m is not None:
+                    H_dep = np.zeros((1, 15))
+                    H_dep[0, 2] = 1.0
+                    R_dep = np.array([[(0.45 * r_mult) ** 2]])
+                    self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_dep, R_dep)
+                if v_odo_mps is not None:
+                    v_b_hat = self.R.T @ self.v
+                    H_dvl = np.zeros((3, 15))
+                    H_dvl[:, 3:6] = self.R.T
+                    H_dvl[:, 6:9] = _skew(v_b_hat)
+                    R_dvl = np.diag([(0.08 * r_mult) ** 2, (0.14 * r_mult) ** 2, (0.12 * r_mult) ** 2])
+                    self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_dvl, R_dvl)
             elif self.scenario in ("bqm", "t38", "flight737", "satellite") and (self.step_count % 2 == 0):
                 if alt_baro_m is not None:
                     center = np.array([0.0, 0.0, -R_EARTH])
@@ -1171,6 +1451,7 @@ class LiveIMUServerState:
             "filter_mode": args.filter_mode,
             "time_warp": SCENARIO_META[args.scenario]["default_warp"],
             "gnss_jammed": False,
+            "gnss_hold_off": False,
             "paused": False,
         }
         self.adev_presets = _load_saved_adev_presets()
@@ -1242,6 +1523,14 @@ class LiveIMUServerState:
             return self._truth_cache[key]
         if key == "auto":
             tr = build_automotive_truth(duration_s=900.0, fs_hz=20.0)
+        elif key == "pikes_peak":
+            tr = build_pikes_peak_truth(duration_s=1080.0, fs_hz=20.0)
+        elif key == "monaco_gp":
+            tr = build_monaco_gp_truth(laps=3, lap_s=80.0, fs_hz=20.0)
+        elif key == "sf_ggb":
+            tr = build_sf_ggb_truth(duration_s=660.0, fs_hz=20.0)
+        elif key == "submarine":
+            tr = build_submarine_canyon_truth(duration_s=5400.0, fs_hz=5.0)
         elif key == "bqm":
             tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
         elif key == "t38":
@@ -1291,12 +1580,18 @@ class LiveIMUServerState:
                 cx = tr["coast_xyz"]
                 tr["coast_x"] = np.round(cx[:, 0] / 1000.0, 2).tolist()
                 tr["coast_y"] = np.round(cx[:, 1] / 1000.0, 2).tolist()
-        elif key == "auto":
+        elif key in ("auto", "pikes_peak", "sf_ggb", "submarine"):
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
             tr["plan_z"] = np.round(pos[::step, 2], 1).tolist()
             tr["plan_z_unit"] = "m MSL"
             tr["plan_unit"] = "km"
+        elif key == "monaco_gp":
+            tr["plan_x"] = np.round(pos[::step, 0], 1).tolist()
+            tr["plan_y"] = np.round(pos[::step, 1], 1).tolist()
+            tr["plan_z"] = np.round(pos[::step, 2], 1).tolist()
+            tr["plan_z_unit"] = "m MSL"
+            tr["plan_unit"] = "m"
         else:
             tr["plan_x"] = np.round(pos[::step, 0], 2).tolist()
             tr["plan_y"] = np.round(pos[::step, 1], 2).tolist()
@@ -1880,7 +2175,7 @@ class LiveIMUServerState:
                     gp["is_custom"] = True
                     self.cfg["gyro_params"] = gp
                     hw_needed = True
-            for bk in ("tempco", "slew_freeze", "notch_2f0", "tcn_comp", "gnss_jammed", "paused"):
+            for bk in ("tempco", "slew_freeze", "notch_2f0", "tcn_comp", "gnss_jammed", "gnss_hold_off", "paused"):
                 if bk in updates:
                     val = bool(updates[bk])
                     if val != self.cfg[bk]:
@@ -2012,6 +2307,10 @@ class LiveIMUServerState:
             base_chunk_s = 0.18 * warp
         elif sc == "flight737":
             base_chunk_s = 0.65 * warp
+        elif sc == "submarine":
+            base_chunk_s = 1.05 * warp
+        elif sc in ("pikes_peak", "sf_ggb") and warp >= 3:
+            base_chunk_s = 0.22 * warp
         elif sc == "satellite":
             base_chunk_s = 0.25 * warp
         chunk_n = max(2, min(48, int(round(base_chunk_s * fs_hz))))
@@ -2206,12 +2505,15 @@ class LiveIMUServerState:
         for j in range(cnt):
             k = i0 + j
             t_cur = float(tr["t"][k])
-            in_denied_zone = (gnss_lo <= t_cur <= gnss_hi) or bool(cfg["gnss_jammed"])
+            mask_denied = bool(tr["gnss_denied_mask"][k]) if "gnss_denied_mask" in tr else False
+            in_denied_zone = (gnss_lo <= t_cur <= gnss_hi) or mask_denied or bool(cfg["gnss_jammed"]) or bool(cfg.get("gnss_hold_off", False))
             gnss_pos = None if in_denied_zone else (tr["pos_w"][k] + self.rng_odo.normal(0.0, 0.45, 3))
             v_odo = None
             if "v_b_true" in tr:
-                v_odo = float(tr["v_b_true"][k, 0] * 1.0015 + self.rng_odo.normal(0.0, 0.08))
-            alt_baro = float(tr["alt_msl"][k] + self.rng_odo.normal(0.0, 1.2)) if "alt_msl" in tr else None
+                dvl_ok = bool(tr["dvl_valid"][k]) if "dvl_valid" in tr else True
+                if dvl_ok:
+                    v_odo = float(tr["v_b_true"][k, 0] * 1.0015 + self.rng_odo.normal(0.0, 0.08))
+            alt_baro = float(tr["alt_msl"][k] + self.rng_odo.normal(0.0, 0.35 if sc == "submarine" else 1.2)) if "alt_msl" in tr else None
             last_gnss_pos = gnss_pos
             last_alt_baro = alt_baro
             zupt_hint = bool(tr["zupt"][k]) if "zupt" in tr else bool(tr["stop_mask"][k])
@@ -2315,7 +2617,8 @@ class LiveIMUServerState:
         sx_peak = float(np.max(np.abs(sx_chunk)))
         slew_hold_any = int(np.max(hold_chunk))
         pll_df_hz = float(np.mean(pll_hz_chunk))
-        in_denied_now = (gnss_lo <= t_cur <= gnss_hi) or bool(cfg["gnss_jammed"])
+        mask_end = bool(tr["gnss_denied_mask"][k_end]) if "gnss_denied_mask" in tr else False
+        in_denied_now = (gnss_lo <= t_cur <= gnss_hi) or mask_end or bool(cfg["gnss_jammed"]) or bool(cfg.get("gnss_hold_off", False))
 
         scale = 1000.0 if tr["plan_unit"] == "km" else 1.0
         geo_anchor = tr.get("geo_anchor")

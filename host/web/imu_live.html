@@ -180,6 +180,72 @@
       margin-top: 2px;
     }
     .rail-sec-hdr.first { border-top: none; padding-top: 0; margin-top: 0; }
+    details.rail-acc {
+      border-top: 1px solid var(--border);
+      padding-top: 6px;
+      margin-top: 2px;
+    }
+    details.rail-acc.first { border-top: none; padding-top: 0; margin-top: 0; }
+    summary.rail-acc-sum {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      user-select: none;
+    }
+    summary.rail-acc-sum::-webkit-details-marker { display: none; }
+    summary.rail-acc-sum:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+    .rail-acc-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      min-width: 0;
+    }
+    .rail-acc-chev {
+      display: inline-block;
+      font-size: 11px;
+      line-height: 1;
+      transition: transform 0.16s ease;
+    }
+    details.rail-acc:not([open]) .rail-acc-chev { transform: rotate(-90deg); }
+    .rail-acc-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 118px;
+    }
+    .rail-acc-body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+    }
+    button.gnss-hold-btn {
+      width: 100%;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 8px;
+      text-align: center;
+    }
     .ctrl-item {
       display: flex;
       flex-direction: column;
@@ -760,94 +826,108 @@
 
   <div class="hero-grid" id="heroGrid">
     <aside class="ctrl-rail" id="ctrlRail" aria-label="FPGA PL Register and Navigation Controls">
-      <div class="rail-sec-hdr first">Live FPGA PL Registers (XCZU1CG)</div>
-      <div class="ctrl-item">
-        <div class="ctrl-head">
-          <label for="selTier">Sensor Tier (PL Regs)</label>
-          <span class="reg-hex" id="regHexTier" title="Live PL REG_NOISE_AMP (0xA4) readback">0xA4 —</span>
+      <details open class="rail-acc first" id="accPlRegs">
+        <summary class="rail-acc-sum">
+          <span class="rail-acc-left"><span class="rail-acc-chev">▾</span><span>Live FPGA PL Registers (XCZU1CG)</span></span>
+          <span class="rail-acc-pill" id="sumPlRegs">0x00 —</span>
+        </summary>
+        <div class="rail-acc-body">
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="selTier">Sensor Tier (PL Regs)</label>
+              <span class="reg-hex" id="regHexTier" title="Live PL REG_NOISE_AMP (0xA4) readback">0xA4 —</span>
+            </div>
+            <select id="selTier">
+              <option value="stage1_v4_selfcal">Self-Calibrating Tactical Gyro (~0.08 °/hr)</option>
+              <option value="tactical_uncal_130">Uncalibrated Tactical Gyro (130 °/hr)</option>
+              <option value="consumer_mems">Consumer MEMS Gyro (450 °/hr)</option>
+            </select>
+            <div class="ctrl-desc">Programs calibrated bias, ARW, RRW, and g-sensitivity presets directly into PL registers (<code>0x8C–0xA8</code>).</div>
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="selTempco">PL DRIVE_PHI_TEMPCO</label>
+              <span class="reg-hex" id="regHexTempco" title="Live PL REG_DRIVE_PHI_FREQCO (0xB4) readback">0xB4 —</span>
+            </div>
+            <select id="selTempco">
+              <option value="true">ON (0xB4 Active)</option>
+              <option value="false">OFF (Raw Lag)</option>
+            </select>
+            <div class="ctrl-desc">Hardware <code>0xB4</code> phase-lag compensation keeping drive/sense demodulation aligned across temperature shifts.</div>
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="selSlew">PL CTRL[11] SlewFreeze</label>
+              <span class="reg-hex" id="regHexSlew" title="Live PL REG_CTRL (0x00) bit [11] readback">0x00 —</span>
+            </div>
+            <select id="selSlew">
+              <option value="true">ON (Schmitt + FF)</option>
+              <option value="false">OFF (Raw FTR)</option>
+            </select>
+            <div class="ctrl-desc">Freezes the quadrature loop during high-rate shocks and switches to wideband <code>omega_ff</code> to avoid lag or saturation.</div>
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="selNotch">PL CTRL[10] 2f0 Notch</label>
+              <span class="reg-hex" id="regHexNotch" title="Live PL REG_CTRL (0x00) bit [10] readback">0x00 —</span>
+            </div>
+            <select id="selNotch">
+              <option value="true">ON (22 kHz Comb)</option>
+              <option value="false">OFF (Raw Alias)</option>
+            </select>
+            <div class="ctrl-desc">Zero-DSP 22 kHz comb notch rejecting <code>2f0</code> demodulation ripple before decimation so it cannot alias into mid-τ ADEV.</div>
+          </div>
+          <div class="ctrl-item">
+            <div class="ctrl-head">
+              <label for="selBoxcar">PL REG_DECIM[23:20] Boxcar</label>
+              <span class="reg-hex" id="regHexBoxcar" title="Live PL REG_DECIM (0x04) readback">0x04 —</span>
+            </div>
+            <select id="selBoxcar">
+              <option value="13">N=8192 (8.19 ms · 0 DSP)</option>
+              <option value="11">N=2048 (2.05 ms)</option>
+              <option value="9">N=512 (0.51 ms)</option>
+              <option value="0">OFF (Point-Sample)</option>
+            </select>
+            <div class="ctrl-desc">Zero-DSP <code>N</code>-sample pre-decimation averaging filter matching 1 kHz ARW at 100 Hz readout without extra UDP load.</div>
+          </div>
         </div>
-        <select id="selTier">
-          <option value="stage1_v4_selfcal">Self-Calibrating Tactical Gyro (~0.08 °/hr)</option>
-          <option value="tactical_uncal_130">Uncalibrated Tactical Gyro (130 °/hr)</option>
-          <option value="consumer_mems">Consumer MEMS Gyro (450 °/hr)</option>
-        </select>
-        <div class="ctrl-desc">Programs calibrated bias, ARW, RRW, and g-sensitivity presets directly into PL registers (<code>0x8C–0xA8</code>).</div>
-      </div>
-      <div class="ctrl-item">
-        <div class="ctrl-head">
-          <label for="selTempco">PL DRIVE_PHI_TEMPCO</label>
-          <span class="reg-hex" id="regHexTempco" title="Live PL REG_DRIVE_PHI_FREQCO (0xB4) readback">0xB4 —</span>
-        </div>
-        <select id="selTempco">
-          <option value="true">ON (0xB4 Active)</option>
-          <option value="false">OFF (Raw Lag)</option>
-        </select>
-        <div class="ctrl-desc">Hardware <code>0xB4</code> phase-lag compensation keeping drive/sense demodulation aligned across temperature shifts.</div>
-      </div>
-      <div class="ctrl-item">
-        <div class="ctrl-head">
-          <label for="selSlew">PL CTRL[11] SlewFreeze</label>
-          <span class="reg-hex" id="regHexSlew" title="Live PL REG_CTRL (0x00) bit [11] readback">0x00 —</span>
-        </div>
-        <select id="selSlew">
-          <option value="true">ON (Schmitt + FF)</option>
-          <option value="false">OFF (Raw FTR)</option>
-        </select>
-        <div class="ctrl-desc">Freezes the quadrature loop during high-rate shocks and switches to wideband <code>omega_ff</code> to avoid lag or saturation.</div>
-      </div>
-      <div class="ctrl-item">
-        <div class="ctrl-head">
-          <label for="selNotch">PL CTRL[10] 2f0 Notch</label>
-          <span class="reg-hex" id="regHexNotch" title="Live PL REG_CTRL (0x00) bit [10] readback">0x00 —</span>
-        </div>
-        <select id="selNotch">
-          <option value="true">ON (22 kHz Comb)</option>
-          <option value="false">OFF (Raw Alias)</option>
-        </select>
-        <div class="ctrl-desc">Zero-DSP 22 kHz comb notch rejecting <code>2f0</code> demodulation ripple before decimation so it cannot alias into mid-τ ADEV.</div>
-      </div>
-      <div class="ctrl-item">
-        <div class="ctrl-head">
-          <label for="selBoxcar">PL REG_DECIM[23:20] Boxcar</label>
-          <span class="reg-hex" id="regHexBoxcar" title="Live PL REG_DECIM (0x04) readback">0x04 —</span>
-        </div>
-        <select id="selBoxcar">
-          <option value="13">N=8192 (8.19 ms · 0 DSP)</option>
-          <option value="11">N=2048 (2.05 ms)</option>
-          <option value="9">N=512 (0.51 ms)</option>
-          <option value="0">OFF (Point-Sample)</option>
-        </select>
-        <div class="ctrl-desc">Zero-DSP <code>N</code>-sample pre-decimation averaging filter matching 1 kHz ARW at 100 Hz readout without extra UDP load.</div>
-      </div>
+      </details>
 
-      <div class="rail-sec-hdr">Thermal Comp &amp; Navigation Fusion</div>
-      <div class="ctrl-item">
-        <label for="selTcn">TCN Thermal Comp</label>
-        <select id="selTcn">
-          <option value="true">ON (PLL Feedforward)</option>
-          <option value="false">OFF (Raw Hysteresis)</option>
-        </select>
-        <div class="ctrl-desc">Causal thermal-hysteresis feedforward driven by the resonator's own PLL frequency self-thermometry.</div>
-      </div>
-      <div class="ctrl-item">
-        <label for="selFilter">Nav Filter</label>
-        <select id="selFilter">
-          <option value="r5f_eskf_ai">Live R5F ESKF + AI-IMU (IPC)</option>
-          <option value="eskf_ai">Adaptive AI-IMU ESKF</option>
-          <option value="eskf_fixed">Fixed-Cov ESKF</option>
-          <option value="strapdown">Pure Strapdown INS</option>
-        </select>
-        <div class="ctrl-desc">Selects live Cortex-R5F IPC ESKF, adaptive AI-IMU ESKF, fixed-covariance ESKF, or unaided open-loop strapdown INS.</div>
-      </div>
-      <div class="ctrl-item">
-        <label for="selBaseline">Reference Baseline</label>
-        <select id="selBaseline" title="Open-loop strapdown reference curve (zero aiding, zero compensation)">
-          <option value="consumer_openloop">Consumer MEMS (Open-Loop)</option>
-          <option value="active_openloop">Active Sensor (Open-Loop)</option>
-          <option value="off">Off (Hide Baseline)</option>
-        </select>
-        <div class="ctrl-desc">Sets the coral open-loop comparison curve (zero aiding or compensation) to contrast against the active filtered track.</div>
-      </div>
+      <details open class="rail-acc" id="accNavFusion">
+        <summary class="rail-acc-sum">
+          <span class="rail-acc-left"><span class="rail-acc-chev">▾</span><span>Thermal Comp &amp; Navigation Fusion</span></span>
+          <span class="rail-acc-pill" id="sumNavFusion">AI-ESKF</span>
+        </summary>
+        <div class="rail-acc-body">
+          <div class="ctrl-item">
+            <label for="selTcn">TCN Thermal Comp</label>
+            <select id="selTcn">
+              <option value="true">ON (PLL Feedforward)</option>
+              <option value="false">OFF (Raw Hysteresis)</option>
+            </select>
+            <div class="ctrl-desc">Causal thermal-hysteresis feedforward driven by the resonator's own PLL frequency self-thermometry.</div>
+          </div>
+          <div class="ctrl-item">
+            <label for="selFilter">Nav Filter</label>
+            <select id="selFilter">
+              <option value="r5f_eskf_ai">Live R5F ESKF + AI-IMU (IPC)</option>
+              <option value="eskf_ai">Adaptive AI-IMU ESKF</option>
+              <option value="eskf_fixed">Fixed-Cov ESKF</option>
+              <option value="strapdown">Pure Strapdown INS</option>
+            </select>
+            <div class="ctrl-desc">Selects live Cortex-R5F IPC ESKF, adaptive AI-IMU ESKF, fixed-covariance ESKF, or unaided open-loop strapdown INS.</div>
+          </div>
+          <div class="ctrl-item">
+            <label for="selBaseline">Reference Baseline</label>
+            <select id="selBaseline" title="Open-loop strapdown reference curve (zero aiding, zero compensation)">
+              <option value="consumer_openloop">Consumer MEMS (Open-Loop)</option>
+              <option value="active_openloop">Active Sensor (Open-Loop)</option>
+              <option value="off">Off (Hide Baseline)</option>
+            </select>
+            <div class="ctrl-desc">Sets the coral open-loop comparison curve (zero aiding or compensation) to contrast against the active filtered track.</div>
+          </div>
+        </div>
+      </details>
     </aside>
 
     <div class="card card-map">
@@ -944,13 +1024,25 @@
       <div class="ctrl-item">
         <label for="selScenario">Scenario</label>
         <select id="selScenario">
-          <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
-          <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
-          <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
-          <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
-          <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
-          <option value="walk">Multi-Floor Walk (ZUPT)</option>
-          <option value="startracker">Space Star-Tracker (M45)</option>
+          <optgroup label="Road &amp; Driving Routes">
+            <option value="auto">Malibu Canyon Drive (GNSS-Denied)</option>
+            <option value="pikes_peak">Pikes Peak Hill Climb — 4,289 m (Real OSM)</option>
+            <option value="monaco_gp">Circuit de Monaco — 3 Laps &amp; Tunnel (Real OSM)</option>
+            <option value="sf_ggb">SF Embarcadero → Golden Gate → Marin Tunnel</option>
+          </optgroup>
+          <optgroup label="Subsurface Marine (No GNSS)">
+            <option value="submarine">Monterey Canyon Submarine (Zero GNSS · -320 m)</option>
+          </optgroup>
+          <optgroup label="Airborne &amp; Space">
+            <option value="bqm">BQM-167A Pacific Racetracks (Vandenberg AFB)</option>
+            <option value="t38">T-38C Talon Aerobatic Maneuvers (Edwards AFB)</option>
+            <option value="flight737">Boeing 737 Long Flight — Real ADS-B (ATN4347)</option>
+            <option value="satellite">ISS (ZARYA) LEO Satellite — Real TLE (412 km)</option>
+            <option value="startracker">Space Star-Tracker (M45)</option>
+          </optgroup>
+          <optgroup label="Indoor">
+            <option value="walk">Multi-Floor Walk (ZUPT)</option>
+          </optgroup>
         </select>
         <div class="ctrl-desc">Selects vehicle kinematics, aiding sensors, and real DEM / ADS-B / TLE trajectory streamed into the FPGA.</div>
       </div>
@@ -971,9 +1063,10 @@
       <div class="fault-row">
         <button class="fault" id="btnThermal">+30 °C Shock</button>
         <button class="fault" id="btnVib">Shock / Vib</button>
-        <button class="fault" id="btnJam">Jam GNSS</button>
+        <button class="fault" id="btnJam">Jam 30s</button>
       </div>
-      <div class="ctrl-desc">Live stress tests: inject a 30 °C die thermal shock, a high-rate angular vibration burst, or a 30 s GNSS blackout.</div>
+      <button class="fault gnss-hold-btn" id="btnGnssHold" title="Turn GNSS OFF and keep it off indefinitely until clicked again">GNSS: ON — Hold OFF</button>
+      <div class="ctrl-desc">Live stress tests: inject a 30 °C shock, vibration burst, 30 s jam, or latch GNSS permanently OFF.</div>
       <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Guided Fault Demo (24 s A/B)</button>
       <div class="demo-box" id="demoBox" style="display:none;">
         <div class="demo-top">
@@ -2248,6 +2341,11 @@ function renderAdevAndSpec(d) {
 document.getElementById('btnThermal').addEventListener('click', () => postCfg({ action: 'thermal_shock' }));
 document.getElementById('btnVib').addEventListener('click', () => postCfg({ action: 'vib_burst' }));
 document.getElementById('btnJam').addEventListener('click', () => postCfg({ action: 'jam_gnss' }));
+let gnssHoldOffLocal = false;
+document.getElementById('btnGnssHold').addEventListener('click', () => {
+  gnssHoldOffLocal = !gnssHoldOffLocal;
+  postCfg({ gnss_hold_off: gnssHoldOffLocal });
+});
 let guidedDemoActive = false;
 const lastRegBadgeTxt = {};
 document.getElementById('btnGuidedDemo').addEventListener('click', async () => {
@@ -2310,6 +2408,10 @@ function updatePlRegBadges(pr) {
     bkNib > 0 ? 'on' : 'off',
     'REG_DECIM (0x04) = ' + pr.decim_hex + ' · [23:20]=0x' + bkNib.toString(16).toUpperCase() + ' (' + src + ')'
   );
+  const sumPl = document.getElementById('sumPlRegs');
+  if (sumPl) {
+    sumPl.textContent = (pr.ctrl_hex || '0x00') + ' · ' + (tempcoOn ? '0xB4 ON' : '0xB4 OFF');
+  }
 }
 function updateGuidedDemoUi(gd) {
   const btn = document.getElementById('btnGuidedDemo');
@@ -2489,7 +2591,26 @@ function renderState(d) {
   btnJm.classList.toggle('active', faults.jam_rem_s > 0);
   btnJm.textContent = faults.jam_rem_s > 0
     ? ('Jammed (' + Math.ceil(faults.jam_rem_s) + 's)')
-    : 'Jam GNSS';
+    : 'Jam 30s';
+
+  gnssHoldOffLocal = Boolean(d.cfg && d.cfg.gnss_hold_off);
+  const btnGh = document.getElementById('btnGnssHold');
+  if (btnGh) {
+    const isSub = d.cfg && d.cfg.scenario === 'submarine';
+    btnGh.classList.toggle('active', gnssHoldOffLocal || isSub);
+    if (gnssHoldOffLocal) {
+      btnGh.textContent = isSub ? 'GNSS: HELD OFF (Submerged)' : 'GNSS: HELD OFF (Click to Restore)';
+    } else if (isSub) {
+      btnGh.textContent = 'Submerged · No GNSS (Hold OFF)';
+    } else {
+      btnGh.textContent = 'GNSS: ON — Hold OFF';
+    }
+  }
+  const sumNav = document.getElementById('sumNavFusion');
+  if (sumNav && d.cfg) {
+    const fShort = { r5f_eskf_ai: 'R5F ESKF', eskf_ai: 'AI-ESKF', eskf_fixed: 'Fixed', strapdown: 'Strapdown' }[d.cfg.filter_mode] || d.cfg.filter_mode;
+    sumNav.textContent = fShort + ' · ' + (d.cfg.tcn_comp ? 'TCN ON' : 'TCN OFF');
+  }
 
   if (d.pl_regs) updatePlRegBadges(d.pl_regs);
   updateGuidedDemoUi(d.guided_demo || null);
@@ -2501,8 +2622,16 @@ function renderState(d) {
   document.getElementById('pillVer').textContent = 'VER ' + d.hw_version;
 
   const pg = document.getElementById('pillGnss');
-  pg.textContent = d.kpi.gnss_denied ? 'GNSS DENIED' : 'GNSS LOCKED';
-  pg.className = 'pill ' + (d.kpi.gnss_denied ? 'warn' : 'live');
+  if (d.cfg.scenario === 'submarine') {
+    pg.textContent = 'SUBMERGED · NO GNSS';
+    pg.className = 'pill warn';
+  } else if (gnssHoldOffLocal) {
+    pg.textContent = 'GNSS HELD OFF';
+    pg.className = 'pill warn';
+  } else {
+    pg.textContent = d.kpi.gnss_denied ? 'GNSS DENIED' : 'GNSS LOCKED';
+    pg.className = 'pill ' + (d.kpi.gnss_denied ? 'warn' : 'live');
+  }
 
   const ps = document.getElementById('pillSlew');
   ps.textContent = d.kpi.slew_hold ? 'STATUS[4] SLEW HOLD' : 'CLQ TRACKING';
@@ -2730,12 +2859,13 @@ function renderState(d) {
     const yPad = Math.max(0.25 * (yMax - yMin), 1.0);
     const maxPlanZ = (d.plan.z && d.plan.z.length) ? Math.max(...d.plan.z) : 0.0;
     const zCap = Math.max(zMaxRef * 2.5, maxPlanZ * 2.2, 600.0);
+    const zFloor = Math.min(-100.0, Number(dem ? dem.z_min_m : 0.0) - 200.0);
     const zUnit = d.plan.z_unit || (sc === 'walk' ? 'm' : 'm MSL');
     const gx = [], gy = [], gz = [];
     if (showBaseline && trk.length > 0) {
       for (const p of trk) {
         const vz = (p.gz ?? p.tz ?? 0) + zLift;
-        if (p.gx >= xMin - xPad && p.gx <= xMax + xPad && p.gy >= yMin - yPad && p.gy <= yMax + yPad && vz >= -100 && vz <= zCap) {
+        if (p.gx >= xMin - xPad && p.gx <= xMax + xPad && p.gy >= yMin - yPad && p.gy <= yMax + yPad && vz >= zFloor && vz <= zCap) {
           gx.push(p.gx); gy.push(p.gy); gz.push(vz);
         }
       }
@@ -2776,12 +2906,12 @@ function renderState(d) {
           y: dem.y,
           z: dem.z,
           colorscale: STAR_COLORSCALES.parula,
-          cmin: 0.0,
+          cmin: Math.min(0.0, Number(dem.z_min_m ?? 0.0)),
           cmax: zMaxRef,
           opacity: 0.88,
           showscale: true,
           colorbar: {
-            title: { text: sc === 'satellite' ? 'Terrain (km)' : 'Elev (m)', font: { size: 10.5, color: C.ink } },
+            title: { text: sc === 'satellite' ? 'Terrain (km)' : (sc === 'submarine' ? 'Depth/Elev (m)' : 'Elev (m)'), font: { size: 10.5, color: C.ink } },
             thickness: 12,
             len: 0.72,
             tickfont: { size: 9.5, color: C.ink }
@@ -2797,6 +2927,19 @@ function renderState(d) {
           },
           hovertemplate: 'East: %{x:.2f} ' + u + '<br>North: %{y:.2f} ' + u + '<br>Terrain: %{z:.2f} ' + zUnit + '<extra>' + (dem.source || 'Real DEM') + '</extra>'
         });
+        if (sc === 'submarine') {
+          traces.push({
+            type: 'surface',
+            name: 'Sea Surface (0 m MSL)',
+            x: [xMin, xMax],
+            y: [yMin, yMax],
+            z: [[0, 0], [0, 0]],
+            colorscale: [[0, '#1AA0B2'], [1, '#4DA3FF']],
+            showscale: false,
+            opacity: 0.22,
+            hoverinfo: 'skip'
+          });
+        }
       } else if (sc === 'walk') {
         const fx = [xMin - 3.0, xMax + 3.0];
         const fy = [yMin - 3.0, yMax + 3.0];
