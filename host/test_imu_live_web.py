@@ -111,6 +111,9 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "IMU HOOTL" in html
     assert "terrain3d" in html
     assert "btnToggle3d" in html
+    assert "selTerrainExag" in html
+    assert "Plotly.restyle('plotMap'" in html
+    assert "isMapInteracting" in html
     assert "scatter3d" in html
     assert "fetchTerrainDem" in html
     assert "sensorBench" in html

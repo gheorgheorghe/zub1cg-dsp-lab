@@ -629,6 +629,11 @@
             <option value="terrain3d">3D Terrain &amp; Altitude (Real DEM)</option>
           </select>
           <button class="mini" id="btnToggle3d" title="Quick-toggle between 2D GeoMap and 3D Terrain & Altitude view">3D Terrain</button>
+          <select id="selTerrainExag" aria-label="3D Vertical Exaggeration" style="display:none" title="Adjust 3D vertical relief exaggeration without resetting camera orbit">
+            <option value="1">Vert Exag 1×</option>
+            <option value="3" selected>Vert Exag 3×</option>
+            <option value="5">Vert Exag 5×</option>
+          </select>
           <select id="selStarView" aria-label="Star-Tracker Exposure View" style="display:none">
             <option value="mci_fpga">MCI Stack · Live FPGA (64 Frames)</option>
             <option value="split_ab">Split A/B · Raw Blur | FPGA MCI</option>
@@ -990,7 +995,33 @@ let lastState = null;
 let adevPresetsData = null;
 let terrainDemData = null;
 let last2dMapStyle = mapStyle;
+let terrainExag = 3;
+let terrain3dInitKey = null;
+let terrain3dDynIdx = null;
+let isMapInteracting = false;
+let mapWheelTimer = null;
 let localGyroParams = null;
+
+function exagToAspectZ(exag) {
+  const e = Number(exag || 3);
+  if (e <= 1) return 0.24;
+  if (e >= 5) return 0.92;
+  return 0.55;
+}
+
+// Guard WebGL 3D orbit/pan/zoom so live 120 ms updates never interrupt active user gestures
+(() => {
+  const el = document.getElementById('plotMap');
+  if (!el) return;
+  el.addEventListener('pointerdown', () => { isMapInteracting = true; }, { passive: true });
+  window.addEventListener('pointerup', () => { isMapInteracting = false; }, { passive: true });
+  window.addEventListener('pointercancel', () => { isMapInteracting = false; }, { passive: true });
+  el.addEventListener('wheel', () => {
+    isMapInteracting = true;
+    if (mapWheelTimer) clearTimeout(mapWheelTimer);
+    mapWheelTimer = setTimeout(() => { isMapInteracting = false; }, 180);
+  }, { passive: true });
+})();
 let knobDragging = false;
 let knobPendingTimer = null;
 
@@ -1821,7 +1852,17 @@ document.getElementById('btnReset').addEventListener('click', async () => {
 });
 document.getElementById('btnResetZoom').addEventListener('click', () => {
   mapZoomRev += 1;
+  terrain3dInitKey = null;
+  terrain3dDynIdx = null;
   if (lastState) renderState(lastState);
+});
+document.getElementById('selTerrainExag').addEventListener('change', e => {
+  terrainExag = parseInt(e.target.value, 10) || 3;
+  if (mapStyle === 'terrain3d' && terrain3dInitKey !== null) {
+    Plotly.relayout('plotMap', { 'scene.aspectratio.z': exagToAspectZ(terrainExag) });
+  } else if (lastState) {
+    renderState(lastState);
+  }
 });
 function sync3dToggleBtn() {
   const btn = document.getElementById('btnToggle3d');
@@ -1970,7 +2011,7 @@ function renderState(d) {
   const activeSensorLbl = d.active_sensor_label || d.tier_label || 'Active Sensor';
   const activeTrackLbl = d.active_track_label || (activeSensorLbl + ' + ' + d.filter_label.split(' ')[0]);
   const baselineLbl = d.baseline_label || 'Baseline: Consumer MEMS (Open-Loop)';
-  const baseShort = baseMode === 'active_openloop' ? 'Open-Loop' : 'Consumer Base';
+  const baseShort = baseMode === 'active_openloop' ? 'Open-Loop' : 'Base';
 
   const fmtDist = (m) => {
     const v = Number(m || 0);
@@ -2014,6 +2055,7 @@ function renderState(d) {
   const subUiRev = d.cfg.scenario + ':' + rgen;
   const selMapEl = document.getElementById('selMapStyle');
   const btnToggle3dEl = document.getElementById('btnToggle3d');
+  const selTerrainExagEl = document.getElementById('selTerrainExag');
   const selStarViewEl = document.getElementById('selStarView');
   const selStarCmapEl = document.getElementById('selStarCmap');
   const irKnobPanelEl = document.getElementById('irKnobPanel');
@@ -2023,12 +2065,15 @@ function renderState(d) {
   const useGeoMap = !isStarMode && !useTerrain3d && !!d.plan.has_geo && mapStyle !== 'enu';
   selMapEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
   btnToggle3dEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
+  selTerrainExagEl.style.display = useTerrain3d ? '' : 'none';
   selStarViewEl.style.display = isStarMode ? '' : 'none';
   selStarCmapEl.style.display = isStarMode ? '' : 'none';
   irKnobPanelEl.style.display = isStarMode ? '' : 'none';
   const curRenderKind = isStarMode ? 'star' : (useTerrain3d ? 'terrain3d' : (useGeoMap ? 'geo' : 'enu'));
   if (lastMapRenderKind !== null && lastMapRenderKind !== curRenderKind) {
     Plotly.purge('plotMap');
+    terrain3dInitKey = null;
+    terrain3dDynIdx = null;
   }
   lastMapRenderKind = curRenderKind;
 
@@ -2149,155 +2194,192 @@ function renderState(d) {
     const u = d.plan.unit;
     const dem = terrainDemData ? terrainDemData[sc] : null;
     lblMapEl.textContent = d.scenario_meta.label + ' — 3D Terrain & Altitude' + (dem ? ' (Real DEM)' : ' (3D Building)');
-    const traces = [];
-    // Slight +8 m clearance on ground-drive roads so the 3D line stays crisp above 38 m DEM triangles
     const zLift = (sc === 'auto') ? 8.0 : 0.0;
     let xMin = Math.min(...d.plan.x), xMax = Math.max(...d.plan.x);
     let yMin = Math.min(...d.plan.y), yMax = Math.max(...d.plan.y);
     let zMaxRef = 10.0;
-
     if (dem && dem.x && dem.y && dem.z) {
       xMin = Math.min(dem.x[0], dem.x[dem.x.length - 1]);
       xMax = Math.max(dem.x[0], dem.x[dem.x.length - 1]);
       yMin = Math.min(dem.y[0], dem.y[dem.y.length - 1]);
       yMax = Math.max(dem.y[0], dem.y[dem.y.length - 1]);
       zMaxRef = Math.max(Number(dem.z_max_m || 200), 100);
-      traces.push({
-        type: 'surface',
-        name: dem.label || 'Real DEM Terrain',
-        x: dem.x,
-        y: dem.y,
-        z: dem.z,
-        colorscale: STAR_COLORSCALES.parula,
-        cmin: 0.0,
-        cmax: zMaxRef,
-        opacity: 0.88,
-        showscale: true,
-        colorbar: {
-          title: { text: 'Elev (m)', font: { size: 10.5, color: C.ink } },
-          thickness: 12,
-          len: 0.72,
-          tickfont: { size: 9.5, color: C.ink }
-        },
-        contours: {
-          z: {
-            show: true,
-            usecolormap: false,
-            color: themeMode === 'dark' ? 'rgba(236,238,242,0.22)' : 'rgba(22,27,34,0.18)',
-            highlightcolor: C.ink,
-            width: 1
-          }
-        },
-        hovertemplate: 'East: %{x:.2f} ' + u + '<br>North: %{y:.2f} ' + u + '<br>Terrain: %{z:.1f} m MSL<extra>' + (dem.source || 'Real DEM') + '</extra>'
-      });
     } else if (sc === 'walk') {
-      // Translucent multi-floor indoor building slabs (Floor 1 = 0.0 m, Floor 2 = 3.6 m)
-      const fx = [xMin - 3.0, xMax + 3.0];
-      const fy = [yMin - 3.0, yMax + 3.0];
       zMaxRef = 5.0;
-      traces.push(
-        {
-          type: 'surface', name: 'Floor 1 Slab (0.0 m)', x: fx, y: fy, z: [[0, 0], [0, 0]],
-          colorscale: [[0, '#352A87'], [1, '#1AA0B2']], showscale: false, opacity: 0.25, hoverinfo: 'skip'
-        },
-        {
-          type: 'surface', name: 'Floor 2 Slab (3.6 m)', x: fx, y: fy, z: [[3.6, 3.6], [3.6, 3.6]],
-          colorscale: [[0, '#6EBE74'], [1, '#F6C437']], showscale: false, opacity: 0.22, hoverinfo: 'skip'
-        }
-      );
     }
 
-    const planZ = (d.plan.z && d.plan.z.length === d.plan.x.length)
-      ? d.plan.z.map(v => v + zLift)
-      : d.plan.x.map(() => zLift);
-    traces.push({
-      type: 'scatter3d', mode: 'lines', name: 'Planned Route',
-      x: d.plan.x, y: d.plan.y, z: planZ,
-      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.55)' : 'rgba(60,70,84,0.55)', width: 3, dash: 'dash' }
-    });
-
+    // Build dynamic 3D trajectory arrays (reused cleanly for zero-camera-reset Plotly.restyle!)
+    const xPad = Math.max(0.25 * (xMax - xMin), 1.0);
+    const yPad = Math.max(0.25 * (yMax - yMin), 1.0);
+    const zCap = Math.max(zMaxRef * 2.2, 600.0);
+    const gx = [], gy = [], gz = [];
     if (showBaseline && trk.length > 0) {
-      // Clip runaway open-loop ghost points gently to the 3D terrain footprint so mountains stay framed cleanly
-      const xPad = Math.max(0.25 * (xMax - xMin), 1.0);
-      const yPad = Math.max(0.25 * (yMax - yMin), 1.0);
-      const zCap = Math.max(zMaxRef * 2.2, 600.0);
-      const gx = [], gy = [], gz = [];
       for (const p of trk) {
         const vz = (p.gz ?? p.tz ?? 0) + zLift;
         if (p.gx >= xMin - xPad && p.gx <= xMax + xPad && p.gy >= yMin - yPad && p.gy <= yMax + yPad && vz >= -100 && vz <= zCap) {
           gx.push(p.gx); gy.push(p.gy); gz.push(vz);
         }
       }
-      if (gx.length > 0) {
+    }
+    const tx3 = trk.map(p => p.tx), ty3 = trk.map(p => p.ty), tz3 = trk.map(p => (p.tz ?? 0) + zLift);
+    const ex3 = trk.map(p => p.ex), ey3 = trk.map(p => p.ey), ez3 = trk.map(p => (p.ez ?? 0) + zLift);
+    const hasCur = trk.length > 0;
+    const cur = hasCur ? trk[trk.length - 1] : null;
+    const curTz = hasCur ? ((cur.tz ?? 0) + zLift) : 0;
+    const curEz = hasCur ? ((cur.ez ?? 0) + zLift) : 0;
+    const tNowX = hasCur ? [cur.tx] : [], tNowY = hasCur ? [cur.ty] : [], tNowZ = hasCur ? [curTz] : [];
+    const eNowX = hasCur ? [cur.ex] : [], eNowY = hasCur ? [cur.ey] : [], eNowZ = hasCur ? [curEz] : [];
+    const dropX = hasCur ? [cur.ex, cur.ex] : [], dropY = hasCur ? [cur.ey, cur.ey] : [], dropZ = hasCur ? [0, curEz] : [];
+
+    const cur3dKey = [sc, rgen, mapZoomRev, themeMode, showBaseline ? 1 : 0, dem ? 1 : 0, activeTrackLbl, baselineLbl].join('|');
+
+    if (terrain3dInitKey === cur3dKey && terrain3dDynIdx !== null) {
+      // Fast WebGL-safe path: update ONLY moving scatter3d tracks; NEVER touch DEM mesh, scene.camera, or orbit dragmode!
+      if (!isMapInteracting) {
+        const idxList = [];
+        const xs = [], ys = [], zs = [];
+        if (terrain3dDynIdx.baseline !== null) {
+          idxList.push(terrain3dDynIdx.baseline); xs.push(gx); ys.push(gy); zs.push(gz);
+        }
+        idxList.push(terrain3dDynIdx.truth, terrain3dDynIdx.active, terrain3dDynIdx.truthNow, terrain3dDynIdx.estNow, terrain3dDynIdx.drop);
+        xs.push(tx3, ex3, tNowX, eNowX, dropX);
+        ys.push(ty3, ey3, tNowY, eNowY, dropY);
+        zs.push(tz3, ez3, tNowZ, eNowZ, dropZ);
+        Plotly.restyle('plotMap', { x: xs, y: ys, z: zs }, idxList);
+      }
+    } else {
+      const traces = [];
+      if (dem && dem.x && dem.y && dem.z) {
+        traces.push({
+          type: 'surface',
+          name: dem.label || 'Real DEM Terrain',
+          x: dem.x,
+          y: dem.y,
+          z: dem.z,
+          colorscale: STAR_COLORSCALES.parula,
+          cmin: 0.0,
+          cmax: zMaxRef,
+          opacity: 0.88,
+          showscale: true,
+          colorbar: {
+            title: { text: 'Elev (m)', font: { size: 10.5, color: C.ink } },
+            thickness: 12,
+            len: 0.72,
+            tickfont: { size: 9.5, color: C.ink }
+          },
+          contours: {
+            z: {
+              show: true,
+              usecolormap: false,
+              color: themeMode === 'dark' ? 'rgba(236,238,242,0.22)' : 'rgba(22,27,34,0.18)',
+              highlightcolor: C.ink,
+              width: 1
+            }
+          },
+          hovertemplate: 'East: %{x:.2f} ' + u + '<br>North: %{y:.2f} ' + u + '<br>Terrain: %{z:.1f} m MSL<extra>' + (dem.source || 'Real DEM') + '</extra>'
+        });
+      } else if (sc === 'walk') {
+        const fx = [xMin - 3.0, xMax + 3.0];
+        const fy = [yMin - 3.0, yMax + 3.0];
+        traces.push(
+          {
+            type: 'surface', name: 'Floor 1 Slab (0.0 m)', x: fx, y: fy, z: [[0, 0], [0, 0]],
+            colorscale: [[0, '#352A87'], [1, '#1AA0B2']], showscale: false, opacity: 0.25, hoverinfo: 'skip'
+          },
+          {
+            type: 'surface', name: 'Floor 2 Slab (3.6 m)', x: fx, y: fy, z: [[3.6, 3.6], [3.6, 3.6]],
+            colorscale: [[0, '#6EBE74'], [1, '#F6C437']], showscale: false, opacity: 0.22, hoverinfo: 'skip'
+          }
+        );
+      }
+
+      const planZ = (d.plan.z && d.plan.z.length === d.plan.x.length)
+        ? d.plan.z.map(v => v + zLift)
+        : d.plan.x.map(() => zLift);
+      traces.push({
+        type: 'scatter3d', mode: 'lines', name: 'Planned Route',
+        x: d.plan.x, y: d.plan.y, z: planZ,
+        line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.55)' : 'rgba(60,70,84,0.55)', width: 3, dash: 'dash' }
+      });
+
+      let baselineIdx = null;
+      if (showBaseline) {
+        baselineIdx = traces.length;
         traces.push({
           type: 'scatter3d', mode: 'lines', name: baselineLbl,
           x: gx, y: gy, z: gz,
           line: { color: C.coral, width: 3.5 }
         });
       }
-    }
-
-    traces.push(
-      {
+      const truthIdx = traces.length;
+      traces.push({
         type: 'scatter3d', mode: 'lines', name: 'Ground Truth',
-        x: trk.map(p => p.tx), y: trk.map(p => p.ty), z: trk.map(p => (p.tz ?? 0) + zLift),
+        x: tx3, y: ty3, z: tz3,
         line: { color: C.green, width: 5.0 }
-      },
-      {
+      });
+      const activeIdx = traces.length;
+      traces.push({
         type: 'scatter3d', mode: 'lines', name: activeTrackLbl,
-        x: trk.map(p => p.ex), y: trk.map(p => p.ey), z: trk.map(p => (p.ez ?? 0) + zLift),
+        x: ex3, y: ey3, z: ez3,
         line: { color: C.blue, width: 6.0 }
-      }
-    );
+      });
+      const truthNowIdx = traces.length;
+      traces.push({
+        type: 'scatter3d', mode: 'markers', name: 'Truth Now',
+        x: tNowX, y: tNowY, z: tNowZ,
+        marker: { color: C.green, size: 5.5, symbol: 'diamond' }, showlegend: false
+      });
+      const estNowIdx = traces.length;
+      traces.push({
+        type: 'scatter3d', mode: 'markers', name: 'Est Now',
+        x: eNowX, y: eNowY, z: eNowZ,
+        marker: { color: C.blue, size: 6.5, symbol: 'circle', line: { color: C.markerRing, width: 1.5 } }, showlegend: false
+      });
+      const dropIdx = traces.length;
+      traces.push({
+        type: 'scatter3d', mode: 'lines', name: 'Altitude Drop',
+        x: dropX, y: dropY, z: dropZ,
+        line: { color: C.blue, width: 2.0, dash: 'dot' }, showlegend: false, hoverinfo: 'skip'
+      });
 
-    if (trk.length > 0) {
-      const cur = trk[trk.length - 1];
-      const curTz = (cur.tz ?? 0) + zLift;
-      const curEz = (cur.ez ?? 0) + zLift;
-      traces.push(
-        {
-          type: 'scatter3d', mode: 'markers', name: 'Truth Now',
-          x: [cur.tx], y: [cur.ty], z: [curTz],
-          marker: { color: C.green, size: 5.5, symbol: 'diamond' }, showlegend: false
+      const eyePreset = (sc === 'bqm')
+        ? { x: -1.45, y: -1.55, z: 0.95 }
+        : (sc === 'walk' ? { x: 1.55, y: -1.45, z: 1.05 } : { x: 1.55, y: -1.35, z: 0.95 });
+      const plotEl = document.getElementById('plotMap');
+      const sameScene = (terrain3dInitKey !== null && terrain3dInitKey.startsWith(sc + '|'));
+      const liveCam = (sameScene && plotEl && plotEl._fullLayout && plotEl._fullLayout.scene && plotEl._fullLayout.scene.camera)
+        ? JSON.parse(JSON.stringify(plotEl._fullLayout.scene.camera))
+        : { eye: eyePreset };
+      const liveDrag = (sameScene && plotEl && plotEl._fullLayout && plotEl._fullLayout.scene && plotEl._fullLayout.scene.dragmode)
+        ? plotEl._fullLayout.scene.dragmode
+        : 'turntable';
+      const axStyle = {
+        gridcolor: C.grid,
+        zerolinecolor: C.zero,
+        backgroundcolor: C.plot,
+        showbackground: true,
+        color: C.ink
+      };
+      Plotly.react('plotMap', traces, {
+        uirevision: mapUiRev,
+        paper_bgcolor: C.paper,
+        font: { color: C.ink },
+        margin: { l: 4, r: 4, t: 4, b: 42 },
+        scene: {
+          uirevision: mapUiRev,
+          dragmode: liveDrag,
+          xaxis: Object.assign({ title: 'East (' + u + ')' }, axStyle),
+          yaxis: Object.assign({ title: 'North (' + u + ')' }, axStyle),
+          zaxis: Object.assign({ title: sc === 'walk' ? 'Height (m)' : 'Altitude (m MSL)' }, axStyle),
+          aspectmode: 'manual',
+          aspectratio: { x: 1.28, y: 1.15, z: exagToAspectZ(terrainExag) },
+          camera: liveCam
         },
-        {
-          type: 'scatter3d', mode: 'markers', name: 'Est Now',
-          x: [cur.ex], y: [cur.ey], z: [curEz],
-          marker: { color: C.blue, size: 6.5, symbol: 'circle', line: { color: C.markerRing, width: 1.5 } }, showlegend: false
-        },
-        {
-          type: 'scatter3d', mode: 'lines', name: 'Altitude Drop',
-          x: [cur.ex, cur.ex], y: [cur.ey, cur.ey], z: [0, curEz],
-          line: { color: C.blue, width: 2.0, dash: 'dot' }, showlegend: false, hoverinfo: 'skip'
-        }
-      );
+        legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 10.8, color: C.ink } }
+      }, plotCfg);
+      terrain3dInitKey = cur3dKey;
+      terrain3dDynIdx = { baseline: baselineIdx, truth: truthIdx, active: activeIdx, truthNow: truthNowIdx, estNow: estNowIdx, drop: dropIdx };
     }
-
-    const eyePreset = (sc === 'bqm')
-      ? { x: -1.45, y: -1.55, z: 0.95 }
-      : (sc === 'walk' ? { x: 1.55, y: -1.45, z: 1.05 } : { x: 1.55, y: -1.35, z: 0.95 });
-    const axStyle = {
-      gridcolor: C.grid,
-      zerolinecolor: C.zero,
-      backgroundcolor: C.plot,
-      showbackground: true,
-      color: C.ink
-    };
-    Plotly.react('plotMap', traces, {
-      uirevision: mapUiRev,
-      paper_bgcolor: C.paper,
-      font: { color: C.ink },
-      margin: { l: 4, r: 4, t: 4, b: 42 },
-      scene: {
-        xaxis: Object.assign({ title: 'East (' + u + ')' }, axStyle),
-        yaxis: Object.assign({ title: 'North (' + u + ')' }, axStyle),
-        zaxis: Object.assign({ title: sc === 'walk' ? 'Height (m)' : 'Altitude (m MSL)' }, axStyle),
-        aspectmode: 'manual',
-        aspectratio: { x: 1.28, y: 1.15, z: 0.52 },
-        camera: { eye: eyePreset }
-      },
-      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 10.8, color: C.ink } }
-    }, plotCfg);
   } else if (useGeoMap) {
     lblMapEl.textContent = d.scenario_meta.label;
     const isDarkMap = (mapStyle === 'carto-darkmatter' || mapStyle === 'satellite');
