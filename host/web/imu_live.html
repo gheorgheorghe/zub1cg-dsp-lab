@@ -343,22 +343,23 @@
             <option value="enu">Local ENU (East vs North)</option>
           </select>
           <select id="selStarView" aria-label="Star-Tracker Exposure View" style="display:none">
-            <option value="mci_fpga">64-Frame sCMOS · Live FPGA Sharp</option>
-            <option value="split_ab">Split A/B · MEMS Smear | FPGA Sharp</option>
-            <option value="smear_ghost">64-Frame sCMOS · Consumer MEMS Blur</option>
-            <option value="trails">Starfield + 64-Frame Jitter Trails</option>
+            <option value="mci_fpga">MCI Stack · Live FPGA (64 Frames)</option>
+            <option value="split_ab">Split A/B · Raw Blur | FPGA MCI</option>
+            <option value="smear_ghost">Raw / Consumer MEMS Stack (Blur)</option>
+            <option value="single_frame">Single Raw IR Frame (1/64 Exp)</option>
+            <option value="trails">IR Focal Plane + Jitter Trails</option>
           </select>
           <select id="selStarCmap" aria-label="Star-Tracker Colorscale" style="display:none">
-            <option value="night">Deep Space (Optical)</option>
-            <option value="parula">Parula (Photometric dB)</option>
-            <option value="dss">Inverted Astro Plate</option>
+            <option value="parula">Parula · Goldeye SWIR (Linear)</option>
+            <option value="gray">IR Grayscale (Raw ADU)</option>
+            <option value="dss">Inverted IR Plate</option>
           </select>
           <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds">Reset Zoom</button>
         </div>
       </div>
       <div id="starBanner" class="star-banner" style="display:none">
-        <b>sCMOS Star-Tracker Focal Plane (64×64 px · 0.92° × 0.92° FOV · 52″/px):</b>
-        Aimed at the <b>Pleiades (M45)</b> open cluster (RA 03h47m, Dec +24°07′). Synthesizes 64 co-added sub-exposures showing how live ZUBoard 1CG gyro stabilization keeps stars diffraction-limited vs. Consumer MEMS motion smear.
+        <b>COTS SWIR Camera Model — Allied Vision Goldeye G-034 InGaAs (160×160 ROI · 15 µm pitch · 52″/px · 900–1700 nm):</b>
+        Linear 64-frame (2.0 s @ 32 fps) co-add modeled after Lost Hills SWIR captures (<code>ST_Update_062625</code>): crisp 1–3 px pinpoint stars above InGaAs ROIC row noise, plus stationary/smeared cold-pixel diagnostics.
       </div>
       <div id="plotMap" class="plot-main"></div>
     </div>
@@ -447,56 +448,50 @@ let awaitingResetGen = null;
 let mapZoomRev = 0;
 let mapStyle = themeMode === 'dark' ? 'carto-darkmatter' : 'open-street-map';
 let starViewMode = 'mci_fpga';
-let starCmapMode = 'night';
+let starCmapMode = 'parula';
 let lastMapRenderKind = null;
 let posAxisMode = 'en';
 let lastState = null;
 
-// Deterministic M45 Pleiades faint field stars + static sCMOS read-noise & NGC 1435 Merope nebulosity
-const STAR_GRID_N = 64;
-const STAR_XY_AXIS = Array.from({ length: STAR_GRID_N }, (_, i) => i + 0.5);
+// COTS Allied Vision Goldeye G-034 SWIR InGaAs ROI (160x160 native crisp pixels, 15 um pitch, 52"/px)
+// Modeled directly on Lost Hills night captures (ST_Update_062625): crisp 1-3 px linear pinpoint stars
+// above granular InGaAs read/dark noise + subtle horizontal ROIC row banding + cold/dead pixel marker.
+const STAR_GRID_N = 160;
+const STAR_SCALE = STAR_GRID_N / 64.0;
+const STAR_XY_AXIS = Array.from({ length: STAR_GRID_N }, (_, i) => i);
 const STAR_FIELD_BG = (() => {
-  let seed = 0x5A550045;
+  let seed = 0x5A550034;
   const rand = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
   const gauss = () => Math.sqrt(-2 * Math.log(Math.max(rand(), 1e-7))) * Math.cos(2 * Math.PI * rand());
-  // 42 faint Pleiades cluster & background stars across the 64x64 sCMOS chip
+  // 18 sparse faint SWIR J/H-band field stars (pinpoint dots just above noise)
   const faintStars = [];
-  for (let i = 0; i < 42; i++) {
-    const x = 3.0 + rand() * 58.0;
-    const y = 3.0 + rand() * 58.0;
-    const flux = 0.025 + Math.pow(rand(), 2.4) * 0.16;
+  for (let i = 0; i < 18; i++) {
+    const x = 10.0 + rand() * (STAR_GRID_N - 20.0);
+    const y = 10.0 + rand() * (STAR_GRID_N - 20.0);
+    const flux = 0.14 + Math.pow(rand(), 1.8) * 0.28;
     faintStars.push({ x, y, flux });
   }
-  // Static read-noise + subtle NGC 1435 (Merope) & NGC 1432 (Maia) reflection nebulosity
-  const bg = new Float32Array(STAR_GRID_N * STAR_GRID_N);
+  // Authentic InGaAs dead/cold pixel positions (stationary in raw stack, smeared inversely in MCI!)
+  const deadPixels = [
+    { x: 74.0, y: 132.0, depth: -32.0 },
+    { x: 138.0, y: 54.0, depth: -22.0 }
+  ];
+  // Unit-variance pixel read noise + subtle Goldeye InGaAs horizontal ROIC row-banding
+  const pixNoise = new Float32Array(STAR_GRID_N * STAR_GRID_N);
+  const rowBand = new Float32Array(STAR_GRID_N);
   for (let iy = 0; iy < STAR_GRID_N; iy++) {
-    const y = iy + 0.5;
+    rowBand[iy] = 1.65 * gauss();
     for (let ix = 0; ix < STAR_GRID_N; ix++) {
-      const x = ix + 0.5;
-      const dMerope = ((x - 24.5) * (x - 24.5)) / 145.0 + ((y - 19.0) * (y - 19.0)) / 75.0;
-      const dMaia = ((x - 24.5) * (x - 24.5)) / 95.0 + ((y - 43.0) * (y - 43.0)) / 95.0;
-      const dAlcyone = ((x - 32.0) * (x - 32.0)) / 180.0 + ((y - 32.0) * (y - 32.0)) / 120.0;
-      const neb = 24.0 * Math.exp(-dMerope) + 14.0 * Math.exp(-dMaia) + 11.0 * Math.exp(-dAlcyone);
-      const readNoise = 14.0 + 3.2 * gauss();
-      bg[iy * STAR_GRID_N + ix] = Math.max(4.0, readNoise + neb);
+      pixNoise[iy * STAR_GRID_N + ix] = gauss();
     }
   }
-  return { faintStars, bg };
+  return { faintStars, deadPixels, pixNoise, rowBand };
 })();
 
 const STAR_COLORSCALES = {
-  night: [
-    [0.00, '#02040A'],
-    [0.18, '#071124'],
-    [0.36, '#0F2752'],
-    [0.54, '#1F539E'],
-    [0.72, '#5BA4F2'],
-    [0.88, '#C8E4FF'],
-    [1.00, '#FFFFFF']
-  ],
   parula: [
     [0.00, '#352A87'],
     [0.20, '#0F6CD6'],
@@ -505,88 +500,118 @@ const STAR_COLORSCALES = {
     [0.84, '#F6C437'],
     [1.00, '#F9FB0E']
   ],
+  gray: [
+    [0.00, '#05070B'],
+    [0.18, '#10141C'],
+    [0.45, '#4A5568'],
+    [0.75, '#CBD5E1'],
+    [1.00, '#FFFFFF']
+  ],
   dss: [
     [0.00, '#FAF9F6'],
-    [0.22, '#E2E0D8'],
+    [0.20, '#EDEBE4'],
     [0.45, '#9BA2AE'],
-    [0.70, '#3C4657'],
-    [0.88, '#141923'],
+    [0.75, '#2C3442'],
     [1.00, '#000000']
   ]
 };
 
-function synthesizeStarfieldDb(st, mode) {
+function synthesizeGoldeyeIrFrame(st, mode) {
   const N = STAR_GRID_N;
-  const img = new Float32Array(STAR_FIELD_BG.bg);
-  const allStars = [];
-  for (const s of st.stars) allStars.push({ x: s.x, y: s.y, flux: 0.25 + 1.0 * s.mag, bright: s.mag >= 0.58 });
-  for (const f of STAR_FIELD_BG.faintStars) allStars.push({ x: f.x, y: f.y, flux: f.flux, bright: false });
+  const img = new Float32Array(N * N);
+  const isSingle = (mode === 'single_frame');
+  // 64-frame stack cuts random read noise by sqrt(64) = 8x while retaining subtle InGaAs row banding
+  const sigmaPix = isSingle ? 11.5 : 1.9;
+  const bandGain = isSingle ? 1.8 : 0.95;
+  for (let iy = 0; iy < N; iy++) {
+    const rb = STAR_FIELD_BG.rowBand[iy] * bandGain;
+    const off = iy * N;
+    for (let ix = 0; ix < N; ix++) {
+      img[off + ix] = rb + sigmaPix * STAR_FIELD_BG.pixNoise[off + ix];
+    }
+  }
 
-  // Subsample up to 24 points from the live 64-frame trail for crisp <1.5 ms co-addition
+  const allStars = [];
+  for (const s of st.stars) {
+    allStars.push({ x: s.x * STAR_SCALE, y: s.y * STAR_SCALE, flux: 0.45 + 0.75 * s.mag });
+  }
+  for (const f of STAR_FIELD_BG.faintStars) allStars.push({ x: f.x, y: f.y, flux: f.flux });
+
   const sampleTrail = (dxArr, dyArr) => {
     const n = Math.min(dxArr.length, dyArr.length);
     if (n === 0) return [[0, 0]];
-    const step = Math.max(1, Math.floor(n / 24));
+    const step = Math.max(1, Math.floor(n / 28));
     const pts = [];
     for (let i = 0; i < n; i += step) pts.push([dxArr[i], dyArr[i]]);
     return pts;
   };
   const fpgaPts = sampleTrail(st.fpga_dx || [], st.fpga_dy || []);
   const ghostPts = sampleTrail(st.ghost_dx || [], st.ghost_dy || []);
-  const inv2Sig2 = 1.0 / (2.0 * 0.62 * 0.62);
+  // Crisp optical Goldeye PSF: FWHM = 1.32 px -> sigma = 0.56 px (clean 2-3 px dot!)
+  const inv2Sig2 = 1.0 / (2.0 * 0.56 * 0.56);
 
-  const stampStar = (cx, cy, amp, bright, xMin, xMax) => {
-    const rad = bright ? 6 : 4;
+  const stampDot = (cx, cy, amp, xMin, xMax) => {
+    const rad = 3;
     const ix0 = Math.max(xMin, Math.floor(cx - rad));
     const ix1 = Math.min(xMax, Math.ceil(cx + rad));
     const iy0 = Math.max(0, Math.floor(cy - rad));
     const iy1 = Math.min(N - 1, Math.ceil(cy + rad));
     for (let iy = iy0; iy <= iy1; iy++) {
-      const dy = (iy + 0.5) - cy;
+      const dy = iy - cy;
       const dy2 = dy * dy;
-      const rowOff = iy * N;
+      const off = iy * N;
       for (let ix = ix0; ix <= ix1; ix++) {
-        const dx = (ix + 0.5) - cx;
-        const r2 = dx * dx + dy2;
-        let v = amp * Math.exp(-r2 * inv2Sig2);
-        if (bright) {
-          // Soft optical halo + faint telescope diffraction spider spikes
-          v += amp * 0.055 * Math.exp(-r2 / 9.0);
-          v += amp * 0.065 * Math.exp(-(dy2 / 0.45 + Math.abs(dx) / 2.2));
-          v += amp * 0.065 * Math.exp(-(dx * dx / 0.45 + Math.abs(dy) / 2.2));
-        }
-        img[rowOff + ix] += v;
+        const dx = ix - cx;
+        img[off + ix] += amp * Math.exp(-(dx * dx + dy2) * inv2Sig2);
       }
     }
   };
 
+  const peakAdu = 115.0;
   for (const star of allStars) {
-    const totalPhotons = 18000.0 * star.flux;
-    if (mode === 'mci_fpga' || mode === 'trails') {
-      const w = (mode === 'trails' ? 0.55 : 1.0) * totalPhotons / fpgaPts.length;
-      for (const [dx, dy] of fpgaPts) stampStar(star.x + dx, star.y + dy, w, star.bright, 0, N - 1);
+    const ampTot = peakAdu * star.flux;
+    if (isSingle) {
+      const [dx, dy] = fpgaPts[fpgaPts.length - 1];
+      stampDot(star.x + dx, star.y + dy, ampTot * 0.65, 0, N - 1);
+    } else if (mode === 'mci_fpga' || mode === 'trails') {
+      const w = ampTot / fpgaPts.length;
+      for (const [dx, dy] of fpgaPts) stampDot(star.x + dx, star.y + dy, w, 0, N - 1);
     } else if (mode === 'smear_ghost') {
-      const w = totalPhotons / ghostPts.length;
-      for (const [dx, dy] of ghostPts) stampStar(star.x + dx, star.y + dy, w, false, 0, N - 1);
+      const w = ampTot / ghostPts.length;
+      for (const [dx, dy] of ghostPts) stampDot(star.x + dx, star.y + dy, w, 0, N - 1);
     } else if (mode === 'split_ab') {
-      const wg = totalPhotons / ghostPts.length;
-      for (const [dx, dy] of ghostPts) stampStar(star.x + dx, star.y + dy, wg, false, 0, 31);
-      const wf = totalPhotons / fpgaPts.length;
-      for (const [dx, dy] of fpgaPts) stampStar(star.x + dx, star.y + dy, wf, star.bright, 32, N - 1);
+      const wg = ampTot / ghostPts.length;
+      for (const [dx, dy] of ghostPts) stampDot(star.x + dx, star.y + dy, wg, 0, 79);
+      const wf = ampTot / fpgaPts.length;
+      for (const [dx, dy] of fpgaPts) stampDot(star.x + dx, star.y + dy, wf, 80, N - 1);
     }
   }
 
-  // Convert ADU to photometric dB relative to the ~14 e- sCMOS noise floor
+  // Stamp Goldeye InGaAs dead/cold pixels: stationary in raw/single frame, inverse motion trail in MCI!
+  for (const dp of STAR_FIELD_BG.deadPixels) {
+    if (isSingle || mode === 'smear_ghost') {
+      stampDot(dp.x, dp.y, dp.depth, 0, N - 1);
+    } else if (mode === 'mci_fpga' || mode === 'trails') {
+      const w = dp.depth / Math.max(ghostPts.length, 1);
+      for (const [dx, dy] of ghostPts) stampDot(dp.x - dx * 0.55, dp.y - dy * 0.55, w * 1.4, 0, N - 1);
+    } else if (mode === 'split_ab') {
+      if (dp.x < 80) {
+        stampDot(dp.x, dp.y, dp.depth, 0, 79);
+      } else {
+        const w = dp.depth / Math.max(ghostPts.length, 1);
+        for (const [dx, dy] of ghostPts) stampDot(dp.x - dx * 0.55, dp.y - dy * 0.55, w * 1.4, 80, N - 1);
+      }
+    }
+  }
+
   const z = [];
   for (let iy = 0; iy < N; iy++) {
     const row = new Array(N);
     const off = iy * N;
-    for (let ix = 0; ix < N; ix++) {
-      row[ix] = 10.0 * Math.log10(Math.max(img[off + ix], 1.0) / 14.0);
-    }
+    for (let ix = 0; ix < N; ix++) row[ix] = img[off + ix];
     z.push(row);
   }
-  return z;
+  return { z, zmin: isSingle ? -32.0 : -14.0, zmax: isSingle ? 78.0 : 92.0 };
 }
 
 function applyTheme(mode, syncMap) {
@@ -834,25 +859,25 @@ function renderState(d) {
   lastMapRenderKind = curRenderKind;
 
   if (isStarMode && d.startracker) {
-    lblMapEl.textContent = 'Live 64-Frame Star-Tracker Exposure (Pleiades M45 · 52″/px)';
+    lblMapEl.textContent = 'Goldeye G-034 SWIR Star-Tracker Exposure (M45 · 160×160 ROI · 52″/px)';
     const st = d.startracker;
-    const zDb = synthesizeStarfieldDb(st, starViewMode);
+    const frame = synthesizeGoldeyeIrFrame(st, starViewMode);
     const isLightPlate = (starCmapMode === 'dss');
-    const lblColor = isLightPlate ? '#161B22' : '#E6F1FF';
+    const lblColor = isLightPlate ? '#161B22' : '#ECEEF2';
     const retColor = isLightPlate ? '#157F5B' : '#4DE0AE';
     const traces = [
       {
         type: 'heatmap',
         x: STAR_XY_AXIS,
         y: STAR_XY_AXIS,
-        z: zDb,
-        colorscale: STAR_COLORSCALES[starCmapMode] || STAR_COLORSCALES.night,
-        zmin: -3.0,
-        zmax: 31.0,
-        zsmooth: 'best',
-        hovertemplate: 'Pixel (%{x:.1f}, %{y:.1f})<br>SNR: %{z:.1f} dB rel. noise floor<extra>sCMOS Focal Plane</extra>',
+        z: frame.z,
+        colorscale: STAR_COLORSCALES[starCmapMode] || STAR_COLORSCALES.parula,
+        zmin: frame.zmin,
+        zmax: frame.zmax,
+        zsmooth: false,
+        hovertemplate: 'Pixel (%{x}, %{y})<br>Signal: %{z:.1f} ADU rel. floor<extra>Goldeye G-034 SWIR</extra>',
         colorbar: {
-          title: { text: 'dB', font: { size: 10.5, color: C.ink } },
+          title: { text: 'ADU', font: { size: 10.5, color: C.ink } },
           thickness: 12,
           len: 0.82,
           tickfont: { size: 10, color: C.ink }
@@ -862,14 +887,15 @@ function renderState(d) {
     if (starViewMode === 'trails' || starViewMode === 'mci_fpga') {
       const gx = [], gy = [], fx = [], fy = [];
       for (const s of st.stars) {
+        const sx = s.x * STAR_SCALE, sy = s.y * STAR_SCALE;
         for (let i = 0; i < st.ghost_dx.length; i++) {
-          gx.push(s.x + st.ghost_dx[i]);
-          gy.push(s.y + st.ghost_dy[i]);
+          gx.push(sx + st.ghost_dx[i]);
+          gy.push(sy + st.ghost_dy[i]);
         }
         gx.push(null); gy.push(null);
         for (let i = 0; i < st.fpga_dx.length; i++) {
-          fx.push(s.x + st.fpga_dx[i]);
-          fy.push(s.y + st.fpga_dy[i]);
+          fx.push(sx + st.fpga_dx[i]);
+          fy.push(sy + st.fpga_dy[i]);
         }
         fx.push(null); fy.push(null);
       }
@@ -877,55 +903,56 @@ function renderState(d) {
         x: gx, y: gy, mode: 'lines',
         name: 'Consumer MEMS Jitter (' + st.fwhm_ghost_px + ' px)',
         visible: starViewMode === 'trails' ? true : 'legendonly',
-        line: { color: '#F06A50', width: 1.9 }
+        line: { color: '#F06A50', width: 1.8 }
       });
       traces.push({
         x: fx, y: fy, mode: 'lines',
         name: 'Live FPGA Track (' + st.fwhm_fpga_px + ' px)',
         visible: starViewMode === 'trails' ? true : 'legendonly',
-        line: { color: '#4DA3FF', width: 2.5 }
+        line: { color: '#4DA3FF', width: 2.2 }
       });
     }
     traces.push({
-      x: st.stars.map(s => s.x), y: st.stars.map(s => s.y),
+      x: st.stars.map(s => s.x * STAR_SCALE), y: st.stars.map(s => s.y * STAR_SCALE),
       text: st.stars.map(s => s.name), textposition: 'top center',
-      mode: 'markers+text', name: 'M45 Catalog Centroids',
-      marker: { size: st.stars.map(s => 8 + 7 * s.mag), color: retColor, symbol: 'circle-open', line: { width: 1.5, color: retColor } },
-      textfont: { size: 10.5, color: lblColor },
-      hovertemplate: '<b>%{text}</b><br>Catalog: (%{x:.1f}, %{y:.1f}) px<extra>Pleiades M45</extra>'
+      mode: 'markers+text', name: 'M45 Catalog Reticles',
+      visible: starViewMode === 'single_frame' ? 'legendonly' : true,
+      marker: { size: 10, color: retColor, symbol: 'circle-open', line: { width: 1.2, color: retColor } },
+      textfont: { size: 10, color: lblColor },
+      hovertemplate: '<b>%{text}</b><br>ROI Pixel: (%{x:.1f}, %{y:.1f})<extra>Pleiades M45</extra>'
     });
     const shapes = [
-      // 10 arcmin (11.54 px) angular scale bar at bottom-left
-      { type: 'line', x0: 4, x1: 15.54, y0: 4.2, y1: 4.2, line: { color: lblColor, width: 2.2 } }
+      // 15 arcmin (17.3 px @ 52"/px) angular scale bar at bottom-left
+      { type: 'line', x0: 10, x1: 27.3, y0: 10, y1: 10, line: { color: lblColor, width: 2.2 } }
     ];
     const annotations = [
       {
-        x: 9.8, y: 6.2, text: '10′ (600″)', showarrow: false,
+        x: 18.6, y: 15.5, text: '15′ (900″)', showarrow: false,
         font: { size: 10, color: lblColor }
       },
       {
-        x: 61.5, y: 4.6, xanchor: 'right',
+        x: 154, y: 11, xanchor: 'right',
         text: 'FPGA FWHM ' + st.fwhm_fpga_px.toFixed(2) + ' px · Ghost ' + st.fwhm_ghost_px.toFixed(2) + ' px',
         showarrow: false,
         font: { size: 10, color: lblColor },
-        bgcolor: isLightPlate ? 'rgba(250,249,246,0.78)' : 'rgba(5,10,20,0.68)',
+        bgcolor: isLightPlate ? 'rgba(250,249,246,0.82)' : 'rgba(13,18,28,0.72)',
         borderpad: 3
       }
     ];
     if (starViewMode === 'split_ab') {
-      shapes.push({ type: 'line', x0: 32, x1: 32, y0: 0, y1: 64, line: { color: '#E8B339', width: 2, dash: 'dash' } });
+      shapes.push({ type: 'line', x0: 80, x1: 80, y0: 0, y1: 160, line: { color: '#E8B339', width: 2, dash: 'dash' } });
       annotations.push(
-        { x: 16, y: 61.2, text: '← Consumer MEMS Blur (' + st.fwhm_ghost_px + ' px)', showarrow: false, font: { size: 10.5, color: '#F06A50' }, bgcolor: 'rgba(5,10,20,0.72)', borderpad: 3 },
-        { x: 48, y: 61.2, text: 'Live FPGA MCI (' + st.fwhm_fpga_px + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(5,10,20,0.72)', borderpad: 3 }
+        { x: 40, y: 152, text: '← Raw / MEMS Blur (' + st.fwhm_ghost_px + ' px)', showarrow: false, font: { size: 10.5, color: '#F06A50' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 },
+        { x: 120, y: 152, text: 'Live FPGA MCI (' + st.fwhm_fpga_px + ' px) →', showarrow: false, font: { size: 10.5, color: '#4DE0AE' }, bgcolor: 'rgba(13,18,28,0.78)', borderpad: 3 }
       );
     }
     Plotly.react('plotMap', traces, {
       uirevision: d.cfg.scenario + ':' + rgen + ':' + mapZoomRev,
-      paper_bgcolor: C.paper, plot_bgcolor: isLightPlate ? '#FAF9F6' : '#02040A',
+      paper_bgcolor: C.paper, plot_bgcolor: isLightPlate ? '#FAF9F6' : '#0B1020',
       font: { color: C.ink },
       margin: { l: 50, r: 16, t: 10, b: 44 },
-      xaxis: { title: 'Detector X (px · 52″/px)', range: [0, 64], showgrid: false, zeroline: false },
-      yaxis: { title: 'Detector Y (px · 52″/px)', range: [0, 64], scaleanchor: 'x', scaleratio: 1, showgrid: false, zeroline: false },
+      xaxis: { title: 'Goldeye ROI X (px · 52″/px)', range: [0, STAR_GRID_N], showgrid: false, zeroline: false },
+      yaxis: { title: 'Goldeye ROI Y (px · 52″/px)', range: [0, STAR_GRID_N], scaleanchor: 'x', scaleratio: 1, showgrid: false, zeroline: false },
       shapes,
       annotations,
       legend: { orientation: 'h', y: -0.12, font: { size: 10.5, color: C.ink } }
