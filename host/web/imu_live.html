@@ -119,12 +119,14 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 2px 4px 4px;
+      padding: 2px 4px 6px;
+      flex-wrap: wrap;
     }
-    .card-hdr-title { font-size: 13px; font-weight: 700; color: var(--ink); }
+    .card-hdr-title { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+    .card-hdr-actions { display: flex; align-items: center; gap: 6px; }
     .card-hdr select { font-size: 11.5px; padding: 3px 7px; border-radius: 6px; }
     .right-col { display: flex; flex-direction: column; gap: 10px; }
-    .plot-main { width: 100%; height: 590px; }
+    .plot-main { width: 100%; height: 558px; }
     .plot-sub  { width: 100%; height: 290px; }
     .plot-meas { width: 100%; height: 300px; }
     .status-strip {
@@ -267,8 +269,18 @@
 
   <div class="grid">
     <div class="card card-map">
-      <div class="map-tools">
-        <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds (or double-click plot)">Reset Zoom</button>
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblMapTitle">Trajectory Map</span>
+        <div class="card-hdr-actions">
+          <select id="selMapStyle" aria-label="Map Basemap Style">
+            <option value="open-street-map">GeoMap · OpenStreetMap</option>
+            <option value="carto-positron">GeoMap · Carto Light</option>
+            <option value="satellite">GeoMap · Satellite (ESRI)</option>
+            <option value="carto-darkmatter">GeoMap · Carto Dark</option>
+            <option value="enu">Local ENU (East vs North)</option>
+          </select>
+          <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds">Reset Zoom</button>
+        </div>
       </div>
       <div id="plotMap" class="plot-main"></div>
     </div>
@@ -324,6 +336,8 @@ let pausedLocal = false;
 let lastResetGen = -1;
 let awaitingResetGen = null;
 let mapZoomRev = 0;
+let mapStyle = 'open-street-map';
+let lastMapRenderKind = null;
 let posAxisMode = 'en';
 let lastState = null;
 
@@ -381,6 +395,11 @@ document.getElementById('btnReset').addEventListener('click', async () => {
   }, 1500);
 });
 document.getElementById('btnResetZoom').addEventListener('click', () => {
+  mapZoomRev += 1;
+  if (lastState) renderState(lastState);
+});
+document.getElementById('selMapStyle').addEventListener('change', e => {
+  mapStyle = e.target.value;
   mapZoomRev += 1;
   if (lastState) renderState(lastState);
 });
@@ -510,12 +529,23 @@ function renderState(d) {
     document.getElementById('kQrSub').textContent = d.kpi.vib_active ? 'VIB/SHOCK ACTIVE!' : ('3D NEES ' + d.kpi.nees_3d.toFixed(1));
   }
 
-  // Plot 1: Trajectory Map OR Star-Tracker 2D Pleiades Patch
+  // Plot 1: Interactive GeoMap Overlay (Lat/Lon) OR Local ENU OR Star-Tracker Patch
   const trk = d.hist_track;
   const plotCfg = { responsive: true, displaylogo: false, scrollZoom: true };
-  const mapUiRev = d.cfg.scenario + ':' + rgen + ':' + mapZoomRev;
+  const mapUiRev = d.cfg.scenario + ':' + rgen + ':' + mapZoomRev + ':' + mapStyle;
   const subUiRev = d.cfg.scenario + ':' + rgen;
+  const selMapEl = document.getElementById('selMapStyle');
+  const lblMapEl = document.getElementById('lblMapTitle');
+  const useGeoMap = (d.cfg.scenario !== 'startracker') && !!d.plan.has_geo && mapStyle !== 'enu';
+  selMapEl.style.display = (d.cfg.scenario === 'startracker' || !d.plan.has_geo) ? 'none' : '';
+  const curRenderKind = (d.cfg.scenario === 'startracker') ? 'star' : (useGeoMap ? 'geo' : 'enu');
+  if (lastMapRenderKind !== null && lastMapRenderKind !== curRenderKind) {
+    Plotly.purge('plotMap');
+  }
+  lastMapRenderKind = curRenderKind;
+
   if (d.cfg.scenario === 'startracker' && d.startracker) {
+    lblMapEl.textContent = 'Live 64-Frame Star-Tracker Exposure (Pleiades M45 · 52 arcsec/px)';
     const st = d.startracker;
     const traces = [];
     // Plot blurred Consumer MEMS ghost trails around each Pleiades star
@@ -543,14 +573,76 @@ function renderState(d) {
     });
     Plotly.react('plotMap', traces, {
       uirevision: mapUiRev,
-      title: { text: 'Live 64-Frame Star-Tracker Exposure (Pleiades M45 · 52 arcsec/px)', font: { size: 14, color: C.ink }, x: 0.02 },
       paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-      margin: { l: 50, r: 20, t: 44, b: 46 },
+      margin: { l: 50, r: 20, t: 14, b: 46 },
       xaxis: { title: 'Detector X (px)', range: [5, 58], gridcolor: C.grid },
       yaxis: { title: 'Detector Y (px)', range: [12, 58], scaleanchor: 'x', gridcolor: C.grid },
       legend: { orientation: 'h', y: -0.11 }
     }, plotCfg);
+  } else if (useGeoMap) {
+    lblMapEl.textContent = d.scenario_meta.label;
+    const isDarkMap = (mapStyle === 'carto-darkmatter' || mapStyle === 'satellite');
+    const planCol = isDarkMap ? 'rgba(236,238,242,0.58)' : 'rgba(72,82,96,0.52)';
+    const fpgaCol = isDarkMap ? '#4DA3FF' : C.blue;
+    const truthCol = isDarkMap ? '#2EC492' : C.green;
+    const ghostCol = isDarkMap ? '#F06A50' : C.coral;
+    const traces = [
+      {
+        type: 'scattermap', mode: 'lines', name: 'Planned Route',
+        lat: d.plan.lat, lon: d.plan.lon,
+        line: { color: planCol, width: 3.0 }
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: 'Uncomp Consumer MEMS (Ghost)',
+        lat: trk.map(p => p.g_lat), lon: trk.map(p => p.g_lon),
+        line: { color: ghostCol, width: 2.4 }
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: 'Ground Truth',
+        lat: trk.map(p => p.t_lat), lon: trk.map(p => p.t_lon),
+        line: { color: truthCol, width: 3.6 }
+      },
+      {
+        type: 'scattermap', mode: 'lines', name: 'Live FPGA + ' + d.filter_label.split(' ')[0],
+        lat: trk.map(p => p.e_lat), lon: trk.map(p => p.e_lon),
+        line: { color: fpgaCol, width: 4.0 }
+      }
+    ];
+    if (trk.length > 0) {
+      const cur = trk[trk.length - 1];
+      traces.push({
+        type: 'scattermap', mode: 'markers', name: 'Truth Now',
+        lat: [cur.t_lat], lon: [cur.t_lon],
+        marker: { color: truthCol, size: 11 }, showlegend: false
+      });
+      traces.push({
+        type: 'scattermap', mode: 'markers', name: 'Est Now',
+        lat: [cur.e_lat], lon: [cur.e_lon],
+        marker: { color: fpgaCol, size: 11 }, showlegend: false
+      });
+    }
+    const mapObj = {
+      style: mapStyle === 'satellite' ? 'white-bg' : mapStyle,
+      center: { lat: d.plan.center_lat, lon: d.plan.center_lon },
+      zoom: d.plan.map_zoom
+    };
+    if (mapStyle === 'satellite') {
+      mapObj.layers = [{
+        below: 'traces',
+        sourcetype: 'raster',
+        source: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        sourceattribution: 'Esri World Imagery'
+      }];
+    }
+    Plotly.react('plotMap', traces, {
+      uirevision: mapUiRev,
+      paper_bgcolor: '#FFFFFF',
+      margin: { l: 4, r: 4, t: 4, b: 46 },
+      map: mapObj,
+      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 11 } }
+    }, plotCfg);
   } else {
+    lblMapEl.textContent = d.scenario_meta.label;
     const u = d.plan.unit;
     const traces = [];
     if (d.plan.coast_x) {
@@ -592,9 +684,8 @@ function renderState(d) {
     Plotly.react('plotMap', traces, {
       uirevision: mapUiRev,
       dragmode: 'zoom',
-      title: { text: d.scenario_meta.label, font: { size: 14, color: C.ink }, x: 0.02 },
       paper_bgcolor: '#FFFFFF', plot_bgcolor: '#FFFFFF',
-      margin: { l: 54, r: 20, t: 44, b: 48 },
+      margin: { l: 54, r: 20, t: 14, b: 48 },
       xaxis: { title: 'East (' + u + ')', gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
       yaxis: { title: 'North (' + u + ')', scaleanchor: 'x', scaleratio: 1, gridcolor: C.grid, zerolinecolor: '#D7D4CB' },
       legend: { orientation: 'h', y: -0.12, font: { size: 11.5 } }

@@ -94,6 +94,9 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "plotPosMeas" in html
     assert "plotRateMeas" in html
     assert "selPosAxis" in html
+    assert "selMapStyle" in html
+    assert "scattermap" in html
+    assert "open-street-map" in html
 
 
 def test_pause_resume_and_reset_while_paused(mock_cockpit_server) -> None:
@@ -199,5 +202,13 @@ def test_interactive_toggles_and_fault_injections(mock_cockpit_server) -> None:
         for key in ("wx_true", "wy_true", "wz_true", "wx_meas", "wy_meas", "wz_meas"):
             assert key in pl0
         if sc == "startracker":
+            assert st["plan"]["has_geo"] is False
             assert st["startracker"] is not None
             assert len(st["startracker"]["stars"]) >= 5
+        else:
+            assert st["plan"]["has_geo"] is True
+            assert len(st["plan"]["lat"]) == len(st["plan"]["x"])
+            assert 30.0 <= st["plan"]["center_lat"] <= 40.0
+            assert -125.0 <= st["plan"]["center_lon"] <= -115.0
+            assert 30.0 <= trk0["t_lat"] <= 40.0
+            assert -125.0 <= trk0["t_lon"] <= -115.0

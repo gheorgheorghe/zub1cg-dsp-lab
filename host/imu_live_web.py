@@ -105,6 +105,59 @@ from host.zuboard_client import ZUBoardClient
 from model.mems_gyro_model import DEG2RAD, PRESETS, RAD2DEG
 
 STAGE1_V4_VERSION = 0x5A550104
+R_WGS84_M = 6378137.0
+
+# Exact geodetic origin anchors (lat0_deg, lon0_deg, spherical_earth) for geographic map overlays
+SCENARIO_GEO_ANCHORS: dict[str, tuple[float, float, bool]] = {
+    "auto": (34.036766, -118.677907, False),  # PCH Malibu Start -> Malibu Canyon Rd (malibu_canyon_route.npz)
+    "bqm": (34.1150, -119.1200, True),        # Point Mugu RATO Launch Rail -> Santa Ynez coastal range
+    "walk": (33.9192, -118.3935, False),      # El Segundo aerospace engineering campus
+}
+
+
+def _xyz_to_latlon(
+    xyz: np.ndarray,
+    lat0_deg: float,
+    lon0_deg: float,
+    spherical: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Convert local ENU or spherical-Earth XYZ meters to clamped WGS-84 (lat_deg, lon_deg)."""
+    pts = np.asarray(xyz, dtype=np.float64)
+    single = pts.ndim == 1
+    if single:
+        pts = pts[None, :]
+    if spherical:
+        lat0, lon0 = lat0_deg * DEG2RAD, lon0_deg * DEG2RAD
+        c0, s0, cl0, sl0 = math.cos(lat0), math.sin(lat0), math.cos(lon0), math.sin(lon0)
+        e_hat = np.array([-sl0, cl0, 0.0])
+        n_hat = np.array([-s0 * cl0, -s0 * sl0, c0])
+        u_hat = np.array([c0 * cl0, c0 * sl0, s0])
+        r = R_EARTH * u_hat[None, :] + pts[:, 0:1] * e_hat + pts[:, 1:2] * n_hat + pts[:, 2:3] * u_hat
+        rn = np.maximum(np.linalg.norm(r, axis=1), 1.0)
+        lat = np.arcsin(np.clip(r[:, 2] / rn, -1.0, 1.0)) * RAD2DEG
+        lon = np.arctan2(r[:, 1], r[:, 0]) * RAD2DEG
+    else:
+        lat = lat0_deg + (pts[:, 1] / R_WGS84_M) * RAD2DEG
+        lon = lon0_deg + (pts[:, 0] / (R_WGS84_M * math.cos(lat0_deg * DEG2RAD))) * RAD2DEG
+    lat = np.clip(lat, -85.0, 85.0)
+    lon = ((lon + 180.0) % 360.0) - 180.0
+    if single:
+        return lat[0:1], lon[0:1]
+    return lat, lon
+
+
+def _fit_map_zoom(lats: np.ndarray, lons: np.ndarray) -> tuple[float, float, float]:
+    """Return (center_lat, center_lon, maplibre_zoom) framing the planned route cleanly."""
+    lat_min, lat_max = float(np.min(lats)), float(np.max(lats))
+    lon_min, lon_max = float(np.min(lons)), float(np.max(lons))
+    c_lat = 0.5 * (lat_min + lat_max)
+    c_lon = 0.5 * (lon_min + lon_max)
+    span_lat = max(lat_max - lat_min, 1e-4)
+    span_lon = max((lon_max - lon_min) * math.cos(c_lat * DEG2RAD), 1e-4)
+    span_deg = max(span_lat, span_lon)
+    # Empirically tuned for ~640x540 px MapLibre viewport with ~20% margin
+    zoom = max(3.0, min(18.2, math.log2(360.0 / (span_deg * 2.15))))
+    return round(c_lat, 6), round(c_lon, 6), round(zoom, 2)
 
 SCENARIO_META = {
     "auto": {
@@ -688,6 +741,19 @@ class LiveIMUServerState:
             tr["plan_x"] = np.round(pos[::step, 0], 2).tolist()
             tr["plan_y"] = np.round(pos[::step, 1], 2).tolist()
             tr["plan_unit"] = "m"
+
+        if key in SCENARIO_GEO_ANCHORS:
+            lat0, lon0, sph = SCENARIO_GEO_ANCHORS[key]
+            p_lat, p_lon = _xyz_to_latlon(pos[::step], lat0, lon0, spherical=sph)
+            c_lat, c_lon, m_zoom = _fit_map_zoom(p_lat, p_lon)
+            tr["geo_anchor"] = (lat0, lon0, sph)
+            tr["plan_lat"] = np.round(p_lat, 6).tolist()
+            tr["plan_lon"] = np.round(p_lon, 6).tolist()
+            tr["center_lat"] = c_lat
+            tr["center_lon"] = c_lon
+            tr["map_zoom"] = m_zoom
+        else:
+            tr["geo_anchor"] = None
 
         self._truth_cache[key] = tr
         return tr
@@ -1387,6 +1453,23 @@ class LiveIMUServerState:
         in_denied_now = (gnss_lo <= t_cur <= gnss_hi) or bool(cfg["gnss_jammed"])
 
         scale = 1000.0 if tr["plan_unit"] == "km" else 1.0
+        geo_anchor = tr.get("geo_anchor")
+        if geo_anchor is not None:
+            lat0, lon0, sph = geo_anchor
+            t_lat_a, t_lon_a = _xyz_to_latlon(p_true_end, lat0, lon0, spherical=sph)
+            e_lat_a, e_lon_a = _xyz_to_latlon(last_nav["p"], lat0, lon0, spherical=sph)
+            g_lat_a, g_lon_a = _xyz_to_latlon(self.ghost_p, lat0, lon0, spherical=sph)
+            t_lat, t_lon = round(float(t_lat_a[0]), 6), round(float(t_lon_a[0]), 6)
+            e_lat, e_lon = round(float(e_lat_a[0]), 6), round(float(e_lon_a[0]), 6)
+            g_lat, g_lon = round(float(g_lat_a[0]), 6), round(float(g_lon_a[0]), 6)
+            if last_gnss_pos is not None:
+                gn_lat_a, gn_lon_a = _xyz_to_latlon(last_gnss_pos, lat0, lon0, spherical=sph)
+                gn_lat, gn_lon = round(float(gn_lat_a[0]), 6), round(float(gn_lon_a[0]), 6)
+            else:
+                gn_lat, gn_lon = None, None
+        else:
+            t_lat = t_lon = e_lat = e_lon = g_lat = g_lon = gn_lat = gn_lon = None
+
         self.hist_track.append({
             "t": round(t_cur, 2),
             "tx": round(float(p_true_end[0]) / scale, 4),
@@ -1410,6 +1493,14 @@ class LiveIMUServerState:
             "gnss_y_m": round(float(last_gnss_pos[1]), 2) if last_gnss_pos is not None else None,
             "gnss_z_m": round(float(last_gnss_pos[2]), 2) if last_gnss_pos is not None else None,
             "baro_z_m": round(float(last_alt_baro), 2) if last_alt_baro is not None else None,
+            "t_lat": t_lat,
+            "t_lon": t_lon,
+            "e_lat": e_lat,
+            "e_lon": e_lon,
+            "g_lat": g_lat,
+            "g_lon": g_lon,
+            "gnss_lat": gn_lat,
+            "gnss_lon": gn_lon,
         })
         self.hist_err.append({
             "t": round(t_cur, 2),
@@ -1485,6 +1576,12 @@ class LiveIMUServerState:
                 "unit": tr["plan_unit"],
                 "coast_x": tr.get("coast_x"),
                 "coast_y": tr.get("coast_y"),
+                "has_geo": tr.get("geo_anchor") is not None,
+                "lat": tr.get("plan_lat"),
+                "lon": tr.get("plan_lon"),
+                "center_lat": tr.get("center_lat"),
+                "center_lon": tr.get("center_lon"),
+                "map_zoom": tr.get("map_zoom"),
             },
             "kpi": {
                 "pos_err_m": round(pos_err_m, 2),
