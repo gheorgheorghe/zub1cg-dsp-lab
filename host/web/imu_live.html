@@ -581,11 +581,12 @@
     button.mini { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; }
     button.theme-btn { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
     .card-map { position: relative; display: flex; flex-direction: column; }
+    .map-viewport { position: relative; width: 100%; }
     .map-tools { position: absolute; bottom: 10px; right: 12px; z-index: 5; display: flex; gap: 6px; }
     .hud-overlay {
       position: absolute;
-      left: 16px;
-      bottom: 16px;
+      top: 12px;
+      left: 14px;
       z-index: 8;
       pointer-events: none;
       display: flex;
@@ -600,6 +601,7 @@
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
       min-width: 242px;
     }
+    .hud-overlay.enu-pad { left: 66px; top: 18px; }
     .hud-overlay.inverted {
       border-color: rgba(240, 106, 80, 0.85);
       box-shadow: 0 0 18px rgba(240, 106, 80, 0.32);
@@ -1394,6 +1396,7 @@
           </div>
         </div>
       </div>
+      <div class="map-viewport">
       <div id="plotMap" class="plot-main"></div>
       <div id="hudOverlay" class="hud-overlay" aria-label="Live 3D Attitude Artificial Horizon and G-Meter HUD">
         <div class="hud-dial-wrap">
@@ -1443,6 +1446,7 @@
             <div class="hud-g-track"><div class="hud-g-fill" id="hudGFill"></div></div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   </div>
@@ -3056,6 +3060,8 @@ function updateAttitudeHud(d) {
     return;
   }
   box.style.display = 'flex';
+  const curStyle = (document.getElementById('selMapStyle')?.value) || '';
+  box.classList.toggle('enu-pad', curStyle === 'enu');
   const roll = Number(d.kpi.roll_deg ?? 0);
   const pitch = Number(d.kpi.pitch_deg ?? 0);
   const hdg = Number(d.kpi.heading_deg ?? 0);
