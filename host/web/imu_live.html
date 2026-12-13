@@ -1178,8 +1178,9 @@
         <div class="hold-btn-row">
           <button class="fault gnss-hold-btn" id="btnGnssHold" title="Turn GNSS OFF and keep it off indefinitely until clicked again">GNSS: ON — Hold OFF</button>
           <button class="fault gnss-hold-btn" id="btnDvlHold" style="display:none" title="Turn submarine Doppler Velocity Log (DVL) bottom-lock OFF to observe pure inertial + depth drift">DVL: ON — Hold OFF (Pure INS)</button>
+          <button class="fault gnss-hold-btn" id="btnTrnHold" style="display:none" title="Simulate Shackleton Crater shadow blackout disabling Optical TRN + terrain altimetry so you can observe pure 1/6 g inertial landing drift">Optical TRN: ON — Crater Shadow (Pure 1/6 g INS)</button>
         </div>
-        <div class="ctrl-desc">Inject a 30 °C die shock, angular vibration burst, 30 s GNSS jam, or latch GNSS / DVL permanently OFF.</div>
+        <div class="ctrl-desc">Inject a 30 °C die shock, angular vibration burst, 30 s GNSS jam, or latch GNSS / DVL / Lunar TRN permanently OFF.</div>
       </div>
     </div>
 
@@ -1465,6 +1466,7 @@
           <button id="btnBiasUnit" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px" title="Toggle bias / rate error units between °/hr (dph) and deg/s (dps)">Units: °/hr</button>
           <button id="btnHystToggle" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px" title="Toggle live Bias vs. Die Temperature Hysteresis Loop view">Hysteresis Loop</button>
           <button id="btnThermalCycle" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px;border-color:rgba(232,179,57,0.55)" title="Run an automatic 25 → 55 → 25 °C heating &amp; cooling sweep to trace a full closed thermal hysteresis loop">Thermal Cycle</button>
+          <button id="btnPinGhostLoop" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px;display:none;border-color:rgba(240,106,80,0.55)" title="Pin the current loop (e.g. TCN OFF) as a faint coral ghost behind a fresh live pass (e.g. TCN ON)">Pin Ghost Loop</button>
           <button id="btnClearHyst" class="btn" type="button" style="padding:3px 8px;font-size:11px;min-height:24px;display:none" title="Clear accumulated bias/temperature history to trace a clean new pass (e.g. after toggling TCN)">Clear Loop</button>
           <select id="selPlOverlay" aria-label="Plot Mode and Right-Axis Overlay">
             <option value="temp" selected>Time Series · Die Temp (°C)</option>
@@ -2900,6 +2902,11 @@ document.getElementById('btnDvlHold').addEventListener('click', () => {
   dvlHoldOffLocal = !dvlHoldOffLocal;
   postCfg({ dvl_hold_off: dvlHoldOffLocal });
 });
+let trnHoldOffLocal = false;
+document.getElementById('btnTrnHold').addEventListener('click', () => {
+  trnHoldOffLocal = !trnHoldOffLocal;
+  postCfg({ trn_hold_off: trnHoldOffLocal });
+});
 let guidedDemoActive = false;
 let guidedDemoMode = 'thermal_gnss';
 const lastRegBadgeTxt = {};
@@ -3167,10 +3174,12 @@ document.getElementById('selPosAxis').addEventListener('change', e => {
 });
 let biasUnit = 'dph';
 let lastNonHystOverlay = 'temp';
+let pinnedHystLoop = null;
 function syncPlModeButtons() {
   const sel = document.getElementById('selPlOverlay');
   const btnHyst = document.getElementById('btnHystToggle');
   const btnUnit = document.getElementById('btnBiasUnit');
+  const btnPin = document.getElementById('btnPinGhostLoop');
   const btnClear = document.getElementById('btnClearHyst');
   const isHyst = sel && sel.value === 'hyst';
   if (btnUnit) btnUnit.textContent = biasUnit === 'dph' ? 'Units: °/hr' : 'Units: dps';
@@ -3178,10 +3187,33 @@ function syncPlModeButtons() {
     btnHyst.textContent = isHyst ? 'Time Series' : 'Hysteresis Loop';
     btnHyst.classList.toggle('primary', Boolean(isHyst));
   }
+  if (btnPin) {
+    btnPin.style.display = isHyst ? 'inline-flex' : 'none';
+    btnPin.textContent = pinnedHystLoop ? 'Unpin Ghost' : 'Pin Ghost Loop';
+    btnPin.classList.toggle('fault', Boolean(pinnedHystLoop));
+    btnPin.classList.toggle('active', Boolean(pinnedHystLoop));
+  }
   if (btnClear) {
     btnClear.style.display = isHyst ? 'inline-flex' : 'none';
   }
 }
+document.getElementById('btnPinGhostLoop').addEventListener('click', () => {
+  if (pinnedHystLoop) {
+    pinnedHystLoop = null;
+  } else if (lastState && Array.isArray(lastState.hist_pl) && lastState.hist_pl.length > 0) {
+    const pts = lastState.hist_pl.map(p => ({
+      temp_c: Number(p.temp_c ?? 25.0),
+      wz_err: Number(p.wz_err ?? 0.0)
+    }));
+    const wzArr = pts.map(p => p.wz_err);
+    const spanDps = Math.max(...wzArr) - Math.min(...wzArr);
+    const tcnOffCnt = lastState.hist_pl.filter(p => p.tcn_on === 0).length;
+    const tcnLabel = (tcnOffCnt >= lastState.hist_pl.length / 2) ? 'TCN OFF' : 'TCN ON';
+    pinnedHystLoop = { pts, tcnLabel, spanDps };
+  }
+  syncPlModeButtons();
+  if (lastState) renderState(lastState);
+});
 document.getElementById('btnThermalCycle').addEventListener('click', () => {
   pausedLocal = false;
   document.getElementById('btnPause').textContent = 'Pause';
@@ -3292,17 +3324,21 @@ function renderState(d) {
   gnssHoldOffLocal = Boolean(d.cfg && d.cfg.gnss_hold_off);
   const btnGh = document.getElementById('btnGnssHold');
   const isSub = Boolean(d.cfg && d.cfg.scenario === 'submarine');
+  const isLunar = Boolean(d.cfg && d.cfg.scenario === 'lunar_lander');
   if (btnGh) {
-    btnGh.classList.toggle('active', gnssHoldOffLocal || isSub);
+    btnGh.classList.toggle('active', gnssHoldOffLocal || isSub || isLunar);
     if (gnssHoldOffLocal) {
-      btnGh.textContent = isSub ? 'GNSS: HELD OFF (Submerged)' : 'GNSS: HELD OFF (Click to Restore)';
+      btnGh.textContent = isSub ? 'GNSS: HELD OFF (Submerged)' : (isLunar ? 'GNSS: HELD OFF (Lunar)' : 'GNSS: HELD OFF (Click to Restore)');
     } else if (isSub) {
       btnGh.textContent = 'Submerged · No GNSS (Hold OFF)';
+    } else if (isLunar) {
+      btnGh.textContent = 'Lunar · No GNSS (Zero GPS)';
     } else {
       btnGh.textContent = 'GNSS: ON — Hold OFF';
     }
   }
   dvlHoldOffLocal = Boolean(d.cfg && d.cfg.dvl_hold_off);
+  trnHoldOffLocal = Boolean(d.cfg && d.cfg.trn_hold_off);
   const btnDvl = document.getElementById('btnDvlHold');
   if (btnDvl) {
     btnDvl.style.display = isSub ? '' : 'none';
@@ -3311,9 +3347,17 @@ function renderState(d) {
       ? 'DVL: HELD OFF — Pure INS (Click to Restore)'
       : 'DVL: ON — Hold OFF (Pure INS)';
   }
+  const btnTrn = document.getElementById('btnTrnHold');
+  if (btnTrn) {
+    btnTrn.style.display = isLunar ? '' : 'none';
+    btnTrn.classList.toggle('active', trnHoldOffLocal);
+    btnTrn.textContent = trnHoldOffLocal
+      ? 'CRATER SHADOW · TRN FAILED (Click to Restore)'
+      : 'Optical TRN: ON — Crater Shadow (Pure 1/6 g INS)';
+  }
   const pDvl = document.getElementById('pillDvl');
   if (pDvl) {
-    pDvl.style.display = isSub ? '' : 'none';
+    pDvl.style.display = (isSub || isLunar) ? '' : 'none';
     if (isSub) {
       const hab = d.kpi.seafloor_hab_m !== null && d.kpi.seafloor_hab_m !== undefined
         ? (' · ' + Number(d.kpi.seafloor_hab_m).toFixed(0) + ' m HAB')
@@ -3326,6 +3370,17 @@ function renderState(d) {
         pDvl.className = 'pill live';
       } else {
         pDvl.textContent = 'DVL LOST · DEEP TRENCH' + hab;
+        pDvl.className = 'pill mock';
+      }
+    } else if (isLunar) {
+      if (trnHoldOffLocal) {
+        pDvl.textContent = 'TRN FAILED · CRATER SHADOW (PURE 1/6 g INS)';
+        pDvl.className = 'pill warn';
+      } else if (d.kpi.trn_locked) {
+        pDvl.textContent = 'OPTICAL TRN LOCKED · SHACKLETON RIM';
+        pDvl.className = 'pill live';
+      } else {
+        pDvl.textContent = 'PDI HIGH ALT · AWAITING TRN (<6 km)';
         pDvl.className = 'pill mock';
       }
     }
@@ -3995,7 +4050,21 @@ function renderState(d) {
     const lastTc = temps.length ? temps[temps.length - 1] : 25.0;
     const lastWz = wzVals.length ? wzVals[wzVals.length - 1] : 0.0;
     const tcnNow = Boolean(d.cfg && d.cfg.tcn_comp);
-    const hystTraces = [
+    const hystTraces = [];
+    if (pinnedHystLoop && pinnedHystLoop.pts.length > 0) {
+      const gSpan = pinnedHystLoop.spanDps * uScale;
+      const gSpanStr = biasUnit === 'dph' ? gSpan.toFixed(1) : gSpan.toFixed(4);
+      hystTraces.push({
+        x: pinnedHystLoop.pts.map(p => p.temp_c),
+        y: pinnedHystLoop.pts.map(p => p.wz_err * uScale),
+        mode: 'lines+markers',
+        name: 'Ghost (' + pinnedHystLoop.tcnLabel + ' · Δ' + gSpanStr + ' ' + uLbl + ')',
+        line: { color: 'rgba(240,106,80,0.46)', width: 2.2, dash: 'dash' },
+        marker: { color: 'rgba(240,106,80,0.34)', size: 4.5 },
+        hovertemplate: 'GHOST (' + pinnedHystLoop.tcnLabel + ')<br>T=%{x:.2f} °C<br>ωz=%{y:' + uFmt + '} ' + uLbl + '<extra></extra>'
+      });
+    }
+    hystTraces.push(
       {
         x: temps, y: wzVals, mode: 'lines', name: 'Loop Path',
         line: { color: themeMode === 'dark' ? 'rgba(190,196,206,0.45)' : 'rgba(90,100,115,0.42)', width: 1.7 },
@@ -4021,7 +4090,7 @@ function renderState(d) {
         marker: { color: C.amber, size: 11, symbol: 'star', line: { color: themeMode === 'dark' ? '#0D0E10' : '#FFFFFF', width: 1.2 } },
         hovertemplate: 'LIVE: T=%{x:.2f} °C · ωz=%{y:' + uFmt + '} ' + uLbl + '<extra></extra>'
       }
-    ];
+    );
     const statusText = (tcnNow ? 'TCN ON (Collapsed)' : 'TCN OFF (Open Loop)')
       + ' · ΔT ' + dTempSpan.toFixed(1) + ' °C · Δωz ' + (biasUnit === 'dph' ? dBiasSpan.toFixed(1) : dBiasSpan.toFixed(4)) + ' ' + uLbl
       + (dTempSpan < 1.5 ? ' — click Thermal Cycle to trace a 25↔55 °C loop' : '');

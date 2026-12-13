@@ -1817,6 +1817,7 @@ class LiveIMUServerState:
             "gnss_jammed": False,
             "gnss_hold_off": False,
             "dvl_hold_off": False,
+            "trn_hold_off": False,
             "paused": False,
         }
         self.adev_presets = _load_saved_adev_presets()
@@ -2836,7 +2837,7 @@ class LiveIMUServerState:
                     gp["is_custom"] = True
                     self.cfg["gyro_params"] = gp
                     hw_needed = True
-            for bk in ("tempco", "slew_freeze", "notch_2f0", "tcn_comp", "gnss_jammed", "gnss_hold_off", "dvl_hold_off", "paused"):
+            for bk in ("tempco", "slew_freeze", "notch_2f0", "tcn_comp", "gnss_jammed", "gnss_hold_off", "dvl_hold_off", "trn_hold_off", "paused"):
                 if bk in updates:
                     val = bool(updates[bk])
                     if val != self.cfg[bk]:
@@ -3247,12 +3248,26 @@ class LiveIMUServerState:
             in_denied_zone = (gnss_lo <= t_cur <= gnss_hi) or mask_denied or bool(cfg["gnss_jammed"]) or bool(cfg.get("gnss_hold_off", False))
             gnss_pos = None if in_denied_zone else (tr["pos_w"][k] + self.rng_odo.normal(0.0, 0.45, 3))
             v_odo = None
+            trn_shadow = (sc == "lunar_lander") and bool(cfg.get("trn_hold_off", False))
             if "v_b_true" in tr:
                 dvl_in_range = bool(tr["dvl_valid"][k]) if "dvl_valid" in tr else True
-                dvl_ok = dvl_in_range and (not bool(cfg.get("dvl_hold_off", False)) if sc == "submarine" else True)
+                if sc == "submarine":
+                    dvl_ok = dvl_in_range and (not bool(cfg.get("dvl_hold_off", False)))
+                elif sc == "lunar_lander":
+                    dvl_ok = dvl_in_range and (not trn_shadow)
+                else:
+                    dvl_ok = dvl_in_range
                 if dvl_ok:
                     v_odo = float(tr["v_b_true"][k, 0] * 1.0015 + self.rng_odo.normal(0.0, 0.08))
-            alt_baro = float(tr["alt_msl"][k] + self.rng_odo.normal(0.0, 0.35 if sc == "submarine" else 1.2)) if "alt_msl" in tr else None
+            alt_baro = (
+                None
+                if trn_shadow
+                else (
+                    float(tr["alt_msl"][k] + self.rng_odo.normal(0.0, 0.35 if sc == "submarine" else 1.2))
+                    if "alt_msl" in tr
+                    else None
+                )
+            )
             last_gnss_pos = gnss_pos
             last_alt_baro = alt_baro
             zupt_hint = bool(tr["zupt"][k]) if "zupt" in tr else bool(tr["stop_mask"][k])
@@ -3579,6 +3594,8 @@ class LiveIMUServerState:
                 "gnss_denied": in_denied_now,
                 "dvl_in_range": bool(tr["dvl_valid"][k_end]) if "dvl_valid" in tr else False,
                 "dvl_locked": (bool(tr["dvl_valid"][k_end]) and not bool(cfg.get("dvl_hold_off", False))) if "dvl_valid" in tr else False,
+                "trn_in_range": bool(tr["dvl_valid"][k_end]) if (sc == "lunar_lander" and "dvl_valid" in tr) else False,
+                "trn_locked": (bool(tr["dvl_valid"][k_end]) and not bool(cfg.get("trn_hold_off", False))) if (sc == "lunar_lander" and "dvl_valid" in tr) else False,
                 "seafloor_hab_m": round(float(tr["seafloor_hab_m"][k_end]), 1) if "seafloor_hab_m" in tr else None,
                 "vib_active": vib_active,
                 "q_mult": round(float(last_nav["q_mult"]), 2),

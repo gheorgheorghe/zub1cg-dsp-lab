@@ -147,7 +147,11 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "btnBiasUnit" in html
     assert "btnHystToggle" in html
     assert "btnThermalCycle" in html
+    assert "btnPinGhostLoop" in html
+    assert "pinnedHystLoop" in html
     assert "btnClearHyst" in html
+    assert "btnTrnHold" in html
+    assert "trn_hold_off" in html
     assert "thermal_cycle" in html
     assert "clear_pl_hist" in html
     assert "Units: °/hr" in html
@@ -657,6 +661,29 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
         assert hud_k in st_lu["kpi"]
     assert isinstance(st_lu["kpi"]["inverted"], bool)
     assert st_lu["kpi"]["g_load"] > 0.0
+
+    # Seek below 6 km (t=125 s) -> Optical TRN locks, then Crater Shadow (trn_hold_off=True) forces pure 1/6 g INS
+    r_trn = st_lu["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 125.0, "trn_hold_off": False})
+    deadline = time.perf_counter() + 4.0
+    st_trn = get_json("/api/state")
+    while (st_trn["reset_gen"] <= r_trn or st_trn["t_s"] < 124.0) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_trn = get_json("/api/state")
+    assert st_trn["kpi"]["trn_in_range"] is True
+    assert st_trn["kpi"]["trn_locked"] is True
+
+    post_json("/api/config", {"trn_hold_off": True})
+    seq_sh = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st_sh = get_json("/api/state")
+    while (st_sh["seq"] <= seq_sh + 1 or st_sh["kpi"]["trn_locked"]) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_sh = get_json("/api/state")
+    assert st_sh["cfg"]["trn_hold_off"] is True
+    assert st_sh["kpi"]["trn_locked"] is False
+    assert st_sh["hist_track"][-1]["baro_z_m"] is None
+    post_json("/api/config", {"trn_hold_off": False})
 
     # Verify T-38C HUD reports live inverted flight during the vertical loop apex (inverted window t=49.8..61.3 s)
     r_t38 = get_json("/api/state")["reset_gen"]
