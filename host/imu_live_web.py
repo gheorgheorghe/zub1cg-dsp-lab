@@ -1550,15 +1550,17 @@ class StreamingNavFilter:
         self.last_nees = 3.0
         self.f_win: deque[np.ndarray] = deque(maxlen=32)
         self.w_win: deque[np.ndarray] = deque(maxlen=32)
+        self.rng_trn = np.random.default_rng(19690720)
         self._init_cov(tier_key)
 
     def _init_cov(self, tier_key: str) -> None:
         bg_std = {"stage1_v4_selfcal": 3e-5, "tactical_uncal_130": 6e-4, "consumer_mems": 2.5e-3}[tier_key]
+        ba_std = {"stage1_v4_selfcal": 0.002, "tactical_uncal_130": 0.015, "consumer_mems": 0.04}[tier_key]
         self.P = np.diag(
             [0.2**2] * 3
             + [0.15**2] * 3
             + [0.005**2] * 3
-            + [0.02**2] * 3
+            + [ba_std**2] * 3
             + [bg_std**2] * 3
         ).astype(np.float64)
 
@@ -1624,7 +1626,8 @@ class StreamingNavFilter:
             w_arr = np.array(self.w_win)
             f_std = float(np.std(np.linalg.norm(f_arr, axis=1)))
             w_std = float(np.std(np.linalg.norm(w_arr, axis=1)))
-            f_pk = float(np.max(np.abs(np.linalg.norm(f_arr, axis=1) - G0)))
+            g_ref = G_MOON if self.lunar else G0
+            f_pk = float(np.max(np.abs(np.linalg.norm(f_arr, axis=1) - g_ref)))
             if filter_mode == "eskf_ai":
                 # Smooth log-scale process/measurement inflation under shocks/vib (matches 04_ai_imu_adaptive_eskf)
                 q_mult = float(np.clip(1.0 + 0.85 * max(0.0, f_std - 0.35) + 0.25 * max(0.0, f_pk - 2.5), 1.0, 28.0))
@@ -1693,15 +1696,22 @@ class StreamingNavFilter:
                     alt_sig = 0.45 if self.scenario == "lunar_lander" else (3.0 if self.scenario == "booster_rtls" else 1.5)
                     R_alt = np.array([[(alt_sig * r_mult) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_alt, R_alt)
-                if self.scenario in ("wingsuit", "lunar_lander") and v_odo_mps is not None:
+                if self.scenario == "wingsuit" and v_odo_mps is not None:
                     v_b_hat = self.R.T @ self.v
                     H_n = np.zeros((3, 15))
                     H_n[:, 3:6] = self.R.T
                     H_n[:, 6:9] = _skew(v_b_hat)
-                    s_v = 0.35 if self.scenario == "lunar_lander" else 0.7
-                    s_lat = 0.65 if self.scenario == "lunar_lander" else 1.8
-                    R_n = np.diag([(s_v * r_mult) ** 2, (s_lat * r_mult) ** 2, (s_lat * r_mult) ** 2])
+                    R_n = np.diag([(0.7 * r_mult) ** 2, (1.8 * r_mult) ** 2, (1.8 * r_mult) ** 2])
                     self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
+                elif self.scenario == "lunar_lander" and v_odo_mps is not None and p_true is not None:
+                    # Optical Terrain-Relative Navigation (TRN) 2D crater-rim landmark fix (below 6 km)
+                    sig_trn = 3.2 * r_mult
+                    z_xy = p_true[:2] + self.rng_trn.normal(0.0, 3.2, 2)
+                    H_trn = np.zeros((2, 15))
+                    H_trn[0, 0] = 1.0
+                    H_trn[1, 1] = 1.0
+                    R_trn = np.diag([sig_trn**2, sig_trn**2])
+                    self._eskf_update(z_xy - self.p[:2], H_trn, R_trn)
             elif self.scenario == "submarine" and (self.step_count % 2 == 0):
                 # Pressure depth sensor (always available underwater) + DVL bottom-lock when seafloor < 220 m below hull
                 if alt_baro_m is not None:
@@ -1839,6 +1849,8 @@ class LiveIMUServerState:
         self.idx = 0
         self.seq = 0
         self.nav: StreamingNavFilter | None = None
+        self.nav_lunar_trn: StreamingNavFilter | None = None
+        self.nav_lunar_shadow: StreamingNavFilter | None = None
         self.r5f_step_id = 0
         self.r5f_ready = False
         self.r5f_last_mb: dict[str, Any] = {
@@ -2357,6 +2369,12 @@ class LiveIMUServerState:
         eff_tier, _ = _build_effective_tier_cfg(self.cfg["tier"], self.cfg["gyro_params"])
         ghost_tier = eff_tier if self.cfg.get("baseline_mode") == "active_openloop" else TIERS["consumer_mems"]
         self.nav = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+        if sc == "lunar_lander":
+            self.nav_lunar_trn = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+            self.nav_lunar_shadow = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+        else:
+            self.nav_lunar_trn = None
+            self.nav_lunar_shadow = None
         # Defer any R5F IPC mailbox I/O outside self.lock so HTTP /api/state & /api/config never stall.
         self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
         self.ghost_p = p0.copy()
@@ -2396,6 +2414,32 @@ class LiveIMUServerState:
             "gnss_jam_rem_s": float(self.gnss_jam_rem_s),
             "hyst_state_live": float(self.hyst_state_live),
             "last_temp_live": float(self.last_temp_live),
+            "lunar_trn": (
+                {
+                    "p": self.nav_lunar_trn.p.copy(),
+                    "v": self.nav_lunar_trn.v.copy(),
+                    "R": self.nav_lunar_trn.R.copy(),
+                    "ba": self.nav_lunar_trn.ba.copy(),
+                    "bg": self.nav_lunar_trn.bg.copy(),
+                    "P": self.nav_lunar_trn.P.copy(),
+                    "steps": int(self.nav_lunar_trn.step_count),
+                }
+                if self.nav_lunar_trn is not None
+                else None
+            ),
+            "lunar_shadow": (
+                {
+                    "p": self.nav_lunar_shadow.p.copy(),
+                    "v": self.nav_lunar_shadow.v.copy(),
+                    "R": self.nav_lunar_shadow.R.copy(),
+                    "ba": self.nav_lunar_shadow.ba.copy(),
+                    "bg": self.nav_lunar_shadow.bg.copy(),
+                    "P": self.nav_lunar_shadow.P.copy(),
+                    "steps": int(self.nav_lunar_shadow.step_count),
+                }
+                if self.nav_lunar_shadow is not None
+                else None
+            ),
         })
 
     def _apply_rewind_locked(self, rewind_s: float) -> None:
@@ -2438,6 +2482,17 @@ class LiveIMUServerState:
         self.gnss_jam_rem_s = float(snap["gnss_jam_rem_s"])
         self.hyst_state_live = float(snap["hyst_state_live"])
         self.last_temp_live = float(snap["last_temp_live"])
+        for attr_name, snap_key in (("nav_lunar_trn", "lunar_trn"), ("nav_lunar_shadow", "lunar_shadow")):
+            flt = getattr(self, attr_name, None)
+            s_flt = snap.get(snap_key)
+            if flt is not None and s_flt is not None:
+                flt.p = s_flt["p"].copy()
+                flt.v = s_flt["v"].copy()
+                flt.R = s_flt["R"].copy()
+                flt.ba = s_flt["ba"].copy()
+                flt.bg = s_flt["bg"].copy()
+                flt.P = s_flt["P"].copy()
+                flt.step_count = int(s_flt["steps"])
 
         t_cut = float(snap["t_s"]) + 1e-6
         while self.hist_track and self.hist_track[-1]["t"] > t_cut:
@@ -2562,10 +2617,67 @@ class LiveIMUServerState:
             })
 
         self.nav = StreamingNavFilter(sc, p_t, v_t, R_t, self.cfg["tier"])
+        if sc == "lunar_lander":
+            p0 = tr["pos_w"][0]
+            v0 = tr["vel_w"][0]
+            R0 = tr["R_wb"][0]
+            self.nav = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+            self.nav_lunar_trn = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+            self.nav_lunar_shadow = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+            self.ghost_p = p0.copy()
+            self.ghost_v = v0.copy()
+            self.ghost_R = R0.copy()
+            # Exact 10 Hz lunar descent pre-propagation across 0..idx_target
+            # so seeking straight to Touchdown displays real accumulated 1/6 g landing ellipses.
+            dt_sk = 1.0 / float(tr["fs_hz"])
+            rng_sk = np.random.default_rng(1969 + idx_target)
+            bias_rad_s = np.array(eff_tier["bias_dph"], dtype=np.float64) * DEG2RAD / 3600.0
+            arw_rad_s = float(eff_tier["arw_dps_sqrt_hz"]) * DEG2RAD / math.sqrt(dt_sk)
+            acc_bias = np.array(eff_tier["accel_bias_mps2"], dtype=np.float64)
+            acc_sig = float(eff_tier["accel_noise_mps2"])
+            g_bias_rad = np.array(ghost_tier["bias_dph"], dtype=np.float64) * DEG2RAD / 3600.0
+            g_acc_bias = np.array(ghost_tier["accel_bias_mps2"], dtype=np.float64)
+            eff_mode_sk = "eskf_ai" if self.cfg["filter_mode"] == "r5f_eskf_ai" else self.cfg["filter_mode"]
+            trn_sh_sk = bool(self.cfg.get("trn_hold_off", False))
+            g_moon_vec = np.array([0.0, 0.0, G_MOON], dtype=np.float64)
+            for ks in range(idx_target):
+                w_m = tr["w_b"][ks] + bias_rad_s + rng_sk.normal(0.0, arw_rad_s, 3)
+                f_m = tr["f_b"][ks] + acc_bias + rng_sk.normal(0.0, acc_sig, 3)
+                in_rng = bool(tr["dvl_valid"][ks])
+                v_trn_s = float(tr["v_b_true"][ks, 0] * 1.0015 + rng_sk.normal(0.0, 0.08)) if in_rng else None
+                alt_s = float(tr["alt_msl"][ks] + rng_sk.normal(0.0, 1.2))
+                self.nav.step(
+                    dt=dt_sk, w_meas_rads=w_m, f_meas_mps2=f_m, filter_mode=eff_mode_sk,
+                    tier_cfg=eff_tier, gnss_pos=None,
+                    v_odo_mps=None if trn_sh_sk else v_trn_s,
+                    alt_baro_m=None if trn_sh_sk else alt_s,
+                    zupt_hint=bool(tr["stop_mask"][ks]), p_true=tr["pos_w"][ks],
+                )
+                self.nav_lunar_trn.step(
+                    dt=dt_sk, w_meas_rads=w_m, f_meas_mps2=f_m, filter_mode="eskf_ai",
+                    tier_cfg=eff_tier, gnss_pos=None, v_odo_mps=v_trn_s, alt_baro_m=alt_s,
+                    zupt_hint=bool(tr["stop_mask"][ks]), p_true=tr["pos_w"][ks],
+                )
+                self.nav_lunar_shadow.step(
+                    dt=dt_sk, w_meas_rads=w_m, f_meas_mps2=f_m, filter_mode="eskf_ai",
+                    tier_cfg=eff_tier, gnss_pos=None, v_odo_mps=None, alt_baro_m=None,
+                    zupt_hint=False, p_true=tr["pos_w"][ks],
+                )
+                dR_g = _rotvec_to_mat((tr["w_b"][ks] + g_bias_rad) * dt_sk)
+                Rg_n = self.ghost_R @ dR_g
+                f_g = tr["f_b"][ks] + g_acc_bias
+                a_g = 0.5 * (self.ghost_R @ f_g + Rg_n @ f_g) - g_moon_vec
+                vg_n = self.ghost_v + a_g * dt_sk
+                self.ghost_p = self.ghost_p + 0.5 * (self.ghost_v + vg_n) * dt_sk
+                self.ghost_v = vg_n
+                self.ghost_R = Rg_n
+        else:
+            self.nav_lunar_trn = None
+            self.nav_lunar_shadow = None
+            self.ghost_p = p_t.copy()
+            self.ghost_v = v_t.copy()
+            self.ghost_R = R_t.copy()
         self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
-        self.ghost_p = p_t.copy()
-        self.ghost_v = v_t.copy()
-        self.ghost_R = R_t.copy()
         self.mock_triad.reset(eff_tier, w_t_dps)
         self.ghost_triad.reset(ghost_tier, w_t_dps)
         self._hw_dirty = True
@@ -3236,6 +3348,8 @@ class LiveIMUServerState:
         gnss_lo, gnss_hi = SCENARIO_META[sc]["gnss_denied_window"]
         assert self.nav is not None
         last_nav = None
+        last_lunar_trn = None
+        last_lunar_shadow = None
         last_gnss_pos: np.ndarray | None = None
         last_alt_baro: float | None = None
         g_up_flat = np.array([0.0, 0.0, G0])
@@ -3305,6 +3419,37 @@ class LiveIMUServerState:
                     v_odo_mps=v_odo,
                     alt_baro_m=alt_baro,
                     zupt_hint=zupt_hint,
+                    p_true=tr["pos_w"][k],
+                )
+            if sc == "lunar_lander" and self.nav_lunar_trn is not None and self.nav_lunar_shadow is not None:
+                v_trn_ref = (
+                    float(tr["v_b_true"][k, 0] * 1.0015 + self.rng_odo.normal(0.0, 0.08))
+                    if bool(tr["dvl_valid"][k])
+                    else None
+                )
+                alt_trn_ref = float(tr["alt_msl"][k] + self.rng_odo.normal(0.0, 1.2))
+                last_lunar_trn = self.nav_lunar_trn.step(
+                    dt=dt,
+                    w_meas_rads=w_nav_dps * DEG2RAD,
+                    f_meas_mps2=f_meas_chunk[j],
+                    filter_mode="eskf_ai",
+                    tier_cfg=tier_cfg,
+                    gnss_pos=None,
+                    v_odo_mps=v_trn_ref,
+                    alt_baro_m=alt_trn_ref,
+                    zupt_hint=zupt_hint,
+                    p_true=tr["pos_w"][k],
+                )
+                last_lunar_shadow = self.nav_lunar_shadow.step(
+                    dt=dt,
+                    w_meas_rads=w_nav_dps * DEG2RAD,
+                    f_meas_mps2=f_meas_chunk[j],
+                    filter_mode="eskf_ai",
+                    tier_cfg=tier_cfg,
+                    gnss_pos=None,
+                    v_odo_mps=None,
+                    alt_baro_m=None,
+                    zupt_hint=False,
                     p_true=tr["pos_w"][k],
                 )
 
@@ -3534,6 +3679,47 @@ class LiveIMUServerState:
         g_load_hud = float(np.linalg.norm(f_true_chunk[-1]) / G0)
         speed_hud_mps = float(np.linalg.norm(tr["vel_w"][k_end]))
 
+        lunar_ellipse: dict[str, Any] | None = None
+        if sc == "lunar_lander" and last_lunar_trn is not None and last_lunar_shadow is not None:
+            def _ell_metrics(p_est: np.ndarray, p_std: np.ndarray) -> dict[str, Any]:
+                dp = p_est - p_true_end
+                h_err = float(math.hypot(dp[0], dp[1]))
+                v_err = float(abs(dp[2]))
+                sx, sy, sz = float(p_std[0]), float(p_std[1]), float(p_std[2])
+                cep50 = float(0.5887 * (sx + sy))
+                sig3_h = float(3.0 * math.hypot(sx, sy))
+                sig3_v = float(3.0 * sz)
+                verdict = "SAFE RIM PAD" if sig3_h <= 25.0 else ("MARGINAL RIM" if sig3_h <= 100.0 else "CRATER SLOPE HAZARD")
+                return {
+                    "horiz_err_m": round(h_err, 2),
+                    "vert_err_m": round(v_err, 2),
+                    "cep50_m": round(cep50, 2),
+                    "sig3_horiz_m": round(sig3_h, 2),
+                    "sig3_vert_m": round(sig3_v, 2),
+                    "verdict": verdict,
+                }
+
+            trn_m = _ell_metrics(last_lunar_trn["p"], last_lunar_trn["p_std"])
+            sh_m = _ell_metrics(last_lunar_shadow["p"], last_lunar_shadow["p_std"])
+            act_m = _ell_metrics(last_nav["p"], last_nav["p_std"])
+            rim_pad = tr["pos_w"][-1]
+            dg_l = self.ghost_p - p_true_end
+            lunar_ellipse = {
+                "active_mode": "crater_shadow" if bool(cfg.get("trn_hold_off", False)) else "trn_on",
+                "agl_m": round(max(0.0, float(p_true_end[2] - rim_pad[2])), 1),
+                "speed_mps": round(speed_hud_mps, 2),
+                "pad_x_km": round(float(rim_pad[0]) / 1000.0, 4),
+                "pad_y_km": round(float(rim_pad[1]) / 1000.0, 4),
+                "pad_z_km": round(float(rim_pad[2]) / 1000.0, 4),
+                "at_touchdown": bool(t_cur >= float(tr["t"][-1]) - 5.0),
+                "active": act_m,
+                "trn_on": trn_m,
+                "crater_shadow": sh_m,
+                "ghost_horiz_err_m": round(float(math.hypot(dg_l[0], dg_l[1])), 2),
+                "ghost_vert_err_m": round(float(abs(dg_l[2])), 2),
+                "trn_gain_x": round(sh_m["sig3_horiz_m"] / max(trn_m["sig3_horiz_m"], 0.1), 1),
+            }
+
         frame_ms = (time.perf_counter() - t0) * 1000.0
         return {
             "seq": self.seq,
@@ -3620,6 +3806,7 @@ class LiveIMUServerState:
             "hist_err": list(self.hist_err),
             "hist_pl": list(self.hist_pl),
             "startracker": star_payload,
+            "lunar_ellipse": lunar_ellipse,
         }
 
 

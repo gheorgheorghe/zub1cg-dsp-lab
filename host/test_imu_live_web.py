@@ -152,6 +152,10 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "btnClearHyst" in html
     assert "btnTrnHold" in html
     assert "trn_hold_off" in html
+    assert "lunarEllipsePanel" in html
+    assert "btnLunarTouchdown" in html
+    assert "btnLunarShadowQuick" in html
+    assert "updateLunarEllipsePanel" in html
     assert "thermal_cycle" in html
     assert "clear_pl_hist" in html
     assert "Units: °/hr" in html
@@ -683,6 +687,22 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
     assert st_sh["cfg"]["trn_hold_off"] is True
     assert st_sh["kpi"]["trn_locked"] is False
     assert st_sh["hist_track"][-1]["baro_z_m"] is None
+
+    # Seek to Shackleton Rim Touchdown (t=236 s) -> verify live side-by-side TRN ON vs Crater Shadow 3σ ellipses
+    r_td = st_sh["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 236.0, "trn_hold_off": False})
+    deadline = time.perf_counter() + 5.0
+    st_td = get_json("/api/state")
+    while (st_td["reset_gen"] <= r_td or st_td["t_s"] < 235.0 or not st_td.get("lunar_ellipse")) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_td = get_json("/api/state")
+    le = st_td["lunar_ellipse"]
+    assert le is not None
+    assert le["at_touchdown"] is True
+    assert le["trn_on"]["sig3_horiz_m"] < 25.0
+    assert le["trn_on"]["verdict"] == "SAFE RIM PAD"
+    assert le["crater_shadow"]["sig3_horiz_m"] > le["trn_on"]["sig3_horiz_m"] * 10.0
+    assert le["trn_gain_x"] > 10.0
     post_json("/api/config", {"trn_hold_off": False})
 
     # Verify T-38C HUD reports live inverted flight during the vertical loop apex (inverted window t=49.8..61.3 s)
