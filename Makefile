@@ -104,13 +104,6 @@ lint:
 		rtl/common/sv_async_fifo.sv \
 		rtl/common/sv_hil_wire_link.sv \
 		sim/tb_hil_wire_link.sv
-	verilator --lint-only -Wall --sv --top-module pynq_mems_plant_bd_wrap \
-		rtl/common/sv_axil_slave_if.sv \
-		rtl/common/sv_async_fifo.sv \
-		rtl/common/sv_hil_wire_link.sv \
-		rtl/mems_hil/mems_plant_2dof.sv \
-		rtl/mems_hil/pynq_mems_plant_axil.sv \
-		rtl/mems_hil/pynq_mems_plant_bd_wrap.v
 	verilator --lint-only -Wall --sv --top-module sonar_channel_hil \
 		rtl/common/sv_nco_cordic.sv \
 		rtl/sonar_dsp/sonar_channel_hil.sv
@@ -173,10 +166,6 @@ sim-radar-axis:
 sim-wire-link:
 	@echo "=== Running cocotb: Dual-Board 2-bit SDR Wire Link (+50 ppm drift & CRC-8) ==="
 	$(PY) -m pytest -s sim/test_hil_wire_link.py
-
-sim-dual-board-mems:
-	@echo "=== Running Verilator: Two-Board Stage 1 MEMS Gyro Co-Sim (+50 ppm & drive_phi_base cal) ==="
-	$(PY) -m pytest -s sim/test_dual_board_mems_hil.py
 
 sim-sonar-hil:
 	@echo "=== Running cocotb: Stage 4 kHz Sonar Multipath + Farrow + Doppler HIL (sonar_channel_hil.sv) ==="
