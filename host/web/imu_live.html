@@ -1077,6 +1077,8 @@
       <span id="pillSlew" class="pill">CLQ Slew —</span>
       <span id="pillNotch" class="pill live">CTRL[10] 2f0 Notch —</span>
       <span id="pillBoxcar" class="pill live">REG_DECIM[23:20] Boxcar —</span>
+      <span id="pillPlTcn" class="pill live" style="display:none">PL INT8 TCN —</span>
+      <span id="pillCelestial" class="pill live" style="display:none">Celestial —</span>
     </div>
     <div class="topbar-right">
       <div style="font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted);">
@@ -1214,6 +1216,8 @@
           <button class="fault gnss-hold-btn" id="btnGnssHold" title="Turn GNSS OFF and keep it off indefinitely until clicked again">GNSS: ON — Hold OFF</button>
           <button class="fault gnss-hold-btn" id="btnDvlHold" style="display:none" title="Turn submarine Doppler Velocity Log (DVL) bottom-lock OFF to observe pure inertial + depth drift">DVL: ON — Hold OFF (Pure INS)</button>
           <button class="fault gnss-hold-btn" id="btnTrnHold" style="display:none" title="Simulate Shackleton Crater shadow blackout disabling Optical TRN + terrain altimetry so you can observe pure 1/6 g inertial landing drift">Optical TRN: ON — Crater Shadow (Pure 1/6 g INS)</button>
+          <button class="gnss-hold-btn" id="btnGncToggle" style="display:none" title="Put live ZUBoard 1CG silicon + ESKF inside a real 6-DOF Thrust-Vector Control (TVC) autopilot loop so gyro drift physically steers or crashes the rocket in 3D">Closed-Loop 6-DOF GNC: OFF</button>
+          <button class="gnss-hold-btn" id="btnCelestialToggle" title="Enable tightly-coupled Goldeye G-034 SWIR Star-Tracker quaternion updates into the 15-state ESKF (degraded dynamically by live gyro jitter smear)">Celestial Star-Tracker: OFF</button>
         </div>
         <div class="ctrl-desc">Inject a 30 °C die shock, angular vibration burst, 30 s GNSS jam, or latch GNSS / DVL / Lunar TRN permanently OFF.</div>
       </div>
@@ -1303,12 +1307,15 @@
         </summary>
         <div class="deck-nav-grid">
           <div class="ctrl-item">
-            <label for="selTcn">TCN Thermal Comp</label>
+            <div class="ctrl-head">
+              <label for="selTcn">TCN Thermal Comp (CTRL[15])</label>
+              <span class="reg-hex" id="regHexTcn" title="Live on-chip PL INT8 Causal TCN register 0xF0 / CTRL[15]">0xF0 —</span>
+            </div>
             <select id="selTcn">
-              <option value="true">ON (PLL Feedforward)</option>
+              <option value="true">ON (PL INT8 TCN / PLL Feedforward)</option>
               <option value="false">OFF (Raw Hysteresis)</option>
             </select>
-            <div class="ctrl-desc">Causal thermal-hysteresis feedforward driven by the resonator's own PLL frequency self-thermometry.</div>
+            <div class="ctrl-desc">On-chip 440-MAC INT8 dilated causal TCN (1 DSP48E2, 2.35 µs @ 200 MHz) driven by live PLL frequency self-thermometry.</div>
           </div>
           <div class="ctrl-item">
             <label for="selFilter">Nav Filter</label>
@@ -1380,6 +1387,17 @@
         </div>
       </div>
       <div id="phaseBadgeBar" class="phase-bar" style="display:none" aria-label="Live Mission Flight Phase"></div>
+      <div id="gncBanner" class="lunar-subpanel" style="display:none" aria-label="Closed-Loop 6-DOF GNC TVC Flight Computer Telemetry">
+        <div class="ir-subpanel-hdr">
+          <div class="ir-subpanel-left">
+            <span class="ir-subpanel-title">Closed-Loop 6-DOF GNC Autopilot (Live Silicon → ESKF → TVC Gimbal)</span>
+            <span id="pillGncOutcome" class="pill live">GUIDED DESCENT</span>
+          </div>
+          <div class="card-hdr-actions">
+            <span id="lblGncStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">TVC — · Throttle — · Tilt — · Pad Miss — · Fuel —</span>
+          </div>
+        </div>
+      </div>
       <div id="lunarEllipsePanel" class="lunar-subpanel" style="display:none" aria-label="Shackleton Rim Touchdown Landing-Ellipse Readout">
         <div class="ir-subpanel-hdr">
           <div class="ir-subpanel-left">
@@ -2977,9 +2995,20 @@ document.getElementById('btnDvlHold').addEventListener('click', () => {
   postCfg({ dvl_hold_off: dvlHoldOffLocal });
 });
 let trnHoldOffLocal = false;
+let gncClosedLoopLocal = false;
+let celestialAidingLocal = false;
 document.getElementById('btnTrnHold').addEventListener('click', () => {
   trnHoldOffLocal = !trnHoldOffLocal;
   postCfg({ trn_hold_off: trnHoldOffLocal });
+});
+document.getElementById('btnGncToggle').addEventListener('click', () => {
+  gncClosedLoopLocal = !gncClosedLoopLocal;
+  awaitingResetGen = lastResetGen;
+  postCfg({ gnc_closed_loop: gncClosedLoopLocal });
+});
+document.getElementById('btnCelestialToggle').addEventListener('click', () => {
+  celestialAidingLocal = !celestialAidingLocal;
+  postCfg({ celestial_aiding: celestialAidingLocal });
 });
 document.getElementById('btnLunarShadowQuick').addEventListener('click', () => {
   trnHoldOffLocal = !trnHoldOffLocal;
@@ -3127,6 +3156,22 @@ function updatePlRegBadges(pr) {
     bkNib > 0 ? 'on' : 'off',
     'REG_DECIM (0x04) = ' + pr.decim_hex + ' · [23:20]=0x' + bkNib.toString(16).toUpperCase() + ' (' + src + ')'
   );
+  const b15 = Number(pr.ctrl_b15 || 0);
+  const hasPlTcn = Boolean(pr.has_pl_tcn);
+  setRegHexBadge(
+    'regHexTcn',
+    hasPlTcn ? ('PL 0xF0 [' + b15 + ']') : ('CTRL[15]=' + b15),
+    b15 ? 'on' : 'off',
+    (hasPlTcn ? 'On-Chip PL INT8 TCN (0xF0=' + pr.tcn_bias_hex + ', 0xF4=' + pr.tcn_status_hex + ')' : 'Host TCN Twin (CTRL[15]=' + b15 + ')') + ' (' + src + ')'
+  );
+  const pTcn = document.getElementById('pillPlTcn');
+  if (pTcn) {
+    pTcn.style.display = hasPlTcn ? '' : 'none';
+    if (hasPlTcn) {
+      pTcn.textContent = b15 ? ('PL INT8 TCN ON · ' + (Number(pr.tcn_bias_mdph || 0) / 1000).toFixed(1) + ' °/hr') : 'PL INT8 TCN OFF (0xF0=0)';
+      pTcn.className = 'pill ' + (b15 ? 'live' : 'warn');
+    }
+  }
   const sumPl = document.getElementById('sumPlRegs');
   if (sumPl) {
     sumPl.textContent = (pr.ctrl_hex || '0x00') + ' · ' + (tempcoOn ? '0xB4 ON' : '0xB4 OFF');
@@ -3502,6 +3547,69 @@ function renderState(d) {
     btnTrn.textContent = trnHoldOffLocal
       ? 'CRATER SHADOW · TRN FAILED (Click to Restore)'
       : 'Optical TRN: ON — Crater Shadow (Pure 1/6 g INS)';
+  }
+  gncClosedLoopLocal = Boolean(d.cfg && d.cfg.gnc_closed_loop);
+  celestialAidingLocal = Boolean(d.cfg && d.cfg.celestial_aiding);
+  const canGnc = (d.cfg.scenario === 'lunar_lander' || d.cfg.scenario === 'booster_rtls');
+  const btnGnc = document.getElementById('btnGncToggle');
+  if (btnGnc) {
+    btnGnc.style.display = canGnc ? '' : 'none';
+    btnGnc.classList.toggle('primary', gncClosedLoopLocal);
+    btnGnc.textContent = gncClosedLoopLocal
+      ? 'CLOSED-LOOP 6-DOF GNC: ON (Live TVC)'
+      : 'Closed-Loop 6-DOF GNC: OFF (Replay)';
+  }
+  const gncBox = document.getElementById('gncBanner');
+  if (gncBox) {
+    if (d.gnc && canGnc) {
+      gncBox.style.display = 'block';
+      const oc = d.gnc.outcome || 'GUIDED DESCENT';
+      const pOc = document.getElementById('pillGncOutcome');
+      if (pOc) {
+        pOc.textContent = oc;
+        const isCrash = oc.includes('CRASH') || oc.includes('LOSS');
+        const isPin = oc.includes('PINPOINT');
+        pOc.className = 'pill ' + (isCrash ? 'warn' : (isPin ? 'live' : 'mock'));
+      }
+      const lbl = document.getElementById('lblGncStats');
+      if (lbl) {
+        lbl.textContent =
+          'TVC ' + Number(d.gnc.tvc_gimbal_deg).toFixed(1) + '°'
+          + ' · Thr ' + Number(d.gnc.throttle_pct).toFixed(0) + '%'
+          + ' · Tilt ' + Number(d.gnc.tilt_true_deg).toFixed(1) + '°'
+          + ' · Pad Miss ' + fmtMetersCompact(d.gnc.pad_miss_m)
+          + ' · Spd ' + Number(d.gnc.speed_mps).toFixed(1) + ' m/s'
+          + ' · Fuel ' + Number(d.gnc.fuel_pct).toFixed(0) + '%';
+      }
+    } else {
+      gncBox.style.display = 'none';
+    }
+  }
+  const btnCel = document.getElementById('btnCelestialToggle');
+  const pCel = document.getElementById('pillCelestial');
+  if (btnCel) {
+    btnCel.classList.toggle('primary', celestialAidingLocal);
+    if (!celestialAidingLocal) {
+      btnCel.textContent = 'Celestial Star-Tracker: OFF';
+    } else if (d.celestial && d.celestial.locked) {
+      btnCel.textContent = 'CELESTIAL ON · ' + d.celestial.stars_tracked + '★ · NEA ' + Number(d.celestial.nea_cross_arcsec).toFixed(2) + '″';
+    } else if (d.celestial) {
+      btnCel.textContent = 'CELESTIAL ON · ' + d.celestial.status;
+    } else {
+      btnCel.textContent = 'CELESTIAL ON · Acquiring…';
+    }
+  }
+  if (pCel) {
+    pCel.style.display = celestialAidingLocal ? '' : 'none';
+    if (celestialAidingLocal && d.celestial) {
+      if (d.celestial.locked) {
+        pCel.textContent = 'STAR TRACKER ' + d.celestial.stars_tracked + '★ · ' + Number(d.celestial.nea_cross_arcsec).toFixed(2) + '″ (FWHM ' + Number(d.celestial.fwhm_eff_px).toFixed(2) + ' px)';
+        pCel.className = 'pill live';
+      } else {
+        pCel.textContent = 'STAR TRACKER ' + d.celestial.status + ' (FWHM ' + Number(d.celestial.fwhm_eff_px).toFixed(1) + ' px)';
+        pCel.className = 'pill warn';
+      }
+    }
   }
   const pDvl = document.getElementById('pillDvl');
   if (pDvl) {

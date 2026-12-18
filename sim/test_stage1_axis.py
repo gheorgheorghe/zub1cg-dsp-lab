@@ -603,6 +603,75 @@ async def tb_stage1_predecim_boxcar(dut):
     assert abs(dx_fb - dx_ro_now) < 0.025, f"Safe fallback failed when 2^K > decim_div: {dx_fb} vs DX_RO={dx_ro_now}"
 
 
+@cocotb.test()
+async def tb_stage1_pl_int8_tcn_bit_exact(dut):
+    """Bit-exact 0-LSB verification of on-chip PL INT8 Causal TCN (mems_tcn_hyst_int8) across 70 thermal steps."""
+    import json
+    from cocotb.triggers import ClockCycles
+
+    cocotb.start_soon(Clock(dut.aclk, 5, units="ns").start())
+    dut.aresetn.value = 0
+    dut.s_axi_awvalid.value = 0
+    dut.s_axi_wvalid.value = 0
+    dut.s_axi_bready.value = 0
+    dut.s_axi_arvalid.value = 0
+    dut.s_axi_rready.value = 0
+    dut.s_axis_tvalid.value = 0
+    dut.s_axis_tdata.value = 0
+    dut.s_axis_tlast.value = 0
+    dut.m_axis_tready.value = 1
+    await ClockCycles(dut.aclk, 6)
+    dut.aresetn.value = 1
+    await ClockCycles(dut.aclk, 4)
+
+    # Confirm 0xF4 TCN_STATUS[15:8] advertises 0xA5 (HAS_PL_INT8_TCN)
+    tcn_sig = await axil_read(dut, 0xF4)
+    assert ((tcn_sig >> 8) & 0xFF) == 0xA5, f"Expected 0xF4[15:8]=0xA5 (HAS_PL_INT8_TCN), got 0x{tcn_sig:08X}"
+
+    vec_path = Path(__file__).resolve().parent / "pl_tcn_int8_vectors.json"
+    vecs = json.loads(vec_path.read_text(encoding="utf-8"))
+    dT_seq = vecs["dT_cycle_q8"]
+    exp_mdph = vecs["expected_mdph"]
+
+    # Reset TCN ring buffers via CTRL[18], enable temp override CTRL[16]=1 + PL TCN CTRL[15]=1 (core run=0)
+    await axil_write(dut, 0x00, (1 << 18) | (1 << 16) | (1 << 15))
+    await ClockCycles(dut.aclk, 4)
+
+    max_diff = 0
+    for idx, (dT_q8, exp_v) in enumerate(zip(dT_seq, exp_mdph)):
+        # Write signed Q8.8 delta-T into 0xBC[31:16], keep lower 16 bits zero
+        await axil_write(dut, 0xBC, ((int(dT_q8) & 0xFFFF) << 16))
+        # Pulse CTRL[17] (manual single-step inference) with CTRL[16]=1 & CTRL[15]=1
+        await axil_write(dut, 0x00, (1 << 17) | (1 << 16) | (1 << 15))
+        # Wait for 3-stage registered 440-MAC FSM completion (~1345 cycles)
+        for _ in range(80):
+            await ClockCycles(dut.aclk, 25)
+            tcn_st = await axil_read(dut, 0xF4)
+            if (tcn_st & 0x4) == 0 and (tcn_st & 0x2) != 0:
+                break
+        got_v = from_s32(await axil_read(dut, 0xF0))
+        got_raw = from_s32(await axil_read(dut, 0xFC))
+        assert got_v == got_raw, f"Step {idx}: gated {got_v} != raw {got_raw} while CTRL[15]=1"
+        diff = abs(got_v - int(exp_v))
+        max_diff = max(max_diff, diff)
+        assert diff == 0, f"Step {idx}: RTL={got_v} mdph != Python golden={exp_v} mdph (dT_q8={dT_q8})"
+
+    # Verify CTRL[15]=0 cleanly gates 0xF0 to 0 while keeping raw prediction readable at 0xFC
+    await axil_write(dut, 0x00, (1 << 16))
+    await ClockCycles(dut.aclk, 2)
+    gated_off = from_s32(await axil_read(dut, 0xF0))
+    raw_still = from_s32(await axil_read(dut, 0xFC))
+    assert gated_off == 0, f"Expected 0xF0 == 0 when CTRL[15]=0, got {gated_off}"
+    assert raw_still == int(exp_mdph[-1]), f"Expected 0xFC == {exp_mdph[-1]}, got {raw_still}"
+    tcn_st_end = await axil_read(dut, 0xF4)
+    step_cnt = (tcn_st_end >> 16) & 0xFFFF
+    assert step_cnt == len(dT_seq), f"Expected step_cnt={len(dT_seq)}, got {step_cnt}"
+    cocotb.log.info(
+        f"PL INT8 Causal TCN BIT-EXACT PASS: {len(dT_seq)} steps, max_diff={max_diff} LSB (0 LSB!), "
+        f"CTRL[15] gating verified, 25->55->25 C cancel={vecs['cycle_cancellation_pct']:.2f}%"
+    )
+
+
 def test_runner():
     root = Path(__file__).resolve().parents[1]
     runner = get_runner("verilator")
@@ -615,6 +684,7 @@ def test_runner():
             root / "rtl" / "mems_hil" / "mems_plant_2dof.sv",
             root / "rtl" / "mems_hil" / "mems_ctrl_top.sv",
             root / "rtl" / "mems_hil" / "mems_hil_top.sv",
+            root / "rtl" / "mems_hil" / "mems_tcn_hyst_int8.sv",
             root / "rtl" / "mems_hil" / "mems_hil_axis_wrap.sv",
         ],
         hdl_toplevel="mems_hil_axis_wrap",

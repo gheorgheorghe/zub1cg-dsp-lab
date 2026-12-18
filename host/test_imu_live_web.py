@@ -156,6 +156,12 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "btnLunarTouchdown" in html
     assert "btnLunarShadowQuick" in html
     assert "updateLunarEllipsePanel" in html
+    assert "btnGncToggle" in html
+    assert "gncBanner" in html
+    assert "btnCelestialToggle" in html
+    assert "pillCelestial" in html
+    assert "pillPlTcn" in html
+    assert "regHexTcn" in html
     assert "thermal_cycle" in html
     assert "clear_pl_hist" in html
     assert "Units: °/hr" in html
@@ -703,7 +709,39 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
     assert le["trn_on"]["verdict"] == "SAFE RIM PAD"
     assert le["crater_shadow"]["sig3_horiz_m"] > le["trn_on"]["sig3_horiz_m"] * 10.0
     assert le["trn_gain_x"] > 10.0
-    post_json("/api/config", {"trn_hold_off": False})
+
+    # Verify Closed-Loop 6-DOF GNC + Tightly-Coupled Celestial Star-Tracker + CTRL[15] PL TCN flag
+    r_gnc = st_td["reset_gen"]
+    post_json(
+        "/api/config",
+        {
+            "scenario": "lunar_lander",
+            "tier": "stage1_v4_selfcal",
+            "gnc_closed_loop": True,
+            "celestial_aiding": True,
+            "tcn_comp": True,
+            "trn_hold_off": False,
+        },
+    )
+    deadline = time.perf_counter() + 5.0
+    st_gnc = get_json("/api/state")
+    while (
+        st_gnc["reset_gen"] <= r_gnc
+        or st_gnc.get("gnc") is None
+        or st_gnc.get("celestial") is None
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_gnc = get_json("/api/state")
+    assert st_gnc["gnc"] is not None
+    assert st_gnc["gnc"]["active"] is True
+    assert "tvc_gimbal_deg" in st_gnc["gnc"]
+    assert st_gnc["celestial"] is not None
+    assert st_gnc["celestial"]["locked"] is True
+    assert st_gnc["celestial"]["stars_tracked"] >= 10
+    assert st_gnc["celestial"]["nea_cross_arcsec"] < 2.5
+    assert st_gnc["pl_regs"]["ctrl_b15"] == 1
+
+    post_json("/api/config", {"gnc_closed_loop": False, "celestial_aiding": False, "trn_hold_off": False})
 
     # Verify T-38C HUD reports live inverted flight during the vertical loop apex (inverted window t=49.8..61.3 s)
     r_t38 = get_json("/api/state")["reset_gen"]

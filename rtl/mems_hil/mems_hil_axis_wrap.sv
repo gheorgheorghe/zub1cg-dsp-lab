@@ -127,6 +127,20 @@ module mems_hil_axis_wrap #(
     // Per-axis auto-clearing load strobes
     logic [NUM_AXES-1:0] state_load_pulse;
     logic [NUM_AXES-1:0] pi_load_pulse;
+    logic                tcn_manual_step_pulse;
+    logic                tcn_rst_pulse;
+
+    // On-chip INT8 Dilated Causal TCN Thermal-Hysteresis Compensator signals
+    logic                pl_tcn_en;
+    logic                pl_tcn_temp_ovr_en;
+    logic signed [31:0]  tcn_bias_mdph;
+    logic signed [31:0]  tcn_bias_raw_mdph;
+    logic signed [15:0]  tcn_temp_dT_q8;
+    logic                tcn_busy;
+    logic                tcn_valid;
+    logic [15:0]         tcn_step_cnt;
+    assign pl_tcn_en          = rw_regs[0][15];
+    assign pl_tcn_temp_ovr_en = rw_regs[0][16];
 
     // Per-axis live telemetry buses from mems_hil_top[0..2]
     logic [NUM_AXES-1:0]        tick_pulse;
@@ -155,8 +169,10 @@ module mems_hil_axis_wrap #(
 
     always_ff @(posedge aclk) begin
         if (!aresetn) begin
-            state_load_pulse <= '0;
-            pi_load_pulse    <= '0;
+            state_load_pulse      <= '0;
+            pi_load_pulse         <= '0;
+            tcn_manual_step_pulse <= 1'b0;
+            tcn_rst_pulse         <= 1'b0;
 
             for (int i = 0; i < NUM_RW_REGS; i++) begin
                 rw_regs[i] <= 32'h0;
@@ -184,8 +200,10 @@ module mems_hil_axis_wrap #(
             rw_regs[42] <= 32'hA5A5_1337; // 0xA8 NOISE_SEED
             rw_regs[43] <= 32'h0000_0000; // 0xAC RRW_CFG
         end else begin
-            state_load_pulse <= '0;
-            pi_load_pulse    <= '0;
+            state_load_pulse      <= '0;
+            pi_load_pulse         <= '0;
+            tcn_manual_step_pulse <= 1'b0;
+            tcn_rst_pulse         <= 1'b0;
 
             if (bus_wr_en) begin
                 if (wr_idx < 6'd48) begin
@@ -227,6 +245,11 @@ module mems_hil_axis_wrap #(
                         end
                         rw_regs[0][7:6] <= 2'b00;
                     end
+                    if (wr_idx == 6'd0 && bus_wr_strb[2]) begin
+                        tcn_manual_step_pulse <= bus_wr_data[17];
+                        tcn_rst_pulse         <= bus_wr_data[18];
+                        rw_regs[0][18:17]     <= 2'b00;
+                    end
                 end
             end
         end
@@ -266,6 +289,11 @@ module mems_hil_axis_wrap #(
                                       rw_regs[0][0], step_done_sticky, 1'b1};         // 0xE4 STATUS
                 6'd58: bus_rd_data = frame_cnt;                                       // 0xE8 FRAME_CNT
                 6'd59: bus_rd_data = VERSION_ID;                                      // 0xEC VERSION
+                6'd60: bus_rd_data = tcn_bias_mdph;                                   // 0xF0 TCN_BIAS_MDPH (gated by CTRL[15])
+                6'd61: bus_rd_data = {tcn_step_cnt, 8'hA5, 5'd0,
+                                      tcn_busy, tcn_valid, pl_tcn_en};                // 0xF4 TCN_STATUS ([15:8]=0xA5 signature)
+                6'd62: bus_rd_data = {{16{tcn_temp_dT_q8[15]}}, tcn_temp_dT_q8};      // 0xF8 TCN_TEMP_Q8
+                6'd63: bus_rd_data = tcn_bias_raw_mdph;                               // 0xFC TCN_BIAS_RAW_MDPH
                 default: bus_rd_data = 32'hDEAD_BEEF;
             endcase
         end
@@ -631,6 +659,27 @@ module mems_hil_axis_wrap #(
         end
     end
 
+    // ------------------------------------------------------------------------
+    // 4. On-Chip INT8 Dilated Causal TCN Thermal-Hysteresis Compensator
+    //    Runs autonomously in PL fabric on every decimated frame (or manual AXI
+    //    strobe CTRL[17]) from live PLL self-thermometry delta-f (pll_adj_bus[0]).
+    // ------------------------------------------------------------------------
+    mems_tcn_hyst_int8 u_pl_tcn (
+        .clk              (aclk),
+        .rst_n            (core_rst_n && !tcn_rst_pulse),
+        .tcn_en           (pl_tcn_en),
+        .step_valid       (decim_strobe || tcn_manual_step_pulse),
+        .pll_adj_in       (pll_adj_bus[0]),
+        .temp_override_en (pl_tcn_temp_ovr_en),
+        .temp_override_q8 (signed'(rw_regs[47][31:16])),
+        .bias_mdph_out    (tcn_bias_mdph),
+        .bias_mdph_raw    (tcn_bias_raw_mdph),
+        .temp_dT_q8_out   (tcn_temp_dT_q8),
+        .tcn_busy         (tcn_busy),
+        .tcn_valid        (tcn_valid),
+        .tcn_step_cnt     (tcn_step_cnt)
+    );
+
     assign m_axis_tdata  = snap_words[word_idx];
     assign m_axis_tvalid = tx_active;
     assign m_axis_tlast  = tx_active && (word_idx == frame_last_word) &&
@@ -639,7 +688,7 @@ module mems_hil_axis_wrap #(
     logic unused_ok;
     assign unused_ok = &{1'b0, drain_shifted[45:32], bus_rd_en, bus_wr_addr[1:0], bus_rd_addr[1:0], s_axis_tlast,
                          tick_pulse, step_done[2:1],
-                         rw_regs[0][31:15],
+                         rw_regs[0][31:19],
                          rw_regs[3],
                          rw_regs[4][31:24], rw_regs[5][31:24], rw_regs[6][31:24],
                          rw_regs[7][31:24], rw_regs[8][31:24], rw_regs[9][31:24],
@@ -652,7 +701,7 @@ module mems_hil_axis_wrap #(
                          rw_regs[33], rw_regs[34], rw_regs[35], rw_regs[36],
                          rw_regs[37], rw_regs[38], rw_regs[40][31:4],
                          rw_regs[42], rw_regs[43][31:16], rw_regs[44],
-                         rw_regs[45][31:24], rw_regs[46][31:24], rw_regs[47][31:16],
+                         rw_regs[45][31:24], rw_regs[46][31:24],
                          ax_drive_phi[0][31:24], ax_drive_phi[1][31:24], ax_drive_phi[2][31:24],
                          ax_plant_lo_hi[0][1][31:4],  ax_plant_lo_hi[0][3][31:4],
                          ax_plant_lo_hi[0][5][31:4],  ax_plant_lo_hi[0][7][31:4],

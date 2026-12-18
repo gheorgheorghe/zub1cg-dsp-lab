@@ -53,6 +53,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from host.celestial_star_nav import CelestialStarTracker
+from host.gnc_closed_loop import ClosedLoopGNCPlant
 from host.generate_hil_imu_csvs import (
     CTRL_AGC,
     CTRL_AXIS_BCAST,
@@ -111,6 +113,16 @@ from host.zuboard_client import ZUBoardClient
 from model.mems_gyro_model import DEG2RAD, PRESETS, RAD2DEG
 
 STAGE1_V4_VERSION = 0x5A550104
+CTRL_PL_TCN_EN = 1 << 15
+REG_TCN_BIAS_MDPH = 0xF0
+REG_TCN_STATUS = 0xF4
+REG_TCN_TEMP_Q8 = 0xF8
+REG_TCN_BIAS_RAW_MDPH = 0xFC
+
+
+def _s32_from_u32(val: int) -> int:
+    v = int(val) & 0xFFFFFFFF
+    return v - 0x100000000 if (v & 0x80000000) else v
 R_WGS84_M = 6378137.0
 
 # Exact geodetic origin anchors (lat0_deg, lon0_deg, spherical_earth) for geographic map overlays
@@ -1601,6 +1613,8 @@ class StreamingNavFilter:
         alt_baro_m: float | None,
         zupt_hint: bool,
         p_true: np.ndarray,
+        star_R_meas: np.ndarray | None = None,
+        star_sig_rad: np.ndarray | None = None,
     ) -> dict[str, Any]:
         self.step_count += 1
         self.f_win.append(f_meas_mps2.copy())
@@ -1746,6 +1760,14 @@ class StreamingNavFilter:
                     R_n = np.diag([(0.8 * r_mult) ** 2, (2.0 * r_mult) ** 2, (1.5 * r_mult) ** 2])
                     self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
 
+            # 3) Tightly-coupled Celestial Star-Tracker attitude quaternion update (Goldeye G-034 SWIR)
+            if star_R_meas is not None and star_sig_rad is not None:
+                y_att = Rotation.from_matrix(self.R.T @ star_R_meas).as_rotvec()
+                H_att = np.zeros((3, 15))
+                H_att[:, 6:9] = np.eye(3)
+                R_att = np.diag((star_sig_rad * max(1.0, 0.35 * r_mult)) ** 2)
+                self._eskf_update(y_att, H_att, R_att)
+
             # 3D position NEES
             e_p = self.p - p_true
             try:
@@ -1794,6 +1816,7 @@ class LiveIMUServerState:
         self.hw_version = STAGE1_V4_VERSION
         self.n_cores = 3
         self.use_triad = True
+        self.has_pl_tcn = False
         self.client: ZUBoardClient | None = None
         self.mock_triad = StreamingMockTriad()
         self.ghost_triad = StreamingMockTriad()
@@ -1811,6 +1834,11 @@ class LiveIMUServerState:
             self.use_triad = self.n_cores == 3
             if not self.use_triad:
                 raise RuntimeError(f"Expected 3-Axis Triad (STATUS[15:8]=3), got {self.n_cores}")
+            try:
+                tcn_st = int(self.client.reg_read(REG_TCN_STATUS))
+                self.has_pl_tcn = ((tcn_st >> 8) & 0xFF) == 0xA5
+            except Exception:
+                self.has_pl_tcn = False
 
         self.cfg: dict[str, Any] = {
             "scenario": args.scenario,
@@ -1828,6 +1856,8 @@ class LiveIMUServerState:
             "gnss_hold_off": False,
             "dvl_hold_off": False,
             "trn_hold_off": False,
+            "gnc_closed_loop": False,
+            "celestial_aiding": False,
             "paused": False,
         }
         self.adev_presets = _load_saved_adev_presets()
@@ -1851,6 +1881,10 @@ class LiveIMUServerState:
         self.nav: StreamingNavFilter | None = None
         self.nav_lunar_trn: StreamingNavFilter | None = None
         self.nav_lunar_shadow: StreamingNavFilter | None = None
+        self.gnc_plant: ClosedLoopGNCPlant | None = None
+        self.star_tracker = CelestialStarTracker()
+        self._last_celestial: dict[str, Any] | None = None
+        self._last_rate_rms_dps: float = 0.001
         self.r5f_step_id = 0
         self.r5f_ready = False
         self.r5f_last_mb: dict[str, Any] = {
@@ -2031,16 +2065,22 @@ class LiveIMUServerState:
         tempco_val: int,
         noise_amp_val: int,
         source: str,
+        tcn_bias_u32: int = 0,
+        tcn_status_u32: int = 0,
+        has_pl_tcn: bool = False,
     ) -> dict[str, Any]:
         c_u32 = int(ctrl_val) & 0xFFFFFFFF
         d_u32 = int(decim_val) & 0xFFFFFFFF
         t_u32 = int(tempco_val) & 0xFFFFFF
         n_u32 = int(noise_amp_val) & 0xFFFFFFFF
+        tb_u32 = int(tcn_bias_u32) & 0xFFFFFFFF
+        ts_u32 = int(tcn_status_u32) & 0xFFFFFFFF
         return {
             "ctrl_u32": c_u32,
             "ctrl_hex": f"0x{c_u32 & 0xFFFF:04X}",
             "ctrl_b10": (c_u32 >> 10) & 1,
             "ctrl_b11": (c_u32 >> 11) & 1,
+            "ctrl_b15": (c_u32 >> 15) & 1,
             "decim_u32": d_u32,
             "decim_hex": f"0x{d_u32:08X}",
             "boxcar_nibble": (d_u32 >> 20) & 0xF,
@@ -2048,6 +2088,11 @@ class LiveIMUServerState:
             "tempco_hex": f"0x{t_u32:06X}",
             "noise_amp_u32": n_u32,
             "noise_amp_hex": f"0x{n_u32:08X}",
+            "has_pl_tcn": bool(has_pl_tcn),
+            "tcn_bias_mdph": _s32_from_u32(tb_u32),
+            "tcn_bias_hex": f"0x{tb_u32:08X}",
+            "tcn_status_hex": f"0x{ts_u32:08X}",
+            "tcn_source": "pl_int8_silicon" if has_pl_tcn else "host_tcn_twin",
             "source": source,
         }
 
@@ -2061,8 +2106,11 @@ class LiveIMUServerState:
             decim_val = int(c.reg_read(0x04))
             tempco_val = int(c.reg_read(REG_DRIVE_PHI_FREQCO))
             noise_amp_val = int(c.reg_read(REG_NOISE_AMP))
+            tcn_bias_val = int(c.reg_read(REG_TCN_BIAS_MDPH)) if self.has_pl_tcn else 0
+            tcn_status_val = int(c.reg_read(REG_TCN_STATUS)) if self.has_pl_tcn else 0
             self.pl_reg_readback = self._format_pl_regs(
-                ctrl_val, decim_val, tempco_val, noise_amp_val, source="live_axil_readback"
+                ctrl_val, decim_val, tempco_val, noise_amp_val, source="live_axil_readback",
+                tcn_bias_u32=tcn_bias_val, tcn_status_u32=tcn_status_val, has_pl_tcn=self.has_pl_tcn,
             )
         except Exception:
             pass
@@ -2079,6 +2127,7 @@ class LiveIMUServerState:
             | CTRL_STREAM_RATE
             | ctrl_en
             | (CTRL_CLQ_SLEW_FREEZE if cfg["slew_freeze"] else 0)
+            | (CTRL_PL_TCN_EN if cfg["tcn_comp"] else 0)
         )
         decim_val = (
             ((self.turbo_div & 0xFF) << 24)
@@ -2144,7 +2193,7 @@ class LiveIMUServerState:
         )
 
         c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
-        ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en
+        ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en | (CTRL_PL_TCN_EN if self.cfg.get("tcn_comp", True) else 0)
         self._ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | (CTRL_CLQ_SLEW_FREEZE if slew_freeze_en else 0)
         c.reg_write(0x00, ctrl_triad_base)
         time.sleep(0.18)
@@ -2206,7 +2255,7 @@ class LiveIMUServerState:
                 c.reg_write(0x94, lo_c)
                 c.reg_write(0x98, hi_c)
 
-        ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en
+        ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en | (CTRL_PL_TCN_EN if self.cfg.get("tcn_comp", True) else 0)
         self._ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | (CTRL_CLQ_SLEW_FREEZE if slew_freeze_en else 0)
         if not init_mode:
             c.reg_write(0x00, self._ctrl_triad_stream)
@@ -2375,6 +2424,13 @@ class LiveIMUServerState:
         else:
             self.nav_lunar_trn = None
             self.nav_lunar_shadow = None
+        if sc in ("lunar_lander", "booster_rtls") and self.cfg.get("gnc_closed_loop", False):
+            self.gnc_plant = ClosedLoopGNCPlant(sc, self.truth, k0=0)
+        else:
+            self.gnc_plant = None
+        self.star_tracker.reset()
+        self._last_celestial = None
+        self._last_rate_rms_dps = 0.001
         # Defer any R5F IPC mailbox I/O outside self.lock so HTTP /api/state & /api/config never stall.
         self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
         self.ghost_p = p0.copy()
@@ -2440,6 +2496,7 @@ class LiveIMUServerState:
                 if self.nav_lunar_shadow is not None
                 else None
             ),
+            "gnc_snap": self.gnc_plant.snapshot() if self.gnc_plant is not None else None,
         })
 
     def _apply_rewind_locked(self, rewind_s: float) -> None:
@@ -2493,6 +2550,8 @@ class LiveIMUServerState:
                 flt.bg = s_flt["bg"].copy()
                 flt.P = s_flt["P"].copy()
                 flt.step_count = int(s_flt["steps"])
+        if self.gnc_plant is not None and snap.get("gnc_snap") is not None:
+            self.gnc_plant.restore(snap["gnc_snap"])
 
         t_cut = float(snap["t_s"]) + 1e-6
         while self.hist_track and self.hist_track[-1]["t"] > t_cut:
@@ -2678,6 +2737,12 @@ class LiveIMUServerState:
             self.ghost_v = v_t.copy()
             self.ghost_R = R_t.copy()
         self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
+        if sc in ("lunar_lander", "booster_rtls") and self.cfg.get("gnc_closed_loop", False):
+            self.gnc_plant = ClosedLoopGNCPlant(sc, tr, k0=idx_target)
+        else:
+            self.gnc_plant = None
+        self.star_tracker.reset()
+        self._last_celestial = None
         self.mock_triad.reset(eff_tier, w_t_dps)
         self.ghost_triad.reset(ghost_tier, w_t_dps)
         self._hw_dirty = True
@@ -2949,13 +3014,27 @@ class LiveIMUServerState:
                     gp["is_custom"] = True
                     self.cfg["gyro_params"] = gp
                     hw_needed = True
-            for bk in ("tempco", "slew_freeze", "notch_2f0", "tcn_comp", "gnss_jammed", "gnss_hold_off", "dvl_hold_off", "trn_hold_off", "paused"):
+            for bk in (
+                "tempco",
+                "slew_freeze",
+                "notch_2f0",
+                "tcn_comp",
+                "gnss_jammed",
+                "gnss_hold_off",
+                "dvl_hold_off",
+                "trn_hold_off",
+                "gnc_closed_loop",
+                "celestial_aiding",
+                "paused",
+            ):
                 if bk in updates:
                     val = bool(updates[bk])
                     if val != self.cfg[bk]:
                         self.cfg[bk] = val
-                        if bk in ("tempco", "slew_freeze", "notch_2f0"):
+                        if bk in ("tempco", "slew_freeze", "notch_2f0", "tcn_comp"):
                             hw_needed = True
+                        if bk == "gnc_closed_loop" and self.cfg["scenario"] in ("lunar_lander", "booster_rtls"):
+                            reset_needed = True
             if "boxcar_log2" in updates:
                 bk_val = int(updates["boxcar_log2"])
                 if bk_val in (0, 9, 11, 13) and bk_val != self.cfg["boxcar_log2"]:
@@ -3313,14 +3392,24 @@ class LiveIMUServerState:
             hold_chunk = np.full(cnt, hold_bit, dtype=int)
 
             # Causal thermal-hysteresis feedforward driven by live PL PLL self-thermometry
+            # When running on Stage 1 v5 silicon (0xF4[15:8]==0xA5), read live INT8 TCN output directly from PL 0xF0!
             temp_from_pll = 25.0 + float(np.mean(pll_hz_chunk)) / p.df_per_c_hz
             dT_live = temp_from_pll - self.last_temp_live
             self.last_temp_live = temp_from_pll
             self.hyst_state_live = 0.94 * self.hyst_state_live + 0.06 * (temp_from_pll - 25.0) + 0.15 * dT_live
             hyst_dps = (3.8 * self.hyst_state_live) / 3600.0
-            tcn_est_dps = hyst_dps * 0.965 if cfg["tcn_comp"] else 0.0
+            if self.has_pl_tcn:
+                try:
+                    tcn_hw_mdph = float(_s32_from_u32(c.reg_read(REG_TCN_BIAS_MDPH)))
+                    tcn_est_dps = (tcn_hw_mdph / 1000.0) / 3600.0 if cfg["tcn_comp"] else 0.0
+                    tcn_mdph = tcn_hw_mdph if cfg["tcn_comp"] else 0.0
+                except Exception:
+                    tcn_est_dps = hyst_dps * 0.965 if cfg["tcn_comp"] else 0.0
+                    tcn_mdph = float(tcn_est_dps * 3600.0 * 1000.0)
+            else:
+                tcn_est_dps = hyst_dps * 0.965 if cfg["tcn_comp"] else 0.0
+                tcn_mdph = float(tcn_est_dps * 3600.0 * 1000.0)
             w_meas_dps = w_meas_dps + (hyst_dps - tcn_est_dps)
-            tcn_mdph = float(tcn_est_dps * 3600.0 * 1000.0)
 
         hw_ms = (time.perf_counter() - t_hw0) * 1000.0
 
@@ -3355,16 +3444,32 @@ class LiveIMUServerState:
         g_up_flat = np.array([0.0, 0.0, G0])
         center_earth = np.array([0.0, 0.0, -R_EARTH])
 
+        gnc_active = (
+            sc in ("lunar_lander", "booster_rtls")
+            and bool(cfg.get("gnc_closed_loop", False))
+            and self.gnc_plant is not None
+        )
+        celestial_en = bool(cfg.get("celestial_aiding", False))
+        t_end_sc = float(tr["t"][-1])
+        acc_bias_vec = np.array(tier_cfg["accel_bias_mps2"], dtype=np.float64)
+        acc_noise_std = float(tier_cfg["accel_noise_mps2"])
+
         for j in range(cnt):
             k = i0 + j
             t_cur = float(tr["t"][k])
+            p_true_step = self.gnc_plant.p if gnc_active else tr["pos_w"][k]
+            R_true_step = self.gnc_plant.R if gnc_active else tr["R_wb"][k]
             mask_denied = bool(tr["gnss_denied_mask"][k]) if "gnss_denied_mask" in tr else False
             in_denied_zone = (gnss_lo <= t_cur <= gnss_hi) or mask_denied or bool(cfg["gnss_jammed"]) or bool(cfg.get("gnss_hold_off", False))
-            gnss_pos = None if in_denied_zone else (tr["pos_w"][k] + self.rng_odo.normal(0.0, 0.45, 3))
+            gnss_pos = None if in_denied_zone else (p_true_step + self.rng_odo.normal(0.0, 0.45, 3))
             v_odo = None
             trn_shadow = (sc == "lunar_lander") and bool(cfg.get("trn_hold_off", False))
             if "v_b_true" in tr:
-                dvl_in_range = bool(tr["dvl_valid"][k]) if "dvl_valid" in tr else True
+                dvl_in_range = (
+                    bool(p_true_step[2] <= 6000.0)
+                    if (gnc_active and sc == "lunar_lander")
+                    else (bool(tr["dvl_valid"][k]) if "dvl_valid" in tr else True)
+                )
                 if sc == "submarine":
                     dvl_ok = dvl_in_range and (not bool(cfg.get("dvl_hold_off", False)))
                 elif sc == "lunar_lander":
@@ -3372,12 +3477,13 @@ class LiveIMUServerState:
                 else:
                     dvl_ok = dvl_in_range
                 if dvl_ok:
-                    v_odo = float(tr["v_b_true"][k, 0] * 1.0015 + self.rng_odo.normal(0.0, 0.08))
+                    v_src = float((R_true_step.T @ self.gnc_plant.v)[0]) if gnc_active else float(tr["v_b_true"][k, 0])
+                    v_odo = float(v_src * 1.0015 + self.rng_odo.normal(0.0, 0.08))
             alt_baro = (
                 None
                 if trn_shadow
                 else (
-                    float(tr["alt_msl"][k] + self.rng_odo.normal(0.0, 0.35 if sc == "submarine" else 1.2))
+                    float((p_true_step[2] if gnc_active else tr["alt_msl"][k]) + self.rng_odo.normal(0.0, 0.35 if sc == "submarine" else 1.2))
                     if "alt_msl" in tr
                     else None
                 )
@@ -3386,25 +3492,39 @@ class LiveIMUServerState:
             last_alt_baro = alt_baro
             zupt_hint = bool(tr["zupt"][k]) if "zupt" in tr else bool(tr["stop_mask"][k])
 
-            # Remove the intentionally injected kick rate from navigation integration if it's pure chassis shake?
-            # No: keep exact physical rate measured by the gyro minus the true vehicle rotation!
-            # Wait: when vib_active adds a real angular shake to w_cmd_dps, the vehicle is shaking around the path;
-            # subtracting the zero-mean shake from w_meas_dps isolates the gyro's *distortion* (CLQ/slew/lag error)
-            # during the shake while letting the accelerometer shock stress the ESKF covariance!
-            w_nav_dps = w_meas_dps[j] - (w_cmd_dps[j] - w_true_chunk[j])
+            # Remove the intentionally injected kick rate from navigation integration while preserving real gyro distortion
+            w_res_j = w_meas_dps[j] - w_cmd_dps[j]
+            if gnc_active:
+                w_nav_dps = (self.gnc_plant.w / DEG2RAD) + w_res_j
+                f_nav_j = self.gnc_plant.f_b + acc_bias_vec + self.rng_accel.normal(0.0, acc_noise_std, 3) + vib_a_extra[j]
+            else:
+                w_nav_dps = w_true_chunk[j] + w_res_j
+                f_nav_j = f_meas_chunk[j]
             w_g_dps = w_ghost_dps[j] - (w_cmd_dps[j] - w_true_chunk[j])
 
-            if cfg["filter_mode"] == "r5f_eskf_ai" and sc != "satellite" and not self.mock and self.client is not None and self.r5f_ready:
+            # Tightly-coupled Celestial Star-Tracker observation (2 Hz Goldeye G-034 SWIR)
+            star_R_meas = None
+            star_sig_rad = None
+            if celestial_en and ((self.nav.step_count % 5) == 0):
+                slew_j = float(np.linalg.norm(w_nav_dps))
+                obs_star = self.star_tracker.observe(R_true_step, self._last_rate_rms_dps, slew_rate_dps=slew_j)
+                star_R_meas = obs_star["R_meas"]
+                star_sig_rad = obs_star["sig_rad"]
+                self._last_celestial = obs_star["telemetry"]
+            elif not celestial_en:
+                self._last_celestial = None
+
+            if cfg["filter_mode"] == "r5f_eskf_ai" and sc != "satellite" and not gnc_active and not self.mock and self.client is not None and self.r5f_ready:
                 last_nav = self._step_r5f_ipc_nav(
                     sc=sc,
                     dt=dt,
                     w_meas_rads=w_nav_dps * DEG2RAD,
-                    f_meas_mps2=f_meas_chunk[j],
+                    f_meas_mps2=f_nav_j,
                     gnss_pos=gnss_pos,
                     v_odo_mps=v_odo,
                     alt_baro_m=alt_baro,
                     zupt_hint=zupt_hint,
-                    p_true=tr["pos_w"][k],
+                    p_true=p_true_step,
                     wait_for_ack=(j == cnt - 1),
                 )
             else:
@@ -3412,14 +3532,34 @@ class LiveIMUServerState:
                 last_nav = self.nav.step(
                     dt=dt,
                     w_meas_rads=w_nav_dps * DEG2RAD,
-                    f_meas_mps2=f_meas_chunk[j],
+                    f_meas_mps2=f_nav_j,
                     filter_mode=eff_mode,
                     tier_cfg=tier_cfg,
                     gnss_pos=gnss_pos,
                     v_odo_mps=v_odo,
                     alt_baro_m=alt_baro,
                     zupt_hint=zupt_hint,
-                    p_true=tr["pos_w"][k],
+                    p_true=p_true_step,
+                    star_R_meas=star_R_meas,
+                    star_sig_rad=star_sig_rad,
+                )
+            if gnc_active and self.gnc_plant is not None:
+                k_nxt = min(k + 1, n_total - 1)
+                a_ref_k = (tr["vel_w"][k_nxt] - tr["vel_w"][k]) / dt if k_nxt > k else np.zeros(3)
+                w_hat_rads = w_nav_dps * DEG2RAD - (np.zeros(3) if cfg["filter_mode"] == "strapdown" else self.nav.bg)
+                self.gnc_plant.step(
+                    dt=dt,
+                    p_ref=tr["pos_w"][k],
+                    v_ref=tr["vel_w"][k],
+                    a_ref=a_ref_k,
+                    R_ref=tr["R_wb"][k],
+                    w_ref=tr["w_b"][k],
+                    p_hat=last_nav["p"],
+                    v_hat=last_nav["v"],
+                    R_hat=last_nav["R"],
+                    w_hat=w_hat_rads,
+                    t_cur=t_cur,
+                    t_end=t_end_sc,
                 )
             if sc == "lunar_lander" and self.nav_lunar_trn is not None and self.nav_lunar_shadow is not None:
                 v_trn_ref = (
@@ -3490,13 +3630,14 @@ class LiveIMUServerState:
         self.seq += 1
         k_end = i1 - 1
         t_cur = float(tr["t"][k_end])
-        p_true_end = tr["pos_w"][k_end]
-        R_true_end = tr["R_wb"][k_end]
+        p_true_end = self.gnc_plant.p.copy() if (gnc_active and self.gnc_plant is not None) else tr["pos_w"][k_end]
+        R_true_end = self.gnc_plant.R.copy() if (gnc_active and self.gnc_plant is not None) else tr["R_wb"][k_end]
 
         pos_err_m = float(np.linalg.norm(last_nav["p"] - p_true_end))
         ghost_err_m = float(np.linalg.norm(self.ghost_p - p_true_end))
         rate_err_chunk = w_meas_dps - w_cmd_dps
         rate_rms_dps = float(np.sqrt(np.mean(rate_err_chunk**2)))
+        self._last_rate_rms_dps = rate_rms_dps
         if self._demo_active:
             self._demo_metrics["peak_temp_c"] = max(self._demo_metrics.get("peak_temp_c", 25.0), self.thermal_temp_c)
             if self._demo_stage == 0:
@@ -3676,8 +3817,12 @@ class LiveIMUServerState:
         pitch_hud_deg = math.asin(float(np.clip(R_hud[2, 0], -1.0, 1.0))) * RAD2DEG
         hdg_hud_deg = (90.0 - math.atan2(float(R_hud[1, 0]), float(R_hud[0, 0])) * RAD2DEG) % 360.0
         inverted_hud = bool(R_hud[2, 2] < 0.0)
-        g_load_hud = float(np.linalg.norm(f_true_chunk[-1]) / G0)
-        speed_hud_mps = float(np.linalg.norm(tr["vel_w"][k_end]))
+        g_load_hud = float(
+            np.linalg.norm(self.gnc_plant.f_b if (gnc_active and self.gnc_plant is not None) else f_true_chunk[-1]) / G0
+        )
+        speed_hud_mps = float(
+            np.linalg.norm(self.gnc_plant.v if (gnc_active and self.gnc_plant is not None) else tr["vel_w"][k_end])
+        )
 
         lunar_ellipse: dict[str, Any] | None = None
         if sc == "lunar_lander" and last_lunar_trn is not None and last_lunar_shadow is not None:
@@ -3807,6 +3952,8 @@ class LiveIMUServerState:
             "hist_pl": list(self.hist_pl),
             "startracker": star_payload,
             "lunar_ellipse": lunar_ellipse,
+            "gnc": self.gnc_plant.telemetry() if (gnc_active and self.gnc_plant is not None) else None,
+            "celestial": self._last_celestial,
         }
 
 

@@ -50,6 +50,7 @@ if {$project_sel eq "stage0"} {
         "$repo_root/rtl/mems_hil/mems_plant_2dof.sv" \
         "$repo_root/rtl/mems_hil/mems_ctrl_top.sv" \
         "$repo_root/rtl/mems_hil/mems_hil_top.sv" \
+        "$repo_root/rtl/mems_hil/mems_tcn_hyst_int8.sv" \
         "$repo_root/rtl/mems_hil/mems_hil_axis_wrap.sv" \
         "$repo_root/rtl/mems_hil/stage1_bd_wrap.v" \
     ]
