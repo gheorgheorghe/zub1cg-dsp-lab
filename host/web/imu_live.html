@@ -1437,6 +1437,44 @@
           </div>
         </div>
       </div>
+      <div id="boosterEllipsePanel" class="lunar-subpanel" style="display:none" aria-label="Booster RTLS LZ-1 Landing-Ellipse and VRE Telemetry">
+        <div class="ir-subpanel-hdr">
+          <div class="ir-subpanel-left">
+            <span class="ir-subpanel-title">Booster RTLS LZ-1 Landing-Ellipse &amp; VRE Telemetry</span>
+            <span id="pillBoosterAgl" class="pill live">AGL —</span>
+            <span id="pillBoosterPlasma" class="pill">GNSS —</span>
+          </div>
+          <div class="card-hdr-actions">
+            <button class="mini" id="btnBoosterTouchdown" type="button" title="Jump directly to LZ-1 Hover-Slam Touchdown (t=295 s)">Jump to Touchdown (t=295s)</button>
+          </div>
+        </div>
+        <div class="lunar-grid">
+          <div class="lunar-card" id="boosterCardEllipse">
+            <div class="lunar-top">
+              <span class="lunar-lbl">LZ-1 Landing Ellipse (25 m Pad)</span>
+              <span class="pill live" id="boosterVerdict">SAFE LZ-1 PAD</span>
+            </div>
+            <div class="lunar-big" id="boosterSig3">—</div>
+            <div class="lunar-meta" id="boosterMetaEll">50% CEP — · Horiz Err — · Vert Err —</div>
+          </div>
+          <div class="lunar-card" id="boosterCardVre">
+            <div class="lunar-top">
+              <span class="lunar-lbl">High-G Vibration &amp; VRE Bias</span>
+              <span class="pill mock" id="boosterVibPill">0.05 g RMS</span>
+            </div>
+            <div class="lunar-big" id="boosterVreBias">—</div>
+            <div class="lunar-meta" id="boosterMetaVre">k_VRE — dph/g² · Consumer MEMS VRE: —</div>
+          </div>
+          <div class="lunar-card" id="boosterCardGhost">
+            <div class="lunar-top">
+              <span class="lunar-lbl">Active Booster vs. Consumer MEMS</span>
+              <span class="pill" id="boosterSpeedPill">Speed —</span>
+            </div>
+            <div class="lunar-big" id="boosterActiveErr">—</div>
+            <div class="lunar-meta" id="boosterBaseMeta">Consumer MEMS Base: —</div>
+          </div>
+        </div>
+      </div>
       <div id="irKnobPanel" class="ir-subpanel" style="display:none">
         <div class="ir-subpanel-hdr">
           <div class="ir-subpanel-left">
@@ -3028,6 +3066,10 @@ function updateLunarEllipsePanel(d) {
   const le = d && d.lunar_ellipse;
   if (!le || !d.cfg || d.cfg.scenario !== 'lunar_lander') {
     panel.style.display = 'none';
+    const pAgl = document.getElementById('pillLunarAgl');
+    if (pAgl) pAgl.textContent = 'AGL —';
+    const pGain = document.getElementById('pillLunarGain');
+    if (pGain) pGain.textContent = 'TRN Tightening —';
     return;
   }
   panel.style.display = 'block';
@@ -3083,6 +3125,54 @@ function updateLunarEllipsePanel(d) {
   document.getElementById('lunarBaseMeta').textContent =
     'Active 3σ ' + fmtMetersCompact(le.active.sig3_horiz_m)
     + ' · Consumer MEMS Base: ' + fmtMetersCompact(le.ghost_horiz_err_m) + ' H / ' + fmtMetersCompact(le.ghost_vert_err_m) + ' V';
+}
+const btnBoosterTd = document.getElementById('btnBoosterTouchdown');
+if (btnBoosterTd) {
+  btnBoosterTd.addEventListener('click', () => {
+    awaitingResetGen = lastResetGen;
+    postCfg({ action: 'seek', target_t_s: 295.0 });
+  });
+}
+function updateBoosterEllipsePanel(d) {
+  const panel = document.getElementById('boosterEllipsePanel');
+  if (!panel) return;
+  const be = d && d.booster_ellipse;
+  if (!be || !d.cfg || d.cfg.scenario !== 'booster_rtls') {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  const pillAgl = document.getElementById('pillBoosterAgl');
+  if (pillAgl) {
+    pillAgl.textContent = be.at_touchdown
+      ? ('LZ-1 TOUCHDOWN · AGL ' + Number(be.agl_m).toFixed(1) + ' m · ' + Number(be.speed_mps).toFixed(2) + ' m/s')
+      : ('AGL ' + fmtMetersCompact(be.agl_m) + ' · ' + Number(be.speed_mps).toFixed(1) + ' m/s');
+    pillAgl.className = 'pill ' + (be.at_touchdown ? 'live' : 'mock');
+  }
+  const pillPl = document.getElementById('pillBoosterPlasma');
+  if (pillPl) {
+    pillPl.textContent = be.in_plasma_blackout ? 'PLASMA GNSS BLACKOUT' : 'GNSS / RADALT LOCK';
+    pillPl.className = 'pill ' + (be.in_plasma_blackout ? 'warn' : 'live');
+  }
+  const vd = document.getElementById('boosterVerdict');
+  if (vd) {
+    vd.textContent = be.verdict;
+    vd.className = 'pill ' + (be.verdict === 'SAFE LZ-1 PAD' ? 'live' : (be.verdict === 'MARGINAL LZ-1' ? 'mock' : 'warn'));
+  }
+  document.getElementById('boosterSig3').textContent = '3σ CEP ' + fmtMetersCompact(be.sig3_horiz_m);
+  document.getElementById('boosterMetaEll').textContent =
+    '50% CEP ' + fmtMetersCompact(be.cep50_m)
+    + ' · Horiz Err ' + fmtMetersCompact(be.horiz_err_m)
+    + ' · Vert Err ' + fmtMetersCompact(be.vert_err_m) + ' (±' + fmtMetersCompact(be.sig3_vert_m) + ')';
+  document.getElementById('boosterVibPill').textContent = Number(be.vib_g_rms).toFixed(2) + ' g RMS';
+  document.getElementById('boosterVreBias').textContent = Number(be.vre_bias_dph).toFixed(2) + ' °/hr';
+  document.getElementById('boosterMetaVre').textContent =
+    'k_VRE ' + Number(be.vre_k_dph_g2).toFixed(2) + ' dph/g² · Consumer MEMS VRE: ' + Number(be.vre_mems_dph).toFixed(1) + ' °/hr';
+  document.getElementById('boosterSpeedPill').textContent = 'Speed ' + Number(be.speed_mps).toFixed(1) + ' m/s';
+  document.getElementById('boosterActiveErr').textContent =
+    fmtMetersCompact(be.horiz_err_m) + ' H / ' + fmtMetersCompact(be.vert_err_m) + ' V';
+  document.getElementById('boosterBaseMeta').textContent =
+    'Consumer MEMS Base: ' + fmtMetersCompact(be.ghost_horiz_err_m) + ' H';
 }
 let guidedDemoActive = false;
 let guidedDemoMode = 'thermal_gnss';
@@ -3652,6 +3742,7 @@ function renderState(d) {
   syncQuickTryChips(d.cfg.scenario);
   updatePhaseBadges(d);
   updateLunarEllipsePanel(d);
+  updateBoosterEllipsePanel(d);
   updateAttitudeHud(d);
 
   const isMock = d.mode_label.startsWith('MOCK');

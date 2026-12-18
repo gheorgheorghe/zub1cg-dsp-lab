@@ -193,8 +193,8 @@ test-radar-model:
 	PYTHONPATH=. $(PY) -m pytest -v model/test_radar_model.py
 
 test-stage1-host:
-	@echo "=== Running Stage 1 decoder, GNC/Celestial/TCN & live IMU cockpit QA pytest suite ==="
-	PYTHONPATH=. $(PY) -m pytest -v host/test_decode_hw_frames.py host/test_imu_live_web.py host/test_stage1_v5_gnc_tcn.py
+	@echo "=== Running Stage 1 decoder, GNC/Celestial/TCN, Booster RTLS & live IMU cockpit QA pytest suite ==="
+	PYTHONPATH=. $(PY) -m pytest -v host/test_decode_hw_frames.py host/test_imu_live_web.py host/test_stage1_v5_gnc_tcn.py host/test_booster_gnc_mc.py
 
 test-stage1-silicon:
 	@echo "=== Running Stage 1 live-silicon HIL smoke gate (ZUBoard 1CG 0-LSB TCN + 100 Hz DMA) ==="

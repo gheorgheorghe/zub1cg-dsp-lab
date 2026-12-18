@@ -54,7 +54,14 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from host.celestial_star_nav import CelestialStarTracker
-from host.gnc_closed_loop import ClosedLoopGNCPlant
+from host.gnc_closed_loop import (
+    BOOSTER_GNSS_BLACKOUT_NOMINAL,
+    BOOSTER_SAFE_MISS_M,
+    BOOSTER_VRE_DPH_PER_G2,
+    ClosedLoopGNCPlant,
+    booster_vib_profile_g_rms,
+    booster_vre_bias_dps,
+)
 from host.generate_hil_imu_csvs import (
     CTRL_AGC,
     CTRL_AXIS_BCAST,
@@ -3865,6 +3872,45 @@ class LiveIMUServerState:
                 "trn_gain_x": round(sh_m["sig3_horiz_m"] / max(trn_m["sig3_horiz_m"], 0.1), 1),
             }
 
+        booster_ellipse: dict[str, Any] | None = None
+        if sc == "booster_rtls":
+            lz1_pad = tr["pos_w"][-1]
+            dp_b = last_nav["p"] - lz1_pad
+            sx_b, sy_b, sz_b = float(last_nav["p_std"][0]), float(last_nav["p_std"][1]), float(last_nav["p_std"][2])
+            sig3_h_b = float(3.0 * math.hypot(sx_b, sy_b))
+            cep50_b = float(0.5887 * (sx_b + sy_b))
+            h_err_b = float(math.hypot(float(dp_b[0]), float(dp_b[1])))
+            v_err_b = float(abs(float(dp_b[2])))
+            vib_g_now = booster_vib_profile_g_rms(t_cur)
+            tier_k = cfg["tier"] if cfg["tier"] in BOOSTER_VRE_DPH_PER_G2 else "stage1_v4_selfcal"
+            vre_dph_now = float(np.linalg.norm(booster_vre_bias_dps(t_cur, tier_k)) * 3600.0)
+            vre_mems_dph_now = float(np.linalg.norm(booster_vre_bias_dps(t_cur, "consumer_mems")) * 3600.0)
+            dg_b = self.ghost_p - lz1_pad
+            verdict_b = (
+                "SAFE LZ-1 PAD"
+                if sig3_h_b <= BOOSTER_SAFE_MISS_M
+                else ("MARGINAL LZ-1" if sig3_h_b <= 100.0 else "OFF-PAD HAZARD")
+            )
+            booster_ellipse = {
+                "agl_m": round(max(0.0, float(p_true_end[2] - lz1_pad[2])), 1),
+                "speed_mps": round(speed_hud_mps, 2),
+                "at_touchdown": bool(t_cur >= float(tr["t"][-1]) - 5.0),
+                "in_plasma_blackout": bool(BOOSTER_GNSS_BLACKOUT_NOMINAL[0] <= t_cur <= BOOSTER_GNSS_BLACKOUT_NOMINAL[1]),
+                "horiz_err_m": round(h_err_b, 2),
+                "vert_err_m": round(v_err_b, 2),
+                "cep50_m": round(cep50_b, 2),
+                "sig3_horiz_m": round(sig3_h_b, 2),
+                "sig3_vert_m": round(3.0 * sz_b, 2),
+                "verdict": verdict_b,
+                "vib_g_rms": round(vib_g_now, 2),
+                "vre_k_dph_g2": BOOSTER_VRE_DPH_PER_G2[tier_k],
+                "vre_bias_dph": round(vre_dph_now, 2),
+                "vre_mems_dph": round(vre_mems_dph_now, 2),
+                "ghost_horiz_err_m": round(float(math.hypot(float(dg_b[0]), float(dg_b[1]))), 2),
+                "pad_x_km": round(float(lz1_pad[0]) / 1000.0, 4),
+                "pad_y_km": round(float(lz1_pad[1]) / 1000.0, 4),
+            }
+
         frame_ms = (time.perf_counter() - t0) * 1000.0
         return {
             "seq": self.seq,
@@ -3952,6 +3998,7 @@ class LiveIMUServerState:
             "hist_pl": list(self.hist_pl),
             "startracker": star_payload,
             "lunar_ellipse": lunar_ellipse,
+            "booster_ellipse": booster_ellipse,
             "gnc": self.gnc_plant.telemetry() if (gnc_active and self.gnc_plant is not None) else None,
             "celestial": self._last_celestial,
         }

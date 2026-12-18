@@ -1263,3 +1263,37 @@ class AeroGridfinTVCPlant:
             "prop_rem_kg": round(float(self.mass_prop), 1),
             "est_att_err_deg": round(float(self.est_att_err_deg), 2),
         }
+
+
+# ---------------------------------------------------------------------------
+# Booster RTLS standardized vibration, VRE, and blackout telemetry helpers
+# (shared by host/imu_live_web.py LZ-1 landing-ellipse readout & MC runner)
+# ---------------------------------------------------------------------------
+BOOSTER_SAFE_MISS_M = 25.0
+BOOSTER_GNSS_BLACKOUT_NOMINAL: tuple[float, float] = (95.0, 165.0)
+BOOSTER_VRE_DPH_PER_G2: dict[str, float] = {
+    "stage1_v4_selfcal": 0.15,
+    "tactical_uncal_130": 1.80,
+    "consumer_mems": 12.00,
+}
+
+
+def booster_vib_profile_g_rms(t_s: float) -> float:
+    """Standardized Booster RTLS RMS vibration envelope (5.0 g entry burn, 2.5 g landing burn)."""
+    if 100.0 <= t_s <= 155.0:
+        return 5.0
+    if 255.0 <= t_s <= 300.0:
+        return 2.5
+    if 65.0 <= t_s < 100.0 or 155.0 < t_s < 255.0:
+        return 0.35
+    return 0.25
+
+
+def booster_vre_bias_dps(t_s: float, tier_key: str) -> np.ndarray:
+    """3-axis deterministic Vibration Rectification Error gyro bias vector (deg/s)."""
+    vib_g = booster_vib_profile_g_rms(t_s)
+    k_vre = BOOSTER_VRE_DPH_PER_G2.get(tier_key, BOOSTER_VRE_DPH_PER_G2["stage1_v4_selfcal"])
+    mag_dps = (k_vre * (vib_g**2)) / 3600.0
+    # Normalized 3-axis structural coupling projection
+    return mag_dps * np.array([0.70, -0.55, 0.45], dtype=np.float64)
+
