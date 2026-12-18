@@ -336,6 +336,21 @@ class ClosedLoopGNCPlant:
 
         return self.telemetry()
 
+    def flex_metrics(self) -> dict[str, float]:
+        """Return empirical 100 Hz structural-bending notch rejection and TVC chatter metrics."""
+        n = max(self._flex_samples, 1)
+        in_rms = math.sqrt(self._flex_in_sq / n) * RAD2DEG
+        filt_rms = math.sqrt(self._flex_filt_sq / n) * RAD2DEG
+        rej_db = 20.0 * math.log10(max(filt_rms, 1e-9) / max(in_rms, 1e-9)) if in_rms > 1e-9 else 0.0
+        chatter_rms = math.sqrt(self._flex_tvc_chatter_sq / n)
+        return {
+            "flex_in_rms_dps": round(in_rms, 3),
+            "flex_filt_rms_dps": round(filt_rms, 3),
+            "notch_rej_db": round(rej_db, 2),
+            "tvc_chatter_rms_deg_s": round(chatter_rms, 2),
+            "peak_flex_tvc_rate_deg_s": round(float(self.peak_flex_tvc_rate_deg_s), 2),
+        }
+
     def telemetry(self) -> dict[str, Any]:
         return {
             "active": True,
@@ -881,6 +896,124 @@ class InnovationClampedNavFilter:
         }
 
 
+# ---------------------------------------------------------------------------
+# Flexible-Airframe Structural-Bending Dynamics & Cascaded RBJ Biquad Notch
+# (14.2 Hz Mode 1 & 23.8 Hz Mode 2 @ 100 Hz inner TVC rate loop)
+# ---------------------------------------------------------------------------
+class CascadedBendingNotch:
+    """Two cascaded 2nd-order Direct Form II Transposed RBJ biquad notch filters (3-axis)."""
+
+    def __init__(
+        self,
+        fs_hz: float = 100.0,
+        freqs_hz: tuple[float, float] = (14.2, 23.8),
+        q_factors: tuple[float, float] = (4.0, 4.5),
+    ) -> None:
+        self.fs_hz = float(fs_hz)
+        self.freqs_hz = tuple(float(f) for f in freqs_hz)
+        self.q_factors = tuple(float(q) for q in q_factors)
+        self.sections: list[tuple[float, float, float, float, float]] = []
+        for f0, q in zip(self.freqs_hz, self.q_factors, strict=True):
+            w0 = 2.0 * math.pi * f0 / self.fs_hz
+            cw = math.cos(w0)
+            alpha = math.sin(w0) / (2.0 * q)
+            a0 = 1.0 + alpha
+            b0 = 1.0 / a0
+            b1 = (-2.0 * cw) / a0
+            b2 = 1.0 / a0
+            a1 = (-2.0 * cw) / a0
+            a2 = (1.0 - alpha) / a0
+            self.sections.append((b0, b1, b2, a1, a2))
+        self.reset()
+
+    def reset(self) -> None:
+        self._z1 = [np.zeros(3, dtype=np.float64) for _ in self.sections]
+        self._z2 = [np.zeros(3, dtype=np.float64) for _ in self.sections]
+
+    def step(self, x: np.ndarray) -> np.ndarray:
+        """Filter one 3-axis body-rate sample (rad/s) at fs_hz."""
+        y = np.asarray(x, dtype=np.float64)
+        for idx, (b0, b1, b2, a1, a2) in enumerate(self.sections):
+            out = b0 * y + self._z1[idx]
+            self._z1[idx] = b1 * y - a1 * out + self._z2[idx]
+            self._z2[idx] = b2 * y - a2 * out
+            y = out
+        return y
+
+    def bode(self, freqs_hz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Exact complex frequency response H(e^{j*w}) -> (mag_db, phase_deg)."""
+        w = 2.0 * math.pi * np.asarray(freqs_hz, dtype=np.float64) / self.fs_hz
+        z_inv = np.exp(-1j * w)
+        z_inv2 = z_inv * z_inv
+        h = np.ones_like(z_inv, dtype=np.complex128)
+        for b0, b1, b2, a1, a2 in self.sections:
+            num = b0 + b1 * z_inv + b2 * z_inv2
+            den = 1.0 + a1 * z_inv + a2 * z_inv2
+            h *= num / den
+        mag_db = 20.0 * np.log10(np.maximum(np.abs(h), 1e-9))
+        phase_deg = np.degrees(np.angle(h))
+        return mag_db, phase_deg
+
+
+class StructuralBendingPlant:
+    """2-mode lightly-damped launch-vehicle lateral structural bending dynamics (14.2 & 23.8 Hz)."""
+
+    def __init__(
+        self,
+        fs_hz: float = 100.0,
+        freqs_hz: tuple[float, float] = (14.2, 23.8),
+        zetas: tuple[float, float] = (0.015, 0.020),
+    ) -> None:
+        self.fs_hz = float(fs_hz)
+        self.dt = 1.0 / self.fs_hz
+        self.omegas = tuple(2.0 * math.pi * float(f) for f in freqs_hz)
+        self.zetas = tuple(float(z) for z in zetas)
+        self.phi_imu = (1.0, 0.68)
+        self.g_tvc = (4.5, 2.8)
+        self.g_vib = (1.6, 1.0)
+        self.reset()
+
+    def reset(self) -> None:
+        self.q = [np.zeros(2, dtype=np.float64) for _ in self.omegas]
+        self.qd = [np.zeros(2, dtype=np.float64) for _ in self.omegas]
+        self.phase_t = 0.0
+
+    def step(
+        self,
+        tvc_torque_xy: np.ndarray,
+        vib_g_rms: float,
+        thrust_active: bool,
+    ) -> np.ndarray:
+        """Advance 2 flexible modes by dt=1/fs_hz and return 3-axis IMU structural bending rate (rad/s)."""
+        self.phase_t += self.dt
+        vib_scale = float(vib_g_rms) / 5.0
+        exc_modes = (
+            np.array(
+                [
+                    math.sin(self.omegas[0] * self.phase_t + 0.35),
+                    math.cos(self.omegas[0] * self.phase_t - 0.50),
+                ],
+                dtype=np.float64,
+            ),
+            np.array(
+                [
+                    math.sin(self.omegas[1] * self.phase_t + 1.10),
+                    math.cos(self.omegas[1] * self.phase_t + 0.25),
+                ],
+                dtype=np.float64,
+            ),
+        )
+        tvc_xy = np.asarray(tvc_torque_xy[:2], dtype=np.float64) if thrust_active else np.zeros(2, dtype=np.float64)
+        w_flex_xy = np.zeros(2, dtype=np.float64)
+        for m, (wm, zm) in enumerate(zip(self.omegas, self.zetas, strict=True)):
+            u_m = self.g_tvc[m] * tvc_xy + self.g_vib[m] * vib_scale * exc_modes[m]
+            qdd = u_m - 2.0 * zm * wm * self.qd[m] - (wm * wm) * self.q[m]
+            self.qd[m] = np.clip(self.qd[m] + qdd * self.dt, -2.5, 2.5)
+            self.q[m] = self.q[m] + self.qd[m] * self.dt
+            w_flex_xy += self.phi_imu[m] * self.qd[m]
+        return np.array([w_flex_xy[0], w_flex_xy[1], 0.0], dtype=np.float64)
+
+
 class AeroGridfinTVCPlant:
     """Two-Stage Falcon-9-Style RTLS 6-DOF Plant with Aerodynamic Grid-Fin Glide &
     Dynamic-Pressure Blended Terminal TVC Hover-Slam.
@@ -897,11 +1030,17 @@ class AeroGridfinTVCPlant:
         truth: dict[str, Any],
         k0: int = 0,
         aero_glide_enabled: bool = True,
+        enable_flex_dynamics: bool = False,
+        enable_bending_notch: bool = True,
     ) -> None:
         self.pad_pos = truth["pad_pos"].astype(np.float64).copy()
         self.pad_z = float(self.pad_pos[2])
         self.g_up = np.array([0.0, 0.0, G0], dtype=np.float64)
         self.aero_glide_enabled = bool(aero_glide_enabled)
+        self.enable_flex_dynamics = bool(enable_flex_dynamics)
+        self.enable_bending_notch = bool(enable_bending_notch)
+        self.flex_plant = StructuralBendingPlant(fs_hz=100.0)
+        self.bending_notch = CascadedBendingNotch(fs_hz=100.0)
 
         self.mass_dry = BOOSTER_MASS_DRY_KG
         self.mass_prop0 = BOOSTER_MASS_PROP0_KG
@@ -951,6 +1090,15 @@ class AeroGridfinTVCPlant:
         self.impact_tilt_deg = 0.0
         self.est_att_err_deg = 0.0
         self.peak_att_err_deg = 0.0
+        self.flex_plant.reset()
+        self.bending_notch.reset()
+        self._flex_in_sq = 0.0
+        self._flex_filt_sq = 0.0
+        self._flex_tvc_chatter_sq = 0.0
+        self._flex_samples = 0
+        self.peak_flex_tvc_rate_deg_s = 0.0
+        self._prev_inner_gimbal_deg = 0.0
+        self._prev_w_hat = self.w.copy()
 
     def step(
         self,
@@ -1135,10 +1283,47 @@ class AeroGridfinTVCPlant:
         # 2. Attitude Controller (USES ONLY R_hat, w_hat — NEVER self.R!)
         # ------------------------------------------------------------------
         e_R_hat = _vee_so3(R_des.T @ R_hat)
-        e_w_hat = w_hat - w_ref
-        alpha_cmd = -self.kr_att * e_R_hat - self.kw_rate * e_w_hat
         max_alpha = 2.4
-        alpha_cmd = np.clip(alpha_cmd, -max_alpha, max_alpha)
+        if self.enable_flex_dynamics:
+            # 100 Hz inner rate-loop structural-bending dynamics + cascaded 14.2/23.8 Hz RBJ notch
+            n_sub = max(1, int(round(dt * self.flex_plant.fs_hz)))
+            dt_sub = dt / n_sub
+            vib_g_now = booster_vib_profile_g_rms(t_cur)
+            thrust_on = t_cmd > 0.3
+            alpha_acc = np.zeros(3, dtype=np.float64)
+            w_hat_prev = self._prev_w_hat
+            alpha_base = np.clip(-self.kr_att * e_R_hat - self.kw_rate * (w_hat - w_ref), -max_alpha, max_alpha)
+            tvc_xy_inner = alpha_base[:2] * 0.04
+            for sub_i in range(n_sub):
+                frac = (sub_i + 1) / n_sub
+                w_rigid_sub = w_hat_prev + frac * (w_hat - w_hat_prev)
+                w_flex = self.flex_plant.step(tvc_xy_inner, vib_g_now, thrust_on)
+                w_sensed = w_rigid_sub + w_flex
+                w_notched = self.bending_notch.step(w_sensed) if self.enable_bending_notch else w_sensed
+                w_flex_out = w_notched - w_rigid_sub
+                if thrust_on and vib_g_now >= 1.5:
+                    self._flex_in_sq += float(np.dot(w_flex, w_flex))
+                    self._flex_filt_sq += float(np.dot(w_flex_out, w_flex_out))
+                    self._flex_samples += 1
+                a_sub = np.clip(-self.kr_att * e_R_hat - self.kw_rate * (w_notched - w_ref), -max_alpha, max_alpha)
+                alpha_acc += a_sub
+                g_sub = (
+                    float(np.clip(math.hypot(a_sub[0], a_sub[1]) / max_alpha, 0.0, 1.0))
+                    * self.max_gimbal_deg
+                    * (1.0 if thrust_on else 0.0)
+                )
+                g_rate_sub = abs(g_sub - self._prev_inner_gimbal_deg) / max(dt_sub, 1e-6)
+                self._prev_inner_gimbal_deg = g_sub
+                if thrust_on and vib_g_now >= 1.5:
+                    self._flex_tvc_chatter_sq += g_rate_sub * g_rate_sub
+                    self.peak_flex_tvc_rate_deg_s = max(self.peak_flex_tvc_rate_deg_s, g_rate_sub)
+                tvc_xy_inner = (a_sub[:2] - alpha_base[:2]) * 0.08 + alpha_base[:2] * 0.04
+            self._prev_w_hat = w_hat.copy()
+            alpha_cmd = np.clip(alpha_acc / n_sub, -max_alpha, max_alpha)
+        else:
+            e_w_hat = w_hat - w_ref
+            alpha_cmd = -self.kr_att * e_R_hat - self.kw_rate * e_w_hat
+            alpha_cmd = np.clip(alpha_cmd, -max_alpha, max_alpha)
 
         # Raw TVC gimbal demand (records step-kick spike if state estimate jumps!)
         raw_gimbal_deg = (
@@ -1240,6 +1425,21 @@ class AeroGridfinTVCPlant:
             self.outcome = self.flight_mode
 
         return self.telemetry()
+
+    def flex_metrics(self) -> dict[str, float]:
+        """Return empirical 100 Hz structural-bending notch rejection and TVC chatter metrics."""
+        n = max(self._flex_samples, 1)
+        in_rms = math.sqrt(self._flex_in_sq / n) * RAD2DEG
+        filt_rms = math.sqrt(self._flex_filt_sq / n) * RAD2DEG
+        rej_db = 20.0 * math.log10(max(filt_rms, 1e-9) / max(in_rms, 1e-9)) if in_rms > 1e-9 else 0.0
+        chatter_rms = math.sqrt(self._flex_tvc_chatter_sq / n)
+        return {
+            "flex_in_rms_dps": round(in_rms, 3),
+            "flex_filt_rms_dps": round(filt_rms, 3),
+            "notch_rej_db": round(rej_db, 2),
+            "tvc_chatter_rms_deg_s": round(chatter_rms, 2),
+            "peak_flex_tvc_rate_deg_s": round(float(self.peak_flex_tvc_rate_deg_s), 2),
+        }
 
     def telemetry(self) -> dict[str, Any]:
         return {

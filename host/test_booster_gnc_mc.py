@@ -13,6 +13,7 @@ from host.gnc_closed_loop import (
     AeroGridfinTVCPlant,
     BOOSTER_BLACKOUT_END_NOM_S,
     BOOSTER_BLACKOUT_START_S,
+    CascadedBendingNotch,
     DEG2RAD,
     InnovationClampedNavFilter,
     booster_vib_grms_at,
@@ -159,3 +160,48 @@ def test_metrics_manifest_schema_if_present() -> None:
         assert rname in data["regimes"]
         assert req_fields.issubset(data["regimes"][rname].keys())
         assert data["regimes"][rname]["n_shots"] == 20
+
+
+def test_cascaded_bending_notch_bode_rejection_and_phase_margin() -> None:
+    """Cascaded 14.2/23.8 Hz RBJ notch must attenuate both bending modes >25 dB with <2.5 deg lag at 0.5 Hz."""
+    notch = CascadedBendingNotch(fs_hz=100.0, freqs_hz=(14.2, 23.8), q_factors=(4.0, 4.5))
+    mag_db, phase_deg = notch.bode(np.array([0.5, 14.2, 23.8], dtype=np.float64))
+    assert abs(float(mag_db[0])) < 0.15
+    assert abs(float(phase_deg[0])) < 2.5
+    assert float(mag_db[1]) < -25.0
+    assert float(mag_db[2]) < -25.0
+
+
+def test_flexible_airframe_notch_suppresses_tvc_chatter_and_lands_safely() -> None:
+    """Flexible-airframe cascaded notch must attenuate structural flex rates >18 dB and cut TVC chatter."""
+    truth = build_booster_rtls_aero_truth(duration_s=300.0, fs_hz=10.0)
+    n_steps = len(truth["t"])
+    rng = np.random.default_rng(99)
+    res_self = rng.normal(0.0, 0.002, size=(2, n_steps, 3))
+
+    out_on = run_booster_regime(
+        truth,
+        res_self,
+        "stage1_v4_selfcal",
+        0.15,
+        False,
+        500,
+        capture_sample=False,
+        enable_flex_dynamics=True,
+        enable_bending_notch=True,
+    )
+    out_off = run_booster_regime(
+        truth,
+        res_self,
+        "stage1_v4_selfcal",
+        0.15,
+        False,
+        500,
+        capture_sample=False,
+        enable_flex_dynamics=True,
+        enable_bending_notch=False,
+    )
+    assert out_on["success_count"] == 2
+    assert out_on["cep50_emp_m"] < 5.0
+    assert out_on["mean_notch_rej_db"] < -18.0
+    assert out_on["mean_tvc_chatter_rms_deg_s"] < out_off["mean_tvc_chatter_rms_deg_s"] * 0.5
