@@ -43,6 +43,7 @@ from host.gnc_closed_loop import (
     AeroGridfinTVCPlant,
     BOOSTER_BLACKOUT_END_NOM_S,
     BOOSTER_BLACKOUT_START_S,
+    CascadedBendingNotch,
     BOOSTER_LAT0,
     BOOSTER_LON0,
     BOOSTER_LZ1_LAT,
@@ -200,6 +201,8 @@ def run_booster_regime(
     use_innovation_clamp: bool = True,
     aero_glide_enabled: bool = True,
     capture_sample: bool = True,
+    enable_flex_dynamics: bool = False,
+    enable_bending_notch: bool = True,
 ) -> dict[str, Any]:
     """Execute n_runs closed-loop Booster RTLS descents for one regime."""
     eff_tier, _ = _build_effective_tier_cfg(tier_key, {})
@@ -217,7 +220,13 @@ def run_booster_regime(
 
     for r in range(n_runs):
         rng = np.random.default_rng(seed_base + r * 37)
-        plant = AeroGridfinTVCPlant(truth, k0=0, aero_glide_enabled=aero_glide_enabled)
+        plant = AeroGridfinTVCPlant(
+            truth,
+            k0=0,
+            aero_glide_enabled=aero_glide_enabled,
+            enable_flex_dynamics=enable_flex_dynamics,
+            enable_bending_notch=enable_bending_notch,
+        )
         nav = InnovationClampedNavFilter(
             truth["pos_w"][0],
             truth["vel_w"][0],
@@ -350,6 +359,7 @@ def run_booster_regime(
                 "max_tvc_rate_deg_s": round(float(plant.max_tvc_rate_cmd_deg_s), 2),
                 "max_reacq_step_m": round(float(nav.max_reacq_step_m), 2),
                 "max_d_mahal": round(float(nav.max_d_mahal), 2),
+                **plant.flex_metrics(),
             }
         )
         if capture_sample and r == 0:
@@ -391,6 +401,11 @@ def run_booster_regime(
         "mean_max_tvc_rate_deg_s": round(float(np.mean([s["max_tvc_rate_deg_s"] for s in shots])), 2),
         "mean_max_reacq_step_m": round(float(np.mean([s["max_reacq_step_m"] for s in shots])), 2),
         "mean_max_d_mahal": round(float(np.mean([s["max_d_mahal"] for s in shots])), 2),
+        "mean_notch_rej_db": round(float(np.mean([s["notch_rej_db"] for s in shots])), 2),
+        "mean_tvc_chatter_rms_deg_s": round(float(np.mean([s["tvc_chatter_rms_deg_s"] for s in shots])), 2),
+        "mean_peak_flex_tvc_rate_deg_s": round(float(np.mean([s["peak_flex_tvc_rate_deg_s"] for s in shots])), 2),
+        "mean_flex_in_rms_dps": round(float(np.mean([s["flex_in_rms_dps"] for s in shots])), 3),
+        "mean_flex_filt_rms_dps": round(float(np.mean([s["flex_filt_rms_dps"] for s in shots])), 3),
         "total_sim_steps": int(total_sim_steps),
         "shots": shots,
     }
@@ -427,6 +442,32 @@ def _run_reacq_stress_probe() -> dict[str, Any]:
         "err_unclamped_m": err_r,
         "max_jump_clamped_m": max(jmp_c),
         "max_jump_unclamped_m": max(jmp_r),
+    }
+
+
+def _compute_bending_notch_bode() -> dict[str, Any]:
+    """Compute exact 0.2..45 Hz Bode magnitude and phase of the cascaded 14.2/23.8 Hz RBJ notch."""
+    notch = CascadedBendingNotch(fs_hz=100.0, freqs_hz=(14.2, 23.8), q_factors=(4.0, 4.5))
+    freqs = np.unique(
+        np.concatenate(
+            [
+                np.linspace(0.2, 45.0, 240),
+                np.array([0.5, 14.2, 23.8], dtype=np.float64),
+            ]
+        )
+    )
+    mag_db, phase_deg = notch.bode(freqs)
+    m_05, p_05 = notch.bode(np.array([0.5]))
+    m_14, _ = notch.bode(np.array([14.2]))
+    m_24, _ = notch.bode(np.array([23.8]))
+    return {
+        "freqs_hz": [round(float(f), 3) for f in freqs],
+        "mag_db": [round(float(m), 2) for m in mag_db],
+        "phase_deg": [round(float(p), 2) for p in phase_deg],
+        "mag_0p5hz_db": round(float(m_05[0]), 4),
+        "phase_0p5hz_deg": round(float(p_05[0]), 3),
+        "mag_14p2hz_db": round(float(m_14[0]), 2),
+        "mag_23p8hz_db": round(float(m_24[0]), 2),
     }
 
 
@@ -473,6 +514,8 @@ def build_carbon_graphite_dossier(metrics: dict[str, Any], out_html: Path) -> No
     ab_noclamp = ablation["selfcal_nominal_no_clamp"]
     ab_tvc = ablation["selfcal_nominal_tvc_only_glide"]
     ab_stress = ablation["reacq_250m_stress"]
+    ab_flex_on = ablation["flex_airframe_notch_on"]
+    ab_flex_off = ablation["flex_airframe_notch_off"]
     prop_saved_kg = r_nom["mean_prop_rem_kg"] - ab_tvc["mean_prop_rem_kg"]
     step_red_pct = 100.0 * (
         1.0 - ab_stress["max_jump_clamped_m"] / max(ab_stress["max_jump_unclamped_m"], 1e-6)
@@ -734,6 +777,24 @@ def build_carbon_graphite_dossier(metrics: dict[str, Any], out_html: Path) -> No
           <td>{ab_tvc['mean_max_tvc_rate_deg_s']:.1f} &deg;/s</td>
           <td>{ab_tvc['mean_gridfin_glide_s']:.1f} s</td>
         </tr>
+        <tr>
+          <td>Flexible Airframe: Cascaded Notch ON</td>
+          <td class="ok">{ab_flex_on['success_pct']:.0f}%</td>
+          <td>{ab_flex_on['cep50_emp_m']:.2f} m</td>
+          <td>{ab_flex_on['mean_prop_rem_kg']:.0f} kg</td>
+          <td>{ab_flex_on['mean_notch_rej_db']:.1f} dB</td>
+          <td class="ok">{ab_flex_on['mean_tvc_chatter_rms_deg_s']:.1f} &deg;/s</td>
+          <td>{ab_flex_on['mean_gridfin_glide_s']:.1f} s</td>
+        </tr>
+        <tr>
+          <td>Flexible Airframe: Cascaded Notch OFF</td>
+          <td>{ab_flex_off['success_pct']:.0f}%</td>
+          <td>{ab_flex_off['cep50_emp_m']:.2f} m</td>
+          <td>{ab_flex_off['mean_prop_rem_kg']:.0f} kg</td>
+          <td class="warn">{ab_flex_off['mean_notch_rej_db']:.1f} dB</td>
+          <td class="warn">{ab_flex_off['mean_tvc_chatter_rms_deg_s']:.1f} &deg;/s</td>
+          <td>{ab_flex_off['mean_gridfin_glide_s']:.1f} s</td>
+        </tr>
       </tbody>
     </table>
     <ul class="notes">
@@ -741,6 +802,19 @@ def build_carbon_graphite_dossier(metrics: dict[str, Any], out_html: Path) -> No
       <li>Per-step controller and filter execution cost: {metrics['ms_per_step']:.3f} milliseconds on a single CPU thread.</li>
       <li>Peak process resident memory footprint: {metrics['peak_rss_mb']:.1f} megabytes including trajectory recording buffers.</li>
     </ul>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Cascaded Structural-Bending Notch Bode Response</h2>
+      <p>Two second-order biquad notches target the first and second lateral bending modes while keeping rigid-body phase lag negligible at attitude crossover.</p>
+      <div id="plotNotchBode" class="plot"></div>
+    </div>
+    <div class="card">
+      <h2>Flexible-Airframe Gimbal Chatter Suppression</h2>
+      <p>Filtering structural bending rates before gimbal feedback cuts high-frequency actuator chatter during entry and landing burns while maintaining pinpoint touchdown accuracy.</p>
+      <div id="plotFlexChatter" class="plot"></div>
+    </div>
   </div>
 
   <div class="foot">
@@ -872,6 +946,40 @@ function renderAll() {{
   ];
   const prLayout = baseLayout("Remaining Propellant Mass Profile", "Time (s)", "Propellant (kg)");
   Plotly.react("plotProp", prTraces, prLayout, {{ responsive: true, displaylogo: false }});
+
+  // Cascaded 14.2 / 23.8 Hz Structural-Bending Notch Bode plot
+  const bd = DATA.ablations.bending_notch_bode;
+  const bdTraces = [
+    {{ type: "scatter", mode: "lines", name: "Magnitude (dB)", x: bd.freqs_hz, y: bd.mag_db, line: {{ color: "#4DA3FF", width: 2.4 }} }},
+    {{ type: "scatter", mode: "lines", name: "Phase (deg)", x: bd.freqs_hz, y: bd.phase_deg, yaxis: "y2", line: {{ color: "#B084F5", width: 1.8, dash: "dot" }} }}
+  ];
+  const bdLayout = baseLayout("Cascaded 14.2 Hz & 23.8 Hz RBJ Biquad Notch (fs = 100 Hz)", "Frequency (Hz)", "Magnitude (dB)");
+  bdLayout.yaxis.range = [-45, 5];
+  bdLayout.yaxis2 = {{ title: "Phase (deg)", overlaying: "y", side: "right", showgrid: false, range: [-95, 95], font: {{ color: "#B084F5" }} }};
+  Plotly.react("plotNotchBode", bdTraces, bdLayout, {{ responsive: true, displaylogo: false }});
+
+  // Flexible-Airframe Gimbal Chatter Suppression comparison
+  const fxOn = DATA.ablations.flex_airframe_notch_on;
+  const fxOff = DATA.ablations.flex_airframe_notch_off;
+  const fxTraces = [
+    {{
+      type: "bar",
+      name: "Notch OFF (Raw Flex)",
+      x: ["TVC Chatter RMS (deg/s)", "Flex Rate to TVC (deg/s)"],
+      y: [fxOff.mean_tvc_chatter_rms_deg_s, fxOff.mean_flex_filt_rms_dps],
+      marker: {{ color: "#F06A50" }}
+    }},
+    {{
+      type: "bar",
+      name: "Notch ON (14.2/23.8 Hz)",
+      x: ["TVC Chatter RMS (deg/s)", "Flex Rate to TVC (deg/s)"],
+      y: [fxOn.mean_tvc_chatter_rms_deg_s, fxOn.mean_flex_filt_rms_dps],
+      marker: {{ color: "#2EC492" }}
+    }}
+  ];
+  const fxLayout = baseLayout("Flexible-Airframe Bending Coupling (20 Live-Silicon Shots)", "Metric", "RMS Rate");
+  fxLayout.barmode = "group";
+  Plotly.react("plotFlexChatter", fxTraces, fxLayout, {{ responsive: true, displaylogo: false }});
 }}
 
 document.getElementById("btnTheme").addEventListener("click", () => {{
@@ -973,6 +1081,33 @@ def main() -> int:
         capture_sample=True,
     )
     ab_stress = _run_reacq_stress_probe()
+    ab_flex_on = run_booster_regime(
+        truth,
+        residuals["selfcal_dps"],
+        tier_key="stage1_v4_selfcal",
+        vre_dph_g2=0.15,
+        gnss_denied=False,
+        seed_base=4100,
+        use_innovation_clamp=True,
+        aero_glide_enabled=True,
+        capture_sample=False,
+        enable_flex_dynamics=True,
+        enable_bending_notch=True,
+    )
+    ab_flex_off = run_booster_regime(
+        truth,
+        residuals["selfcal_dps"],
+        tier_key="stage1_v4_selfcal",
+        vre_dph_g2=0.15,
+        gnss_denied=False,
+        seed_base=4100,
+        use_innovation_clamp=True,
+        aero_glide_enabled=True,
+        capture_sample=False,
+        enable_flex_dynamics=True,
+        enable_bending_notch=False,
+    )
+    ab_notch_bode = _compute_bending_notch_bode()
     print(
         f"[ablation:no_clamp       ] safe={ab_noclamp['success_count']:2d}/{ab_noclamp['n_shots']} "
         f"max_reacq_step={ab_noclamp['mean_max_reacq_step_m']:.2f}m"
@@ -984,6 +1119,12 @@ def main() -> int:
     print(
         f"[ablation:reacq_250m     ] clamped_max_jump={ab_stress['max_jump_clamped_m']:.1f}m "
         f"vs unclamped={ab_stress['max_jump_unclamped_m']:.1f}m"
+    )
+    print(
+        f"[ablation:flex_notch     ] ON: safe={ab_flex_on['success_count']:2d}/{ab_flex_on['n_shots']} "
+        f"rej={ab_flex_on['mean_notch_rej_db']:.1f}dB chatter={ab_flex_on['mean_tvc_chatter_rms_deg_s']:.1f}deg/s | "
+        f"OFF: safe={ab_flex_off['success_count']:2d}/{ab_flex_off['n_shots']} "
+        f"chatter={ab_flex_off['mean_tvc_chatter_rms_deg_s']:.1f}deg/s"
     )
 
     metrics = {
@@ -999,6 +1140,9 @@ def main() -> int:
             "selfcal_nominal_no_clamp": ab_noclamp,
             "selfcal_nominal_tvc_only_glide": ab_tvc_only,
             "reacq_250m_stress": ab_stress,
+            "flex_airframe_notch_on": ab_flex_on,
+            "flex_airframe_notch_off": ab_flex_off,
+            "bending_notch_bode": ab_notch_bode,
         },
     }
 
