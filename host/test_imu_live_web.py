@@ -791,3 +791,50 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
     st_clr = get_json("/api/state")
     assert st_clr["hist_pl"] == []
     post_json("/api/config", {"paused": False})
+
+
+def test_booster_flex_notch_toggle_and_chatter_telemetry(mock_cockpit_server) -> None:
+    """Booster RTLS live cockpit exposes 14.2/23.8 Hz Bending Notch toggle & gimbal chatter suppression."""
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "booster_rtls", "flex_notch": True, "paused": False})
+    deadline = time.perf_counter() + 4.0
+    st_on = get_json("/api/state")
+    while (
+        st_on["reset_gen"] <= r0
+        or st_on.get("booster_ellipse") is None
+        or st_on["cfg"]["scenario"] != "booster_rtls"
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_on = get_json("/api/state")
+
+    # Seek to high-G entry burn (t=120 s, 5.0 g RMS) so bending modes are strongly excited
+    r1 = st_on["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 120.0})
+    deadline = time.perf_counter() + 4.0
+    st_on = get_json("/api/state")
+    while (st_on["reset_gen"] <= r1 or st_on["t_s"] < 119.0) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_on = get_json("/api/state")
+    # Allow 2 chunks for biquad notch steady-state settling
+    time.sleep(0.35)
+    st_on = get_json("/api/state")
+    be_on = st_on["booster_ellipse"]
+    assert be_on is not None
+    assert be_on["flex_notch_on"] is True
+    assert be_on["notch_rej_db"] < -15.0
+    assert be_on["tvc_chatter_rms_deg_s"] < be_on["tvc_chatter_raw_deg_s"] * 0.4
+
+    # Toggle Bending Notch OFF -> rejection drops to 0.0 dB and chatter rises to raw unnotched level
+    post_json("/api/config", {"flex_notch": False})
+    time.sleep(0.35)
+    st_off = get_json("/api/state")
+    be_off = st_off["booster_ellipse"]
+    assert be_off is not None
+    assert be_off["flex_notch_on"] is False
+    assert be_off["notch_rej_db"] == 0.0
+    assert be_off["tvc_chatter_rms_deg_s"] > be_on["tvc_chatter_rms_deg_s"] * 2.5
+
+    # Restore default ON
+    post_json("/api/config", {"flex_notch": True})

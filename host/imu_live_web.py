@@ -58,7 +58,9 @@ from host.gnc_closed_loop import (
     BOOSTER_GNSS_BLACKOUT_NOMINAL,
     BOOSTER_SAFE_MISS_M,
     BOOSTER_VRE_DPH_PER_G2,
+    CascadedBendingNotch,
     ClosedLoopGNCPlant,
+    StructuralBendingPlant,
     booster_vib_profile_g_rms,
     booster_vre_bias_dps,
 )
@@ -1865,6 +1867,7 @@ class LiveIMUServerState:
             "trn_hold_off": False,
             "gnc_closed_loop": False,
             "celestial_aiding": False,
+            "flex_notch": True,
             "paused": False,
         }
         self.adev_presets = _load_saved_adev_presets()
@@ -1889,6 +1892,10 @@ class LiveIMUServerState:
         self.nav_lunar_trn: StreamingNavFilter | None = None
         self.nav_lunar_shadow: StreamingNavFilter | None = None
         self.gnc_plant: ClosedLoopGNCPlant | None = None
+        self._booster_flex_plant = StructuralBendingPlant(fs_hz=100.0)
+        self._booster_flex_notch = CascadedBendingNotch(fs_hz=100.0)
+        self._booster_flex_prev_g_filt = 0.0
+        self._booster_flex_prev_g_raw = 0.0
         self.star_tracker = CelestialStarTracker()
         self._last_celestial: dict[str, Any] | None = None
         self._last_rate_rms_dps: float = 0.001
@@ -2436,6 +2443,10 @@ class LiveIMUServerState:
         else:
             self.gnc_plant = None
         self.star_tracker.reset()
+        self._booster_flex_plant.reset()
+        self._booster_flex_notch.reset()
+        self._booster_flex_prev_g_filt = 0.0
+        self._booster_flex_prev_g_raw = 0.0
         self._last_celestial = None
         self._last_rate_rms_dps = 0.001
         # Defer any R5F IPC mailbox I/O outside self.lock so HTTP /api/state & /api/config never stall.
@@ -2749,6 +2760,10 @@ class LiveIMUServerState:
         else:
             self.gnc_plant = None
         self.star_tracker.reset()
+        self._booster_flex_plant.reset()
+        self._booster_flex_notch.reset()
+        self._booster_flex_prev_g_filt = 0.0
+        self._booster_flex_prev_g_raw = 0.0
         self._last_celestial = None
         self.mock_triad.reset(eff_tier, w_t_dps)
         self.ghost_triad.reset(ghost_tier, w_t_dps)
@@ -3032,6 +3047,7 @@ class LiveIMUServerState:
                 "trn_hold_off",
                 "gnc_closed_loop",
                 "celestial_aiding",
+                "flex_notch",
                 "paused",
             ):
                 if bk in updates:
@@ -3891,6 +3907,38 @@ class LiveIMUServerState:
                 if sig3_h_b <= BOOSTER_SAFE_MISS_M
                 else ("MARGINAL LZ-1" if sig3_h_b <= 100.0 else "OFF-PAD HAZARD")
             )
+            # Live 100 Hz flexible-airframe 14.2/23.8 Hz structural-bending & cascaded RBJ notch telemetry
+            flex_notch_on = bool(cfg.get("flex_notch", True))
+            vib_exc_g = max(vib_g_now, 0.35)
+            thrust_live = bool(vib_g_now >= 1.5 or (10.0 <= t_cur <= 45.0) or (t_cur >= 255.0))
+            in_sq, out_sq, chat_act_sq, chat_raw_sq = 0.0, 0.0, 0.0, 0.0
+            n_sub_flex = 25
+            dt_sub_flex = 0.01
+            kw_flex = 3.8
+            g_scale_deg = 14.0 / 2.4
+            for _ in range(n_sub_flex):
+                wf = self._booster_flex_plant.step(np.zeros(2, dtype=np.float64), vib_exc_g, thrust_live)
+                wf_notched = self._booster_flex_notch.step(wf)
+                wf_ctrl = wf_notched if flex_notch_on else wf
+                in_sq += float(np.dot(wf, wf))
+                out_sq += float(np.dot(wf_ctrl, wf_ctrl))
+                g_act = min(14.0, math.hypot(wf_ctrl[0], wf_ctrl[1]) * kw_flex * g_scale_deg)
+                g_raw = min(14.0, math.hypot(wf[0], wf[1]) * kw_flex * g_scale_deg)
+                r_act = abs(g_act - self._booster_flex_prev_g_filt) / dt_sub_flex
+                r_raw = abs(g_raw - self._booster_flex_prev_g_raw) / dt_sub_flex
+                self._booster_flex_prev_g_filt = g_act
+                self._booster_flex_prev_g_raw = g_raw
+                chat_act_sq += r_act * r_act
+                chat_raw_sq += r_raw * r_raw
+            flex_in_rms = math.sqrt(in_sq / n_sub_flex) * RAD2DEG
+            flex_out_rms = math.sqrt(out_sq / n_sub_flex) * RAD2DEG
+            notch_rej_db = (
+                20.0 * math.log10(max(flex_out_rms, 1e-6) / max(flex_in_rms, 1e-6))
+                if (flex_notch_on and flex_in_rms > 1e-6)
+                else 0.0
+            )
+            chatter_act = math.sqrt(chat_act_sq / n_sub_flex)
+            chatter_raw = math.sqrt(chat_raw_sq / n_sub_flex)
             booster_ellipse = {
                 "agl_m": round(max(0.0, float(p_true_end[2] - lz1_pad[2])), 1),
                 "speed_mps": round(speed_hud_mps, 2),
@@ -3909,6 +3957,11 @@ class LiveIMUServerState:
                 "ghost_horiz_err_m": round(float(math.hypot(float(dg_b[0]), float(dg_b[1]))), 2),
                 "pad_x_km": round(float(lz1_pad[0]) / 1000.0, 4),
                 "pad_y_km": round(float(lz1_pad[1]) / 1000.0, 4),
+                "flex_notch_on": flex_notch_on,
+                "notch_rej_db": round(notch_rej_db, 1),
+                "flex_rate_rms_dps": round(flex_out_rms, 2),
+                "tvc_chatter_rms_deg_s": round(chatter_act, 1),
+                "tvc_chatter_raw_deg_s": round(chatter_raw, 1),
             }
 
         frame_ms = (time.perf_counter() - t0) * 1000.0

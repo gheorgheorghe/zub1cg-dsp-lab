@@ -773,7 +773,12 @@
       gap: 9px;
       margin-top: 7px;
     }
+    #boosterEllipsePanel .lunar-grid {
+      grid-template-columns: repeat(4, minmax(165px, 1fr));
+    }
+    @media (max-width: 1120px) { #boosterEllipsePanel .lunar-grid { grid-template-columns: repeat(2, minmax(180px, 1fr)); } }
     @media (max-width: 980px) { .lunar-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 680px) { #boosterEllipsePanel .lunar-grid { grid-template-columns: 1fr; } }
     .lunar-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -1445,6 +1450,7 @@
             <span id="pillBoosterPlasma" class="pill">GNSS —</span>
           </div>
           <div class="card-hdr-actions">
+            <button class="mini" id="btnBoosterFlexNotch" type="button" title="Toggle cascaded 14.2 / 23.8 Hz RBJ biquad structural-bending notch filter (100 Hz inner TVC rate loop)">Bending Notch 14.2/23.8 Hz: ON</button>
             <button class="mini" id="btnBoosterTouchdown" type="button" title="Jump directly to LZ-1 Hover-Slam Touchdown (t=295 s)">Jump to Touchdown (t=295s)</button>
           </div>
         </div>
@@ -1464,6 +1470,14 @@
             </div>
             <div class="lunar-big" id="boosterVreBias">—</div>
             <div class="lunar-meta" id="boosterMetaVre">k_VRE — dph/g² · Consumer MEMS VRE: —</div>
+          </div>
+          <div class="lunar-card" id="boosterCardFlex">
+            <div class="lunar-top">
+              <span class="lunar-lbl">Bending Notch (14.2/23.8 Hz)</span>
+              <span class="pill live" id="boosterNotchPill">— dB</span>
+            </div>
+            <div class="lunar-big" id="boosterChatterVal">—</div>
+            <div class="lunar-meta" id="boosterFlexMeta">Flex Rate — · Unnotched Ref: —</div>
           </div>
           <div class="lunar-card" id="boosterCardGhost">
             <div class="lunar-top">
@@ -3133,15 +3147,34 @@ if (btnBoosterTd) {
     postCfg({ action: 'seek', target_t_s: 295.0 });
   });
 }
+let curBoosterFlexNotch = true;
+const btnBoosterFlexNotch = document.getElementById('btnBoosterFlexNotch');
+if (btnBoosterFlexNotch) {
+  btnBoosterFlexNotch.addEventListener('click', () => {
+    curBoosterFlexNotch = !curBoosterFlexNotch;
+    postCfg({ flex_notch: curBoosterFlexNotch });
+  });
+}
 function updateBoosterEllipsePanel(d) {
   const panel = document.getElementById('boosterEllipsePanel');
   if (!panel) return;
   const be = d && d.booster_ellipse;
   if (!be || !d.cfg || d.cfg.scenario !== 'booster_rtls') {
     panel.style.display = 'none';
+    const pAgl = document.getElementById('pillBoosterAgl');
+    if (pAgl) pAgl.textContent = 'AGL —';
+    const pPl = document.getElementById('pillBoosterPlasma');
+    if (pPl) pPl.textContent = 'GNSS —';
     return;
   }
   panel.style.display = 'block';
+  curBoosterFlexNotch = be.flex_notch_on !== false;
+  if (btnBoosterFlexNotch) {
+    btnBoosterFlexNotch.textContent = curBoosterFlexNotch
+      ? 'Bending Notch 14.2/23.8 Hz: ON'
+      : 'Bending Notch 14.2/23.8 Hz: OFF';
+    btnBoosterFlexNotch.className = 'mini ' + (curBoosterFlexNotch ? '' : 'fault');
+  }
   const pillAgl = document.getElementById('pillBoosterAgl');
   if (pillAgl) {
     pillAgl.textContent = be.at_touchdown
@@ -3168,6 +3201,21 @@ function updateBoosterEllipsePanel(d) {
   document.getElementById('boosterVreBias').textContent = Number(be.vre_bias_dph).toFixed(2) + ' °/hr';
   document.getElementById('boosterMetaVre').textContent =
     'k_VRE ' + Number(be.vre_k_dph_g2).toFixed(2) + ' dph/g² · Consumer MEMS VRE: ' + Number(be.vre_mems_dph).toFixed(1) + ' °/hr';
+  const np = document.getElementById('boosterNotchPill');
+  if (np) {
+    np.textContent = curBoosterFlexNotch ? (Number(be.notch_rej_db).toFixed(1) + ' dB') : '0.0 dB · OFF';
+    np.className = 'pill ' + (curBoosterFlexNotch ? 'live' : 'warn');
+  }
+  const cv = document.getElementById('boosterChatterVal');
+  if (cv) {
+    cv.textContent = 'Chatter ' + Number(be.tvc_chatter_rms_deg_s).toFixed(1) + ' °/s';
+  }
+  const fm = document.getElementById('boosterFlexMeta');
+  if (fm) {
+    fm.textContent =
+      'Flex Rate ' + Number(be.flex_rate_rms_dps).toFixed(2) + ' °/s · Unnotched Ref: '
+      + Number(be.tvc_chatter_raw_deg_s).toFixed(1) + ' °/s';
+  }
   document.getElementById('boosterSpeedPill').textContent = 'Speed ' + Number(be.speed_mps).toFixed(1) + ' m/s';
   document.getElementById('boosterActiveErr').textContent =
     fmtMetersCompact(be.horiz_err_m) + ' H / ' + fmtMetersCompact(be.vert_err_m) + ' V';
