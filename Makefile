@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-stage1-host test-stage2-host test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-postsynth-tcn sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-stage1-host test-stage1-silicon test-stage2-host test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -151,6 +151,10 @@ sim-stage1-axis:
 	@echo "=== Running cocotb: mems_hil_axis_wrap (AXI-Lite + 8-word AXI-Stream) ==="
 	$(PY) -m pytest -s sim/test_stage1_axis.py
 
+sim-postsynth-tcn:
+	@echo "=== Running Vivado OOC synth + xsim post-synthesis netlist test (mems_tcn_hyst_int8) ==="
+	./sim/run_postsynth_tcn_xsim.sh
+
 sim-radar:
 	@echo "=== Running cocotb: Stage 2 Radar 2D FFT + BRAM Corner-Turn + 2D CA-CFAR ==="
 	$(PY) -m pytest -s sim/test_radar_rdm_cfar.py
@@ -189,8 +193,12 @@ test-radar-model:
 	PYTHONPATH=. $(PY) -m pytest -v model/test_radar_model.py
 
 test-stage1-host:
-	@echo "=== Running Stage 1 decoder group-delay & live IMU cockpit QA pytest suite ==="
-	PYTHONPATH=. $(PY) -m pytest -v host/test_decode_hw_frames.py host/test_imu_live_web.py
+	@echo "=== Running Stage 1 decoder, GNC/Celestial/TCN & live IMU cockpit QA pytest suite ==="
+	PYTHONPATH=. $(PY) -m pytest -v host/test_decode_hw_frames.py host/test_imu_live_web.py host/test_stage1_v5_gnc_tcn.py
+
+test-stage1-silicon:
+	@echo "=== Running Stage 1 live-silicon HIL smoke gate (ZUBoard 1CG 0-LSB TCN + 100 Hz DMA) ==="
+	PYTHONPATH=. $(PY) -m pytest -v host/test_stage1_silicon_smoke.py
 
 test-stage2-host:
 	@echo "=== Running Stage 2 C99 R5F Split-KalmanNet E2E + step-latency gate ==="

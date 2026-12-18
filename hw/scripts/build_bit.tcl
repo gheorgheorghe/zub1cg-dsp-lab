@@ -27,6 +27,11 @@ if {[get_property PROGRESS [get_runs synth_1]] ne "100%" || ![string match "*Com
     error "ERROR: Synthesis failed! (STATUS=$synth_status)"
 }
 
+# Fail-fast post-synthesis structural invariant gate (guards DSP48E2 RND retiming & latches)
+open_run synth_1
+source "$script_dir/check_synth_invariants.tcl"
+close_design
+
 # Enable pre-route and post-route physical optimization for 200 MHz timing closure
 set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
 set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]

@@ -25,9 +25,15 @@ import math
 from pathlib import Path
 
 import numpy as np
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
+
+try:
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+except ImportError:  # Optional: pure-NumPy RTL export/test runs in CI without PyTorch
+    torch = None  # type: ignore[assignment]
+    nn = None  # type: ignore[assignment]
+    F = None  # type: ignore[assignment]
 
 C_IN = 2
 C_HID = 8
@@ -116,7 +122,10 @@ def make_dataset(n_seq: int = 160, seq_len: int = 120, seed: int = 2026) -> tupl
     return xs, ys
 
 
-class CompactCausalTCN(nn.Module):
+_NN_MODULE = nn.Module if nn is not None else object
+
+
+class CompactCausalTCN(_NN_MODULE):  # type: ignore[misc,valid-type]
     def __init__(self) -> None:
         super().__init__()
         self.c1 = nn.Conv1d(C_IN, C_HID, K_SZ, dilation=DILATIONS[0], bias=True)
