@@ -838,3 +838,109 @@ def test_booster_flex_notch_toggle_and_chatter_telemetry(mock_cockpit_server) ->
 
     # Restore default ON
     post_json("/api/config", {"flex_notch": True})
+
+
+def test_hypersonic_hgv_scenario_and_shrinking_footprint(mock_cockpit_server) -> None:
+    """hypersonic_hgv streams live Mach, heating, thermal soak, and shrinking Edwards footprint polygon."""
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "hypersonic_hgv", "paused": False})
+    deadline = time.perf_counter() + 6.0
+    st = get_json("/api/telemetry")
+    while (
+        st["reset_gen"] <= r0
+        or st.get("hgv_telemetry") is None
+        or st["cfg"]["scenario"] != "hypersonic_hgv"
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st = get_json("/api/telemetry")
+
+    hgv0 = st["hgv_telemetry"]
+    assert hgv0 is not None
+    assert hgv0["mach"] > 5.0
+    assert hgv0["footprint_area_km2"] > 10000.0
+    assert len(hgv0["footprint_poly_lats"]) >= 30
+    assert hgv0["footprint_poly_lats"][0] == hgv0["footprint_poly_lats"][-1]
+    assert hgv0["footprint_poly_lons"][0] == hgv0["footprint_poly_lons"][-1]
+
+    r1 = st["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 550.0})
+    deadline = time.perf_counter() + 6.0
+    st_late = get_json("/api/telemetry")
+    while (st_late["reset_gen"] <= r1 or st_late["t_s"] < 540.0) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_late = get_json("/api/telemetry")
+
+    hgv1 = st_late["hgv_telemetry"]
+    assert hgv1 is not None
+    assert hgv1["footprint_area_km2"] < hgv0["footprint_area_km2"]
+
+
+def test_tetrad_fdi_kill_gyro_axis_and_r5f_badge(mock_cockpit_server) -> None:
+    """POST /api/config kill_gyro_axis triggers instant parity detection, 1-step isolation, and clean restore."""
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    st0 = get_json("/api/state")
+    assert st0["r5f_fc"]["magic"] == "0x474E4335"
+    assert st0["r5f_fc"]["zero_heap"] is True
+    assert st0["r5f_fc"]["armr5_text_bytes"] == 23636
+    assert st0["r5f_fc"]["abi_bytes"] == "128/256 B"
+
+    post_json("/api/config", {"kill_gyro_axis": 2, "paused": False})
+    deadline = time.perf_counter() + 4.0
+    st_fault = get_json("/api/state")
+    while (
+        not st_fault.get("tetrad_fdi", {}).get("fault_isolated", False)
+        and time.perf_counter() < deadline
+    ):
+        time.sleep(0.05)
+        st_fault = get_json("/api/state")
+
+    fdi = st_fault["tetrad_fdi"]
+    assert fdi["kill_axis"] == 2
+    assert fdi["fault_detected"] is True
+    assert fdi["fault_isolated"] is True
+    assert fdi["isolated_axis"] == 2
+    assert fdi["mode"] == "RECONFIGURED_3GYRO"
+    assert fdi["gdop_active"] == pytest.approx(2.1213, abs=0.01)
+
+    post_json("/api/config", {"kill_gyro_axis": -1})
+    time.sleep(0.25)
+    st_ok = get_json("/api/state")
+    fdi_ok = st_ok["tetrad_fdi"]
+    assert fdi_ok["kill_axis"] == -1
+    assert fdi_ok["mode"] == "NOMINAL_4GYRO"
+    assert fdi_ok["isolated_axis"] is None
+    assert fdi_ok["gdop_active"] == pytest.approx(1.5, abs=0.01)
+
+
+def test_lunar_dark_lidar_hda_telemetry(mock_cockpit_server) -> None:
+    """Lunar lander exposes live 3-beam Doppler LiDAR + HDA telemetry and toggle."""
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "lunar_lander", "dark_lidar_on": True, "paused": False})
+    deadline = time.perf_counter() + 5.0
+    st = get_json("/api/state")
+    while (
+        st["reset_gen"] <= r0
+        or st.get("lunar_hda") is None
+        or st["cfg"]["scenario"] != "lunar_lander"
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st = get_json("/api/state")
+
+    hda_on = st["lunar_hda"]
+    assert hda_on["dark_lidar_on"] is True
+    assert hda_on["lidar_beams_active"] == 3
+    assert hda_on["nominal_hazard_slope_deg"] == pytest.approx(19.4, abs=0.1)
+    assert hda_on["selected_pad_xy"] == [63, 35]
+    assert hda_on["divert_cep50_m"] == pytest.approx(0.88, abs=0.01)
+
+    post_json("/api/config", {"dark_lidar_on": False})
+    time.sleep(0.25)
+    hda_off = get_json("/api/state")["lunar_hda"]
+    assert hda_off["dark_lidar_on"] is False
+    assert hda_off["lidar_beams_active"] == 0
+    assert hda_off["hda_divert_active"] is False
