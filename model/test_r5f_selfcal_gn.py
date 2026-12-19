@@ -321,7 +321,9 @@ def test_r5f_register_map_and_ddr_invariants() -> None:
     vitis_py = BUILD_VITIS.read_text()
 
     # 1. Base address and key Stage 1 v4 register offsets
-    assert "0x80010000U" in main_c
+    ipc_hdr = (REPO_ROOT / "sw" / "common" / "ipc_seqlock.h").read_text()
+    assert re.search(r"#define\s+ZUB1CG_SLOT_DSP_BASE\s+0x80010000U", ipc_hdr)
+    assert re.search(r"#define\s+DSP_SLOT_BASEADDR\s+ZUB1CG_SLOT_DSP_BASE", main_c)
     for macro, hex_off in [
         ("S1_REG_CTRL", "0x00U"),
         ("S1_REG_SX_REF", "0x14U"),
@@ -340,5 +342,5 @@ def test_r5f_register_map_and_ddr_invariants() -> None:
 
     # 3. Disjoint A53/R5F LPDDR4 linker partitions preserved + Vitis imports new R5F files
     assert "psu_ddr_0 : ORIGIN = 0x0, LENGTH = 0x30000000" in vitis_py
-    assert "psu_ddr_0 : ORIGIN = 0x30000000, LENGTH = 0x0ff00000" in vitis_py
+    assert "psu_ddr_0 : ORIGIN = 0x30000000, LENGTH = 0x0fe00000" in vitis_py
     assert '"drg_selfcal_gn.h"' in vitis_py and '"drg_selfcal_gn.c"' in vitis_py
