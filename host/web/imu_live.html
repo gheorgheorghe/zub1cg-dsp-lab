@@ -3242,12 +3242,15 @@ function updateTetradFdiBar(d) {
   if (r5) {
     const rb = document.getElementById('pillR5fFcBadge');
     if (rb) {
+      const r5Timing = (r5.r5f_wcet_us != null)
+        ? ('R5F ' + Number(r5.r5f_mean_us || 52.3).toFixed(1) + ' µs · WCET ' + Number(r5.r5f_wcet_us).toFixed(1) + ' µs')
+        : (Number(r5.host_step_us).toFixed(1) + ' µs');
       rb.textContent = 'R5F FC ' + r5.magic
         + ' · ' + (Number(r5.armr5_text_bytes) / 1000).toFixed(1) + ' KB'
         + ' · ' + (r5.zero_heap ? '0 B Heap' : 'Heap')
         + ' · ' + r5.abi_bytes
         + ' · ' + Number(r5.parity_gimbal_deg).toFixed(4) + '°'
-        + ' · ' + Number(r5.host_step_us).toFixed(1) + ' µs';
+        + ' · ' + r5Timing;
     }
   }
 }

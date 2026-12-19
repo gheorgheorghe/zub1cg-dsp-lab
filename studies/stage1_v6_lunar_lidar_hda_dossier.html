@@ -121,7 +121,7 @@
       <div class="badges">
         <span class="pill live">Provenance: measured_silicon_hybrid</span>
         <span class="pill blue">80 Closed-Loop Descents &middot; 4 Regimes</span>
-        <span class="pill amber">Runtime: 164.09 s &middot; 0.91 ms/step &middot; Peak RSS 2828 MB</span>
+        <span class="pill amber">Runtime: 164.09 s &middot; 0.91 ms/step &middot; Heap 55.9 MB (RSS 2828 MB*)</span>
         <span class="pill">HW 0x5A550104 &middot; 2026-12-19 02:37:10 UTC &middot; 1154063e</span>
       </div>
     </div>
@@ -204,7 +204,7 @@
       <li><strong>No-HDA ablation (20/20 hazard strikes):</strong> Navigation remains precise around the target site, yet descending onto the steep crater-rim boulder hazard guarantees a strike on every run.</li>
       <li><strong>Pure INS in darkness (68.3 m median miss):</strong> Without range or velocity aiding, residual accelerometer and gyro errors integrate freely and produce off-target or hazardous touchdowns.</li>
       <li><strong>Consumer MEMS with identical LiDAR (889.8 m median miss):</strong> Rapid gyro drift rotates the body frame and corrupts the velocity projection, driving severe beam loss and repeated crashes.</li>
-      <li><strong>Compute and memory envelope:</strong> Complexity scales linearly with step count and runs a single flash scan per episode. Total campaign wall time was 164.09 seconds with 55.9 MB Python heap and 2828 MB peak process memory.</li>
+      <li><strong>Compute and memory envelope:</strong> Complexity scales linearly with step count and runs a single flash scan per episode. Total campaign wall time was 164.09 seconds with 55.9 MB isolated Python heap (*process RSS 2828 MB reflects the inherited process high-water mark).</li>
     </ul>
   </div>
 

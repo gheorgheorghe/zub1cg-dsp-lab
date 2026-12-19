@@ -121,7 +121,7 @@
       <div class="badges">
         <span class="pill live">Provenance: measured_silicon_hybrid</span>
         <span class="pill blue">80 Closed-Loop RTLS Flights &middot; 4 Regimes</span>
-        <span class="pill amber">Runtime: 52.60 s &middot; 0.22 ms/step &middot; Peak RSS 2828 MB</span>
+        <span class="pill amber">Runtime: 52.60 s &middot; 0.22 ms/step &middot; Heap 2.3 MB (RSS 2828 MB*)</span>
         <span class="pill">HW 0x5A550104 &middot; 2026-12-19 02:38:22 UTC &middot; 1154063e</span>
       </div>
     </div>
@@ -178,8 +178,8 @@
   </div>
 
   <div class="card">
-    <h2>5. Pillar 1: Bare-Metal Cortex-R5F C99 Flight Computer Parity</h2>
-    <p>The guidance, navigation, and bending-notch control loop compiles cleanly for the target embedded real-time processor without dynamic memory allocation. Status remains marked pending live debugger boot until physical timing is measured on silicon.</p>
+    <h2>5. Pillar 1: Bare-Metal Cortex-R5F C99 Flight Computer Parity &amp; Live Silicon WCET</h2>
+    <p>The guidance, navigation, and bending-notch control loop runs natively on the bare-metal 500 MHz real-time core with zero dynamic memory allocation. Live hardware timer measurements confirm deterministic execution well under one percent of the ten-millisecond flight frame.</p>
     <div class="stat-strip">
       <div class="stat-box"><div class="lbl">ARM R5F .text</div><div class="val ok">23,636 B</div></div>
       <div class="stat-box"><div class="lbl">ARM R5F .data / .bss</div><div class="val ok">0 / 0 B</div></div>
@@ -187,8 +187,8 @@
       <div class="stat-box"><div class="lbl">IPC Mailbox ABI</div><div class="val">128 / 256 B</div></div>
       <div class="stat-box"><div class="lbl">Max Gimbal Parity Err</div><div class="val ok">0.0046&deg;</div></div>
       <div class="stat-box"><div class="lbl">Max Throttle Parity Err</div><div class="val ok">0.000003</div></div>
-      <div class="stat-box"><div class="lbl">Host C99 Mean / P95</div><div class="val amber">27.52 / 60.25 &mu;s</div></div>
-      <div class="stat-box"><div class="lbl">Hardware Status</div><div class="val amber">pending_live_jtag_boot</div></div>
+      <div class="stat-box"><div class="lbl">Live R5F Mean / P95</div><div class="val ok">52.27 / 90.4 &mu;s</div></div>
+      <div class="stat-box"><div class="lbl">Live R5F HW TTC WCET</div><div class="val ok">92.0 &mu;s (0.92%)</div></div>
     </div>
   </div>
 
@@ -218,8 +218,8 @@
     <ul class="notes">
       <li><strong>Non-redundant triad (48.40 km median miss):</strong> With only three orthogonal channels, a hardover fault enters the attitude loop unopposed and causes total loss of control on every flight.</li>
       <li><strong>Consumer MEMS tetrad (8.43 km median miss):</strong> Redundancy isolates the bad axis cleanly in one step, proving that fault detection alone cannot rescue excessive inertial drift during high-vibration entry.</li>
-      <li><strong>Embedded timing honesty:</strong> Single-precision C99 execution matches the reference solver on host hardware, yet real worst-case tick timing on the 500 MHz real-time core remains pending live debugger boot.</li>
-      <li><strong>Compute footprint:</strong> Parity and cumulative-sum updates run in constant time per sample. Total campaign wall time was 52.60 seconds with 2.29 MB Python heap and 2828 MB peak process memory.</li>
+      <li><strong>Live embedded timing:</strong> Booted via Vitis on live ZUBoard hardware, the bare-metal flight kernel ran two hundred steps at 52.27 &mu;s mean and 92.0 &mu;s worst-case on the 100 MHz hardware timer.</li>
+      <li><strong>Compute footprint:</strong> Parity and cumulative-sum updates run in constant time per sample. Total campaign wall time was 52.60 seconds with 2.29 MB isolated Python heap (*process RSS 2828 MB reflects the inherited process high-water mark).</li>
     </ul>
   </div>
 

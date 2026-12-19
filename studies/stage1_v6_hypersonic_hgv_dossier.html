@@ -121,7 +121,7 @@
       <div class="badges">
         <span class="pill live">Provenance: measured_silicon_hybrid</span>
         <span class="pill blue">80 Closed-Loop Glides &middot; 4 Regimes</span>
-        <span class="pill amber">Runtime: 11.90 s &middot; 0.052 ms/step &middot; Peak RSS 2828 MB</span>
+        <span class="pill amber">Runtime: 11.90 s &middot; 0.052 ms/step &middot; Heap 1.99 MB (RSS 2828 MB*)</span>
         <span class="pill">HW 0x5A550104 &middot; 2026-12-19 02:38:43 UTC &middot; 1154063e</span>
       </div>
     </div>
@@ -141,7 +141,7 @@
     </div>
     <div class="kpi">
       <div class="kpi-lbl">Plasma Radio Blackout</div>
-      <div class="kpi-val" style="color:var(--amber)">311.2 s</div>
+      <div class="kpi-val" style="color:var(--amber)">311.25 s</div>
       <div class="kpi-sub">BO-exit pos err 1.58 km vs 2.96 km</div>
     </div>
     <div class="kpi">
@@ -204,7 +204,8 @@
       <li><strong>TCN-OFF ablation (0/20 gate pass):</strong> Re-acquiring satellite navigation after blackout pulls terminal position close to the runway, while uncompensated thermal drift leaves 13.6&deg; attitude error and fails the tight three-degree approach limit on every run.</li>
       <li><strong>Tactical uncalibrated baseline (13.68 km median miss):</strong> Elevated hysteresis and random drift degrade blackout coasting and push the blackout-exit position error past fifty kilometers.</li>
       <li><strong>Consumer MEMS baseline (380.2 km median miss):</strong> Severe gyro drift tumbles the inertial attitude solution inside blackout and ruins terminal capture entirely.</li>
-      <li><strong>Compute and memory envelope:</strong> Three-degree-of-freedom integration paired with sparse ten-second network updates completes eighty episodes in 11.90 seconds with 1.99 MB Python heap and 2828 MB peak process memory.</li>
+      <li><strong>Compute and memory envelope:</strong> Three-degree-of-freedom integration paired with sparse ten-second network updates completes eighty episodes in 11.90 seconds with 1.99 MB isolated Python heap (*process RSS 2828 MB reflects the inherited process high-water mark).</li>
+      <li><strong>Modeling assumptions and domain-gap caveats:</strong> Post-blackout satellite re-lock relaxes position smoothly while roll drift stays unobservable, blackout dead reckoning omits atmospheric density mismatch, and thermal soak exercises the same hysteresis plant class used to train the quantized network.</li>
     </ul>
   </div>
 

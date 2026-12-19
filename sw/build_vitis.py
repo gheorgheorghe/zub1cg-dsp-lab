@@ -323,6 +323,19 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
             "set(USER_COMPILE_OPTIMIZATION_LEVEL -O2)",
             1,
         )
+        # Link libm (-lm) for single-precision VFPv3-D16 math in r5f_gnc_flight_computer.c
+        if "set(USER_LINK_LIBRARIES\n)" in cfg_txt:
+            cfg_txt = cfg_txt.replace(
+                "set(USER_LINK_LIBRARIES\n)",
+                'set(USER_LINK_LIBRARIES\n"m"\n)',
+                1,
+            )
+        elif 'set(USER_LINK_LIBRARIES\n""\n)' in cfg_txt:
+            cfg_txt = cfg_txt.replace(
+                'set(USER_LINK_LIBRARIES\n""\n)',
+                'set(USER_LINK_LIBRARIES\n"m"\n)',
+                1,
+            )
         r5f_defines: list[str] = []
         if project == "stage2_radar_ai":
             r5f_defines.append("STAGE2_RADAR_AI=1")

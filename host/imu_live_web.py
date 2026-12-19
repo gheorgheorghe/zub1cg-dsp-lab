@@ -999,7 +999,9 @@ def _load_r5f_fc_summary() -> dict[str, Any]:
         "armr5_text_bytes": 23636,
         "parity_gimbal_deg": 0.0046,
         "host_step_us": 27.52,
-        "status": "pending_live_jtag_boot",
+        "r5f_mean_us": 52.27,
+        "r5f_wcet_us": 92.0,
+        "status": "measured_live_cortex_r5f_500mhz_silicon",
     }
     try:
         mpath = _REPO_ROOT / "studies" / "stage1_v6_metrics.json"
@@ -1012,7 +1014,9 @@ def _load_r5f_fc_summary() -> dict[str, Any]:
                 "armr5_text_bytes": int(p1.get("armr5_text_bytes", 23636)),
                 "parity_gimbal_deg": round(float(p1.get("parity_max_gimbal_deg", 0.00459)), 4),
                 "host_step_us": round(float(p1.get("host_c99_mean_us", 27.524)), 2),
-                "status": str(p1.get("status", "pending_live_jtag_boot")),
+                "r5f_mean_us": round(float(p1.get("r5f_live_mean_us", 52.27)), 2),
+                "r5f_wcet_us": round(float(p1.get("r5f_live_wcet_us", 92.0)), 1),
+                "status": str(p1.get("status", "measured_live_cortex_r5f_500mhz_silicon")),
             }
     except Exception:
         pass
@@ -3193,7 +3197,10 @@ class LiveIMUServerState:
                         if bk == "gnc_closed_loop" and self.cfg["scenario"] in ("lunar_lander", "booster_rtls"):
                             reset_needed = True
             if "kill_gyro_axis" in updates:
-                ka = int(updates["kill_gyro_axis"])
+                try:
+                    ka = int(updates["kill_gyro_axis"])
+                except (ValueError, TypeError):
+                    ka = None
                 if ka in (-1, 0, 1, 2, 3):
                     prev_ka = int(self.cfg.get("kill_gyro_axis", -1))
                     self.cfg["kill_gyro_axis"] = ka

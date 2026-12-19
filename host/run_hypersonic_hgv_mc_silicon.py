@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reproducible 20-shot live-silicon qualification runner for Stage 1 v6 Pillar 4.
 
-Executes the Mach 18 Hypersonic Glide Vehicle (HGV) Re-Entry, Plasma Blackout,
+Executes the Mach 8.66 Hypersonic Glide Vehicle (HGV) Re-Entry, Plasma Blackout,
 Two-Node TPS-to-IMU Thermal Soak, Bit-Exact PL INT8 TCN Hysteresis Cancellation &
 Edwards AFB Runway 22L TAEM Energy-Corridor campaign across all 4 regimes using the
 paired live ZUBoard 1CG silicon gyro streams, writing
@@ -330,7 +330,7 @@ def _summarize_failure_modes(shots: list[dict[str, Any]], reg_key: str) -> dict[
     failing = [s for s in shots if not s.get("taem_gate_captured", False)]
     note_map = {
         "selfcal_tcn_on": (
-            "Nominal SelfCal + bit-exact PL INT8 TCN thermal hysteresis cancellation during Mach 18 plasma blackout."
+            "Nominal SelfCal + bit-exact PL INT8 TCN thermal hysteresis cancellation during Mach 8.66 plasma blackout."
         ),
         "selfcal_tcn_off": (
             "Ablation with TCN disabled: uncompensated TPS-to-IMU thermal hysteresis induces roll/attitude drift during blackout."
