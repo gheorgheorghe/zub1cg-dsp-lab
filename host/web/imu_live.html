@@ -2194,7 +2194,9 @@ async function fetchAdevPresets() {
         return;
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    if (e && e.name !== 'AbortError') console.error('[IMU HOOTL poll]', e);
+  }
   setTimeout(fetchAdevPresets, 1500);
 }
 fetchAdevPresets();
@@ -2210,7 +2212,9 @@ async function fetchTerrainDem() {
         return;
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    if (e && e.name !== 'AbortError') console.error('[IMU HOOTL poll]', e);
+  }
   setTimeout(fetchTerrainDem, 2000);
 }
 fetchTerrainDem();
@@ -4446,7 +4450,7 @@ function renderState(d) {
         line: { color: fpgaCol, width: 4.0 }
       }
     );
-    if (sc === 'hypersonic_hgv' && d.hgv_telemetry && Array.isArray(d.hgv_telemetry.footprint_poly_lats)) {
+    if (d.cfg.scenario === 'hypersonic_hgv' && d.hgv_telemetry && Array.isArray(d.hgv_telemetry.footprint_poly_lats)) {
       const hgv = d.hgv_telemetry;
       traces.push({
         type: 'scattermap', mode: 'lines',
@@ -4918,7 +4922,9 @@ async function poll() {
       const d = await r.json();
       renderState(d);
     }
-  } catch (e) {}
+  } catch (e) {
+    if (e && e.name !== 'AbortError') console.error('[IMU HOOTL poll]', e);
+  }
   setTimeout(poll, 120);
 }
 poll();

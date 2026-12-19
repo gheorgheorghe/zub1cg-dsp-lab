@@ -3884,7 +3884,7 @@ class LiveIMUServerState:
                 t_alt_3d /= 1000.0
                 e_alt_3d /= 1000.0
                 g_alt_3d /= 1000.0
-        elif sc in ("booster_rtls", "lunar_lander"):
+        elif sc in ("booster_rtls", "lunar_lander", "hypersonic_hgv"):
             t_alt_3d = float(p_true_end[2]) / 1000.0
             e_alt_3d = float(last_nav["p"][2]) / 1000.0
             g_alt_3d = float(self.ghost_p[2]) / 1000.0
