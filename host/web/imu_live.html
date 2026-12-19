@@ -1163,6 +1163,7 @@
           <optgroup label="Extreme &amp; Experimental">
             <option value="booster_rtls">Reusable Orbital Booster RTLS — Cape Canaveral LZ-1 (82 km)</option>
             <option value="lunar_lander">Lunar South Pole Lander — Shackleton Rim (1.62 m/s² · Zero GNSS)</option>
+            <option value="hypersonic_hgv">Hypersonic HGV · Mach 8.6 Re-Entry — Edwards AFB RWY 22L</option>
             <option value="wingsuit">Swiss Alps Wingsuit Proximity Flight (Lauterbrunnen)</option>
           </optgroup>
           <optgroup label="Airborne &amp; Space">
@@ -1181,6 +1182,7 @@
           <button type="button" class="quick-chip" data-sc="submarine">Submarine · No GNSS</button>
           <button type="button" class="quick-chip" data-sc="booster_rtls">Booster RTLS</button>
           <button type="button" class="quick-chip" data-sc="lunar_lander">Lunar Lander (1/6 g)</button>
+          <button type="button" class="quick-chip" data-sc="hypersonic_hgv">Hypersonic HGV · Mach 8.6</button>
           <button type="button" class="quick-chip" data-sc="t38">T-38C Aerobatics</button>
           <button type="button" class="quick-chip" data-sc="stelvio">Stelvio 48 Hairpins</button>
           <button type="button" class="quick-chip" data-sc="wingsuit">Alps Wingsuit</button>
@@ -1411,6 +1413,7 @@
             <span id="pillLunarGain" class="pill">TRN Tightening —</span>
           </div>
           <div class="card-hdr-actions">
+            <button class="mini" id="btnLunarDarkLidar" type="button" title="Toggle 3-Beam Doppler Flash-LiDAR and autonomous Hazard-Avoidance Divert in Crater Shadow">3-Beam Doppler LiDAR + HDA: ON</button>
             <button class="mini" id="btnLunarTouchdown" type="button" title="Jump directly to Shackleton Rim Touchdown (t=236 s) with exact 10 Hz accumulated 1/6 g landing ellipses">Jump to Touchdown (t=236s)</button>
             <button class="mini fault" id="btnLunarShadowQuick" type="button" title="Toggle Optical TRN Failure / Crater Shadow blackout on the live map">Crater Shadow OFF</button>
           </div>
@@ -1440,6 +1443,9 @@
             <div class="lunar-big" id="lunarActiveErr">—</div>
             <div class="lunar-meta" id="lunarBaseMeta">Consumer MEMS Base: —</div>
           </div>
+        </div>
+        <div class="lunar-meta" id="lunarHdaStrip" style="margin-top:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);">
+          3-Beam Doppler LiDAR: <strong id="lblHdaBeams">3/3</strong> · HDA Divert: <strong id="lblHdaDivert">STANDBY</strong> · Nominal Hazard: <strong id="lblHdaHaz">19.4°</strong> · Safe Bench: <strong id="lblHdaPad">[63, 35] m</strong> · Divert CEP50: <strong id="lblHdaCep">0.88 m</strong>
         </div>
       </div>
       <div id="boosterEllipsePanel" class="lunar-subpanel" style="display:none" aria-label="Booster RTLS LZ-1 Landing-Ellipse and VRE Telemetry">
@@ -1486,6 +1492,38 @@
             </div>
             <div class="lunar-big" id="boosterActiveErr">—</div>
             <div class="lunar-meta" id="boosterBaseMeta">Consumer MEMS Base: —</div>
+          </div>
+        </div>
+      </div>
+      <div id="tetradFdiBar" class="lunar-subpanel" style="display:block" aria-label="4-Gyro Skewed Tetrad FDI and Cortex-R5F Flight Computer">
+        <div class="ir-subpanel-hdr">
+          <div class="ir-subpanel-left">
+            <span class="ir-subpanel-title">4-Gyro Skewed Tetrad Parity-Space FDI</span>
+            <span id="pillTetradMode" class="pill live">NOMINAL_4GYRO</span>
+            <span id="pillTetradGdop" class="pill">GDOP 1.50</span>
+            <span id="pillTetradParity" class="pill">|z| 0.00</span>
+            <span id="pillTetradCusum" class="pill">CUSUM 0.00</span>
+            <span id="pillR5fFcBadge" class="pill mock" title="Pillar 1 Bare-Metal Cortex-R5F C99 Flight Computer">R5F FC 0x474E4335 · 23.6 KB · 0 B Heap · 128/256 B</span>
+          </div>
+          <div class="card-hdr-actions">
+            <button class="mini fault" type="button" data-kill-axis="0">Kill Axis 0</button>
+            <button class="mini fault" type="button" data-kill-axis="1">Kill Axis 1</button>
+            <button class="mini fault" type="button" data-kill-axis="2">Kill Axis 2</button>
+            <button class="mini fault" type="button" data-kill-axis="3">Kill Axis 3</button>
+            <button class="mini" type="button" data-kill-axis="-1">Restore All</button>
+          </div>
+        </div>
+      </div>
+      <div id="hgvTelemetryPanel" class="lunar-subpanel" style="display:none" aria-label="Mach-8 Hypersonic HGV Re-Entry Telemetry">
+        <div class="ir-subpanel-hdr">
+          <div class="ir-subpanel-left">
+            <span class="ir-subpanel-title">Hypersonic HGV · Edwards AFB RWY 22L Footprint</span>
+            <span id="pillHgvMach" class="pill mock">Mach —</span>
+            <span id="pillHgvBlackout" class="pill live">GNSS LOCK</span>
+            <span id="pillHgvEdwards" class="pill live">EDWARDS INSIDE</span>
+          </div>
+          <div class="card-hdr-actions">
+            <span id="lblHgvStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">q&#775; — · T_TPS — · T_IMU — · Footprint — km²</span>
           </div>
         </div>
       </div>
@@ -2156,7 +2194,9 @@ async function fetchAdevPresets() {
         return;
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    if (e && e.name !== 'AbortError') console.error('[IMU HOOTL poll]', e);
+  }
   setTimeout(fetchAdevPresets, 1500);
 }
 fetchAdevPresets();
@@ -2172,7 +2212,9 @@ async function fetchTerrainDem() {
         return;
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    if (e && e.name !== 'AbortError') console.error('[IMU HOOTL poll]', e);
+  }
   setTimeout(fetchTerrainDem, 2000);
 }
 fetchTerrainDem();
@@ -2706,6 +2748,12 @@ const MISSION_PHASES = {
     { label: 'HAZARD-AVOIDANCE DIVERT', t0: 155, t1: 205, tone: 'warn' },
     { label: 'SHACKLETON RIM TOUCHDOWN', t0: 205, t1: 9999, tone: 'live' }
   ],
+  hypersonic_hgv: [
+    { label: 'ENTRY INTERFACE (M8.6)', t0: 0, t1: 35, tone: 'amber' },
+    { label: 'PLASMA BLACKOUT (187 W/cm²)', t0: 35, t1: 348, tone: 'warn' },
+    { label: 'EQUILIBRIUM GLIDE', t0: 348, t1: 640, tone: '' },
+    { label: 'EDWARDS TAEM GATE', t0: 640, t1: 9999, tone: 'live' }
+  ],
   wingsuit: [
     { label: 'CLIFF EXIT (1,656 m)', t0: 0, t1: 14, tone: 'amber' },
     { label: 'PROXIMITY GLIDE · CLIFF SHADOW', t0: 14, t1: 82, tone: 'warn' },
@@ -3139,6 +3187,106 @@ function updateLunarEllipsePanel(d) {
   document.getElementById('lunarBaseMeta').textContent =
     'Active 3σ ' + fmtMetersCompact(le.active.sig3_horiz_m)
     + ' · Consumer MEMS Base: ' + fmtMetersCompact(le.ghost_horiz_err_m) + ' H / ' + fmtMetersCompact(le.ghost_vert_err_m) + ' V';
+  const hda = d && d.lunar_hda;
+  if (hda) {
+    const bOn = hda.dark_lidar_on !== false;
+    const btnLidar = document.getElementById('btnLunarDarkLidar');
+    if (btnLidar) {
+      btnLidar.textContent = bOn ? '3-Beam Doppler LiDAR + HDA: ON' : '3-Beam Doppler LiDAR + HDA: OFF';
+      btnLidar.className = 'mini ' + (bOn ? '' : 'fault');
+    }
+    const lb = document.getElementById('lblHdaBeams');
+    if (lb) lb.textContent = String(hda.lidar_beams_active) + '/3';
+    const ld = document.getElementById('lblHdaDivert');
+    if (ld) ld.textContent = hda.hda_divert_active ? 'DIVERT ACTIVE' : (bOn ? 'STANDBY' : 'DISABLED');
+    const lh = document.getElementById('lblHdaHaz');
+    if (lh) lh.textContent = Number(hda.nominal_hazard_slope_deg || 19.4).toFixed(1) + '°';
+    const lp = document.getElementById('lblHdaPad');
+    if (lp && Array.isArray(hda.selected_pad_xy)) lp.textContent = '[' + hda.selected_pad_xy[0] + ', ' + hda.selected_pad_xy[1] + '] m';
+    const lc = document.getElementById('lblHdaCep');
+    if (lc) lc.textContent = Number(hda.divert_cep50_m || 0.88).toFixed(2) + ' m';
+  }
+}
+const btnLunarDarkLidar = document.getElementById('btnLunarDarkLidar');
+if (btnLunarDarkLidar) {
+  btnLunarDarkLidar.addEventListener('click', () => {
+    const isOn = btnLunarDarkLidar.textContent.includes(': ON');
+    postCfg({ dark_lidar_on: !isOn });
+  });
+}
+document.querySelectorAll('[data-kill-axis]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const ax = Number(btn.getAttribute('data-kill-axis'));
+    postCfg({ kill_gyro_axis: ax });
+  });
+});
+function updateTetradFdiBar(d) {
+  const fdi = d && d.tetrad_fdi;
+  if (fdi) {
+    const pm = document.getElementById('pillTetradMode');
+    if (pm) {
+      pm.textContent = fdi.fault_isolated
+        ? ('RECONFIGURED_3GYRO (ISO CH ' + fdi.isolated_axis + ')')
+        : String(fdi.mode || 'NOMINAL_4GYRO');
+      pm.className = 'pill ' + (fdi.fault_isolated ? 'warn' : 'live');
+    }
+    const pg = document.getElementById('pillTetradGdop');
+    if (pg) pg.textContent = 'GDOP ' + Number(fdi.gdop_active || 1.5).toFixed(2);
+    const pp = document.getElementById('pillTetradParity');
+    if (pp) pp.textContent = '|z| ' + Math.abs(Number(fdi.parity_z || 0)).toFixed(2);
+    const pc = document.getElementById('pillTetradCusum');
+    if (pc) pc.textContent = 'CUSUM ' + Number(fdi.cusum_stat || 0).toFixed(2);
+    const ka = Number(fdi.kill_axis);
+    document.querySelectorAll('[data-kill-axis]').forEach(btn => {
+      const bax = Number(btn.getAttribute('data-kill-axis'));
+      btn.classList.toggle('active', bax === ka && ka >= 0);
+    });
+  }
+  const r5 = d && d.r5f_fc;
+  if (r5) {
+    const rb = document.getElementById('pillR5fFcBadge');
+    if (rb) {
+      const r5Timing = (r5.r5f_wcet_us != null)
+        ? ('R5F ' + Number(r5.r5f_mean_us || 52.3).toFixed(1) + ' µs · WCET ' + Number(r5.r5f_wcet_us).toFixed(1) + ' µs')
+        : (Number(r5.host_step_us).toFixed(1) + ' µs');
+      rb.textContent = 'R5F FC ' + r5.magic
+        + ' · ' + (Number(r5.armr5_text_bytes) / 1000).toFixed(1) + ' KB'
+        + ' · ' + (r5.zero_heap ? '0 B Heap' : 'Heap')
+        + ' · ' + r5.abi_bytes
+        + ' · ' + Number(r5.parity_gimbal_deg).toFixed(4) + '°'
+        + ' · ' + r5Timing;
+    }
+  }
+}
+function updateHgvPanel(d) {
+  const panel = document.getElementById('hgvTelemetryPanel');
+  if (!panel) return;
+  const hgv = d && d.hgv_telemetry;
+  if (!hgv || !d.cfg || d.cfg.scenario !== 'hypersonic_hgv') {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  const pm = document.getElementById('pillHgvMach');
+  if (pm) pm.textContent = 'Mach ' + Number(hgv.mach).toFixed(2);
+  const pb = document.getElementById('pillHgvBlackout');
+  if (pb) {
+    pb.textContent = hgv.plasma_blackout ? 'PLASMA BLACKOUT' : 'POST-BO GNSS LOCK';
+    pb.className = 'pill ' + (hgv.plasma_blackout ? 'warn' : 'live');
+  }
+  const pe = document.getElementById('pillHgvEdwards');
+  if (pe) {
+    pe.textContent = hgv.edwards_inside ? 'EDWARDS 22L IN FOOTPRINT' : 'OUTSIDE FOOTPRINT';
+    pe.className = 'pill ' + (hgv.edwards_inside ? 'live' : 'warn');
+  }
+  const ls = document.getElementById('lblHgvStats');
+  if (ls) {
+    ls.textContent =
+      'q\u0307 ' + Number(hgv.q_dot_w_cm2).toFixed(1) + ' W/cm²'
+      + ' · T_TPS ' + Number(hgv.T_tps_c).toFixed(0) + ' °C'
+      + ' · T_IMU ' + Number(hgv.T_imu_c).toFixed(1) + ' °C'
+      + ' · Footprint ' + Number(hgv.footprint_area_km2).toLocaleString() + ' km²';
+  }
 }
 const btnBoosterTd = document.getElementById('btnBoosterTouchdown');
 if (btnBoosterTd) {
@@ -3791,6 +3939,8 @@ function renderState(d) {
   updatePhaseBadges(d);
   updateLunarEllipsePanel(d);
   updateBoosterEllipsePanel(d);
+  updateTetradFdiBar(d);
+  updateHgvPanel(d);
   updateAttitudeHud(d);
 
   const isMock = d.mode_label.startsWith('MOCK');
@@ -4300,6 +4450,17 @@ function renderState(d) {
         line: { color: fpgaCol, width: 4.0 }
       }
     );
+    if (d.cfg.scenario === 'hypersonic_hgv' && d.hgv_telemetry && Array.isArray(d.hgv_telemetry.footprint_poly_lats)) {
+      const hgv = d.hgv_telemetry;
+      traces.push({
+        type: 'scattermap', mode: 'lines',
+        name: 'Reachable Footprint (' + Number(hgv.footprint_area_km2).toLocaleString() + ' km²)',
+        lat: hgv.footprint_poly_lats, lon: hgv.footprint_poly_lons,
+        fill: 'toself',
+        fillcolor: isDarkMap ? 'rgba(46,196,146,0.12)' : 'rgba(21,127,91,0.12)',
+        line: { color: hgv.edwards_inside ? '#2EC492' : '#F06A50', width: 2.2 }
+      });
+    }
     if (trk.length > 0) {
       const cur = trk[trk.length - 1];
       traces.push({
@@ -4761,7 +4922,9 @@ async function poll() {
       const d = await r.json();
       renderState(d);
     }
-  } catch (e) {}
+  } catch (e) {
+    if (e && e.name !== 'AbortError') console.error('[IMU HOOTL poll]', e);
+  }
   setTimeout(poll, 120);
 }
 poll();

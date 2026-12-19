@@ -46,7 +46,10 @@ extern "C" {
 #define IMU_CMD_FLAG_SPHERICAL  (1U << 5) /* Spherical-Earth central gravity (flight) */
 #define IMU_CMD_FLAG_AI_ADAPT   (1U << 6) /* Use causal INT8 AI-IMU Q/R/ZUPT adapter */
 #define IMU_CMD_FLAG_STRAPDOWN  (1U << 7) /* Pure open-loop strapdown (skip ESKF updates) */
-#define IMU_CMD_FLAG_USE_SPI    (1U << 8) /* Source IMU directly from PL Level 3 SPI master */
+#define IMU_CMD_FLAG_USE_SPI       (1U << 8)  /* Source IMU directly from PL Level 3 SPI master */
+#define IMU_NAV_FLAG_GNC_FC_EN     (1U << 9)  /* Enable bare-metal R5F GNC flight computer */
+#define IMU_NAV_FLAG_FLEX_NOTCH_EN (1U << 10) /* Enable 14.2/23.8 Hz cascaded bending notch */
+#define IMU_GNC_MAGIC              0x474E4335U /* 'GNC5' when GNC flight computer active */
 
 /* Telemetry status flags (`imu_nav_mailbox_t.status_flags`) */
 #define IMU_STS_ESKF_LOCKED     (1U << 0)
@@ -81,7 +84,7 @@ typedef struct {
     float    sig_g_nom;        /* 0x64: Nominal gyro white noise std (rad/s) */
     float    sig_bg_rw;        /* 0x68: Gyro bias random walk std (rad/s/sqrt(s)) */
     float    bg0_std;          /* 0x6C: Initial gyro bias uncertainty std (rad/s) */
-    uint32_t reserved_cmd[3];  /* 0x70..0x7B: Reserved (0) */
+    uint32_t reserved_cmd[3];  /* 0x70..0x7B: Optional GNC packed f32 [radalt_m, raddop_vz_mps, t_cur_s] when bit 9 set; else 0 */
     uint32_t seq_end;          /* 0x7C: Seqlock end (must match seq_begin & be even) */
 } imu_nav_cmd_t;
 
@@ -133,7 +136,17 @@ typedef struct {
     int16_t  ai_raw_q10[5];    /* 0xC0..0xC9: Raw Q6.10 AI-IMU 5-output vector */
     int16_t  reserved_q10;     /* 0xCA..0xCB: Padding */
     uint32_t pl_status;        /* 0xCC: Snapshot of Stage 1 PL STATUS (0xE4) */
-    uint32_t reserved_tail[11];/* 0xD0..0xFB: Reserved (0) */
+    uint32_t gnc_magic;            /* 0xD0: IMU_GNC_MAGIC ('GNC5') when GNC FC active */
+    uint32_t gnc_step_us_last;     /* 0xD4: Latest GNC FC step duration (0.1 us = 100 ns units) */
+    uint32_t gnc_step_us_max;      /* 0xD8: Peak GNC FC step WCET (0.1 us = 100 ns units) */
+    float    gnc_throttle;         /* 0xDC: Normalized TVC throttle command [0.0, 1.0] */
+    float    gnc_gimbal_y_rad;     /* 0xE0: TVC pitch/Y gimbal deflection (rad) */
+    float    gnc_gimbal_z_rad;     /* 0xE4: TVC yaw/Z gimbal deflection (rad) */
+    float    gnc_gridfin_y_rad;    /* 0xE8: Grid-fin Y deflection command (rad) */
+    float    gnc_gridfin_z_rad;    /* 0xEC: Grid-fin Z deflection command (rad) */
+    float    gnc_mahalanobis_d;    /* 0xF0: Latest nav innovation Mahalanobis distance */
+    uint32_t gnc_phase_flags;      /* 0xF4: [7:0] flight phase, [12:8] notch/clamp/reacq flags */
+    uint32_t reserved_tail_rem[1]; /* 0xF8..0xFB: Reserved (0) */
     uint32_t seq_end;          /* 0xFC: Seqlock end (must match seq_begin & be even) */
 } imu_nav_mailbox_t;
 

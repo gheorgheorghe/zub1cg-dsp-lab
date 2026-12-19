@@ -14,13 +14,22 @@ Verifies in ~2 seconds against real AMD ZUBoard 1CG silicon (192.168.1.10:5000):
 
 from __future__ import annotations
 
+import math
 import os
+import struct
 import time
 
 import numpy as np
 import pytest
 
 from host.generate_hil_imu_csvs import decode_hw_frames, program_cvg_preset, set_turbo_decim
+from host.imu_client import (
+    IMU_CMD_FLAG_BARO_VALID,
+    IMU_CMD_FLAG_GNSS_VALID,
+    IMU_CMD_FLAG_RESET,
+    ImuClient,
+    ImuNavCmd,
+)
 from host.run_lunar_gnc_mc_silicon import (
     CTRL_AGC,
     CTRL_AXIS_BCAST,
@@ -96,3 +105,83 @@ def test_silicon_100hz_boxcar13_dma_capture_and_decode(hw_client: ZUBoardClient)
         else:
             assert abs(mean_dps) < 0.1, f"Axis {ax} unexpected bias: {mean_dps:.5f} dps"
         assert std_dps < 0.002, f"Axis {ax} noiseless boxcar13 std too high: {std_dps:.5f} dps"
+
+
+def test_silicon_r5f_gnc_flight_computer_wcet_and_actuators() -> None:
+    """Verify live 500 MHz Cortex-R5F bare-metal GNC Flight Computer (0x474E4335, HW TTC WCET < 200 us)."""
+    flag_gnc_fc_en = 1 << 9
+    flag_flex_notch_en = 1 << 10
+    expected_magic = 0x474E4335
+
+    def f2u(val: float) -> int:
+        return struct.unpack("<I", struct.pack("<f", float(val)))[0]
+
+    def u2f(bits: int) -> float:
+        return struct.unpack("<f", struct.pack("<I", bits & 0xFFFFFFFF))[0]
+
+    cli = ImuClient(BOARD_IP, BOARD_PORT, timeout=2.0)
+    try:
+        mb0 = cli.read_imu_nav()
+        base_step = mb0.last_step_id + 100
+        us_samples: list[float] = []
+        max_thr = 0.0
+        max_gim_deg = 0.0
+        hw_wcet_us = 0.0
+
+        for i in range(1, 52):
+            step_id = base_step + i
+            seq_even = 2 * step_id
+            frac = (i - 1) / 50.0
+            t_cur = 120.0 + frac * 150.0
+            alt = 2200.0 * (1.0 - 0.94 * frac)
+            vz = -180.0 * (1.0 - 0.78 * frac)
+            flags = flag_gnc_fc_en | flag_flex_notch_en | IMU_CMD_FLAG_BARO_VALID
+            if i == 1:
+                flags |= IMU_CMD_FLAG_RESET | IMU_CMD_FLAG_GNSS_VALID
+            elif i % 5 == 0:
+                flags |= IMU_CMD_FLAG_GNSS_VALID
+            cmd = ImuNavCmd(
+                seq_begin=seq_even,
+                step_id=step_id,
+                flags=flags,
+                dt_s=0.01,
+                w_meas_rads=(
+                    0.04 * math.sin(2.0 * math.pi * 14.2 * i * 0.01),
+                    0.06 * math.cos(0.4 * i * 0.01),
+                    -0.03 * math.sin(0.3 * i * 0.01),
+                ),
+                f_meas_mps2=(0.8, -0.4, 18.5 if alt < 900.0 else 11.2),
+                gnss_pos_m=(350.0 * (1.0 - frac), -140.0 * (1.0 - frac), alt),
+                alt_baro_m=alt,
+                init_vel_mps=(-15.0, 6.0, vz),
+                reserved_cmd=(f2u(alt), f2u(vz), f2u(t_cur)),
+                seq_end=seq_even,
+            )
+            cli.write_imu_cmd(cmd)
+            got = False
+            for _ in range(40):
+                mb = cli.read_imu_nav()
+                if mb.last_step_id == step_id:
+                    tail = mb.reserved_tail
+                    assert tail[0] == expected_magic, f"Expected GNC magic 0x{expected_magic:08X}, got 0x{tail[0]:08X}"
+                    if i > 1:
+                        last_us = tail[1] * 0.1
+                        hw_wcet_us = tail[2] * 0.1
+                        thr = u2f(tail[3])
+                        gy_deg = math.degrees(u2f(tail[4]))
+                        assert math.isfinite(thr) and 0.0 <= thr <= 1.0
+                        assert math.isfinite(gy_deg)
+                        us_samples.append(last_us)
+                        max_thr = max(max_thr, thr)
+                        max_gim_deg = max(max_gim_deg, abs(gy_deg))
+                    got = True
+                    break
+                time.sleep(0.0005)
+            assert got, f"Timed out waiting for R5F GNC step_id={step_id}"
+
+        assert len(us_samples) == 50
+        assert 0.0 < hw_wcet_us < 200.0, f"Live R5F HW TTC WCET {hw_wcet_us:.1f} us exceeded 200 us budget!"
+        assert max_thr > 0.1, f"Expected active TVC burn throttle, got max={max_thr:.4f}"
+        assert max_gim_deg > 0.1, f"Expected active gimbal authority, got max={max_gim_deg:.4f} deg"
+    finally:
+        cli.close()
