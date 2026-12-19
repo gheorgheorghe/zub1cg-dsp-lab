@@ -2595,6 +2595,7 @@ function applyTheme(mode, syncMap) {
   document.documentElement.dataset.theme = themeMode;
   const btn = document.getElementById('btnTheme');
   if (btn) btn.textContent = themeMode === 'dark' ? 'Light Mode' : 'Dark Mode';
+  const prevMapStyle = mapStyle;
   if (syncMap) {
     if (themeMode === 'dark' && (mapStyle === 'open-street-map' || mapStyle === 'carto-positron')) {
       mapStyle = 'carto-darkmatter';
@@ -2605,6 +2606,10 @@ function applyTheme(mode, syncMap) {
     }
   } else {
     document.getElementById('selMapStyle').value = mapStyle;
+  }
+  if (mapStyle !== prevMapStyle && typeof Plotly !== 'undefined') {
+    const mapEl = document.getElementById('plotMap');
+    if (mapEl) { try { Plotly.purge(mapEl); } catch (e) {} }
   }
   try { localStorage.setItem('imu_cockpit_theme', themeMode); } catch (e) {}
   if (lastState) renderState(lastState);

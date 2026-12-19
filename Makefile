@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint lint-py lint-regmap verify-formal cov-reset cov-report check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-postsynth-tcn sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-r5f-aie test-stage1-host test-stage1-silicon test-stage2-host test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint lint-py lint-regmap verify-formal cov-reset cov-report check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-postsynth-tcn sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-r5f-aie test-stage1-host test-stage1-silicon test-stage2-host test-sonar-model test-browser-e2e plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -213,6 +213,10 @@ test-stage1-silicon:
 test-stage2-host:
 	@echo "=== Running Stage 2 C99 R5F Split-KalmanNet E2E + step-latency gate ==="
 	PYTHONPATH=. $(PY) -m pytest -v --cov=host --cov-append --cov-report= host/test_stage2_host.py
+
+test-browser-e2e:
+	@echo "=== Running headless Playwright browser E2E smoke tests (IMU + Radar live web) ==="
+	PYTHONPATH=. $(PY) -m pytest -v host/test_browser_e2e.py
 
 plot-drg:
 	PYTHONPATH=. $(PY) model/mems_gyro_model.py --preset drg_11khz_q100k
