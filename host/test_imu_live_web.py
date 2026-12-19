@@ -875,8 +875,8 @@ def test_hypersonic_hgv_scenario_and_shrinking_footprint(mock_cockpit_server) ->
     hgv1 = st_late["hgv_telemetry"]
     assert hgv1 is not None
     assert hgv1["footprint_area_km2"] < hgv0["footprint_area_km2"]
-    assert 0.5 <= float(st1["kpi"]["alt_display"]) <= 85.0, (
-        f"Expected hypersonic_hgv alt_display in km (0.5..85), got {st1['kpi']['alt_display']}"
+    assert 0.5 <= float(st_late["kpi"]["alt_display"]) <= 85.0, (
+        f"Expected hypersonic_hgv alt_display in km (0.5..85), got {st_late['kpi']['alt_display']}"
     )
     # Regression guard: useGeoMap branch must reference d.cfg.scenario (not out-of-scope `sc`)
     html_txt = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
