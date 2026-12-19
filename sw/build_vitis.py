@@ -284,6 +284,8 @@ static u32_t get_IEEE_phy_speed(XEmacPs *xemacpsp, u32_t phy_addr)
                 "ai_imu_cnn.c",
                 "imu_nav_runner.h",
                 "imu_nav_runner.c",
+                "r5f_gnc_flight_computer.h",
+                "r5f_gnc_flight_computer.c",
             ]
             app_r5f.import_files(
                 from_loc=str(repo_root / "sw" / "r5f_realtime" / "src"),
