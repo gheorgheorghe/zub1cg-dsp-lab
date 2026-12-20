@@ -1758,27 +1758,36 @@
     </div>
   </div>
 
-  <div id="tetradFdiBar" class="lunar-subpanel" style="display:block;margin-top:10px;margin-bottom:0" aria-label="4-Gyro Skewed Tetrad FDI and Cortex-R5F Flight Computer">
-    <div class="ir-subpanel-hdr" style="margin-bottom:0">
-      <div class="ir-subpanel-left">
-        <span class="ir-subpanel-title">4-Gyro Skewed Tetrad Parity-Space FDI</span>
+  <div id="tetradFdiBar" class="lunar-subpanel" style="display:block;margin-top:10px;margin-bottom:0" aria-label="Redundant Gyro Parity-Space FDI and Cortex-R5F Flight Computer">
+    <div class="ir-subpanel-hdr" style="margin-bottom:0;flex-wrap:wrap;gap:6px">
+      <div class="ir-subpanel-left" style="flex-wrap:wrap;gap:6px">
+        <span class="ir-subpanel-title" id="lblTetradBarTitle">Redundant Gyro Parity-Space FDI</span>
+        <select id="selFdiArch" class="mini" aria-label="Redundant Gyro Constellation" style="max-width:215px;padding:3px 7px;font-size:11.5px;border-radius:6px;background:var(--surface-alt);color:var(--ink);border:1px solid var(--border)">
+          <option value="tetrad_4">4-Gyro Tetrad (1D Parity)</option>
+          <option value="pentad_5">5-Gyro Pentad (2D Parity)</option>
+          <option value="dual_box_6">6-Gyro Dual-Box (3D Parity)</option>
+        </select>
         <span id="pillTetradMode" class="pill live">NOMINAL_4GYRO</span>
         <span id="pillTetradGdop" class="pill">GDOP 1.50</span>
         <span id="pillTetradParity" class="pill">|z| 0.00</span>
         <span id="pillTetradCusum" class="pill">CUSUM 0.00</span>
         <span id="pillR5fFcBadge" class="pill mock" title="Pillar 1 Bare-Metal Cortex-R5F C99 Flight Computer">R5F FC 0x474E4335 · 23.6 KB · 0 B Heap · 128/256 B</span>
       </div>
-      <div class="card-hdr-actions">
+      <div class="card-hdr-actions" style="flex-wrap:wrap;gap:4px">
         <button class="mini fault" type="button" data-kill-axis="0">Kill Axis 0</button>
         <button class="mini fault" type="button" data-kill-axis="1">Kill Axis 1</button>
         <button class="mini fault" type="button" data-kill-axis="2">Kill Axis 2</button>
         <button class="mini fault" type="button" data-kill-axis="3">Kill Axis 3</button>
+        <button class="mini fault" type="button" data-kill-axis="4" style="display:none">Kill Axis 4</button>
+        <button class="mini fault" type="button" data-kill-axis="5" style="display:none">Kill Axis 5</button>
+        <button class="mini fault" id="btnFdiSlowRamp" type="button" title="Inject slow +0.08 dps/s ramp fault to contrast 1D tetrad ambiguity vs. 2D/3D pentad/dual-box isolation">Slow Ramp (+0.08 dps/s)</button>
+        <button class="mini fault" id="btnFdiBoxOutage" type="button" style="display:none" title="Simulate complete Box A (G0–G2) power/FPGA loss on 6-Gyro Dual-Box">Kill Box A (G0–G2)</button>
         <button class="mini" type="button" data-kill-axis="-1">Restore All</button>
       </div>
     </div>
   </div>
 
-  <div class="grid-dyn" id="dynamics3dPanel" aria-label="Live 3D Force-Vector Structural-Flex Model and Skewed-Tetrad Gyro Constellation">
+  <div class="grid-dyn" id="dynamics3dPanel" aria-label="Live 3D Force-Vector Structural-Flex Model and Redundant Gyro Constellation">
     <div class="card">
       <div class="card-hdr">
         <span class="card-hdr-title" id="lblFlexTitle">3D Force-Vector &amp; Structural-Flex Mini-Model</span>
@@ -1791,14 +1800,16 @@
     </div>
     <div class="card">
       <div class="card-hdr">
-        <span class="card-hdr-title" id="lblTetrad3dTitle">3D Skewed-Tetrad Gyro Constellation (Parity FDI)</span>
+        <span class="card-hdr-title" id="lblTetrad3dTitle">3D 4-Gyro Skewed Tetrad (1D Parity FDI)</span>
         <div class="card-hdr-actions">
           <span id="pillTetrad3dState" class="pill live">4-GYRO · GDOP 1.50</span>
-          <button class="mini fault" type="button" data-kill-axis="0" title="Inject hard fault on Gyro Axis G0">G0</button>
-          <button class="mini fault" type="button" data-kill-axis="1" title="Inject hard fault on Gyro Axis G1">G1</button>
-          <button class="mini fault" type="button" data-kill-axis="2" title="Inject hard fault on Gyro Axis G2">G2</button>
-          <button class="mini fault" type="button" data-kill-axis="3" title="Inject hard fault on Gyro Axis G3">G3</button>
-          <button class="mini" type="button" data-kill-axis="-1" title="Restore all 4 skewed-tetrad gyro axes">All</button>
+          <button class="mini fault" type="button" data-kill-axis="0" title="Inject fault on Gyro Axis G0">G0</button>
+          <button class="mini fault" type="button" data-kill-axis="1" title="Inject fault on Gyro Axis G1">G1</button>
+          <button class="mini fault" type="button" data-kill-axis="2" title="Inject fault on Gyro Axis G2">G2</button>
+          <button class="mini fault" type="button" data-kill-axis="3" title="Inject fault on Gyro Axis G3">G3</button>
+          <button class="mini fault" type="button" data-kill-axis="4" style="display:none" title="Inject fault on Gyro Axis G4">G4</button>
+          <button class="mini fault" type="button" data-kill-axis="5" style="display:none" title="Inject fault on Gyro Axis G5">G5</button>
+          <button class="mini" type="button" data-kill-axis="-1" title="Restore all redundant gyro axes">All</button>
         </div>
       </div>
       <div id="plotTetrad3d" class="plot-dyn"></div>
@@ -3508,15 +3519,53 @@ document.querySelectorAll('[data-kill-axis]').forEach(btn => {
     postCfg({ kill_gyro_axis: ax });
   });
 });
+const selFdiArch = document.getElementById('selFdiArch');
+if (selFdiArch) {
+  selFdiArch.addEventListener('change', e => {
+    postCfg({ fdi_arch: e.target.value });
+  });
+}
+const btnFdiSlowRamp = document.getElementById('btnFdiSlowRamp');
+if (btnFdiSlowRamp) {
+  btnFdiSlowRamp.addEventListener('click', () => {
+    const curMode = String((lastState && lastState.cfg && lastState.cfg.fdi_fault_mode) || 'step');
+    const curKill = Number((lastState && lastState.cfg && lastState.cfg.kill_gyro_axis) ?? -1);
+    if (curMode === 'ramp') {
+      postCfg({ fdi_fault_mode: 'step', kill_gyro_axis: -1 });
+    } else {
+      postCfg({ fdi_fault_mode: 'ramp', kill_gyro_axis: curKill >= 0 ? curKill : 2 });
+    }
+  });
+}
+const btnFdiBoxOutage = document.getElementById('btnFdiBoxOutage');
+if (btnFdiBoxOutage) {
+  btnFdiBoxOutage.addEventListener('click', () => {
+    const curMode = String((lastState && lastState.cfg && lastState.cfg.fdi_fault_mode) || 'step');
+    postCfg({ fdi_fault_mode: curMode === 'box_a' ? 'step' : 'box_a', kill_gyro_axis: -1 });
+  });
+}
 function updateTetradFdiBar(d) {
   const fdi = d && d.tetrad_fdi;
   if (fdi) {
+    const arch = String(fdi.arch || 'tetrad_4');
+    const nG = Number(fdi.n_gyros || 4);
+    const fMode = String(fdi.fault_mode || 'step');
+    const isAmbig = Boolean(fdi.ambiguous);
     const pm = document.getElementById('pillTetradMode');
     if (pm) {
-      pm.textContent = fdi.fault_isolated
-        ? ('RECONFIGURED_3GYRO (ISO CH ' + fdi.isolated_axis + ')')
-        : String(fdi.mode || 'NOMINAL_4GYRO');
-      pm.className = 'pill ' + (fdi.fault_isolated ? 'warn' : 'live');
+      if (isAmbig) {
+        pm.textContent = 'DETECTED_1D_AMBIGUOUS (4 AXES TIED)';
+        pm.className = 'pill warn';
+      } else if (fMode === 'box_a') {
+        pm.textContent = 'BOX_B_ACTIVE_3GYRO (BOX A LOST)';
+        pm.className = 'pill mock';
+      } else if (fdi.fault_isolated) {
+        pm.textContent = String(fdi.mode || ('RECONFIGURED_' + (nG - 1) + 'GYRO')) + ' (ISO G' + fdi.isolated_axis + ')';
+        pm.className = 'pill warn';
+      } else {
+        pm.textContent = String(fdi.mode || ('NOMINAL_' + nG + 'GYRO'));
+        pm.className = 'pill live';
+      }
     }
     const pg = document.getElementById('pillTetradGdop');
     if (pg) pg.textContent = 'GDOP ' + Number(fdi.gdop_active || 1.5).toFixed(2);
@@ -3524,11 +3573,31 @@ function updateTetradFdiBar(d) {
     if (pp) pp.textContent = '|z| ' + Math.abs(Number(fdi.parity_z || 0)).toFixed(2);
     const pc = document.getElementById('pillTetradCusum');
     if (pc) pc.textContent = 'CUSUM ' + Number(fdi.cusum_stat || 0).toFixed(2);
+    const title3d = document.getElementById('lblTetrad3dTitle');
+    if (title3d) {
+      title3d.textContent = arch === 'pentad_5'
+        ? '3D 5-Gyro Sturza Pentad (2D Parity FDI)'
+        : (arch === 'dual_box_6'
+          ? '3D 6-Gyro Dual-Box Hexad (3D Parity FDI)'
+          : '3D 4-Gyro Skewed Tetrad (1D Parity FDI)');
+    }
     const ka = Number(fdi.kill_axis);
     document.querySelectorAll('[data-kill-axis]').forEach(btn => {
       const bax = Number(btn.getAttribute('data-kill-axis'));
-      btn.classList.toggle('active', bax === ka && ka >= 0);
+      if (bax >= 4) btn.style.display = bax < nG ? '' : 'none';
+      btn.classList.toggle('active', bax === ka && ka >= 0 && fMode !== 'box_a');
     });
+    if (btnFdiSlowRamp) {
+      btnFdiSlowRamp.classList.toggle('active', fMode === 'ramp');
+      const rDps = Number(fdi.ramp_dps || 0);
+      btnFdiSlowRamp.textContent = fMode === 'ramp'
+        ? ('Slow Ramp: +' + rDps.toFixed(2) + ' dps')
+        : 'Slow Ramp (+0.08 dps/s)';
+    }
+    if (btnFdiBoxOutage) {
+      btnFdiBoxOutage.style.display = arch === 'dual_box_6' ? '' : 'none';
+      btnFdiBoxOutage.classList.toggle('active', fMode === 'box_a');
+    }
   }
   const r5 = d && d.r5f_fc;
   if (r5) {
@@ -4231,6 +4300,7 @@ function setSelectSafe(id, val, force) {
 function syncDropdowns(cfg, force = false) {
   setSelectSafe('selScenario', cfg.scenario, force);
   setSelectSafe('selEndurance', String(Boolean(cfg.endurance_mode)), force);
+  setSelectSafe('selFdiArch', cfg.fdi_arch || 'tetrad_4', force);
   setSelectSafe('selTier', cfg.tier, force);
   setSelectSafe('selTempco', String(cfg.tempco), force);
   setSelectSafe('selSlew', String(cfg.slew_freeze), force);
@@ -6673,19 +6743,35 @@ function renderDynamics3dPanel(d, subUiRev, plotCfg) {
     }, miniPlotCfg);
   }
 
-  // --- RIGHT WIDGET (#6): Live 3D Skewed-Tetrad Gyro Constellation (4-Axis Parity FDI) ---
+  // --- RIGHT WIDGET (#6): Live 3D Redundant Gyro Constellation (4-Tetrad / 5-Pentad / 6-Dual-Box Parity FDI) ---
+  const fdiArch = String(fdi.arch || 'tetrad_4');
+  const nGyros = Number(fdi.n_gyros || 4);
+  const pDim = Number(fdi.parity_dim || 1);
+  const fdiMode = String(fdi.fault_mode || 'step');
+  const isAmbig = Boolean(fdi.ambiguous);
+  const killAx = Number(fdi.kill_axis ?? -1);
   const faultAx = fdi.fault_isolated
     ? Number(fdi.isolated_axis)
-    : (Number(fdi.kill_axis) >= 0 ? Number(fdi.kill_axis) : -1);
-  const gdopVal = Number(fdi.gdop_active ?? (faultAx >= 0 ? 2.12 : 1.50));
+    : (killAx >= 0 && fdiMode !== 'ramp' ? killAx : -1);
+  const faultedSet = new Set(Array.isArray(fdi.faulted_axes) ? fdi.faulted_axes.map(Number) : []);
+  if (faultedSet.size === 0 && !isAmbig && faultAx >= 0) faultedSet.add(faultAx);
+  const gdopVal = Number(fdi.gdop_active ?? (faultedSet.size > 0 ? 2.12 : 1.50));
   const pZ = Math.abs(Number(fdi.parity_z ?? 0));
   const pillTet = document.getElementById('pillTetrad3dState');
   if (pillTet) {
-    if (faultAx >= 0) {
-      pillTet.textContent = '3-GYRO TRIAD · G' + faultAx + ' FAULT · GDOP ' + gdopVal.toFixed(2) + ' · |z| ' + pZ.toFixed(1);
+    if (isAmbig) {
+      pillTet.textContent = '1D PARITY AMBIGUOUS · GDOP ' + gdopVal.toFixed(2) + ' · |z| ' + pZ.toFixed(1);
+      pillTet.className = 'pill warn';
+    } else if (fdiMode === 'box_a') {
+      pillTet.textContent = 'BOX B ACTIVE (3G) · BOX A LOST · GDOP ' + gdopVal.toFixed(2);
+      pillTet.className = 'pill mock';
+    } else if (faultedSet.size > 0) {
+      const healthyCnt = Math.max(0, nGyros - faultedSet.size);
+      const isoTag = faultAx >= 0 ? ('G' + faultAx) : 'FAULT';
+      pillTet.textContent = healthyCnt + '-GYRO ACTIVE · ' + isoTag + ' ISO · GDOP ' + gdopVal.toFixed(2) + ' · |z| ' + pZ.toFixed(1);
       pillTet.className = 'pill warn';
     } else {
-      pillTet.textContent = '4-GYRO NOMINAL · GDOP ' + gdopVal.toFixed(2) + ' · |z| ' + pZ.toFixed(2);
+      pillTet.textContent = nGyros + '-GYRO (' + pDim + 'D PARITY) · GDOP ' + gdopVal.toFixed(2) + ' · |z| ' + pZ.toFixed(2);
       pillTet.className = 'pill live';
     }
   }
@@ -6695,12 +6781,14 @@ function renderDynamics3dPanel(d, subUiRev, plotCfg) {
     const pT = v => _proj3d(v, azT, elT);
     const s3 = 1.0 / Math.sqrt(3.0);
     const Ltet = 1.38;
-    const hBody = [
-      [ s3 * Ltet,  s3 * Ltet,  s3 * Ltet],
-      [ s3 * Ltet, -s3 * Ltet, -s3 * Ltet],
-      [-s3 * Ltet,  s3 * Ltet, -s3 * Ltet],
-      [-s3 * Ltet, -s3 * Ltet,  s3 * Ltet]
-    ];
+    const hBody = (Array.isArray(fdi.axes_h) && fdi.axes_h.length === nGyros)
+      ? fdi.axes_h.map(v => [Number(v[0]) * Ltet, Number(v[1]) * Ltet, Number(v[2]) * Ltet])
+      : [
+          [ s3 * Ltet,  s3 * Ltet,  s3 * Ltet],
+          [ s3 * Ltet, -s3 * Ltet, -s3 * Ltet],
+          [-s3 * Ltet,  s3 * Ltet, -s3 * Ltet],
+          [-s3 * Ltet, -s3 * Ltet,  s3 * Ltet]
+        ];
     const vertsW = hBody.map(v => _mulR3(R, v));
     const vertsP = vertsW.map(pT);
     const origP = pT([0, 0, 0]);
@@ -6720,34 +6808,67 @@ function renderDynamics3dPanel(d, subUiRev, plotCfg) {
       showlegend: false, hoverinfo: 'skip'
     });
 
-    // 2) Tetrahedron wireframe (6 edges)
-    const ex = [], ey = [];
-    for (let i = 0; i < 4; i++) {
-      for (let j = i + 1; j < 4; j++) {
-        ex.push(vertsP[i][0], vertsP[j][0], null);
-        ey.push(vertsP[i][1], vertsP[j][1], null);
+    // 2) Architecture-specific wireframe
+    if (fdiArch === 'pentad_5' && vertsP.length === 5) {
+      const rx = [], ry = [];
+      for (let i = 0; i < 5; i++) {
+        const j = (i + 1) % 5;
+        rx.push(vertsP[i][0], vertsP[j][0], null);
+        ry.push(vertsP[i][1], vertsP[j][1], null);
       }
+      tetTraces.push({
+        type: 'scatter', mode: 'lines', name: 'Sturza 5-Cone Ring',
+        x: rx, y: ry,
+        line: { color: themeMode === 'dark' ? 'rgba(176,132,245,0.45)' : 'rgba(105,65,175,0.45)', width: 1.8 },
+        hoverinfo: 'skip'
+      });
+    } else if (fdiArch === 'dual_box_6' && vertsP.length === 6) {
+      const axX = [vertsP[0][0], vertsP[1][0], vertsP[2][0], vertsP[0][0]];
+      const axY = [vertsP[0][1], vertsP[1][1], vertsP[2][1], vertsP[0][1]];
+      const bxX = [vertsP[3][0], vertsP[4][0], vertsP[5][0], vertsP[3][0]];
+      const bxY = [vertsP[3][1], vertsP[4][1], vertsP[5][1], vertsP[3][1]];
+      tetTraces.push({
+        type: 'scatter', mode: 'lines', name: fdiMode === 'box_a' ? 'Box A Frame (LOST)' : 'Box A Triad (G0–G2)',
+        x: axX, y: axY,
+        line: { color: fdiMode === 'box_a' ? 'rgba(240,106,80,0.55)' : 'rgba(46,196,146,0.42)', width: 1.7, dash: fdiMode === 'box_a' ? 'dot' : 'solid' },
+        hoverinfo: 'skip'
+      });
+      tetTraces.push({
+        type: 'scatter', mode: 'lines', name: 'Box B Triad (G3–G5)',
+        x: bxX, y: bxY,
+        fill: fdiMode === 'box_a' ? 'toself' : 'none',
+        fillcolor: 'rgba(56,189,248,0.18)',
+        line: { color: 'rgba(77,163,255,0.55)', width: fdiMode === 'box_a' ? 2.6 : 1.7 },
+        hoverinfo: 'skip'
+      });
+    } else {
+      const ex = [], ey = [];
+      for (let i = 0; i < vertsP.length; i++) {
+        for (let j = i + 1; j < vertsP.length; j++) {
+          ex.push(vertsP[i][0], vertsP[j][0], null);
+          ey.push(vertsP[i][1], vertsP[j][1], null);
+        }
+      }
+      tetTraces.push({
+        type: 'scatter', mode: 'lines', name: 'Tetrad Frame',
+        x: ex, y: ey,
+        line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.32)' : 'rgba(60,70,84,0.34)', width: 1.6 },
+        hoverinfo: 'skip'
+      });
     }
-    tetTraces.push({
-      type: 'scatter', mode: 'lines', name: 'Tetrad Frame',
-      x: ex, y: ey,
-      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.32)' : 'rgba(60,70,84,0.34)', width: 1.6 },
-      hoverinfo: 'skip'
-    });
 
-    // 3) Active healthy gyro sensing axes (emerald) + shaded active 3-gyro sub-triad plane when faulted
-    const okX = [], okY = [];
-    const okTipX = [], okTipY = [], okLbl = [];
+    // 3) Healthy / ambiguous / faulted sensing axes
+    const okX = [], okY = [], okTipX = [], okTipY = [], okLbl = [];
     const healthyIdx = [];
-    for (let i = 0; i < 4; i++) {
-      if (i === faultAx) continue;
+    for (let i = 0; i < vertsP.length; i++) {
+      if (faultedSet.has(i)) continue;
       healthyIdx.push(i);
       okX.push(origP[0], vertsP[i][0], null);
       okY.push(origP[1], vertsP[i][1], null);
       okTipX.push(vertsP[i][0]); okTipY.push(vertsP[i][1]);
       okLbl.push('G' + i);
     }
-    if (faultAx >= 0 && healthyIdx.length === 3) {
+    if (fdiArch === 'tetrad_4' && faultedSet.size === 1 && healthyIdx.length === 3) {
       const a = vertsP[healthyIdx[0]], b = vertsP[healthyIdx[1]], c = vertsP[healthyIdx[2]];
       tetTraces.push({
         type: 'scatter', mode: 'lines', name: 'Active 3-Gyro Triad Plane',
@@ -6757,33 +6878,75 @@ function renderDynamics3dPanel(d, subUiRev, plotCfg) {
         fillcolor: 'rgba(56,189,248,0.16)',
         line: { color: '#38BDF8', width: 2.6 }
       });
+    } else if (fdiArch === 'pentad_5' && faultedSet.size === 1 && healthyIdx.length === 4) {
+      const px = healthyIdx.map(i => vertsP[i][0]).concat([vertsP[healthyIdx[0]][0]]);
+      const py = healthyIdx.map(i => vertsP[i][1]).concat([vertsP[healthyIdx[0]][1]]);
+      tetTraces.push({
+        type: 'scatter', mode: 'lines', name: 'Active 4-Gyro Sub-Cone',
+        x: px, y: py,
+        fill: 'toself',
+        fillcolor: 'rgba(56,189,248,0.14)',
+        line: { color: '#38BDF8', width: 2.4 }
+      });
     }
+    const okColor = isAmbig ? '#E8B339' : '#2EC492';
+    const okLegend = isAmbig
+      ? '1D Parity Ambiguous (All 4 |v_k|=0.50)'
+      : (faultedSet.size > 0
+        ? ('Healthy ' + healthyIdx.length + '-Gyro Set (GDOP ' + gdopVal.toFixed(2) + ')')
+        : (nGyros + ' Gyros Nominal (GDOP ' + gdopVal.toFixed(2) + ')'));
     tetTraces.push({
       type: 'scatter', mode: 'lines',
-      name: faultAx >= 0 ? 'Healthy Sub-Triad (GDOP 2.12)' : '4 Skewed Gyros (GDOP 1.50)',
+      name: okLegend,
       x: okX, y: okY,
-      line: { color: '#2EC492', width: 4.5 }
+      line: { color: okColor, width: 4.4 }
     });
     tetTraces.push({
       type: 'scatter', mode: 'markers+text', name: 'Healthy Axes',
       x: okTipX, y: okTipY, text: okLbl,
       textposition: 'top center',
-      textfont: { size: 11.5, color: '#2EC492' },
-      marker: { size: 10, color: '#2EC492', line: { color: C.markerRing, width: 1.8 } },
+      textfont: { size: 11.5, color: okColor },
+      marker: { size: 10, color: okColor, line: { color: C.markerRing, width: 1.8 } },
       showlegend: false
     });
 
-    if (faultAx >= 0) {
-      const fv = vertsP[faultAx];
+    if (isAmbig && killAx >= 0 && killAx < vertsP.length) {
+      const rv = vertsP[killAx];
       tetTraces.push({
-        type: 'scatter', mode: 'lines+markers+text',
-        name: 'Faulted Axis G' + faultAx + ' (Isolated)',
-        x: [origP[0], fv[0]], y: [origP[1], fv[1]],
-        text: ['', 'G' + faultAx + ' FAULT'],
+        type: 'scatter', mode: 'markers+text',
+        name: 'True Ramp Axis G' + killAx + ' (Unisolated)',
+        x: [rv[0]], y: [rv[1]],
+        text: ['G' + killAx + ' RAMP?'],
+        textposition: 'bottom center',
+        textfont: { size: 11.5, color: '#F06A50' },
+        marker: { size: 14, color: 'rgba(240,106,80,0.28)', symbol: 'diamond', line: { color: '#F06A50', width: 2.2 } }
+      });
+    }
+
+    if (faultedSet.size > 0) {
+      const fx = [], fy = [], fTipX = [], fTipY = [], fLbl = [];
+      faultedSet.forEach(idx => {
+        if (idx >= 0 && idx < vertsP.length) {
+          fx.push(origP[0], vertsP[idx][0], null);
+          fy.push(origP[1], vertsP[idx][1], null);
+          fTipX.push(vertsP[idx][0]);
+          fTipY.push(vertsP[idx][1]);
+          fLbl.push(fdiMode === 'box_a' ? ('G' + idx + ' LOST') : ('G' + idx + ' FAULT'));
+        }
+      });
+      tetTraces.push({
+        type: 'scatter', mode: 'lines',
+        name: fdiMode === 'box_a' ? 'Box A Lost (G0–G2)' : ('Faulted G' + [...faultedSet].join(',G') + ' (Isolated)'),
+        x: fx, y: fy,
+        line: { color: '#F06A50', width: 5.2, dash: 'dash' }
+      });
+      tetTraces.push({
+        type: 'scatter', mode: 'markers+text', name: 'Faulted Tips',
+        x: fTipX, y: fTipY, text: fLbl,
         textposition: 'top center',
-        textfont: { size: 12, color: '#F06A50' },
-        line: { color: '#F06A50', width: 5.5, dash: 'dash' },
-        marker: { size: [6, 14], color: '#F06A50', symbol: ['circle', 'diamond'], line: { color: '#FFFFFF', width: 1.5 } }
+        textfont: { size: 11.5, color: '#F06A50' },
+        marker: { size: 13, color: '#F06A50', symbol: 'diamond', line: { color: '#FFFFFF', width: 1.5 } },
+        showlegend: false
       });
     }
 
@@ -6805,7 +6968,7 @@ function renderDynamics3dPanel(d, subUiRev, plotCfg) {
       yaxis: { range: [-2.1, 2.1], visible: false, scaleanchor: 'x', scaleratio: 1, fixedrange: true },
       annotations: [{
         xref: 'paper', yref: 'paper', x: 0.99, y: 0.02, xanchor: 'right', yanchor: 'bottom',
-        text: 'Drag to 3D orbit · Click G0–G3 to inject fault', showarrow: false,
+        text: 'Drag to 3D orbit · Click G0–G' + (nGyros - 1) + ' or Slow Ramp', showarrow: false,
         font: { size: 9.5, color: C.muted }
       }],
       legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 9.8, color: C.ink } }

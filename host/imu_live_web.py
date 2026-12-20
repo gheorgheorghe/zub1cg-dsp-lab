@@ -72,7 +72,7 @@ from host.mars_moi_fleet import (
     mars_gravity_accel,
     state_to_orbital_elements,
 )
-from host.tetrad_fdi import TetradFDIEngine, TetradGeometry
+from host.tetrad_fdi import RedundantGyroGeometry, TetradFDIEngine, TetradGeometry
 from host.gnc_closed_loop import (
     BOOSTER_GNSS_BLACKOUT_NOMINAL,
     BOOSTER_SAFE_MISS_M,
@@ -1979,6 +1979,8 @@ class LiveIMUServerState:
             "dark_lidar_on": True,
             "mars_eclipse_blackout": True,
             "endurance_mode": False,
+            "fdi_arch": "tetrad_4",
+            "fdi_fault_mode": "step",
             "kill_gyro_axis": -1,
             "paused": False,
         }
@@ -2010,15 +2012,34 @@ class LiveIMUServerState:
         self._booster_flex_prev_g_raw = 0.0
         self._tetrad_geom = TetradGeometry()
         self._tetrad_fdi = TetradFDIEngine(geometry=self._tetrad_geom, sigma_g_dps=0.010)
+        self._multi_fdi_geoms: dict[str, RedundantGyroGeometry] = {
+            "tetrad_4": RedundantGyroGeometry("tetrad_4"),
+            "pentad_5": RedundantGyroGeometry("pentad_5"),
+            "dual_box_6": RedundantGyroGeometry("dual_box_6"),
+        }
+        self._fdi_ramp_age_s = 0.0
+        self._fdi_multi_cusum = 0.0
+        self._fdi_multi_p_accum = np.zeros(3, dtype=np.float64)
+        self._fdi_multi_isolated_ax: int | None = None
+        self._fdi_multi_ambiguous = False
+        self._fdi_rng = np.random.default_rng(9102)
         self._last_tetrad_status: dict[str, Any] = {
+            "arch": "tetrad_4",
+            "n_gyros": 4,
+            "parity_dim": 1,
+            "fault_mode": "step",
             "kill_axis": -1,
             "parity_z": 0.0,
             "cusum_stat": 0.0,
             "mode": "NOMINAL_4GYRO",
             "isolated_axis": None,
+            "faulted_axes": [],
+            "ambiguous": False,
+            "ramp_dps": 0.0,
             "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
             "fault_detected": False,
             "fault_isolated": False,
+            "axes_h": self._multi_fdi_geoms["tetrad_4"].H.round(4).tolist(),
         }
         self._r5f_fc_summary: dict[str, Any] = _load_r5f_fc_summary()
         self.star_tracker = CelestialStarTracker()
@@ -3259,28 +3280,66 @@ class LiveIMUServerState:
                             reset_needed = True
                             if val and self.cfg["scenario"] in ("booster_rtls", "lunar_lander", "hypersonic_hgv"):
                                 self.cfg["time_warp"] = 1
+            fdi_reset_needed = False
+            if "fdi_arch" in updates and updates["fdi_arch"] in ("tetrad_4", "pentad_5", "dual_box_6"):
+                if updates["fdi_arch"] != self.cfg["fdi_arch"]:
+                    self.cfg["fdi_arch"] = updates["fdi_arch"]
+                    n_g_new = self._multi_fdi_geoms[updates["fdi_arch"]].n_gyros
+                    if int(self.cfg.get("kill_gyro_axis", -1)) >= n_g_new:
+                        self.cfg["kill_gyro_axis"] = n_g_new - 1
+                    if updates["fdi_arch"] != "dual_box_6" and self.cfg.get("fdi_fault_mode") == "box_a":
+                        self.cfg["fdi_fault_mode"] = "step"
+                    fdi_reset_needed = True
+            if "fdi_fault_mode" in updates and updates["fdi_fault_mode"] in ("step", "ramp", "box_a"):
+                fm = str(updates["fdi_fault_mode"])
+                if fm == "box_a" and self.cfg.get("fdi_arch") != "dual_box_6":
+                    fm = "step"
+                if fm != self.cfg.get("fdi_fault_mode"):
+                    self.cfg["fdi_fault_mode"] = fm
+                    fdi_reset_needed = True
             if "kill_gyro_axis" in updates:
                 try:
                     ka = int(updates["kill_gyro_axis"])
                 except (ValueError, TypeError):
                     ka = None
-                if ka in (-1, 0, 1, 2, 3):
+                n_g_cur = self._multi_fdi_geoms[self.cfg.get("fdi_arch", "tetrad_4")].n_gyros
+                if ka is not None and -1 <= ka < n_g_cur:
                     prev_ka = int(self.cfg.get("kill_gyro_axis", -1))
+                    prev_fm = str(self.cfg.get("fdi_fault_mode", "step"))
                     self.cfg["kill_gyro_axis"] = ka
-                    if ka == -1 and prev_ka != -1:
-                        self._tetrad_fdi.reset()
-                        self._last_tetrad_status = {
-                            "kill_axis": -1,
-                            "parity_z": 0.0,
-                            "cusum_stat": 0.0,
-                            "mode": "NOMINAL_4GYRO",
-                            "isolated_axis": None,
-                            "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
-                            "fault_detected": False,
-                            "fault_isolated": False,
-                        }
-                    elif ka != prev_ka and 0 <= ka <= 3:
-                        self._tetrad_fdi.reset()
+                    if ka == -1 and "fdi_fault_mode" not in updates:
+                        self.cfg["fdi_fault_mode"] = "step"
+                    elif ka >= 0 and prev_fm == "box_a" and "fdi_fault_mode" not in updates:
+                        self.cfg["fdi_fault_mode"] = "step"
+                    if ka != prev_ka or (ka == -1 and "fdi_fault_mode" not in updates and prev_fm != "step") or (ka >= 0 and prev_fm == "box_a" and "fdi_fault_mode" not in updates):
+                        fdi_reset_needed = True
+            if fdi_reset_needed:
+                self._tetrad_fdi.reset()
+                self._fdi_ramp_age_s = 0.0
+                self._fdi_multi_cusum = 0.0
+                self._fdi_multi_p_accum[:] = 0.0
+                self._fdi_multi_isolated_ax = None
+                self._fdi_multi_ambiguous = False
+                arch_c = str(self.cfg.get("fdi_arch", "tetrad_4"))
+                gm_c = self._multi_fdi_geoms[arch_c]
+                self._last_tetrad_status = {
+                    "arch": arch_c,
+                    "n_gyros": gm_c.n_gyros,
+                    "parity_dim": gm_c.parity_dim,
+                    "fault_mode": str(self.cfg.get("fdi_fault_mode", "step")),
+                    "kill_axis": int(self.cfg.get("kill_gyro_axis", -1)),
+                    "parity_z": 0.0,
+                    "cusum_stat": 0.0,
+                    "mode": f"NOMINAL_{gm_c.n_gyros}GYRO",
+                    "isolated_axis": None,
+                    "faulted_axes": [],
+                    "ambiguous": False,
+                    "ramp_dps": 0.0,
+                    "gdop_active": round(float(gm_c.gdop_nom), 4),
+                    "fault_detected": False,
+                    "fault_isolated": False,
+                    "axes_h": gm_c.H.round(4).tolist(),
+                }
             if "boxcar_log2" in updates:
                 bk_val = int(updates["boxcar_log2"])
                 if bk_val in (0, 9, 11, 13) and bk_val != self.cfg["boxcar_log2"]:
@@ -4238,30 +4297,133 @@ class LiveIMUServerState:
                 "tvc_chatter_raw_deg_s": round(chatter_raw, 1),
             }
 
-        # Live 4-gyro skewed tetrad parity-space FDI check at true scenario rate (immune to time-warp dt distortion & restore race)
+        # Live Multi-Gyro Parity-Space FDI (4-Gyro Tetrad 1D | 5-Gyro Pentad 2D | 6-Gyro Dual-Box 3D)
+        fdi_arch = str(self.cfg.get("fdi_arch", "tetrad_4"))
+        fdi_mode = str(self.cfg.get("fdi_fault_mode", "step"))
+        geom_m = self._multi_fdi_geoms.get(fdi_arch, self._multi_fdi_geoms["tetrad_4"])
         kill_axis = int(self.cfg.get("kill_gyro_axis", -1))
-        if kill_axis < 0 and (self._tetrad_fdi.fault_detected or self._tetrad_fdi.fault_isolated):
-            self._tetrad_fdi.clear_fault_latch()
-        fdi_out = None
-        for kk_fdi in range(max(0, k_end - cnt + 1), k_end + 1):
-            w_rad_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64)
-            y4_live = self._tetrad_geom.project(w_rad_k)
-            if 0 <= kill_axis <= 3:
-                y4_live = y4_live.copy()
-                y4_live[kill_axis] += 40.0 * DEG2RAD
-            f_live = np.asarray(tr["f_b"][kk_fdi], dtype=np.float64)
-            fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
-        assert fdi_out is not None
-        self._last_tetrad_status = {
-            "kill_axis": kill_axis,
-            "parity_z": round(float(fdi_out.parity_z), 3),
-            "cusum_stat": round(float(fdi_out.cusum_stat), 3),
-            "mode": str(fdi_out.mode),
-            "isolated_axis": fdi_out.isolated_axis,
-            "gdop_active": round(float(fdi_out.gdop_active), 4),
-            "fault_detected": bool(fdi_out.fault_detected),
-            "fault_isolated": bool(fdi_out.fault_isolated),
-        }
+        if kill_axis >= geom_m.n_gyros:
+            kill_axis = -1
+
+        if fdi_arch == "tetrad_4" and fdi_mode == "step":
+            if kill_axis < 0 and (self._tetrad_fdi.fault_detected or self._tetrad_fdi.fault_isolated):
+                self._tetrad_fdi.clear_fault_latch()
+            fdi_out = None
+            for kk_fdi in range(max(0, k_end - cnt + 1), k_end + 1):
+                w_rad_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64)
+                y4_live = self._tetrad_geom.project(w_rad_k)
+                if 0 <= kill_axis <= 3:
+                    y4_live = y4_live.copy()
+                    y4_live[kill_axis] += 40.0 * DEG2RAD
+                f_live = np.asarray(tr["f_b"][kk_fdi], dtype=np.float64)
+                fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
+            assert fdi_out is not None
+            iso_list = [int(fdi_out.isolated_axis)] if (fdi_out.fault_isolated and fdi_out.isolated_axis is not None) else []
+            self._last_tetrad_status = {
+                "arch": "tetrad_4",
+                "n_gyros": 4,
+                "parity_dim": 1,
+                "fault_mode": "step",
+                "kill_axis": kill_axis,
+                "parity_z": round(float(fdi_out.parity_z), 3),
+                "cusum_stat": round(float(fdi_out.cusum_stat), 3),
+                "mode": str(fdi_out.mode),
+                "isolated_axis": fdi_out.isolated_axis,
+                "faulted_axes": iso_list,
+                "ambiguous": False,
+                "ramp_dps": 0.0,
+                "gdop_active": round(float(fdi_out.gdop_active), 4),
+                "fault_detected": bool(fdi_out.fault_detected),
+                "fault_isolated": bool(fdi_out.fault_isolated),
+                "axes_h": geom_m.H.round(4).tolist(),
+            }
+        elif fdi_arch == "dual_box_6" and fdi_mode == "box_a":
+            # Complete Box A (axes 0, 1, 2) power/FPGA loss -> Box B (axes 3, 4, 5) takes over at GDOP = sqrt(3)
+            self._last_tetrad_status = {
+                "arch": "dual_box_6",
+                "n_gyros": 6,
+                "parity_dim": 3,
+                "fault_mode": "box_a",
+                "kill_axis": -1,
+                "parity_z": 99.9,
+                "cusum_stat": 100.0,
+                "mode": "BOX_B_ACTIVE_3GYRO",
+                "isolated_axis": 0,
+                "faulted_axes": [0, 1, 2],
+                "ambiguous": False,
+                "ramp_dps": 0.0,
+                "gdop_active": round(math.sqrt(3.0), 4),
+                "fault_detected": True,
+                "fault_isolated": True,
+                "axes_h": geom_m.H.round(4).tolist(),
+            }
+        else:
+            # Multi-dimensional SVD parity-space FDI for Slow-Ramp (all 3 archs) & Step (5-gyro pentad / 6-gyro dual-box)
+            sigma_p = 0.015  # dps
+            p_dim = geom_m.parity_dim
+            p_z_last = 0.0
+            ramp_cur_dps = 0.0
+            for kk_fdi in range(max(0, k_end - cnt + 1), k_end + 1):
+                w_dps_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64) * RAD2DEG
+                y_n = (geom_m.H @ w_dps_k) + self._fdi_rng.normal(0.0, sigma_p, size=geom_m.n_gyros)
+                if 0 <= kill_axis < geom_m.n_gyros:
+                    if fdi_mode == "ramp":
+                        self._fdi_ramp_age_s += dt
+                        ramp_cur_dps = 0.08 * self._fdi_ramp_age_s
+                        y_n[kill_axis] += ramp_cur_dps
+                    else:
+                        y_n[kill_axis] += 40.0
+                pk = geom_m.V @ y_n
+                p_z_last = float(np.linalg.norm(pk)) / sigma_p
+                if self._fdi_multi_isolated_ax is None and not self._fdi_multi_ambiguous:
+                    if p_z_last > 2.2:
+                        self._fdi_multi_p_accum[:p_dim] = 0.85 * self._fdi_multi_p_accum[:p_dim] + pk
+                    self._fdi_multi_cusum = max(0.0, self._fdi_multi_cusum + (p_z_last - 2.6))
+                    trig = (p_z_last > 12.0) if fdi_mode == "step" else (self._fdi_multi_cusum > 10.0)
+                    if trig:
+                        if p_dim == 1 and fdi_mode == "ramp":
+                            # 1D parity theorem: scalar residual detects slow ramp, but all 4 columns have identical |v_k|=0.5!
+                            self._fdi_multi_ambiguous = True
+                        else:
+                            iso_k = geom_m.isolate_from_parity_vec(
+                                self._fdi_multi_p_accum[:p_dim], list(range(geom_m.n_gyros)), self._fdi_rng
+                            )
+                            self._fdi_multi_isolated_ax = int(iso_k)
+
+            if self._fdi_multi_ambiguous:
+                mode_s = "DETECTED_1D_AMBIGUOUS"
+                gdop_s = geom_m.gdop_nom
+                faulted = []
+                det_b, iso_b = True, False
+            elif self._fdi_multi_isolated_ax is not None:
+                mode_s = f"RECONFIGURED_{geom_m.n_gyros - 1}GYRO"
+                gdop_s = geom_m.gdop_1fault
+                faulted = [int(self._fdi_multi_isolated_ax)]
+                det_b, iso_b = True, True
+            else:
+                mode_s = f"NOMINAL_{geom_m.n_gyros}GYRO"
+                gdop_s = geom_m.gdop_nom
+                faulted = []
+                det_b, iso_b = False, False
+
+            self._last_tetrad_status = {
+                "arch": fdi_arch,
+                "n_gyros": geom_m.n_gyros,
+                "parity_dim": p_dim,
+                "fault_mode": fdi_mode,
+                "kill_axis": kill_axis,
+                "parity_z": round(p_z_last, 3),
+                "cusum_stat": round(self._fdi_multi_cusum, 3),
+                "mode": mode_s,
+                "isolated_axis": self._fdi_multi_isolated_ax,
+                "faulted_axes": faulted,
+                "ambiguous": bool(self._fdi_multi_ambiguous),
+                "ramp_dps": round(ramp_cur_dps, 3),
+                "gdop_active": round(float(gdop_s), 4),
+                "fault_detected": det_b,
+                "fault_isolated": iso_b,
+                "axes_h": geom_m.H.round(4).tolist(),
+            }
 
         hgv_telemetry: dict[str, Any] | None = None
         if sc == "hypersonic_hgv":
