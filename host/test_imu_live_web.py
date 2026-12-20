@@ -1029,3 +1029,81 @@ def test_3d_pov_dual_horizon_and_flight_test_corridor(mock_cockpit_server) -> No
     ft0 = st["hist_ft"][-1]
     for k in ("alt_m", "agl_m", "speed_mps", "vz_mps", "g_load", "err_e_m", "err_n_m", "pad_e_m", "pad_n_m", "sig3_h_m"):
         assert k in ft0
+
+
+def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
+    base, opener, get_json, post_json = mock_cockpit_server
+
+    with opener.open(base + "/", timeout=5.0) as resp:
+        html_txt = resp.read().decode("utf-8")
+    for token in (
+        'value="mars_moi_fleet"',
+        "marsMoiPanel",
+        "btnMarsEclipse",
+        "btnMarsBurnJump",
+        "Mars Capture Dynamics",
+        "Mars B-Plane Capture Bullseye",
+        "Mars Limb (R=3,389.5 km)",
+        "Fleet Plane 1 (Sat 1–4 · i=72°)",
+    ):
+        assert token in html_txt, f"Missing Mars MOI UI hook: {token}"
+
+    # Switch to mars_moi_fleet at 1x warp for deterministic seek assertions
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json(
+        "/api/config",
+        {"scenario": "mars_moi_fleet", "mars_eclipse_blackout": True, "time_warp": 1, "paused": False},
+    )
+    deadline = time.perf_counter() + 12.0
+    st = get_json("/api/state")
+    while (
+        st["reset_gen"] <= r0
+        or st["cfg"]["scenario"] != "mars_moi_fleet"
+        or st.get("mars_moi") is None
+        or len(st.get("hist_ft") or []) < 1
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st = get_json("/api/state")
+
+    assert st["cfg"]["scenario"] == "mars_moi_fleet"
+    assert st["kpi"]["gnss_denied"] is True
+    mm = st["mars_moi"]
+    assert abs(mm["mars_radius_km"] - 3389.5) < 0.2
+    assert mm["fleet_total"] == 8 and len(mm["fleet_sats"]) == 8
+    assert mm["bplane"]["b_impact_km"] > 3500.0
+    assert mm["bplane"]["b_escape_km"] > mm["bplane"]["b_impact_km"]
+    assert st["hist_ft"][-1]["mars_e"] is not None
+
+    # Seek into the post-capture window (t=820 s) to verify e < 1.0 and 8/8 fleet captured
+    r1 = st["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 820.0, "time_warp": 1})
+    deadline = time.perf_counter() + 10.0
+    st_cap = get_json("/api/state")
+    while (st_cap["reset_gen"] <= r1 or st_cap["t_s"] < 800.0) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_cap = get_json("/api/state")
+    mm_cap = st_cap["mars_moi"]
+    assert mm_cap["captured"] is True and mm_cap["e_now"] < 1.0
+    assert mm_cap["fleet_captured_count"] == 8
+
+    # Seek to mid-burn eclipse window (t=300 s) and verify Eclipse Blackout toggle flips star_tracker_active
+    r2 = st_cap["reset_gen"]
+    post_json("/api/config", {"action": "seek", "target_t_s": 300.0, "time_warp": 1})
+    deadline = time.perf_counter() + 8.0
+    st_ecl = get_json("/api/state")
+    while (st_ecl["reset_gen"] <= r2 or not (250.0 <= st_ecl["t_s"] <= 700.0)) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_ecl = get_json("/api/state")
+    assert st_ecl["mars_moi"]["in_eclipse_window"] is True
+    assert st_ecl["mars_moi"]["star_tracker_active"] is False
+
+    post_json("/api/config", {"mars_eclipse_blackout": False})
+    seq_e = get_json("/api/state")["seq"]
+    deadline = time.perf_counter() + 4.0
+    st_no_ecl = get_json("/api/state")
+    while (st_no_ecl["seq"] <= seq_e + 1 or st_no_ecl["mars_moi"]["eclipse_blackout"]) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st_no_ecl = get_json("/api/state")
+    assert st_no_ecl["mars_moi"]["eclipse_blackout"] is False
+    assert st_no_ecl["mars_moi"]["star_tracker_active"] is True
+
