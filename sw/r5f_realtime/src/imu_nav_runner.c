@@ -5,8 +5,34 @@
 
 #include "imu_nav_runner.h"
 #include "ipc_seqlock.h"
+#include "r5f_gnc_flight_computer.h"
+#if defined(__arm__) && !defined(R5F_GNC_HOST_TEST)
+#include "r5f_hal.h"
+#endif
 #include <stddef.h>
 #include <string.h>
+
+/* Static zero-malloc Stage 1 v6 GNC flight computer instance (used when IMU_NAV_FLAG_GNC_FC_EN set) */
+static r5f_gnc_fc_t        g_gnc_fc;
+static r5f_gnc_fc_output_t g_gnc_out;
+static uint32_t            g_gnc_step_d10us_last;
+static uint32_t            g_gnc_step_d10us_max;
+static bool                g_gnc_active;
+
+static inline float u32_bits_to_f32(uint32_t bits) {
+    float val;
+    memcpy(&val, &bits, sizeof(val));
+    return val;
+}
+
+static inline uint32_t gnc_timer_ticks_u32(const imu_nav_runner_t *r) {
+#if defined(__arm__) && !defined(R5F_GNC_HOST_TEST)
+    (void)r;
+    return r5f_get_time_u32(); /* 100 MHz TTC (10 ns/tick) */
+#else
+    return (r->time_us_fn != NULL) ? (r->time_us_fn() * 100U) : 0U; /* Host us -> 10 ns ticks */
+#endif
+}
 
 #define IMU_PI_F64               3.14159265358979323846
 #define IMU_AI_ZUPT_THRESH       0.65
@@ -298,6 +324,19 @@ static void publish_mailbox(
     }
     m->pl_status = pl_status;
 
+    if (g_gnc_active) {
+        m->gnc_magic         = IMU_GNC_MAGIC;
+        m->gnc_step_us_last  = g_gnc_step_d10us_last;
+        m->gnc_step_us_max   = g_gnc_step_d10us_max;
+        m->gnc_throttle      = g_gnc_out.throttle;
+        m->gnc_gimbal_y_rad  = g_gnc_out.gimbal_y_rad;
+        m->gnc_gimbal_z_rad  = g_gnc_out.gimbal_z_rad;
+        m->gnc_gridfin_y_rad = g_gnc_out.gridfin_y_rad;
+        m->gnc_gridfin_z_rad = g_gnc_out.gridfin_z_rad;
+        m->gnc_mahalanobis_d = g_gnc_out.mahalanobis_d;
+        m->gnc_phase_flags   = g_gnc_out.phase_flags;
+    }
+
     r->mb_seq_even += 2U;
     ipc_seqlock_publish(
         r->mb_addr,
@@ -335,6 +374,17 @@ void imu_nav_runner_init(
     so3_eskf_init(&r->eskf, p0, v0, q0, 0.05, 0.005, 1e-5, 0.01, false, false);
     ai_imu_cnn_reset(&r->cnn);
     ai_reset_defaults(&r->cnn_out);
+
+    {
+        const float p0_f[3] = {0.0f, 0.0f, 0.0f};
+        const float v0_f[3] = {0.0f, 0.0f, 0.0f};
+        const float R0_f[9] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+        r5f_gnc_fc_init(&g_gnc_fc, NULL, p0_f, v0_f, R0_f);
+        memset(&g_gnc_out, 0, sizeof(g_gnc_out));
+        g_gnc_step_d10us_last = 0U;
+        g_gnc_step_d10us_max  = 0U;
+        g_gnc_active          = false;
+    }
 
     r->f_prev[0] = 0.0;
     r->f_prev[1] = 0.0;
@@ -503,6 +553,22 @@ bool imu_nav_runner_tick_1khz(
         r->ai_head_pending  = false;
         r->eskf_max_us      = 0U;
         r->ai_slice_max_us  = 0U;
+        {
+            double Rd[3][3];
+            so3_quat_to_rotmat(q0, Rd);
+            float p0_f[3] = {(float)p0[0], (float)p0[1], (float)p0[2]};
+            float v0_f[3] = {(float)v0[0], (float)v0[1], (float)v0[2]};
+            float R0_f[9] = {
+                (float)Rd[0][0], (float)Rd[0][1], (float)Rd[0][2],
+                (float)Rd[1][0], (float)Rd[1][1], (float)Rd[1][2],
+                (float)Rd[2][0], (float)Rd[2][1], (float)Rd[2][2]
+            };
+            r5f_gnc_fc_init(&g_gnc_fc, NULL, p0_f, v0_f, R0_f);
+            memset(&g_gnc_out, 0, sizeof(g_gnc_out));
+            g_gnc_step_d10us_last = 0U;
+            g_gnc_step_d10us_max  = 0U;
+            g_gnc_active          = ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U);
+        }
         r->f_prev[0] = (double)cmd.f_meas_mps2[0];
         r->f_prev[1] = (double)cmd.f_meas_mps2[1];
         r->f_prev[2] = (double)cmd.f_meas_mps2[2];
@@ -598,6 +664,59 @@ bool imu_nav_runner_tick_1khz(
     r->eskf_last_us = dt_eskf;
     if (dt_eskf > r->eskf_max_us) {
         r->eskf_max_us = dt_eskf;
+    }
+
+    /* 5b. Optional Stage 1 v6 bare-metal GNC Flight Computer step (bit 9) */
+    if (have_cmd && ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U)) {
+        double Rd[3][3];
+        so3_quat_to_rotmat(r->eskf.q, Rd);
+        r5f_gnc_fc_input_t gnc_in;
+        memset(&gnc_in, 0, sizeof(gnc_in));
+        gnc_in.dt_s = (float)dt_s;
+        gnc_in.t_cur_s = u32_bits_to_f32(cmd.reserved_cmd[2]);
+        gnc_in.mass_prop_kg = g_gnc_fc.cfg.mass_prop0_kg;
+        gnc_in.w_meas_rads[0] = (float)w_curr[0];
+        gnc_in.w_meas_rads[1] = (float)w_curr[1];
+        gnc_in.w_meas_rads[2] = (float)w_curr[2];
+        gnc_in.f_meas_mps2[0] = (float)f_curr[0];
+        gnc_in.f_meas_mps2[1] = (float)f_curr[1];
+        gnc_in.f_meas_mps2[2] = (float)f_curr[2];
+        gnc_in.gnss_valid = ((flags & IMU_CMD_FLAG_GNSS_VALID) != 0U) ? 1U : 0U;
+        gnc_in.gnss_pos_m[0] = cmd.gnss_pos_m[0];
+        gnc_in.gnss_pos_m[1] = cmd.gnss_pos_m[1];
+        gnc_in.gnss_pos_m[2] = cmd.gnss_pos_m[2];
+        gnc_in.radalt_valid = ((flags & IMU_CMD_FLAG_BARO_VALID) != 0U) ? 1U : 0U;
+        gnc_in.radalt_m = (cmd.reserved_cmd[0] != 0U)
+            ? u32_bits_to_f32(cmd.reserved_cmd[0])
+            : cmd.alt_baro_m;
+        gnc_in.raddop_valid = (cmd.reserved_cmd[1] != 0U) ? 1U : 0U;
+        gnc_in.raddop_vz_mps = u32_bits_to_f32(cmd.reserved_cmd[1]);
+        gnc_in.use_external_nav = 0U; /* Run full internal clamped SO(3) nav + notch + guidance */
+        gnc_in.ext_p_hat[0] = (float)r->eskf.p[0];
+        gnc_in.ext_p_hat[1] = (float)r->eskf.p[1];
+        gnc_in.ext_p_hat[2] = (float)r->eskf.p[2];
+        gnc_in.ext_v_hat[0] = (float)r->eskf.v[0];
+        gnc_in.ext_v_hat[1] = (float)r->eskf.v[1];
+        gnc_in.ext_v_hat[2] = (float)r->eskf.v[2];
+        for (int rr = 0; rr < 3; ++rr) {
+            for (int cc = 0; cc < 3; ++cc) {
+                gnc_in.ext_R_hat[rr * 3 + cc] = (float)Rd[rr][cc];
+                gnc_in.R_ref[rr * 3 + cc] = (float)Rd[rr][cc];
+            }
+        }
+        gnc_in.notch_enabled = ((flags & IMU_NAV_FLAG_FLEX_NOTCH_EN) != 0U) ? 1U : 0U;
+
+        uint32_t t_gnc0 = gnc_timer_ticks_u32(r);
+        r5f_gnc_fc_step(&g_gnc_fc, &gnc_in, &g_gnc_out);
+        uint32_t dt_ticks = (uint32_t)(gnc_timer_ticks_u32(r) - t_gnc0);
+        uint32_t dt_d10us = dt_ticks / 10U; /* 100 MHz (10 ns) -> 0.1 us units */
+        g_gnc_step_d10us_last = dt_d10us;
+        if (dt_d10us > g_gnc_step_d10us_max) {
+            g_gnc_step_d10us_max = dt_d10us;
+        }
+        g_gnc_active = true;
+    } else {
+        g_gnc_active = false;
     }
 
     /* 6. Publish tear-free 256-byte telemetry snapshot to A53 */

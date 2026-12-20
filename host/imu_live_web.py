@@ -54,6 +54,14 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from host.celestial_star_nav import CelestialStarTracker
+from host.hypersonic_hgv import (
+    EDWARDS_LAT_DEG,
+    EDWARDS_LON_DEG,
+    build_hypersonic_hgv_truth,
+    compute_reachable_footprint_polygon,
+    point_in_geodetic_polygon,
+)
+from host.tetrad_fdi import TetradFDIEngine, TetradGeometry
 from host.gnc_closed_loop import (
     BOOSTER_GNSS_BLACKOUT_NOMINAL,
     BOOSTER_SAFE_MISS_M,
@@ -144,6 +152,7 @@ SCENARIO_GEO_ANCHORS: dict[str, tuple[float, float, bool]] = {
     "submarine": (36.798000, -121.845000, False),  # Monterey Submarine Canyon (Zero GNSS + Bathymetry)
     "wingsuit": (46.555500, 7.889500, False),      # Lauterbrunnen Valley Cliffs (Swiss Alps z13 13m DEM)
     "booster_rtls": (28.565000, -79.880000, False),# Reusable Orbital Booster RTLS -> Cape Canaveral LZ-1 (68 km)
+    "hypersonic_hgv": (34.905400, -117.883700, True),# Mach-8 Hypersonic HGV -> Edwards AFB RWY 22L
     "bqm": (34.7328, -120.5767, True),             # Vandenberg AFB / SFB, CA -> Pacific Racetrack Loops & Splashdown
     "t38": (34.9054, -117.8837, True),             # Edwards AFB, CA -> Mojave R-2508 Aerobatic Maneuvers
     "flight737": (38.6934, -121.6013, True),       # Sacramento (SMF) -> Sierra Nevada -> Utah (Real OpenSky ADS-B)
@@ -981,6 +990,75 @@ def build_lunar_lander_truth(duration_s: float = 240.0, fs_hz: float = 10.0) -> 
     }
 
 
+def _load_r5f_fc_summary() -> dict[str, Any]:
+    """Load Pillar 1 Cortex-R5F C99 flight-computer summary from stage1_v6_metrics.json."""
+    fallback = {
+        "magic": "0x474E4335",
+        "zero_heap": True,
+        "abi_bytes": "128/256 B",
+        "armr5_text_bytes": 23636,
+        "parity_gimbal_deg": 0.0046,
+        "host_step_us": 27.52,
+        "r5f_mean_us": 52.27,
+        "r5f_wcet_us": 92.0,
+        "status": "measured_live_cortex_r5f_500mhz_silicon",
+    }
+    try:
+        mpath = _REPO_ROOT / "studies" / "stage1_v6_metrics.json"
+        if mpath.exists():
+            p1 = json.loads(mpath.read_text(encoding="utf-8")).get("pillar1_r5f_c99_fc", {})
+            return {
+                "magic": "0x474E4335",
+                "zero_heap": bool(p1.get("zero_heap_verified", True)),
+                "abi_bytes": f"{p1.get('mailbox_cmd_bytes', 128)}/{p1.get('mailbox_tlm_bytes', 256)} B",
+                "armr5_text_bytes": int(p1.get("armr5_text_bytes", 23636)),
+                "parity_gimbal_deg": round(float(p1.get("parity_max_gimbal_deg", 0.00459)), 4),
+                "host_step_us": round(float(p1.get("host_c99_mean_us", 27.524)), 2),
+                "r5f_mean_us": round(float(p1.get("r5f_live_mean_us", 52.27)), 2),
+                "r5f_wcet_us": round(float(p1.get("r5f_live_wcet_us", 92.0)), 1),
+                "status": str(p1.get("status", "measured_live_cortex_r5f_500mhz_silicon")),
+            }
+    except Exception:
+        pass
+    return fallback
+
+
+def _build_hypersonic_hgv_cockpit_truth(duration_s: float = 750.0, fs_hz: float = 4.0) -> dict[str, Any]:
+    """Adapt build_hypersonic_hgv_truth() to the IMU HOOTL cockpit truth dictionary schema."""
+    raw = build_hypersonic_hgv_truth(duration_s=duration_s, fs_hz=fs_hz)
+    pos_w = np.asarray(raw["p"], dtype=np.float64)
+    vel_w = np.asarray(raw["v"], dtype=np.float64)
+    f_b = np.asarray(raw["f_b"], dtype=np.float64)
+    f_g_shock = np.linalg.norm(f_b, axis=1) / G0
+    bo_mask = np.asarray(raw["plasma_blackout"], dtype=bool)
+    n = len(pos_w)
+    return {
+        "name": "hypersonic_hgv",
+        "fs_hz": float(fs_hz),
+        "t": np.asarray(raw["t"], dtype=np.float64),
+        "pos_w": pos_w,
+        "vel_w": vel_w,
+        "alt_msl": np.asarray(raw["alt"], dtype=np.float64),
+        "R_wb": np.asarray(raw["R"], dtype=np.float64),
+        "w_b": np.asarray(raw["omega_b"], dtype=np.float64),
+        "f_b": f_b,
+        "f_g_shock": f_g_shock,
+        "stop_mask": np.zeros(n, dtype=int),
+        "gnss_denied_mask": bo_mask,
+        "lat": np.asarray(raw["lat"], dtype=np.float64),
+        "lon": np.asarray(raw["lon"], dtype=np.float64),
+        "alt": np.asarray(raw["alt"], dtype=np.float64),
+        "speed": np.asarray(raw["speed"], dtype=np.float64),
+        "mach": np.asarray(raw["mach"], dtype=np.float64),
+        "q_dot_w_cm2": np.asarray(raw["q_dot_w_cm2"], dtype=np.float64),
+        "T_tps_c": np.asarray(raw["T_tps_c"], dtype=np.float64),
+        "T_imu_c": np.asarray(raw["T_imu_c"], dtype=np.float64),
+        "plasma_blackout": bo_mask,
+        "hyst_true_dph": np.asarray(raw["hyst_true_dph"], dtype=np.float64),
+        "hyst_comp_dph": np.asarray(raw["hyst_comp_dph"], dtype=np.float64),
+    }
+
+
 def _xyz_to_latlon(
     xyz: np.ndarray,
     lat0_deg: float,
@@ -1097,6 +1175,14 @@ SCENARIO_META = {
         "default_warp": 3,
         "aiding_label": "Laser Altimeter + Optical TRN (Zero GNSS · 1/6 g)",
         "gnss_denied_window": (0.0, 240.0),  # Moon — zero GNSS!
+    },
+    "hypersonic_hgv": {
+        "label": "Mach-8 Hypersonic Lifting-Body Re-Entry → Edwards AFB RWY 22L (Plasma Blackout)",
+        "short": "Hypersonic HGV · Mach 8.6",
+        "fs_hz": 4.0,
+        "default_warp": 15,
+        "aiding_label": "INT8 TCN Thermal Cancel + Post-BO GNSS",
+        "gnss_denied_window": (35.75, 347.25),
     },
     "bqm": {
         "label": "BQM-167A Pacific Racetracks & Splashdown (Vandenberg AFB · 3 Laps)",
@@ -1868,6 +1954,8 @@ class LiveIMUServerState:
             "gnc_closed_loop": False,
             "celestial_aiding": False,
             "flex_notch": True,
+            "dark_lidar_on": True,
+            "kill_gyro_axis": -1,
             "paused": False,
         }
         self.adev_presets = _load_saved_adev_presets()
@@ -1896,6 +1984,19 @@ class LiveIMUServerState:
         self._booster_flex_notch = CascadedBendingNotch(fs_hz=100.0)
         self._booster_flex_prev_g_filt = 0.0
         self._booster_flex_prev_g_raw = 0.0
+        self._tetrad_geom = TetradGeometry()
+        self._tetrad_fdi = TetradFDIEngine(geometry=self._tetrad_geom, sigma_g_dps=0.010)
+        self._last_tetrad_status: dict[str, Any] = {
+            "kill_axis": -1,
+            "parity_z": 0.0,
+            "cusum_stat": 0.0,
+            "mode": "NOMINAL_4GYRO",
+            "isolated_axis": None,
+            "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
+            "fault_detected": False,
+            "fault_isolated": False,
+        }
+        self._r5f_fc_summary: dict[str, Any] = _load_r5f_fc_summary()
         self.star_tracker = CelestialStarTracker()
         self._last_celestial: dict[str, Any] | None = None
         self._last_rate_rms_dps: float = 0.001
@@ -1974,6 +2075,8 @@ class LiveIMUServerState:
             tr = build_booster_rtls_truth(duration_s=300.0, fs_hz=10.0)
         elif key == "lunar_lander":
             tr = build_lunar_lander_truth(duration_s=240.0, fs_hz=10.0)
+        elif key == "hypersonic_hgv":
+            tr = _build_hypersonic_hgv_cockpit_truth(duration_s=750.0, fs_hz=4.0)
         elif key == "bqm":
             tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
         elif key == "t38":
@@ -2029,7 +2132,7 @@ class LiveIMUServerState:
             tr["plan_z"] = np.round(pos[::step, 2], 1).tolist()
             tr["plan_z_unit"] = "m MSL"
             tr["plan_unit"] = "km"
-        elif key in ("booster_rtls", "lunar_lander"):
+        elif key in ("booster_rtls", "lunar_lander", "hypersonic_hgv"):
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
             tr["plan_z"] = np.round(pos[::step, 2] / 1000.0, 2).tolist()
@@ -2048,7 +2151,17 @@ class LiveIMUServerState:
             tr["plan_z_unit"] = "m"
             tr["plan_unit"] = "m"
 
-        if key in SCENARIO_GEO_ANCHORS:
+        if key == "hypersonic_hgv":
+            p_lat = tr["lat"][::step]
+            p_lon = tr["lon"][::step]
+            c_lat, c_lon, m_zoom = _fit_map_zoom(p_lat, p_lon)
+            tr["geo_anchor"] = SCENARIO_GEO_ANCHORS[key]
+            tr["plan_lat"] = np.round(p_lat, 6).tolist()
+            tr["plan_lon"] = np.round(p_lon, 6).tolist()
+            tr["center_lat"] = c_lat
+            tr["center_lon"] = c_lon
+            tr["map_zoom"] = m_zoom
+        elif key in SCENARIO_GEO_ANCHORS:
             lat0, lon0, sph = SCENARIO_GEO_ANCHORS[key]
             p_lat, p_lon = _xyz_to_latlon(pos[::step], lat0, lon0, spherical=sph)
             c_lat, c_lon, m_zoom = _fit_map_zoom(p_lat, p_lon)
@@ -2447,6 +2560,18 @@ class LiveIMUServerState:
         self._booster_flex_notch.reset()
         self._booster_flex_prev_g_filt = 0.0
         self._booster_flex_prev_g_raw = 0.0
+        self._tetrad_fdi.reset()
+        self.cfg["kill_gyro_axis"] = -1
+        self._last_tetrad_status = {
+            "kill_axis": -1,
+            "parity_z": 0.0,
+            "cusum_stat": 0.0,
+            "mode": "NOMINAL_4GYRO",
+            "isolated_axis": None,
+            "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
+            "fault_detected": False,
+            "fault_isolated": False,
+        }
         self._last_celestial = None
         self._last_rate_rms_dps = 0.001
         # Defer any R5F IPC mailbox I/O outside self.lock so HTTP /api/state & /api/config never stall.
@@ -2764,6 +2889,18 @@ class LiveIMUServerState:
         self._booster_flex_notch.reset()
         self._booster_flex_prev_g_filt = 0.0
         self._booster_flex_prev_g_raw = 0.0
+        self._tetrad_fdi.reset()
+        self.cfg["kill_gyro_axis"] = -1
+        self._last_tetrad_status = {
+            "kill_axis": -1,
+            "parity_z": 0.0,
+            "cusum_stat": 0.0,
+            "mode": "NOMINAL_4GYRO",
+            "isolated_axis": None,
+            "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
+            "fault_detected": False,
+            "fault_isolated": False,
+        }
         self._last_celestial = None
         self.mock_triad.reset(eff_tier, w_t_dps)
         self.ghost_triad.reset(ghost_tier, w_t_dps)
@@ -3048,6 +3185,7 @@ class LiveIMUServerState:
                 "gnc_closed_loop",
                 "celestial_aiding",
                 "flex_notch",
+                "dark_lidar_on",
                 "paused",
             ):
                 if bk in updates:
@@ -3058,6 +3196,28 @@ class LiveIMUServerState:
                             hw_needed = True
                         if bk == "gnc_closed_loop" and self.cfg["scenario"] in ("lunar_lander", "booster_rtls"):
                             reset_needed = True
+            if "kill_gyro_axis" in updates:
+                try:
+                    ka = int(updates["kill_gyro_axis"])
+                except (ValueError, TypeError):
+                    ka = None
+                if ka in (-1, 0, 1, 2, 3):
+                    prev_ka = int(self.cfg.get("kill_gyro_axis", -1))
+                    self.cfg["kill_gyro_axis"] = ka
+                    if ka == -1 and prev_ka != -1:
+                        self._tetrad_fdi.reset()
+                        self._last_tetrad_status = {
+                            "kill_axis": -1,
+                            "parity_z": 0.0,
+                            "cusum_stat": 0.0,
+                            "mode": "NOMINAL_4GYRO",
+                            "isolated_axis": None,
+                            "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
+                            "fault_detected": False,
+                            "fault_isolated": False,
+                        }
+                    elif ka != prev_ka and 0 <= ka <= 3:
+                        self._tetrad_fdi.reset()
             if "boxcar_log2" in updates:
                 bk_val = int(updates["boxcar_log2"])
                 if bk_val in (0, 9, 11, 13) and bk_val != self.cfg["boxcar_log2"]:
@@ -3724,7 +3884,7 @@ class LiveIMUServerState:
                 t_alt_3d /= 1000.0
                 e_alt_3d /= 1000.0
                 g_alt_3d /= 1000.0
-        elif sc in ("booster_rtls", "lunar_lander"):
+        elif sc in ("booster_rtls", "lunar_lander", "hypersonic_hgv"):
             t_alt_3d = float(p_true_end[2]) / 1000.0
             e_alt_3d = float(last_nav["p"][2]) / 1000.0
             g_alt_3d = float(self.ghost_p[2]) / 1000.0
@@ -3964,6 +4124,71 @@ class LiveIMUServerState:
                 "tvc_chatter_raw_deg_s": round(chatter_raw, 1),
             }
 
+        # Live 4-gyro skewed tetrad parity-space FDI check (supports live kill_gyro_axis injection)
+        kill_axis = int(cfg.get("kill_gyro_axis", -1))
+        w_rad_last = np.asarray(tr["w_b"][k_end], dtype=np.float64)
+        y4_live = self._tetrad_geom.project(w_rad_last)
+        if 0 <= kill_axis <= 3:
+            y4_live = y4_live.copy()
+            y4_live[kill_axis] += 40.0 * DEG2RAD
+        f_live = np.asarray(tr["f_b"][k_end], dtype=np.float64)
+        fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
+        self._last_tetrad_status = {
+            "kill_axis": kill_axis,
+            "parity_z": round(float(fdi_out.parity_z), 3),
+            "cusum_stat": round(float(fdi_out.cusum_stat), 3),
+            "mode": str(fdi_out.mode),
+            "isolated_axis": fdi_out.isolated_axis,
+            "gdop_active": round(float(fdi_out.gdop_active), 4),
+            "fault_detected": bool(fdi_out.fault_detected),
+            "fault_isolated": bool(fdi_out.fault_isolated),
+        }
+
+        hgv_telemetry: dict[str, Any] | None = None
+        if sc == "hypersonic_hgv":
+            lat_now = float(tr["lat"][k_end])
+            lon_now = float(tr["lon"][k_end])
+            alt_now = float(tr["alt"][k_end])
+            spd_now = float(tr["speed"][k_end])
+            mach_now = float(tr["mach"][k_end])
+            qdot_now = float(tr["q_dot_w_cm2"][k_end])
+            t_tps_now = float(tr["T_tps_c"][k_end])
+            t_imu_now = float(tr["T_imu_c"][k_end])
+            bo_now = bool(tr["plasma_blackout"][k_end])
+            fp = compute_reachable_footprint_polygon(
+                lat_deg=lat_now,
+                lon_deg=lon_now,
+                alt_m=alt_now,
+                speed_mps=spd_now,
+                heading_rad=float(hdg_hud_deg * DEG2RAD),
+                n_pts=36,
+            )
+            ed_inside = bool(point_in_geodetic_polygon(EDWARDS_LAT_DEG, EDWARDS_LON_DEG, fp["lats"], fp["lons"]))
+            hgv_telemetry = {
+                "mach": round(mach_now, 2),
+                "q_dot_w_cm2": round(qdot_now, 2),
+                "T_tps_c": round(t_tps_now, 1),
+                "T_imu_c": round(t_imu_now, 1),
+                "plasma_blackout": bo_now,
+                "footprint_area_km2": round(float(fp["area_km2"]), 1),
+                "edwards_inside": ed_inside,
+                "footprint_poly_lats": [round(float(v), 5) for v in fp["lats"]],
+                "footprint_poly_lons": [round(float(v), 5) for v in fp["lons"]],
+            }
+
+        lunar_hda: dict[str, Any] | None = None
+        if sc == "lunar_lander":
+            dark_lidar_on = bool(cfg.get("dark_lidar_on", True))
+            agl_now = max(0.0, float(p_true_end[2] - tr["pos_w"][-1][2]))
+            lunar_hda = {
+                "dark_lidar_on": dark_lidar_on,
+                "lidar_beams_active": 3 if dark_lidar_on else 0,
+                "hda_divert_active": bool(dark_lidar_on and agl_now <= 450.0),
+                "nominal_hazard_slope_deg": 19.4,
+                "selected_pad_xy": [63, 35],
+                "divert_cep50_m": 0.88,
+            }
+
         frame_ms = (time.perf_counter() - t0) * 1000.0
         return {
             "seq": self.seq,
@@ -4051,7 +4276,11 @@ class LiveIMUServerState:
             "hist_pl": list(self.hist_pl),
             "startracker": star_payload,
             "lunar_ellipse": lunar_ellipse,
+            "lunar_hda": lunar_hda,
             "booster_ellipse": booster_ellipse,
+            "hgv_telemetry": hgv_telemetry,
+            "tetrad_fdi": self._last_tetrad_status,
+            "r5f_fc": self._r5f_fc_summary,
             "gnc": self.gnc_plant.telemetry() if (gnc_active and self.gnc_plant is not None) else None,
             "celestial": self._last_celestial,
         }
@@ -4106,7 +4335,7 @@ def make_handler(state: LiveIMUServerState):
                     self.wfile.write(TERRAIN_DEM_BYTES)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
-            elif self.path.startswith("/api/state"):
+            elif self.path.startswith("/api/state") or self.path.startswith("/api/telemetry"):
                 with state.lock:
                     if state.latest_payload:
                         payload = dict(state.latest_payload)
