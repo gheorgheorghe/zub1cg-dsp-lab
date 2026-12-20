@@ -33,15 +33,19 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 from pathlib import Path
+import pickle
 import signal
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
 import numpy as np
@@ -1195,7 +1199,7 @@ SCENARIO_META = {
         "label": "Mars 8-Satellite Fleet Orbit Insertion (212-Day Transfer → Mars Capture · Zero GNSS)",
         "short": "Mars 8-Sat MOI",
         "fs_hz": 2.0,
-        "default_warp": 10,
+        "default_warp": 3,
         "aiding_label": "Star Tracker (Eclipse Blackout) · Zero GNSS · 11.8 min Light-Time",
         "gnss_denied_window": (0.0, 1200.0),
     },
@@ -1974,6 +1978,7 @@ class LiveIMUServerState:
             "flex_notch": True,
             "dark_lidar_on": True,
             "mars_eclipse_blackout": True,
+            "endurance_mode": False,
             "kill_gyro_axis": -1,
             "paused": False,
         }
@@ -2074,23 +2079,38 @@ class LiveIMUServerState:
         self.worker = threading.Thread(target=self._run_loop, name="imu-live-worker", daemon=True)
         self.worker.start()
 
-    def _load_scenario(self, key: str) -> dict[str, Any]:
-        if key in self._truth_cache:
-            return self._truth_cache[key]
+    def _load_scenario(self, key: str, endurance: bool | None = None) -> dict[str, Any]:
+        ext = bool(self.cfg.get("endurance_mode", False)) if endurance is None else bool(endurance)
+        cache_key = f"{key}:{'ext' if ext else 'std'}"
+        if cache_key in self._truth_cache:
+            return self._truth_cache[cache_key]
+
+        # Fast versioned disk cache across restarts (makes switching to Mars/HGV/Endurance < 40 ms!)
+        cache_dir = Path(tempfile.gettempdir()) / "zub1cg_hootl_truth_cache_v2"
+        cache_file = cache_dir / f"{key}_{'ext' if ext else 'std'}.pkl"
+        if cache_file.is_file():
+            try:
+                tr_disk = pickle.loads(cache_file.read_bytes())
+                if isinstance(tr_disk, dict) and "t" in tr_disk and "plan_x" in tr_disk:
+                    self._truth_cache[cache_key] = tr_disk
+                    return tr_disk
+            except Exception:
+                pass
+
         if key == "auto":
-            tr = build_automotive_truth(duration_s=900.0, fs_hz=20.0)
+            tr = build_automotive_truth(duration_s=2400.0 if ext else 900.0, fs_hz=20.0)
         elif key == "pikes_peak":
-            tr = build_pikes_peak_truth(duration_s=1080.0, fs_hz=20.0)
+            tr = build_pikes_peak_truth(duration_s=2400.0 if ext else 1080.0, fs_hz=20.0)
         elif key == "stelvio":
-            tr = build_stelvio_truth(duration_s=900.0, fs_hz=20.0)
+            tr = build_stelvio_truth(duration_s=2400.0 if ext else 900.0, fs_hz=20.0)
         elif key == "monaco_gp":
-            tr = build_monaco_gp_truth(laps=3, lap_s=80.0, fs_hz=20.0)
+            tr = build_monaco_gp_truth(laps=10 if ext else 3, lap_s=80.0, fs_hz=20.0)
         elif key == "sf_ggb":
-            tr = build_sf_ggb_truth(duration_s=660.0, fs_hz=20.0)
+            tr = build_sf_ggb_truth(duration_s=1800.0 if ext else 660.0, fs_hz=20.0)
         elif key == "submarine":
-            tr = build_submarine_canyon_truth(duration_s=5400.0, fs_hz=5.0)
+            tr = build_submarine_canyon_truth(duration_s=10800.0 if ext else 5400.0, fs_hz=2.0 if ext else 5.0)
         elif key == "wingsuit":
-            tr = build_wingsuit_truth(duration_s=120.0, fs_hz=20.0)
+            tr = build_wingsuit_truth(duration_s=300.0 if ext else 120.0, fs_hz=20.0)
         elif key == "booster_rtls":
             tr = build_booster_rtls_truth(duration_s=300.0, fs_hz=10.0)
         elif key == "lunar_lander":
@@ -2098,20 +2118,20 @@ class LiveIMUServerState:
         elif key == "hypersonic_hgv":
             tr = _build_hypersonic_hgv_cockpit_truth(duration_s=750.0, fs_hz=4.0)
         elif key == "mars_moi_fleet":
-            tr = build_mars_moi_cockpit_truth(duration_s=1200.0, fs_hz=2.0)
+            tr = build_mars_moi_cockpit_truth(duration_s=3600.0 if ext else 1200.0, fs_hz=1.0 if ext else 2.0)
         elif key == "bqm":
-            tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
+            tr = build_bqm_missile_truth(duration_s=1440.0 if ext else 570.0, fs_hz=20.0, site="vandenberg")
         elif key == "t38":
-            tr = build_t38_maneuvers_truth(duration_s=280.0, fs_hz=20.0)
+            tr = build_t38_maneuvers_truth(duration_s=840.0 if ext else 280.0, fs_hz=20.0)
         elif key == "flight737":
             tr = build_real_adsb_737_truth(fs_hz=5.0)
         elif key == "satellite":
-            tr = build_real_iss_leo_truth(duration_s=480.0, fs_hz=10.0)
+            tr = build_real_iss_leo_truth(duration_s=5560.0 if ext else 480.0, fs_hz=2.0 if ext else 10.0)
         elif key == "walk":
-            tr = build_pedestrian_loop_truth(duration_s=50.0, fs_hz=100.0)
+            tr = build_pedestrian_loop_truth(duration_s=180.0 if ext else 50.0, fs_hz=100.0)
         elif key == "startracker":
-            # Generate a continuous 20 s @ 100 Hz SO(3) trajectory directly (no 2 s tiling seam!)
-            raw = build_startracker_truth(mode="vib", duration_s=20.0, fs_hz=100.0)
+            # Generate continuous SO(3) trajectory directly (60 s soak in endurance mode, 20 s standard)
+            raw = build_startracker_truth(mode="vib", duration_s=60.0 if ext else 20.0, fs_hz=100.0)
             f_b = raw["f_b"]
             f_g = raw["f_g_shock"] if "f_g_shock" in raw else (np.linalg.norm(f_b, axis=1) / G0)
             tr = {
@@ -2196,7 +2216,14 @@ class LiveIMUServerState:
         else:
             tr["geo_anchor"] = None
 
-        self._truth_cache[key] = tr
+        self._truth_cache[cache_key] = tr
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            tmp_file = cache_file.with_suffix(".pkl.tmp")
+            tmp_file.write_bytes(pickle.dumps(tr, protocol=pickle.HIGHEST_PROTOCOL))
+            tmp_file.replace(cache_file)
+        except Exception:
+            pass
         return tr
 
     @staticmethod
@@ -3217,6 +3244,7 @@ class LiveIMUServerState:
                 "flex_notch",
                 "dark_lidar_on",
                 "mars_eclipse_blackout",
+                "endurance_mode",
                 "paused",
             ):
                 if bk in updates:
@@ -3227,6 +3255,10 @@ class LiveIMUServerState:
                             hw_needed = True
                         if bk == "gnc_closed_loop" and self.cfg["scenario"] in ("lunar_lander", "booster_rtls"):
                             reset_needed = True
+                        if bk == "endurance_mode":
+                            reset_needed = True
+                            if val and self.cfg["scenario"] in ("booster_rtls", "lunar_lander", "hypersonic_hgv"):
+                                self.cfg["time_warp"] = 1
             if "kill_gyro_axis" in updates:
                 try:
                     ka = int(updates["kill_gyro_axis"])
@@ -4545,8 +4577,11 @@ class LiveIMUServerState:
 # Observatory Light Interactive Plotly.js Web Dashboard HTML
 # ---------------------------------------------------------------------------
 HTML_PAGE = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
+HTML_PAGE_BYTES = HTML_PAGE.encode("utf-8")
+HTML_PAGE_GZIP = gzip.compress(HTML_PAGE_BYTES, compresslevel=5)
 _TERRAIN_DEM_PATH = Path(__file__).resolve().parent / "web" / "imu_terrain_dem.json"
 TERRAIN_DEM_BYTES = _TERRAIN_DEM_PATH.read_bytes() if _TERRAIN_DEM_PATH.exists() else b"{}"
+TERRAIN_DEM_GZIP = gzip.compress(TERRAIN_DEM_BYTES, compresslevel=5)
 
 
 def make_handler(state: LiveIMUServerState):
@@ -4554,43 +4589,50 @@ def make_handler(state: LiveIMUServerState):
         def log_message(self, fmt: str, *args: Any) -> None:
             return
 
-        def _send_json(self, obj: dict[str, Any], code: int = 200) -> None:
-            raw = json.dumps(obj).encode("utf-8")
+        def _accepts_gzip(self) -> bool:
+            return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
+        def _send_bytes(
+            self,
+            raw: bytes,
+            content_type: str,
+            code: int = 200,
+            precompressed_gz: bytes | None = None,
+        ) -> None:
+            use_gz = self._accepts_gzip() and len(raw) >= 1024
+            body = (precompressed_gz if precompressed_gz is not None else gzip.compress(raw, compresslevel=4)) if use_gz else raw
             try:
                 self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Content-Type", content_type)
+                if use_gz:
+                    self.send_header("Content-Encoding", "gzip")
+                    self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                self.wfile.write(raw)
+                self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+        def _send_json(self, obj: dict[str, Any], code: int = 200) -> None:
+            raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
+            self._send_bytes(raw, "application/json", code=code)
+
         def do_GET(self) -> None:
-            if self.path in ("/", "/index.html"):
-                raw = HTML_PAGE.encode("utf-8")
-                try:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.send_header("Content-Length", str(len(raw)))
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-                    self.wfile.write(raw)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
-            elif self.path.startswith("/api/adev_presets"):
+            parsed = urlsplit(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
+            if path in ("/", "/index.html"):
+                self._send_bytes(HTML_PAGE_BYTES, "text/html; charset=utf-8", precompressed_gz=HTML_PAGE_GZIP)
+            elif path == "/api/adev_presets":
                 self._send_json(state.adev_presets)
-            elif self.path.startswith("/api/terrain"):
-                try:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(TERRAIN_DEM_BYTES)))
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-                    self.wfile.write(TERRAIN_DEM_BYTES)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
-            elif self.path.startswith("/api/state") or self.path.startswith("/api/telemetry"):
+            elif path == "/api/terrain":
+                self._send_bytes(TERRAIN_DEM_BYTES, "application/json", precompressed_gz=TERRAIN_DEM_GZIP)
+            elif path in ("/api/state", "/api/telemetry"):
+                slim = (qs.get("slim", ["0"])[0] == "1")
+                client_rgen = int(qs.get("rgen", ["-1"])[0]) if qs.get("rgen") else -1
+                since_seq = int(qs.get("since_seq", ["-1"])[0]) if qs.get("since_seq") else -1
+                hist_limit = int(qs.get("hist_limit", ["0"])[0]) if qs.get("hist_limit") else 0
                 with state.lock:
                     if state.latest_payload:
                         payload = dict(state.latest_payload)
@@ -4634,6 +4676,41 @@ def make_handler(state: LiveIMUServerState):
                             },
                             "guided_demo": state._snapshot_guided_demo_locked(),
                         }
+
+                # Fast slim-mode optimizations for interactive browser polling (100% opt-in; full payload unchanged by default)
+                cur_seq = int(payload.get("seq", 0))
+                cur_rgen = int(payload.get("reset_gen", 0))
+                if (
+                    slim
+                    and cur_seq > 0
+                    and since_seq == cur_seq
+                    and client_rgen == cur_rgen
+                    and bool(payload.get("cfg", {}).get("paused", False))
+                    and not bool(payload.get("guided_demo", {}).get("active", False))
+                ):
+                    self._send_json({
+                        "unchanged": True,
+                        "seq": cur_seq,
+                        "reset_gen": cur_rgen,
+                        "cfg": payload["cfg"],
+                        "faults": payload["faults"],
+                    })
+                    return
+
+                if slim:
+                    if client_rgen == cur_rgen and "plan" in payload:
+                        payload.pop("plan", None)
+                    if client_rgen == cur_rgen and isinstance(payload.get("mars_moi"), dict):
+                        mm_slim = dict(payload["mars_moi"])
+                        mm_slim.pop("aerobraking", None)
+                        mm_slim.pop("bplane", None)
+                        payload["mars_moi"] = mm_slim
+                    if hist_limit > 20:
+                        for hk in ("hist_track", "hist_err", "hist_pl", "hist_ft"):
+                            arr = payload.get(hk)
+                            if isinstance(arr, list) and len(arr) > hist_limit:
+                                payload[hk] = arr[-hist_limit:]
+
                 self._send_json(payload)
             else:
                 self.send_error(404)

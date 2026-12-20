@@ -1261,12 +1261,19 @@
             <option value="60">60× Hyper Fast-Forward</option>
           </select>
         </div>
+        <div class="ctrl-item">
+          <label for="selEndurance">Mission Duration</label>
+          <select id="selEndurance" title="Switch between Standard preview length and Extended Endurance (full 92-min ISS orbit, 60-min Mars MOI, 3-hr Submarine, 10-lap Monaco)">
+            <option value="false">Standard Duration</option>
+            <option value="true">Extended / Endurance (Full Orbit · 3×)</option>
+          </select>
+        </div>
         <div class="btn-row">
           <button id="btnRewind" title="Rewind mission playback back one step (click repeatedly to step further back)">⟲ Rewind</button>
           <button id="btnPause">Pause</button>
           <button class="primary" id="btnReset">Reset</button>
         </div>
-        <div class="ctrl-desc">Hardware <code>TICK_DIV</code> time-base scaling with instant multi-step checkpoint rewind.</div>
+        <div class="ctrl-desc">Hardware <code>TICK_DIV</code> scaling, Extended Endurance mode, and instant checkpoint rewind.</div>
       </div>
 
       <div class="mission-col">
@@ -2981,8 +2988,19 @@ function syncQuickTryChips(activeSc) {
 }
 document.getElementById('selScenario').addEventListener('change', e => {
   syncQuickTryChips(e.target.value);
+  const lbl = document.getElementById('lblMapTitle');
+  if (lbl) lbl.textContent = 'Loading ' + e.target.options[e.target.selectedIndex].text + '…';
   postCfg({ scenario: e.target.value });
 });
+const selEnduranceEl = document.getElementById('selEndurance');
+if (selEnduranceEl) {
+  selEnduranceEl.addEventListener('change', e => {
+    const ext = (e.target.value === 'true');
+    const lbl = document.getElementById('lblMapTitle');
+    if (lbl) lbl.textContent = ext ? 'Loading Extended / Endurance mission…' : 'Loading Standard mission…';
+    postCfg({ endurance_mode: ext });
+  });
+}
 document.querySelectorAll('#quickTryRow .quick-chip').forEach(btn => {
   btn.addEventListener('click', () => {
     const sc = btn.dataset.sc;
@@ -4212,6 +4230,7 @@ function setSelectSafe(id, val, force) {
 
 function syncDropdowns(cfg, force = false) {
   setSelectSafe('selScenario', cfg.scenario, force);
+  setSelectSafe('selEndurance', String(Boolean(cfg.endurance_mode)), force);
   setSelectSafe('selTier', cfg.tier, force);
   setSelectSafe('selTempco', String(cfg.tempco), force);
   setSelectSafe('selSlew', String(cfg.slew_freeze), force);
@@ -4766,8 +4785,10 @@ function renderState(d) {
     const cur3dKey = [sc, rgen, mapZoomRev, themeMode, showBaseline ? 1 : 0, showCovTube ? 1 : 0, dem ? 1 : 0, activeTrackLbl, baselineLbl, isLunarEll ? le.active_mode : ''].join('|');
 
     if (terrain3dInitKey === cur3dKey && terrain3dDynIdx !== null) {
-      // Fast WebGL-safe path: update ONLY moving scatter3d tracks; NEVER touch DEM/Mars mesh, scene.camera, or orbit dragmode!
-      if (!isMapInteracting) {
+      // Fast WebGL-safe path: update ONLY moving scatter3d tracks (throttled ~2.6 Hz & skipped when off-screen or interacting!)
+      const nowMs3d = performance.now();
+      if (!isMapInteracting && !isUiBusy() && isPlotVis('plotMap') && (nowMs3d - last3dRestyleMs >= 380)) {
+        last3dRestyleMs = nowMs3d;
         const idxList = [];
         const xs = [], ys = [], zs = [];
         if (terrain3dDynIdx.baseline !== null) {
@@ -4791,7 +4812,7 @@ function renderState(d) {
         zs.push(tz3, ez3, tNowZ, eNowZ, dropZ);
         Plotly.restyle('plotMap', { x: xs, y: ys, z: zs }, idxList);
       }
-    } else {
+    } else if (isPlotVis('plotMap')) {
       const traces = [];
       if (sc === 'mars_moi_fleet') {
         const rM = Number((d.mars_moi && d.mars_moi.mars_radius_km) || 3389.5);
@@ -5241,6 +5262,7 @@ function renderState(d) {
   }
   const plUiRev = subUiRev + ':' + plOverlayMode + ':' + biasUnit;
 
+  if (shouldDrawPlot('plotPl') && !isUiBusy()) {
   if (plOverlayMode === 'hyst') {
     const temps = pl.map(p => Number(p.temp_c ?? 25.0));
     const wzVals = pl.map(p => Number(p.wz_err ?? 0.0) * uScale);
@@ -5414,8 +5436,10 @@ function renderState(d) {
       legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10 } }
     }, plotCfg);
   }
+  } // end isPlotVis('plotPl')
 
   // Plot 3: Navigation Drift & 3-Sigma Covariance Bound
+  if (shouldDrawPlot('plotErr') && !isUiBusy()) {
   const er = d.hist_err;
   const tEr = er.map(p => p.t);
   const errTraces = [
@@ -5438,8 +5462,10 @@ function renderState(d) {
     annotations: demoAnnots,
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
+  } // end isPlotVis('plotErr')
 
   // Plot 4: Position Measurements & Estimate vs. Ground Truth (m)
+  if (shouldDrawPlot('plotPosMeas') && !isUiBusy()) {
   const tTrk = trk.map(p => p.t);
   const posTraces = [];
   let posYTitle = 'Position (m)';
@@ -5494,8 +5520,10 @@ function renderState(d) {
     yaxis: { title: posYTitle, gridcolor: C.grid, zerolinecolor: C.zero },
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
+  } // end isPlotVis('plotPosMeas')
 
   // Plot 5: Live PL 3-Axis Gyro Rate Measurement vs. Ground Truth (dps)
+  if (shouldDrawPlot('plotRateMeas') && !isUiBusy()) {
   Plotly.react('plotRateMeas', [
     { x: tPl, y: pl.map(p => p.wx_true), mode: 'lines', name: 'ωx Truth (dps)', line: { color: C.blue, width: 1.6, dash: 'dash' } },
     { x: tPl, y: pl.map(p => p.wx_meas), mode: 'lines', name: 'ωx Meas (' + activeSensorLbl + ')', line: { color: C.blue, width: 2.2 } },
@@ -5512,22 +5540,31 @@ function renderState(d) {
     yaxis: { title: 'Angular Rate (dps)', gridcolor: C.grid, zerolinecolor: C.zero },
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
+  } // end isPlotVis('plotRateMeas')
 
   // Row 1b (Side-by-Side Hero Right Pane): Dedicated Live 3D Chase / 1st-Person POV Display (Zero-WebGL True Perspective!)
-  if (showPovNow) {
+  if (showPovNow && isPlotVis('plotPov') && !isUiBusy()) {
     renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, mapUiRev, plotCfg);
   }
 
-  // Row 2b: Live Flight-Test Phase-Space Corridor & Auto-Zooming Terminal Bullseye
-  renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baselineLbl, plotCfg);
+  // Row 2b: Live Flight-Test Phase-Space Corridor & Auto-Zooming Terminal Bullseye (only when scrolled into viewport!)
+  if ((shouldDrawPlot('plotFtLeft') || shouldDrawPlot('plotFtRight')) && !isUiBusy()) {
+    renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baselineLbl, plotCfg);
+  }
 
   // Row 2c: Live 3D Force-Vector & Structural-Flex Vehicle Mini-Model + 3D Skewed-Tetrad Gyro Constellation
-  renderDynamics3dPanel(d, subUiRev, plotCfg);
+  if ((shouldDrawPlot('plotFlexModel') || shouldDrawPlot('plotTetrad3d')) && !isUiBusy()) {
+    renderDynamics3dPanel(d, subUiRev, plotCfg);
+  }
 
-  // Row 3: Interactive IEEE Std 952 ADEV Bathtub & Live Spec/Register Readout
-  renderAdevAndSpec(d);
-  // Row 4: Interactive SWIR IR Camera Performance Curve (NEA vs. Magnitude) & Link Budget
-  renderIrPerfAndSpec(d);
+  // Row 3: Interactive IEEE Std 952 ADEV Bathtub & Live Spec/Register Readout (only when visible)
+  if (shouldDrawPlot('plotAdev') && !isUiBusy()) {
+    renderAdevAndSpec(d);
+  }
+  // Row 4: Interactive SWIR IR Camera Performance Curve (NEA vs. Magnitude) & Link Budget (only when visible)
+  if (shouldDrawPlot('plotIrPerf') && !isUiBusy()) {
+    renderIrPerfAndSpec(d);
+  }
 
   document.getElementById('statusStrip').textContent =
     'Track: ' + activeTrackLbl +
@@ -6776,21 +6813,109 @@ function renderDynamics3dPanel(d, subUiRev, plotCfg) {
   }
 }
 
+// Viewport-Only Chart Scheduler (IntersectionObserver) + Input-Priority Guard + Slim Poll Cache
+const visiblePlots = new Set(['plotMap', 'plotPov']);
+const initializedPlots = new Set();
+let last3dRestyleMs = 0;
+let uiBusyUntil = 0;
+let scrollCatchupRaf = 0;
+let cachedStaticRgen = -1;
+let cachedStaticPlan = null;
+let cachedStaticMarsAero = null;
+let cachedStaticMarsBplane = null;
+let lastRenderedSeq = -1;
+
+function isPlotVis(id) {
+  return visiblePlots.size === 0 || visiblePlots.has(id);
+}
+function shouldDrawPlot(id) {
+  if (!initializedPlots.has(id)) {
+    initializedPlots.add(id);
+    return true;
+  }
+  return isPlotVis(id);
+}
+function isUiBusy() {
+  return performance.now() < uiBusyUntil;
+}
+function markUiBusy(ms = 320) {
+  uiBusyUntil = Math.max(uiBusyUntil, performance.now() + ms);
+}
+document.addEventListener('mousedown', e => {
+  if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT')) markUiBusy(420);
+}, { passive: true });
+document.addEventListener('input', e => {
+  if (e.target && e.target.type === 'range') markUiBusy(260);
+}, { passive: true });
+
+if (typeof IntersectionObserver !== 'undefined') {
+  const plotObs = new IntersectionObserver(entries => {
+    let becameVis = false;
+    for (const en of entries) {
+      const id = en.target.id;
+      if (en.isIntersecting) {
+        if (!visiblePlots.has(id)) {
+          visiblePlots.add(id);
+          becameVis = true;
+        }
+      } else {
+        visiblePlots.delete(id);
+      }
+    }
+    if (becameVis && lastState && !scrollCatchupRaf) {
+      scrollCatchupRaf = requestAnimationFrame(() => {
+        scrollCatchupRaf = 0;
+        if (lastState) renderState(lastState);
+      });
+    }
+  }, { rootMargin: '120px 0px' });
+  [
+    'plotMap', 'plotPov', 'plotFtLeft', 'plotFtRight',
+    'plotFlexModel', 'plotTetrad3d', 'plotPl', 'plotErr',
+    'plotPosMeas', 'plotRateMeas', 'plotAdev', 'plotIrPerf'
+  ].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) plotObs.observe(el);
+  });
+}
+
 async function poll() {
   try {
     const opts = { cache: 'no-store' };
     if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
       opts.signal = AbortSignal.timeout(3000);
     }
-    const r = await fetch('/api/state', opts);
+    const qs = '?slim=1&rgen=' + cachedStaticRgen + '&since_seq=' + lastRenderedSeq + '&hist_limit=160';
+    const r = await fetch('/api/state' + qs, opts);
     if (r.ok) {
       const d = await r.json();
-      renderState(d);
+      if (d && d.unchanged) {
+        if (d.cfg) syncDropdowns(d.cfg);
+      } else if (d && d.seq !== undefined) {
+        const rg = Number(d.reset_gen || 0);
+        if (d.plan) {
+          cachedStaticRgen = rg;
+          cachedStaticPlan = d.plan;
+          cachedStaticMarsAero = (d.mars_moi && d.mars_moi.aerobraking) ? d.mars_moi.aerobraking : null;
+          cachedStaticMarsBplane = (d.mars_moi && d.mars_moi.bplane) ? d.mars_moi.bplane : null;
+        } else if (rg === cachedStaticRgen && cachedStaticPlan) {
+          d.plan = cachedStaticPlan;
+          if (d.mars_moi) {
+            if (!d.mars_moi.aerobraking && cachedStaticMarsAero) d.mars_moi.aerobraking = cachedStaticMarsAero;
+            if (!d.mars_moi.bplane && cachedStaticMarsBplane) d.mars_moi.bplane = cachedStaticMarsBplane;
+          }
+        }
+        lastRenderedSeq = Number(d.seq || 0);
+        await new Promise(resolve => requestAnimationFrame(() => {
+          renderState(d);
+          resolve();
+        }));
+      }
     }
   } catch (e) {
     if (e && e.name !== 'AbortError') console.error('[IMU HOOTL poll]', e);
   }
-  setTimeout(poll, 120);
+  setTimeout(poll, 160);
 }
 poll();
 </script>
