@@ -487,161 +487,33 @@ static bool poll_spi_sample(
     return true;
 }
 
-bool imu_nav_runner_tick_1khz(
-    imu_nav_runner_t *r,
-    int32_t           tcn_bias_mdph,
-    int32_t           selfcal_bias_mdph,
-    uint32_t          tcn_slice_max_us,
-    uint32_t          loop_wcet_us,
-    uint32_t          pl_status,
-    bool              tcn_active,
-    bool              slew_hold
+static void execute_nav_step_core(
+    imu_nav_runner_t    *r,
+    const imu_nav_cmd_t *cmd_opt,
+    const double         w_curr[3],
+    const double         f_curr[3],
+    double               dt_s,
+    int16_t              temp_raw,
+    bool                 flush_ai,
+    int32_t              tcn_bias_mdph,
+    int32_t              selfcal_bias_mdph,
+    uint32_t             tcn_slice_max_us,
+    uint32_t             loop_wcet_us,
+    uint32_t             pl_status,
+    bool                 tcn_active,
+    bool                 slew_hold,
+    bool                 publish_to_single_mb
 ) {
-    /* 1. Advance at most one pending AI-IMU CNN time-slice (L2/L3/L4/head).
-     *    If a CNN slice executed on this tick, return immediately so the heavy
-     *    CNN layer (~720 us max) and SO(3) ESKF (~370 us max) NEVER share the
-     *    same 1 kHz tick (guarantees strict < 1000 us 1 kHz WCET on R5F). */
-    bool ran_ai_slice = (r->ai_slice_stage != 0U);
-    uint32_t prev_ai_evals = r->ai_eval_count;
-    run_one_ai_slice(r);
-    if (ran_ai_slice) {
-        if (r->ai_eval_count != prev_ai_evals) {
-            publish_mailbox(
-                r,
-                r->last_cmd.flags | IMU_CMD_FLAG_AI_ADAPT,
-                tcn_bias_mdph,
-                selfcal_bias_mdph,
-                tcn_slice_max_us,
-                loop_wcet_us,
-                pl_status,
-                tcn_active,
-                slew_hold,
-                false,
-                0
-            );
-        }
-        return false;
-    }
+    const bool     have_cmd = (cmd_opt != NULL);
+    const uint32_t flags    = have_cmd ? cmd_opt->flags : 0U;
 
-    /* 2. Check A53 -> R5F command mailbox via tear-free seqlock */
-    imu_nav_cmd_t cmd;
-    bool have_cmd = (ipc_seqlock_read(
-        r->cmd_addr,
-        &cmd,
-        sizeof(cmd),
-        IMU_NAV_CMD_MAGIC,
-        offsetof(imu_nav_cmd_t, seq_begin),
-        offsetof(imu_nav_cmd_t, seq_end),
-        2
-    ) != 0);
-
-    bool new_ipc_step = have_cmd && (cmd.step_id != r->last_single_cmd_step_id);
-    if (new_ipc_step) {
-        r->last_cmd = cmd;
-        r->last_cmd_step_id = cmd.step_id;
-        r->last_single_cmd_step_id = cmd.step_id;
-    }
-
-    uint32_t flags = have_cmd ? cmd.flags : 0U;
-
-    /* Handle explicit RESET command */
-    if (new_ipc_step && (flags & IMU_CMD_FLAG_RESET)) {
-        double p0[3] = {(double)cmd.gnss_pos_m[0], (double)cmd.gnss_pos_m[1], (double)cmd.gnss_pos_m[2]};
-        double v0[3] = {(double)cmd.init_vel_mps[0], (double)cmd.init_vel_mps[1], (double)cmd.init_vel_mps[2]};
-        double q0[4] = {
-            (double)cmd.init_quat[0], (double)cmd.init_quat[1],
-            (double)cmd.init_quat[2], (double)cmd.init_quat[3]
-        };
-        double qn2 = q0[0]*q0[0] + q0[1]*q0[1] + q0[2]*q0[2] + q0[3]*q0[3];
-        if (qn2 < 1e-12) {
-            q0[0] = 1.0; q0[1] = 0.0; q0[2] = 0.0; q0[3] = 0.0;
-        }
-        double sig_a     = (cmd.sig_a_nom > 1e-6f) ? (double)cmd.sig_a_nom : 0.05;
-        double sig_g     = (cmd.sig_g_nom > 1e-7f) ? (double)cmd.sig_g_nom : 0.005;
-        double sig_bg_rw = (cmd.sig_bg_rw > 1e-9f) ? (double)cmd.sig_bg_rw : 1e-5;
-        double bg0_std   = (cmd.bg0_std   > 1e-7f) ? (double)cmd.bg0_std   : 0.01;
-
-        so3_eskf_init(
-            &r->eskf,
-            p0, v0, q0,
-            sig_a, sig_g, sig_bg_rw, bg0_std,
-            (flags & IMU_CMD_FLAG_SPHERICAL) != 0U,
-            (flags & IMU_CMD_FLAG_STRAPDOWN) != 0U
-        );
-        ai_imu_cnn_reset(&r->cnn);
-        ai_reset_defaults(&r->cnn_out);
-        r->ai_sample_count  = 0U;
-        r->ai_eval_count    = 0U;
-        r->ai_slice_stage   = 0U;
-        r->ai_head_pending  = false;
-        r->eskf_max_us      = 0U;
-        r->ai_slice_max_us  = 0U;
-        {
-            double Rd[3][3];
-            so3_quat_to_rotmat(q0, Rd);
-            float p0_f[3] = {(float)p0[0], (float)p0[1], (float)p0[2]};
-            float v0_f[3] = {(float)v0[0], (float)v0[1], (float)v0[2]};
-            float R0_f[9] = {
-                (float)Rd[0][0], (float)Rd[0][1], (float)Rd[0][2],
-                (float)Rd[1][0], (float)Rd[1][1], (float)Rd[1][2],
-                (float)Rd[2][0], (float)Rd[2][1], (float)Rd[2][2]
-            };
-            r5f_gnc_fc_init(&g_gnc_fc, NULL, p0_f, v0_f, R0_f);
-            memset(&g_gnc_out, 0, sizeof(g_gnc_out));
-            g_gnc_step_d10us_last = 0U;
-            g_gnc_step_d10us_max  = 0U;
-            g_gnc_active          = ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U);
-        }
-        r->f_prev[0] = (double)cmd.f_meas_mps2[0];
-        r->f_prev[1] = (double)cmd.f_meas_mps2[1];
-        r->f_prev[2] = (double)cmd.f_meas_mps2[2];
-        if (r->f_prev[0]*r->f_prev[0] + r->f_prev[1]*r->f_prev[1] + r->f_prev[2]*r->f_prev[2] < 1e-6) {
-            r->f_prev[2] = SO3_ESKF_G0;
-        }
-        r->eskf_initialized = true;
-
-        publish_mailbox(
-            r, flags, tcn_bias_mdph, selfcal_bias_mdph,
-            tcn_slice_max_us, loop_wcet_us, pl_status,
-            tcn_active, slew_hold, false, r->mb_stage.spi_temp_raw
-        );
-        return true;
-    }
-
-    /* 3. Determine IMU measurement source: Level 3 PL SPI burst OR IPC command */
-    double w_curr[3] = {0.0, 0.0, 0.0};
-    double f_curr[3] = {0.0, 0.0, SO3_ESKF_G0};
-    double dt_s      = 0.01;
-    int16_t temp_raw = r->mb_stage.spi_temp_raw;
-    bool run_step    = false;
-
-    bool use_spi = r->spi_chip_online && (!have_cmd || ((flags & IMU_CMD_FLAG_USE_SPI) != 0U));
-    if (use_spi) {
-        if (poll_spi_sample(r, w_curr, f_curr, &dt_s, &temp_raw)) {
-            run_step = true;
-        }
-    } else if (new_ipc_step) {
-        w_curr[0] = (double)cmd.w_meas_rads[0];
-        w_curr[1] = (double)cmd.w_meas_rads[1];
-        w_curr[2] = (double)cmd.w_meas_rads[2];
-        f_curr[0] = (double)cmd.f_meas_mps2[0];
-        f_curr[1] = (double)cmd.f_meas_mps2[1];
-        f_curr[2] = (double)cmd.f_meas_mps2[2];
-        dt_s      = (cmd.dt_s > 1e-5f && cmd.dt_s < 1.0f) ? (double)cmd.dt_s : 0.01;
-        run_step  = true;
-    }
-
-    if (!run_step) {
-        return false;
-    }
-
-    /* 4. Feed AI-IMU causal INT8 1D-CNN (time-sliced over 4 x 1 ms ticks @ 100 Hz) */
+    /* 1. Feed AI-IMU causal INT8 1D-CNN (time-sliced @ 1 kHz, or flushed in batch mode) */
     bool ai_en = ((flags & IMU_CMD_FLAG_AI_ADAPT) != 0U) || (!have_cmd && r->spi_chip_online);
     if (ai_en) {
-        start_ai_sample(r, f_curr, w_curr, false);
+        start_ai_sample(r, f_curr, w_curr, flush_ai);
     }
 
-    /* 5. Propagate & update 15-state float64 SO(3) ESKF */
+    /* 2. Propagate & update 15-state float64 SO(3) ESKF */
     uint32_t t_eskf0 = now_us(r);
     double q_acc_m = ai_en ? r->cnn_out.q_acc_mult : 1.0;
     double q_gyr_m = ai_en ? r->cnn_out.q_gyr_mult : 1.0;
@@ -657,9 +529,9 @@ bool imu_nav_runner_tick_1khz(
     if (!r->eskf.strapdown_only) {
         if (have_cmd && (flags & IMU_CMD_FLAG_GNSS_VALID)) {
             double p_gnss[3] = {
-                (double)cmd.gnss_pos_m[0],
-                (double)cmd.gnss_pos_m[1],
-                (double)cmd.gnss_pos_m[2]
+                (double)cmd_opt->gnss_pos_m[0],
+                (double)cmd_opt->gnss_pos_m[1],
+                (double)cmd_opt->gnss_pos_m[2]
             };
             so3_eskf_update_gnss(&r->eskf, p_gnss, 0.45);
         }
@@ -672,14 +544,14 @@ bool imu_nav_runner_tick_1khz(
         } else if (have_cmd && (flags & IMU_CMD_FLAG_ODO_VALID)) {
             so3_eskf_update_nhc_odo(
                 &r->eskf,
-                (double)cmd.v_odo_mps,
+                (double)cmd_opt->v_odo_mps,
                 0.12,
                 0.25 * r_nhc_m,
                 0.15 * r_nhc_m
             );
         }
         if (have_cmd && (flags & IMU_CMD_FLAG_BARO_VALID)) {
-            so3_eskf_update_baro(&r->eskf, (double)cmd.alt_baro_m, 0.75 * r_grv_m);
+            so3_eskf_update_baro(&r->eskf, (double)cmd_opt->alt_baro_m, 0.75 * r_grv_m);
         }
     }
 
@@ -689,14 +561,14 @@ bool imu_nav_runner_tick_1khz(
         r->eskf_max_us = dt_eskf;
     }
 
-    /* 5b. Optional Stage 1 v6 bare-metal GNC Flight Computer step (bit 9) */
+    /* 3. Optional Stage 1 v6 bare-metal GNC Flight Computer step (bit 9) */
     if (have_cmd && ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U)) {
         double Rd[3][3];
         so3_quat_to_rotmat(r->eskf.q, Rd);
         r5f_gnc_fc_input_t gnc_in;
         memset(&gnc_in, 0, sizeof(gnc_in));
         gnc_in.dt_s = (float)dt_s;
-        gnc_in.t_cur_s = u32_bits_to_f32(cmd.reserved_cmd[2]);
+        gnc_in.t_cur_s = u32_bits_to_f32(cmd_opt->reserved_cmd[2]);
         gnc_in.mass_prop_kg = g_gnc_fc.cfg.mass_prop0_kg;
         gnc_in.w_meas_rads[0] = (float)w_curr[0];
         gnc_in.w_meas_rads[1] = (float)w_curr[1];
@@ -705,15 +577,15 @@ bool imu_nav_runner_tick_1khz(
         gnc_in.f_meas_mps2[1] = (float)f_curr[1];
         gnc_in.f_meas_mps2[2] = (float)f_curr[2];
         gnc_in.gnss_valid = ((flags & IMU_CMD_FLAG_GNSS_VALID) != 0U) ? 1U : 0U;
-        gnc_in.gnss_pos_m[0] = cmd.gnss_pos_m[0];
-        gnc_in.gnss_pos_m[1] = cmd.gnss_pos_m[1];
-        gnc_in.gnss_pos_m[2] = cmd.gnss_pos_m[2];
+        gnc_in.gnss_pos_m[0] = cmd_opt->gnss_pos_m[0];
+        gnc_in.gnss_pos_m[1] = cmd_opt->gnss_pos_m[1];
+        gnc_in.gnss_pos_m[2] = cmd_opt->gnss_pos_m[2];
         gnc_in.radalt_valid = ((flags & IMU_CMD_FLAG_BARO_VALID) != 0U) ? 1U : 0U;
-        gnc_in.radalt_m = (cmd.reserved_cmd[0] != 0U)
-            ? u32_bits_to_f32(cmd.reserved_cmd[0])
-            : cmd.alt_baro_m;
-        gnc_in.raddop_valid = (cmd.reserved_cmd[1] != 0U) ? 1U : 0U;
-        gnc_in.raddop_vz_mps = u32_bits_to_f32(cmd.reserved_cmd[1]);
+        gnc_in.radalt_m = (cmd_opt->reserved_cmd[0] != 0U)
+            ? u32_bits_to_f32(cmd_opt->reserved_cmd[0])
+            : cmd_opt->alt_baro_m;
+        gnc_in.raddop_valid = (cmd_opt->reserved_cmd[1] != 0U) ? 1U : 0U;
+        gnc_in.raddop_vz_mps = u32_bits_to_f32(cmd_opt->reserved_cmd[1]);
         gnc_in.use_external_nav = 0U; /* Run full internal clamped SO(3) nav + notch + guidance */
         gnc_in.ext_p_hat[0] = (float)r->eskf.p[0];
         gnc_in.ext_p_hat[1] = (float)r->eskf.p[1];
@@ -742,21 +614,21 @@ bool imu_nav_runner_tick_1khz(
         g_gnc_active = false;
     }
 
-    /* 6. Publish tear-free 256-byte telemetry snapshot to A53 */
-    publish_mailbox(
-        r,
-        flags | (ai_en ? IMU_CMD_FLAG_AI_ADAPT : 0U),
-        tcn_bias_mdph,
-        selfcal_bias_mdph,
-        tcn_slice_max_us,
-        loop_wcet_us,
-        pl_status,
-        tcn_active,
-        slew_hold,
-        zupt_applied,
-        temp_raw
-    );
-    return true;
+    /* 4. Stage or publish tear-free 256-byte telemetry snapshot */
+    uint32_t eff_flags = flags | (ai_en ? IMU_CMD_FLAG_AI_ADAPT : 0U);
+    if (publish_to_single_mb) {
+        publish_mailbox(
+            r, eff_flags, tcn_bias_mdph, selfcal_bias_mdph,
+            tcn_slice_max_us, loop_wcet_us, pl_status,
+            tcn_active, slew_hold, zupt_applied, temp_raw
+        );
+    } else {
+        fill_mailbox_stage(
+            r, eff_flags, tcn_bias_mdph, selfcal_bias_mdph,
+            tcn_slice_max_us, loop_wcet_us, pl_status,
+            tcn_active, slew_hold, zupt_applied, temp_raw
+        );
+    }
 }
 
 static void execute_ipc_cmd_step(
@@ -850,125 +722,98 @@ static void execute_ipc_cmd_step(
     double w_curr[3] = {(double)cmd->w_meas_rads[0], (double)cmd->w_meas_rads[1], (double)cmd->w_meas_rads[2]};
     double f_curr[3] = {(double)cmd->f_meas_mps2[0], (double)cmd->f_meas_mps2[1], (double)cmd->f_meas_mps2[2]};
     double dt_s      = (cmd->dt_s > 1e-5f && cmd->dt_s < 1.0f) ? (double)cmd->dt_s : 0.01;
-    int16_t temp_raw = r->mb_stage.spi_temp_raw;
+    execute_nav_step_core(
+        r, cmd, w_curr, f_curr, dt_s, r->mb_stage.spi_temp_raw, flush_ai,
+        tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
+        pl_status, tcn_active, slew_hold, publish_to_single_mb
+    );
+}
 
-    bool ai_en = ((flags & IMU_CMD_FLAG_AI_ADAPT) != 0U);
-    if (ai_en) {
-        start_ai_sample(r, f_curr, w_curr, flush_ai);
-    }
-
-    uint32_t t_eskf0 = now_us(r);
-    double q_acc_m = ai_en ? r->cnn_out.q_acc_mult : 1.0;
-    double q_gyr_m = ai_en ? r->cnn_out.q_gyr_mult : 1.0;
-    double r_nhc_m = ai_en ? r->cnn_out.r_nhc_mult : 1.0;
-    double r_grv_m = ai_en ? r->cnn_out.r_grav_mult : 1.0;
-
-    so3_eskf_propagate(&r->eskf, dt_s, w_curr, r->f_prev, f_curr, q_acc_m, q_gyr_m);
-    r->f_prev[0] = f_curr[0];
-    r->f_prev[1] = f_curr[1];
-    r->f_prev[2] = f_curr[2];
-
-    bool zupt_applied = false;
-    if (!r->eskf.strapdown_only) {
-        if (flags & IMU_CMD_FLAG_GNSS_VALID) {
-            double p_gnss[3] = {
-                (double)cmd->gnss_pos_m[0],
-                (double)cmd->gnss_pos_m[1],
-                (double)cmd->gnss_pos_m[2]
-            };
-            so3_eskf_update_gnss(&r->eskf, p_gnss, 0.45);
-        }
-        bool ai_zupt = ai_en && (r->ai_eval_count > 0U) && (r->cnn_out.p_zupt >= IMU_AI_ZUPT_THRESH);
-        if ((flags & IMU_CMD_FLAG_ZUPT_HINT) || ai_zupt) {
-            double sig_z = ai_en ? (0.015 * r_grv_m) : 0.015;
-            if (sig_z > 0.25) sig_z = 0.25;
-            so3_eskf_update_zupt(&r->eskf, sig_z);
-            zupt_applied = true;
-        } else if (flags & IMU_CMD_FLAG_ODO_VALID) {
-            so3_eskf_update_nhc_odo(
-                &r->eskf,
-                (double)cmd->v_odo_mps,
-                0.12,
-                0.25 * r_nhc_m,
-                0.15 * r_nhc_m
+bool imu_nav_runner_tick_1khz(
+    imu_nav_runner_t *r,
+    int32_t           tcn_bias_mdph,
+    int32_t           selfcal_bias_mdph,
+    uint32_t          tcn_slice_max_us,
+    uint32_t          loop_wcet_us,
+    uint32_t          pl_status,
+    bool              tcn_active,
+    bool              slew_hold
+) {
+    /* 1. Advance at most one pending AI-IMU CNN time-slice (L2/L3/L4/head).
+     *    If a CNN slice executed on this tick, return immediately so the heavy
+     *    CNN layer (~720 us max) and SO(3) ESKF (~175 us max) NEVER share the
+     *    same 1 kHz tick (guarantees strict < 1000 us 1 kHz WCET on R5F). */
+    bool ran_ai_slice = (r->ai_slice_stage != 0U);
+    uint32_t prev_ai_evals = r->ai_eval_count;
+    run_one_ai_slice(r);
+    if (ran_ai_slice) {
+        if (r->ai_eval_count != prev_ai_evals) {
+            publish_mailbox(
+                r,
+                r->last_cmd.flags | IMU_CMD_FLAG_AI_ADAPT,
+                tcn_bias_mdph,
+                selfcal_bias_mdph,
+                tcn_slice_max_us,
+                loop_wcet_us,
+                pl_status,
+                tcn_active,
+                slew_hold,
+                false,
+                0
             );
         }
-        if (flags & IMU_CMD_FLAG_BARO_VALID) {
-            so3_eskf_update_baro(&r->eskf, (double)cmd->alt_baro_m, 0.75 * r_grv_m);
+        return false;
+    }
+
+    /* 2. Check A53 -> R5F single-step command mailbox via tear-free seqlock */
+    imu_nav_cmd_t cmd;
+    bool have_cmd = (ipc_seqlock_read(
+        r->cmd_addr,
+        &cmd,
+        sizeof(cmd),
+        IMU_NAV_CMD_MAGIC,
+        offsetof(imu_nav_cmd_t, seq_begin),
+        offsetof(imu_nav_cmd_t, seq_end),
+        2
+    ) != 0);
+
+    bool new_ipc_step = have_cmd && (cmd.step_id != r->last_single_cmd_step_id);
+    uint32_t flags = have_cmd ? cmd.flags : 0U;
+    bool use_spi = r->spi_chip_online && (!have_cmd || ((flags & IMU_CMD_FLAG_USE_SPI) != 0U));
+
+    if (new_ipc_step) {
+        r->last_single_cmd_step_id = cmd.step_id;
+        if (((flags & IMU_CMD_FLAG_RESET) != 0U) || !use_spi) {
+            execute_ipc_cmd_step(
+                r, &cmd, false,
+                tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
+                pl_status, tcn_active, slew_hold, true
+            );
+            return true;
         }
+        r->last_cmd = cmd;
+        r->last_cmd_step_id = cmd.step_id;
     }
 
-    uint32_t dt_eskf = now_us(r) - t_eskf0;
-    r->eskf_last_us = dt_eskf;
-    if (dt_eskf > r->eskf_max_us) {
-        r->eskf_max_us = dt_eskf;
+    if (!use_spi) {
+        return false;
     }
 
-    if ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U) {
-        double Rd[3][3];
-        so3_quat_to_rotmat(r->eskf.q, Rd);
-        r5f_gnc_fc_input_t gnc_in;
-        memset(&gnc_in, 0, sizeof(gnc_in));
-        gnc_in.dt_s = (float)dt_s;
-        gnc_in.t_cur_s = u32_bits_to_f32(cmd->reserved_cmd[2]);
-        gnc_in.mass_prop_kg = g_gnc_fc.cfg.mass_prop0_kg;
-        gnc_in.w_meas_rads[0] = (float)w_curr[0];
-        gnc_in.w_meas_rads[1] = (float)w_curr[1];
-        gnc_in.w_meas_rads[2] = (float)w_curr[2];
-        gnc_in.f_meas_mps2[0] = (float)f_curr[0];
-        gnc_in.f_meas_mps2[1] = (float)f_curr[1];
-        gnc_in.f_meas_mps2[2] = (float)f_curr[2];
-        gnc_in.gnss_valid = ((flags & IMU_CMD_FLAG_GNSS_VALID) != 0U) ? 1U : 0U;
-        gnc_in.gnss_pos_m[0] = cmd->gnss_pos_m[0];
-        gnc_in.gnss_pos_m[1] = cmd->gnss_pos_m[1];
-        gnc_in.gnss_pos_m[2] = cmd->gnss_pos_m[2];
-        gnc_in.radalt_valid = ((flags & IMU_CMD_FLAG_BARO_VALID) != 0U) ? 1U : 0U;
-        gnc_in.radalt_m = (cmd->reserved_cmd[0] != 0U)
-            ? u32_bits_to_f32(cmd->reserved_cmd[0])
-            : cmd->alt_baro_m;
-        gnc_in.raddop_valid = (cmd->reserved_cmd[1] != 0U) ? 1U : 0U;
-        gnc_in.raddop_vz_mps = u32_bits_to_f32(cmd->reserved_cmd[1]);
-        gnc_in.use_external_nav = 0U;
-        gnc_in.ext_p_hat[0] = (float)r->eskf.p[0];
-        gnc_in.ext_p_hat[1] = (float)r->eskf.p[1];
-        gnc_in.ext_p_hat[2] = (float)r->eskf.p[2];
-        gnc_in.ext_v_hat[0] = (float)r->eskf.v[0];
-        gnc_in.ext_v_hat[1] = (float)r->eskf.v[1];
-        gnc_in.ext_v_hat[2] = (float)r->eskf.v[2];
-        for (int rr = 0; rr < 3; ++rr) {
-            for (int cc = 0; cc < 3; ++cc) {
-                gnc_in.ext_R_hat[rr * 3 + cc] = (float)Rd[rr][cc];
-                gnc_in.R_ref[rr * 3 + cc] = (float)Rd[rr][cc];
-            }
-        }
-        gnc_in.notch_enabled = ((flags & IMU_NAV_FLAG_FLEX_NOTCH_EN) != 0U) ? 1U : 0U;
-
-        uint32_t t_gnc0 = gnc_timer_ticks_u32(r);
-        r5f_gnc_fc_step(&g_gnc_fc, &gnc_in, &g_gnc_out);
-        uint32_t dt_ticks = (uint32_t)(gnc_timer_ticks_u32(r) - t_gnc0);
-        uint32_t dt_d10us = dt_ticks / 10U;
-        g_gnc_step_d10us_last = dt_d10us;
-        if (dt_d10us > g_gnc_step_d10us_max) {
-            g_gnc_step_d10us_max = dt_d10us;
-        }
-        g_gnc_active = true;
-    } else {
-        g_gnc_active = false;
+    /* 3. Level 3 physical PL SPI IMU burst path */
+    double w_curr[3] = {0.0, 0.0, 0.0};
+    double f_curr[3] = {0.0, 0.0, SO3_ESKF_G0};
+    double dt_s      = 0.01;
+    int16_t temp_raw = r->mb_stage.spi_temp_raw;
+    if (!poll_spi_sample(r, w_curr, f_curr, &dt_s, &temp_raw)) {
+        return false;
     }
 
-    if (publish_to_single_mb) {
-        publish_mailbox(
-            r, flags | (ai_en ? IMU_CMD_FLAG_AI_ADAPT : 0U),
-            tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
-            pl_status, tcn_active, slew_hold, zupt_applied, temp_raw
-        );
-    } else {
-        fill_mailbox_stage(
-            r, flags | (ai_en ? IMU_CMD_FLAG_AI_ADAPT : 0U),
-            tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
-            pl_status, tcn_active, slew_hold, zupt_applied, temp_raw
-        );
-    }
+    execute_nav_step_core(
+        r, have_cmd ? &cmd : NULL, w_curr, f_curr, dt_s, temp_raw, false,
+        tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
+        pl_status, tcn_active, slew_hold, true
+    );
+    return true;
 }
 
 void imu_nav_runner_init_batch(uintptr_t batch_addr) {
