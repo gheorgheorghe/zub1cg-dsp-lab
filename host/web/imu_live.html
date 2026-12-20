@@ -1202,7 +1202,7 @@
       <div class="mission-scenario-box">
         <div class="ctrl-head">
           <label for="selScenario" style="font-size:11.5px;font-weight:800;color:var(--accent);text-transform:uppercase;letter-spacing:0.03em;">1 · Choose Your Scenario / Vehicle</label>
-          <span class="pill live" style="font-size:10px;padding:1px 7px;">14 Live Routes</span>
+          <span class="pill live" style="font-size:10px;padding:1px 7px;">15 Live Routes</span>
         </div>
         <select id="selScenario">
           <optgroup label="Road &amp; Driving Routes">
@@ -1219,6 +1219,7 @@
             <option value="booster_rtls">Reusable Orbital Booster RTLS — Cape Canaveral LZ-1 (82 km)</option>
             <option value="lunar_lander">Lunar South Pole Lander — Shackleton Rim (1.62 m/s² · Zero GNSS)</option>
             <option value="hypersonic_hgv">Hypersonic HGV · Mach 8.6 Re-Entry — Edwards AFB RWY 22L</option>
+            <option value="mars_moi_fleet">Mars 8-Satellite Fleet Orbit Insertion (212-Day Transfer · Zero GNSS)</option>
             <option value="wingsuit">Swiss Alps Wingsuit Proximity Flight (Lauterbrunnen)</option>
           </optgroup>
           <optgroup label="Airborne &amp; Space">
@@ -1238,6 +1239,7 @@
           <button type="button" class="quick-chip" data-sc="booster_rtls">Booster RTLS</button>
           <button type="button" class="quick-chip" data-sc="lunar_lander">Lunar Lander (1/6 g)</button>
           <button type="button" class="quick-chip" data-sc="hypersonic_hgv">Hypersonic HGV · Mach 8.6</button>
+          <button type="button" class="quick-chip" data-sc="mars_moi_fleet">Mars 8-Sat MOI</button>
           <button type="button" class="quick-chip" data-sc="t38">T-38C Aerobatics</button>
           <button type="button" class="quick-chip" data-sc="stelvio">Stelvio 48 Hairpins</button>
           <button type="button" class="quick-chip" data-sc="wingsuit">Alps Wingsuit</button>
@@ -1526,6 +1528,22 @@
         </div>
         <div class="card-hdr-actions">
           <span id="lblHgvStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">q&#775; — · T_TPS — · T_IMU — · Footprint — km²</span>
+        </div>
+      </div>
+    </div>
+    <div id="marsMoiPanel" class="lunar-subpanel" style="display:none;margin-bottom:0" aria-label="Mars 8-Satellite Fleet Orbit Insertion Telemetry">
+      <div class="ir-subpanel-hdr" style="margin-bottom:0">
+        <div class="ir-subpanel-left">
+          <span class="ir-subpanel-title">Mars 8-Satellite Fleet MOI · 212-Day Type-I Transfer</span>
+          <span id="pillMarsEcc" class="pill mock">e = —</span>
+          <span id="pillMarsFleet" class="pill live">Fleet 0/8 Captured</span>
+          <span id="pillMarsGhost" class="pill warn">Ghost —</span>
+          <span id="pillMarsStar" class="pill warn">ECLIPSE BLACKOUT</span>
+        </div>
+        <div class="card-hdr-actions">
+          <span id="lblMarsStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">h_p — km · Alt — km · v — km/s · 11.8 min Light-Time</span>
+          <button class="mini fault" id="btnMarsEclipse" type="button" title="Toggle Mars eclipse &amp; plume star-tracker blackout during the 570 s capture burn">Eclipse Blackout: ON</button>
+          <button class="mini" id="btnMarsBurnJump" type="button" title="Jump directly to Periapsis Capture Burn (t=480 s) where eccentricity crosses e = 1.0">Jump to Capture (t=480s)</button>
         </div>
       </div>
     </div>
@@ -2998,6 +3016,13 @@ const MISSION_PHASES = {
     { label: 'EQUILIBRIUM GLIDE', t0: 348, t1: 640, tone: '' },
     { label: 'EDWARDS TAEM GATE', t0: 640, t1: 9999, tone: 'live' }
   ],
+  mars_moi_fleet: [
+    { label: 'B-PLANE APPROACH', t0: 0, t1: 160, tone: '' },
+    { label: 'ECLIPSE BLACKOUT', t0: 160, t1: 180, tone: 'warn' },
+    { label: 'MOI FINITE BURN (980 N)', t0: 180, t1: 480, tone: 'amber' },
+    { label: 'PERIAPSIS CAPTURE (e < 1)', t0: 480, t1: 750, tone: 'live' },
+    { label: '8-SAT FLEET PLANE SPLIT', t0: 750, t1: 9999, tone: 'live' }
+  ],
   wingsuit: [
     { label: 'CLIFF EXIT (1,656 m)', t0: 0, t1: 14, tone: 'amber' },
     { label: 'PROXIMITY GLIDE · CLIFF SHADOW', t0: 14, t1: 82, tone: 'warn' },
@@ -3532,6 +3557,67 @@ function updateHgvPanel(d) {
       + ' · Footprint ' + Number(hgv.footprint_area_km2).toLocaleString() + ' km²';
   }
 }
+let marsEclipseBlackoutLocal = true;
+const btnMarsEclipse = document.getElementById('btnMarsEclipse');
+if (btnMarsEclipse) {
+  btnMarsEclipse.addEventListener('click', () => {
+    marsEclipseBlackoutLocal = !marsEclipseBlackoutLocal;
+    postCfg({ mars_eclipse_blackout: marsEclipseBlackoutLocal });
+  });
+}
+const btnMarsBurnJump = document.getElementById('btnMarsBurnJump');
+if (btnMarsBurnJump) {
+  btnMarsBurnJump.addEventListener('click', () => {
+    awaitingResetGen = lastResetGen;
+    postCfg({ action: 'seek', target_t_s: 480.0 });
+  });
+}
+function updateMarsMoiPanel(d) {
+  const panel = document.getElementById('marsMoiPanel');
+  if (!panel) return;
+  const mm = d && d.mars_moi;
+  if (!mm || !d.cfg || d.cfg.scenario !== 'mars_moi_fleet') {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  marsEclipseBlackoutLocal = Boolean(mm.eclipse_blackout);
+  const pEcc = document.getElementById('pillMarsEcc');
+  if (pEcc) {
+    const eVal = Number(mm.e_now || 0);
+    pEcc.textContent = (mm.captured ? 'CAPTURED · e=' : 'HYPERBOLIC · e=') + eVal.toFixed(3);
+    pEcc.className = 'pill ' + (mm.captured ? 'live' : 'mock');
+  }
+  const pFl = document.getElementById('pillMarsFleet');
+  if (pFl) {
+    pFl.textContent = 'Fleet ' + Number(mm.fleet_captured_count || 0) + '/' + Number(mm.fleet_total || 8) + ' Captured';
+    pFl.className = 'pill ' + (Number(mm.fleet_captured_count || 0) >= Number(mm.fleet_total || 8) ? 'live' : 'mock');
+  }
+  const pGh = document.getElementById('pillMarsGhost');
+  if (pGh) {
+    const go = String(mm.ghost_outcome || 'ESCAPED');
+    pGh.textContent = 'MEMS Ghost: ' + go + ' (e=' + Number(mm.ghost_e || 0).toFixed(2) + ')';
+    pGh.className = 'pill ' + (go === 'CAPTURED' ? 'live' : 'warn');
+  }
+  const pSt = document.getElementById('pillMarsStar');
+  if (pSt) {
+    pSt.textContent = mm.star_tracker_active ? 'STAR TRACKER LOCKED' : 'ECLIPSE / PLUME BLACKOUT';
+    pSt.className = 'pill ' + (mm.star_tracker_active ? 'live' : 'warn');
+  }
+  const bEc = document.getElementById('btnMarsEclipse');
+  if (bEc) {
+    bEc.textContent = mm.eclipse_blackout ? 'Eclipse Blackout: ON' : 'Eclipse Blackout: OFF';
+    bEc.className = 'mini ' + (mm.eclipse_blackout ? 'fault' : '');
+  }
+  const ls = document.getElementById('lblMarsStats');
+  if (ls) {
+    ls.textContent =
+      'h_p ' + Number(mm.hp_km || 0).toFixed(0) + ' km'
+      + ' · Alt ' + Number(mm.alt_km || 0).toFixed(0) + ' km'
+      + ' · v ' + Number(mm.v_km_s || 0).toFixed(2) + ' km/s'
+      + ' · ' + Number(mm.light_time_min || 11.8).toFixed(1) + ' min Light-Time';
+  }
+}
 const btnBoosterTd = document.getElementById('btnBoosterTouchdown');
 if (btnBoosterTd) {
   btnBoosterTd.addEventListener('click', () => {
@@ -3846,7 +3932,10 @@ function updateAttitudeHud(d) {
   const skyEl = document.getElementById('hudSky');
   const gndEl = document.getElementById('hudGround');
   if (skyEl && gndEl) {
-    if (sc === 'lunar_lander' || sc === 'satellite') {
+    if (sc === 'mars_moi_fleet') {
+      skyEl.setAttribute('fill', '#070A12');
+      gndEl.setAttribute('fill', '#8A3B22');
+    } else if (sc === 'lunar_lander' || sc === 'satellite') {
       skyEl.setAttribute('fill', '#090D16');
       gndEl.setAttribute('fill', sc === 'lunar_lander' ? '#4F545E' : '#184A7A');
     } else if (sc === 'submarine') {
@@ -3865,7 +3954,7 @@ function updateAttitudeHud(d) {
   const gLbl = document.getElementById('hudGLbl');
   const gVal = document.getElementById('hudGVal');
   const gFill = document.getElementById('hudGFill');
-  if (gLbl) gLbl.textContent = sc === 'lunar_lander' ? 'LOAD (1/6 g)' : 'G-LOAD';
+  if (gLbl) gLbl.textContent = sc === 'lunar_lander' ? 'LOAD (1/6 g)' : (sc === 'mars_moi_fleet' ? 'THRUST (0.38g)' : 'G-LOAD');
   if (gVal) {
     gVal.textContent = gLoad.toFixed(2) + ' g';
     gVal.style.color = gLoad >= 5.2 ? '#F06A50' : (gLoad >= 3.0 ? '#E8B339' : (sc === 'lunar_lander' ? '#4DA3FF' : '#2EC492'));
@@ -4167,14 +4256,17 @@ function renderState(d) {
   const btnGh = document.getElementById('btnGnssHold');
   const isSub = Boolean(d.cfg && d.cfg.scenario === 'submarine');
   const isLunar = Boolean(d.cfg && d.cfg.scenario === 'lunar_lander');
+  const isMarsSc = Boolean(d.cfg && d.cfg.scenario === 'mars_moi_fleet');
   if (btnGh) {
-    btnGh.classList.toggle('active', gnssHoldOffLocal || isSub || isLunar);
+    btnGh.classList.toggle('active', gnssHoldOffLocal || isSub || isLunar || isMarsSc);
     if (gnssHoldOffLocal) {
-      btnGh.textContent = isSub ? 'GNSS: HELD OFF (Submerged)' : (isLunar ? 'GNSS: HELD OFF (Lunar)' : 'GNSS: HELD OFF (Click to Restore)');
+      btnGh.textContent = isSub ? 'GNSS: HELD OFF (Submerged)' : (isLunar ? 'GNSS: HELD OFF (Lunar)' : (isMarsSc ? 'GNSS: HELD OFF (Mars)' : 'GNSS: HELD OFF (Click to Restore)'));
     } else if (isSub) {
       btnGh.textContent = 'Submerged · No GNSS (Hold OFF)';
     } else if (isLunar) {
       btnGh.textContent = 'Lunar · No GNSS (Zero GPS)';
+    } else if (isMarsSc) {
+      btnGh.textContent = 'Mars · Zero GNSS (11.8 min LT)';
     } else {
       btnGh.textContent = 'GNSS: ON — Hold OFF';
     }
@@ -4304,6 +4396,7 @@ function renderState(d) {
   updateBoosterEllipsePanel(d);
   updateTetradFdiBar(d);
   updateHgvPanel(d);
+  updateMarsMoiPanel(d);
   updateAttitudeHud(d);
 
   const isMock = d.mode_label.startsWith('MOCK');
@@ -4318,6 +4411,9 @@ function renderState(d) {
     pg.className = 'pill warn';
   } else if (d.cfg.scenario === 'lunar_lander') {
     pg.textContent = 'LUNAR · NO GNSS (1.62 m/s²)';
+    pg.className = 'pill warn';
+  } else if (d.cfg.scenario === 'mars_moi_fleet') {
+    pg.textContent = 'MARS · ZERO GNSS (11.8 min LT)';
     pg.className = 'pill warn';
   } else if (gnssHoldOffLocal) {
     pg.textContent = 'GNSS HELD OFF';
@@ -4402,6 +4498,7 @@ function renderState(d) {
   const lblMapEl = document.getElementById('lblMapTitle');
   const isStarMode = (d.cfg.scenario === 'startracker');
   const isLunarMode = (d.cfg.scenario === 'lunar_lander');
+  const isMarsMode = (d.cfg.scenario === 'mars_moi_fleet');
   const showPovNow = !isStarMode && showPovPane;
   const heroGridEl = document.getElementById('heroGrid');
   const povCardEl = document.getElementById('povCard');
@@ -4413,11 +4510,11 @@ function renderState(d) {
   const btnSplitVis = document.getElementById('btnTogglePovPane');
   if (btnSplitVis) btnSplitVis.style.display = isStarMode ? 'none' : '';
 
-  const useTerrain3d = !isStarMode && (mapStyle === 'terrain3d' || (isLunarMode && mapStyle !== 'enu'));
+  const useTerrain3d = !isStarMode && (mapStyle === 'terrain3d' || ((isLunarMode || isMarsMode) && mapStyle !== 'enu'));
   const useGeoMap = !isStarMode && !useTerrain3d && !!d.plan.has_geo && mapStyle !== 'enu';
   selMapEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
-  btnToggle3dEl.style.display = (isStarMode || (!d.plan.has_geo && !isLunarMode)) ? 'none' : '';
-  selTerrainExagEl.style.display = useTerrain3d ? '' : 'none';
+  btnToggle3dEl.style.display = (isStarMode || (!d.plan.has_geo && !isLunarMode && !isMarsMode)) ? 'none' : '';
+  selTerrainExagEl.style.display = (useTerrain3d && !isMarsMode) ? '' : 'none';
   selStarViewEl.style.display = isStarMode ? '' : 'none';
   selStarCmapEl.style.display = isStarMode ? '' : 'none';
   irKnobPanelEl.style.display = isStarMode ? '' : 'none';
@@ -4545,12 +4642,18 @@ function renderState(d) {
     const sc = d.cfg.scenario;
     const u = d.plan.unit;
     const dem = terrainDemData ? terrainDemData[sc] : null;
-    lblMapEl.textContent = d.scenario_meta.label + ' — 3D Terrain & Altitude' + (dem ? ' (Real DEM)' : ' (3D Building)');
+    lblMapEl.textContent = (sc === 'mars_moi_fleet')
+      ? (d.scenario_meta.label + ' — 3D Mars Sphere & 8-Sat Fleet (MCI km)')
+      : (d.scenario_meta.label + ' — 3D Terrain & Altitude' + (dem ? ' (Real DEM)' : ' (3D Building)'));
     const zLift = (sc === 'auto') ? 8.0 : 0.0;
     let xMin = Math.min(...d.plan.x), xMax = Math.max(...d.plan.x);
     let yMin = Math.min(...d.plan.y), yMax = Math.max(...d.plan.y);
     let zMaxRef = 10.0;
-    if (dem && dem.x && dem.y && dem.z) {
+    if (sc === 'mars_moi_fleet') {
+      xMin = Math.min(xMin, -12000.0); xMax = Math.max(xMax, 12000.0);
+      yMin = Math.min(yMin, -12000.0); yMax = Math.max(yMax, 12000.0);
+      zMaxRef = 12000.0;
+    } else if (dem && dem.x && dem.y && dem.z) {
       xMin = Math.min(dem.x[0], dem.x[dem.x.length - 1]);
       xMax = Math.max(dem.x[0], dem.x[dem.x.length - 1]);
       yMin = Math.min(dem.y[0], dem.y[dem.y.length - 1]);
@@ -4562,11 +4665,12 @@ function renderState(d) {
     }
 
     // Build dynamic 3D trajectory arrays (reused cleanly for zero-camera-reset Plotly.restyle!)
-    const xPad = Math.max(0.25 * (xMax - xMin), 1.0);
-    const yPad = Math.max(0.25 * (yMax - yMin), 1.0);
+    const xPad = sc === 'mars_moi_fleet' ? 18000.0 : Math.max(0.25 * (xMax - xMin), 1.0);
+    const yPad = sc === 'mars_moi_fleet' ? 18000.0 : Math.max(0.25 * (yMax - yMin), 1.0);
     const maxPlanZ = (d.plan.z && d.plan.z.length) ? Math.max(...d.plan.z) : 0.0;
-    const zCap = Math.max(zMaxRef * 2.5, maxPlanZ * 2.2, 600.0);
-    const zFloor = Math.min(-100.0, Number(dem ? dem.z_min_m : 0.0) - 200.0);
+    const minPlanZ = (d.plan.z && d.plan.z.length) ? Math.min(...d.plan.z) : 0.0;
+    const zCap = sc === 'mars_moi_fleet' ? Math.max(maxPlanZ + 18000.0, 24000.0) : Math.max(zMaxRef * 2.5, maxPlanZ * 2.2, 600.0);
+    const zFloor = sc === 'mars_moi_fleet' ? Math.min(minPlanZ - 18000.0, -24000.0) : Math.min(-100.0, Number(dem ? dem.z_min_m : 0.0) - 200.0);
     const zUnit = d.plan.z_unit || (sc === 'walk' ? 'm' : 'm MSL');
     const gx = [], gy = [], gz = [];
     if (showBaseline && trk.length > 0) {
@@ -4585,7 +4689,28 @@ function renderState(d) {
     const curEz = hasCur ? ((cur.ez ?? 0) + zLift) : 0;
     const tNowX = hasCur ? [cur.tx] : [], tNowY = hasCur ? [cur.ty] : [], tNowZ = hasCur ? [curTz] : [];
     const eNowX = hasCur ? [cur.ex] : [], eNowY = hasCur ? [cur.ey] : [], eNowZ = hasCur ? [curEz] : [];
-    const dropX = hasCur ? [cur.ex, cur.ex] : [], dropY = hasCur ? [cur.ey, cur.ey] : [], dropZ = hasCur ? [0, curEz] : [];
+    const dropX = (hasCur && sc !== 'mars_moi_fleet') ? [cur.ex, cur.ex] : [];
+    const dropY = (hasCur && sc !== 'mars_moi_fleet') ? [cur.ey, cur.ey] : [];
+    const dropZ = (hasCur && sc !== 'mars_moi_fleet') ? [0, curEz] : [];
+
+    // 8-Satellite Mars Fleet dynamic trails & live marker arrays (restyle-safe)
+    const fp1x = [], fp1y = [], fp1z = [], fp2x = [], fp2y = [], fp2z = [];
+    const fsx = [], fsy = [], fsz = [], fsTxt = [];
+    if (sc === 'mars_moi_fleet' && d.mars_moi && Array.isArray(d.mars_moi.fleet_sats)) {
+      for (const sat of d.mars_moi.fleet_sats) {
+        fsx.push(sat.x_km); fsy.push(sat.y_km); fsz.push(sat.z_km);
+        fsTxt.push(sat.name + ' (e=' + Number(sat.e).toFixed(2) + ')');
+        const dstX = sat.plane === 1 ? fp1x : fp2x;
+        const dstY = sat.plane === 1 ? fp1y : fp2y;
+        const dstZ = sat.plane === 1 ? fp1z : fp2z;
+        if (Array.isArray(sat.tx) && sat.tx.length) {
+          for (let j = 0; j < sat.tx.length; j++) {
+            dstX.push(sat.tx[j]); dstY.push(sat.ty[j]); dstZ.push(sat.tz[j]);
+          }
+          dstX.push(null); dstY.push(null); dstZ.push(null);
+        }
+      }
+    }
 
     // Live Shackleton Rim 3σ Landing Ellipse ring (3D terrain & restyle-safe)
     const ellX = [], ellY = [], ellZ = [];
@@ -4604,7 +4729,7 @@ function renderState(d) {
 
     // 3D Breathing 3σ Uncertainty Tube (Covariance Ribbon) for 3D Terrain mode
     const isKmXY = (u === 'km');
-    const isKmZT = (zUnit === 'km' || zUnit === 'km MSL');
+    const isKmZT = (zUnit === 'km' || zUnit === 'km MSL' || zUnit === 'km MCI');
     const spanXY3 = Math.max(xMax - xMin, yMax - yMin, 1.0);
     const spanZ3 = Math.max(zMaxRef, maxPlanZ, 20.0);
     const covTube3 = (showCovTube && trk.length >= 2)
@@ -4623,7 +4748,7 @@ function renderState(d) {
     const cur3dKey = [sc, rgen, mapZoomRev, themeMode, showBaseline ? 1 : 0, showCovTube ? 1 : 0, dem ? 1 : 0, activeTrackLbl, baselineLbl, isLunarEll ? le.active_mode : ''].join('|');
 
     if (terrain3dInitKey === cur3dKey && terrain3dDynIdx !== null) {
-      // Fast WebGL-safe path: update ONLY moving scatter3d tracks; NEVER touch DEM mesh, scene.camera, or orbit dragmode!
+      // Fast WebGL-safe path: update ONLY moving scatter3d tracks; NEVER touch DEM/Mars mesh, scene.camera, or orbit dragmode!
       if (!isMapInteracting) {
         const idxList = [];
         const xs = [], ys = [], zs = [];
@@ -4636,6 +4761,12 @@ function renderState(d) {
         if (terrain3dDynIdx.ellipse !== null && terrain3dDynIdx.ellipse !== undefined) {
           idxList.push(terrain3dDynIdx.ellipse); xs.push(ellX); ys.push(ellY); zs.push(ellZ);
         }
+        if (terrain3dDynIdx.fleetP1 !== null && terrain3dDynIdx.fleetP1 !== undefined) {
+          idxList.push(terrain3dDynIdx.fleetP1, terrain3dDynIdx.fleetP2, terrain3dDynIdx.fleetNow);
+          xs.push(fp1x, fp2x, fsx);
+          ys.push(fp1y, fp2y, fsy);
+          zs.push(fp1z, fp2z, fsz);
+        }
         idxList.push(terrain3dDynIdx.truth, terrain3dDynIdx.active, terrain3dDynIdx.truthNow, terrain3dDynIdx.estNow, terrain3dDynIdx.drop);
         xs.push(tx3, ex3, tNowX, eNowX, dropX);
         ys.push(ty3, ey3, tNowY, eNowY, dropY);
@@ -4644,7 +4775,38 @@ function renderState(d) {
       }
     } else {
       const traces = [];
-      if (dem && dem.x && dem.y && dem.z) {
+      if (sc === 'mars_moi_fleet') {
+        const rM = Number((d.mars_moi && d.mars_moi.mars_radius_km) || 3389.5);
+        const nLat = 20, nLon = 34;
+        const sxM = [], syM = [], szM = [], scM = [];
+        for (let i = 0; i <= nLat; i++) {
+          const lat = -Math.PI * 0.5 + (Math.PI * i) / nLat;
+          const cl = Math.cos(lat), sl = Math.sin(lat);
+          const rx = [], ry = [], rz = [], rc = [];
+          for (let j = 0; j <= nLon; j++) {
+            const lon = (2.0 * Math.PI * j) / nLon;
+            rx.push(rM * cl * Math.cos(lon));
+            ry.push(rM * cl * Math.sin(lon));
+            rz.push(rM * sl);
+            const polarIce = Math.abs(lat) > 1.33 ? 0.96 : 0.0;
+            const albedo = 0.48 + 0.24 * Math.sin(2.0 * lon + 0.6) * cl + 0.14 * Math.cos(3.0 * lat - lon);
+            rc.push(Math.max(0.02, Math.min(1.0, Math.max(polarIce, albedo))));
+          }
+          sxM.push(rx); syM.push(ry); szM.push(rz); scM.push(rc);
+        }
+        traces.push({
+          type: 'surface',
+          name: 'Mars (R = 3,389.5 km)',
+          x: sxM, y: syM, z: szM,
+          surfacecolor: scM,
+          cmin: 0.0, cmax: 1.0,
+          colorscale: [[0.0, '#4A180E'], [0.28, '#87331D'], [0.58, '#BE5731'], [0.84, '#DD8354'], [1.0, '#EDE1D6']],
+          showscale: false,
+          opacity: 0.96,
+          lighting: { ambient: 0.62, diffuse: 0.72, specular: 0.14, roughness: 0.85 },
+          hovertemplate: 'Mars Surface (R=3,389.5 km)<extra></extra>'
+        });
+      } else if (dem && dem.x && dem.y && dem.z) {
         traces.push({
           type: 'surface',
           name: dem.label || 'Real DEM Terrain',
@@ -4778,16 +4940,44 @@ function renderState(d) {
           line: { color: ellCol, width: 4.5, dash: 'dash' }
         });
       }
+      let fleetP1Idx = null, fleetP2Idx = null, fleetNowIdx = null;
+      if (sc === 'mars_moi_fleet') {
+        fleetP1Idx = traces.length;
+        traces.push({
+          type: 'scatter3d', mode: 'lines',
+          name: 'Fleet Plane 1 (Sat 1–4 · i=72°)',
+          x: fp1x, y: fp1y, z: fp1z,
+          line: { color: 'rgba(46,196,146,0.72)', width: 2.6 }
+        });
+        fleetP2Idx = traces.length;
+        traces.push({
+          type: 'scatter3d', mode: 'lines',
+          name: 'Fleet Plane 2 (Sat 5–8 · i=84°)',
+          x: fp2x, y: fp2y, z: fp2z,
+          line: { color: 'rgba(56,189,248,0.72)', width: 2.6 }
+        });
+        fleetNowIdx = traces.length;
+        traces.push({
+          type: 'scatter3d', mode: 'markers',
+          name: '8-Sat Fleet Live',
+          x: fsx, y: fsy, z: fsz,
+          text: fsTxt,
+          hovertemplate: '<b>%{text}</b><br>MCI: (%{x:.0f}, %{y:.0f}, %{z:.0f}) km<extra>Mars 8-Sat Fleet</extra>',
+          marker: { color: '#F6C437', size: 5.5, symbol: 'diamond', line: { color: '#0D0E10', width: 1.0 } }
+        });
+      }
 
-      const eyePreset = (sc === 'bqm')
-        ? { x: -1.45, y: -1.55, z: 0.95 }
-        : (sc === 'flight737'
-          ? { x: -0.25, y: -1.85, z: 0.90 }
-          : (sc === 'satellite'
-            ? { x: -1.45, y: -1.35, z: 0.92 }
-            : (sc === 't38'
-              ? { x: 1.50, y: -1.40, z: 0.92 }
-              : (sc === 'walk' ? { x: 1.55, y: -1.45, z: 1.05 } : { x: 1.55, y: -1.35, z: 0.95 }))));
+      const eyePreset = (sc === 'mars_moi_fleet')
+        ? { x: 1.55, y: 1.25, z: 0.72 }
+        : (sc === 'bqm'
+          ? { x: -1.45, y: -1.55, z: 0.95 }
+          : (sc === 'flight737'
+            ? { x: -0.25, y: -1.85, z: 0.90 }
+            : (sc === 'satellite'
+              ? { x: -1.45, y: -1.35, z: 0.92 }
+              : (sc === 't38'
+                ? { x: 1.50, y: -1.40, z: 0.92 }
+                : (sc === 'walk' ? { x: 1.55, y: -1.45, z: 1.05 } : { x: 1.55, y: -1.35, z: 0.95 })))));
       const plotEl = document.getElementById('plotMap');
       const sameScene = (terrain3dInitKey !== null && terrain3dInitKey.startsWith(sc + '|'));
       const liveCam = (sameScene && plotEl && plotEl._fullLayout && plotEl._fullLayout.scene && plotEl._fullLayout.scene.camera)
@@ -4799,7 +4989,7 @@ function renderState(d) {
       const axStyle = {
         gridcolor: C.grid,
         zerolinecolor: C.zero,
-        backgroundcolor: C.plot,
+        backgroundcolor: sc === 'mars_moi_fleet' ? '#0A0D14' : C.plot,
         showbackground: true,
         color: C.ink
       };
@@ -4811,17 +5001,21 @@ function renderState(d) {
         scene: {
           uirevision: mapUiRev,
           dragmode: liveDrag,
-          xaxis: Object.assign({ title: 'East (' + u + ')' }, axStyle),
-          yaxis: Object.assign({ title: 'North (' + u + ')' }, axStyle),
-          zaxis: Object.assign({ title: sc === 'walk' ? 'Height (m)' : ('Altitude (' + zUnit + ')') }, axStyle),
-          aspectmode: 'manual',
-          aspectratio: { x: 1.28, y: 1.15, z: exagToAspectZ(terrainExag) },
+          xaxis: Object.assign({ title: sc === 'mars_moi_fleet' ? 'MCI X (km)' : ('East (' + u + ')') }, axStyle),
+          yaxis: Object.assign({ title: sc === 'mars_moi_fleet' ? 'MCI Y (km)' : ('North (' + u + ')') }, axStyle),
+          zaxis: Object.assign({ title: sc === 'mars_moi_fleet' ? 'MCI Z (km)' : (sc === 'walk' ? 'Height (m)' : ('Altitude (' + zUnit + ')')) }, axStyle),
+          aspectmode: sc === 'mars_moi_fleet' ? 'data' : 'manual',
+          aspectratio: sc === 'mars_moi_fleet' ? { x: 1, y: 1, z: 1 } : { x: 1.28, y: 1.15, z: exagToAspectZ(terrainExag) },
           camera: liveCam
         },
         legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 10.8, color: C.ink } }
       }, plotCfg);
       terrain3dInitKey = cur3dKey;
-      terrain3dDynIdx = { baseline: baselineIdx, covTube: covTubeIdx, ellipse: ellipseIdx, truth: truthIdx, active: activeIdx, truthNow: truthNowIdx, estNow: estNowIdx, drop: dropIdx };
+      terrain3dDynIdx = {
+        baseline: baselineIdx, covTube: covTubeIdx, ellipse: ellipseIdx,
+        fleetP1: fleetP1Idx, fleetP2: fleetP2Idx, fleetNow: fleetNowIdx,
+        truth: truthIdx, active: activeIdx, truthNow: truthNowIdx, estNow: estNowIdx, drop: dropIdx
+      };
     }
   } else if (useGeoMap) {
     lblMapEl.textContent = d.scenario_meta.label;
@@ -5433,6 +5627,29 @@ function buildVehicleRig3d(sc, cx, cy, cz, R, Lxy, Lz, thrPct) {
     addSeg([0.42, -0.42, 0.15], [0.42, 0.42, 0.15]);
     addSeg([0.42, 0.42, 0.15], [-0.42, 0.42, 0.15]);
     addSeg([-0.42, 0.42, 0.15], [-0.42, -0.42, 0.15]);
+  } else if (sc === 'mars_moi_fleet') {
+    // Deep-space Mars Orbiter bus + wide solar arrays (±Y) + HGA dish (+Z) + MOI engine bell (-X)
+    addSeg([-0.45, -0.35, -0.32], [0.45, -0.35, -0.32]);
+    addSeg([0.45, -0.35, -0.32], [0.45, 0.35, -0.32]);
+    addSeg([0.45, 0.35, -0.32], [-0.45, 0.35, -0.32]);
+    addSeg([-0.45, 0.35, -0.32], [-0.45, -0.35, -0.32]);
+    addSeg([-0.45, -0.35, 0.32], [0.45, -0.35, 0.32]);
+    addSeg([0.45, -0.35, 0.32], [0.45, 0.35, 0.32]);
+    addSeg([0.45, 0.35, 0.32], [-0.45, 0.35, 0.32]);
+    addSeg([-0.45, 0.35, 0.32], [-0.45, -0.35, 0.32]);
+    // Dual wide solar wings along ±Y
+    addSeg([-0.24, 0.35, 0], [-0.24, 1.55, 0]);
+    addSeg([0.24, 0.35, 0], [0.24, 1.55, 0]);
+    addSeg([-0.24, 1.55, 0], [0.24, 1.55, 0]);
+    addSeg([-0.24, -0.35, 0], [-0.24, -1.55, 0]);
+    addSeg([0.24, -0.35, 0], [0.24, -1.55, 0]);
+    addSeg([-0.24, -1.55, 0], [0.24, -1.55, 0]);
+    // High-gain antenna mast (+Z) & main engine bell (-X)
+    addSeg([0, 0, 0.32], [0, 0, 0.72]);
+    addSeg([-0.28, 0, 0.72], [0.28, 0, 0.72]);
+    addSeg([0, -0.28, 0.72], [0, 0.28, 0.72]);
+    addSeg([-0.45, 0, 0], [-0.76, 0.18, 0]);
+    addSeg([-0.45, 0, 0], [-0.76, -0.18, 0]);
   } else if (sc === 'hypersonic_hgv') {
     // Sharp lifting-body delta wedge along body +X
     addSeg([1.4, 0, 0], [-0.9, -0.85, -0.05]);
@@ -5458,7 +5675,7 @@ function buildVehicleRig3d(sc, cx, cy, cz, R, Lxy, Lz, thrPct) {
     addSeg([0, 0, 0], [0, 0, 0.42]);
   }
   const rx = segs.map(p => p[0]), ry = segs.map(p => p[1]), rz = segs.map(p => p[2]);
-  // Engine plume segments (when throttle active on booster / lunar lander)
+  // Engine plume segments (when throttle active on booster / lunar lander / Mars MOI orbiter)
   const px = [], py = [], pz = [];
   if ((sc === 'booster_rtls' || sc === 'lunar_lander') && thrPct > 5.0) {
     const pLen = 0.65 + 1.45 * Math.min(1.0, thrPct / 100.0);
@@ -5466,6 +5683,15 @@ function buildVehicleRig3d(sc, cx, cy, cz, R, Lxy, Lz, thrPct) {
     for (const off of [[0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14]]) {
       const w0 = _mulR3(R, [off[0] * 0.5, off[1] * 0.5, z0]);
       const w1 = _mulR3(R, [off[0] * 1.4, off[1] * 1.4, z0 - pLen]);
+      px.push(cx + w0[0] * Lxy, cx + w1[0] * Lxy, null);
+      py.push(cy + w0[1] * Lxy, cy + w1[1] * Lxy, null);
+      pz.push(cz + w0[2] * Lz, cz + w1[2] * Lz, null);
+    }
+  } else if (sc === 'mars_moi_fleet' && thrPct > 5.0) {
+    const pLen = 0.85 + 1.45 * Math.min(1.0, thrPct / 100.0);
+    for (const off of [[0, 0], [0.16, 0], [-0.16, 0], [0, 0.16], [0, -0.16]]) {
+      const w0 = _mulR3(R, [-0.75, off[0] * 0.45, off[1] * 0.45]);
+      const w1 = _mulR3(R, [-0.75 - pLen, off[0] * 1.35, off[1] * 1.35]);
       px.push(cx + w0[0] * Lxy, cx + w1[0] * Lxy, null);
       py.push(cy + w0[1] * Lxy, cy + w1[1] * Lxy, null);
       pz.push(cz + w0[2] * Lz, cz + w1[2] * Lz, null);
@@ -5564,7 +5790,7 @@ function renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, ma
   const Rghost = pov.R_ghost || Rtrue;
   const aglM = Number(pov.agl_m ?? 0);
   const thrPct = Number(pov.throttle_pct ?? 0);
-  const isKmZ = (zUnit === 'km' || zUnit === 'km MSL');
+  const isKmZ = (zUnit === 'km' || zUnit === 'km MSL' || zUnit === 'km MCI');
 
   // Local scenario-adaptive 3D camera window centered on the live vehicle (tightens on terminal landing!)
   let halfXY = 1.6;
@@ -5577,6 +5803,7 @@ function renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, ma
   else if (sc === 't38' || sc === 'bqm') { halfXY = 4.5; halfZ = 1800.0; }
   else if (sc === 'flight737') { halfXY = 18.0; halfZ = 3500.0; }
   else if (sc === 'satellite') { halfXY = 180.0; halfZ = 120.0; }
+  else if (sc === 'mars_moi_fleet') { halfXY = 2200.0; halfZ = 2200.0; }
   else if (sc === 'hypersonic_hgv') { halfXY = Math.max(8.0, Math.min(48.0, 6.0 + aglM / 1600.0)); halfZ = Math.max(3.0, Math.min(22.0, 2.5 + aglM / 3200.0)); }
   else if (sc === 'booster_rtls' || sc === 'lunar_lander') {
     const aglKm = Math.max(aglM / 1000.0, 0.05);
@@ -5648,6 +5875,34 @@ function renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, ma
       type: 'scatter', mode: 'lines', name: 'Synthetic-Vision DEM',
       x: pm.x, y: pm.y,
       line: { color: terrCol, width: 1.1 },
+      hoverinfo: 'skip'
+    });
+  } else if (sc === 'mars_moi_fleet') {
+    const rM = Number((d.mars_moi && d.mars_moi.mars_radius_km) || 3389.5);
+    const mx = [], my = [], mz = [];
+    for (let latDeg = -60; latDeg <= 60; latDeg += 30) {
+      const lat = (latDeg * Math.PI) / 180.0;
+      const cl = Math.cos(lat), sl = Math.sin(lat);
+      for (let lonDeg = 0; lonDeg <= 360; lonDeg += 18) {
+        const lon = (lonDeg * Math.PI) / 180.0;
+        mx.push(rM * cl * Math.cos(lon)); my.push(rM * cl * Math.sin(lon)); mz.push(rM * sl);
+      }
+      mx.push(null); my.push(null); mz.push(null);
+    }
+    for (let lonDeg = 0; lonDeg < 360; lonDeg += 30) {
+      const lon = (lonDeg * Math.PI) / 180.0;
+      const clo = Math.cos(lon), slo = Math.sin(lon);
+      for (let latDeg = -90; latDeg <= 90; latDeg += 15) {
+        const lat = (latDeg * Math.PI) / 180.0;
+        mx.push(rM * Math.cos(lat) * clo); my.push(rM * Math.cos(lat) * slo); mz.push(rM * Math.sin(lat));
+      }
+      mx.push(null); my.push(null); mz.push(null);
+    }
+    const pm = proj(mx, my, mz);
+    traces.push({
+      type: 'scatter', mode: 'lines', name: 'Mars Limb (R=3,389.5 km)',
+      x: pm.x, y: pm.y,
+      line: { color: 'rgba(218,108,66,0.34)', width: 1.15 },
       hoverinfo: 'skip'
     });
   } else {
@@ -5887,7 +6142,33 @@ function renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baseli
   let xTitleL = 'Speed (m/s)', yTitleL = 'Altitude (km)';
   let xRangeL = null, yRangeL = null;
 
-  if (sc === 'hypersonic_hgv') {
+  if (sc === 'mars_moi_fleet') {
+    const mm = d.mars_moi || {};
+    if (lblL) lblL.textContent = 'Mars Capture Dynamics — Osculating Eccentricity e vs. Mission Time';
+    if (pillL) {
+      pillL.textContent = mm.captured ? ('CAPTURED (e=' + Number(mm.e_now || 0).toFixed(2) + ')') : 'HYPERBOLIC APPROACH';
+      pillL.className = 'pill ' + (mm.captured ? 'live' : 'mock');
+    }
+    const tArr = ft.map(p => p.t_s);
+    const eActive = ft.map(p => Number(p.mars_e ?? mm.e_now ?? 1.4));
+    const eGhost = ft.map(p => Number(p.mars_gh_e ?? mm.ghost_e ?? 1.4));
+    const tMaxL = Math.max(Number(d.duration_s || 1200), 1200);
+    leftTraces.push(
+      { x: [0, tMaxL, tMaxL, 0], y: [0, 0, 1.0, 1.0], mode: 'lines', fill: 'toself', fillcolor: 'rgba(46,196,146,0.10)', line: { width: 0 }, name: 'Captured Orbit Zone (e < 1)', hoverinfo: 'skip' },
+      { x: [180, 750, 750, 180], y: [0.45, 0.45, 2.05, 2.05], mode: 'lines', fill: 'toself', fillcolor: 'rgba(232,179,57,0.08)', line: { width: 0 }, name: '570 s MOI Burn + Eclipse', hoverinfo: 'skip' },
+      { x: [0, tMaxL], y: [1.0, 1.0], mode: 'lines', name: 'Capture Boundary (e = 1.0)', line: { color: C.green, width: 2.0, dash: 'dash' } },
+      { x: tArr, y: eActive, mode: 'lines', name: activeTrackLbl, line: { color: C.blue, width: 3.0 } }
+    );
+    if (showBaseline) {
+      leftTraces.push({ x: tArr, y: eGhost, mode: 'lines', name: baselineLbl + ' (' + (mm.ghost_outcome || 'ESCAPED') + ')', line: { color: C.coral, width: 2.2, dash: 'dot' } });
+    }
+    leftTraces.push({
+      x: [Number(d.t_s || 0)], y: [Number(mm.e_now ?? 1.4)], mode: 'markers', name: 'Now',
+      marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } }
+    });
+    xTitleL = 'Mission Time (s)'; yTitleL = 'Osculating Eccentricity e';
+    xRangeL = [0, tMaxL]; yRangeL = [0.45, 2.05];
+  } else if (sc === 'hypersonic_hgv') {
     if (lblL) lblL.textContent = 'Hypersonic h–V Re-Entry Corridor (Thermal, Max-g & Equilibrium-Glide Walls)';
     if (pillL) { pillL.textContent = 'H–V ENTRY CORRIDOR'; pillL.className = 'pill warn'; }
     // Analytical 1976 exponential-atm Sutton–Graves Thermal Wall (150 W/cm²), Max-g Dynamic-Pressure Wall (q̄=65 kPa), & Glide Floor
@@ -5962,7 +6243,70 @@ function renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baseli
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 10.2 } }
   }, plotCfg);
 
-  // --- RIGHT PLOT: Auto-Zooming Terminal Pad / Navigation Error Bullseye ---
+  // --- RIGHT PLOT: Mars B-Plane Bullseye OR Auto-Zooming Terminal Pad / Navigation Error Bullseye ---
+  const mkCircle = (x0, y0, rad) => {
+    const xs = [], ys = [];
+    for (let a = 0; a <= 48; a++) {
+      const th = (2 * Math.PI * a) / 48;
+      xs.push(x0 + rad * Math.cos(th));
+      ys.push(y0 + rad * Math.sin(th));
+    }
+    return { x: xs, y: ys };
+  };
+
+  if (sc === 'mars_moi_fleet' && d.mars_moi && d.mars_moi.bplane) {
+    const mm = d.mars_moi;
+    const bp = mm.bplane;
+    const rMars = Number(mm.mars_radius_km || 3389.5);
+    const bImp = Number(bp.b_impact_km || 5050);
+    const bEsc = Number(bp.b_escape_km || 8250);
+    const spanKm = Math.max(bEsc * 1.24, 9600);
+    if (lblR) lblR.textContent = 'Mars B-Plane Capture Bullseye (B·T vs. B·R · 8-Satellite Fleet)';
+    if (pillR) {
+      pillR.textContent = 'FLEET ' + Number(mm.fleet_captured_count || 0) + '/' + Number(mm.fleet_total || 8) + ' SAFE ANNULUS';
+      pillR.className = 'pill live';
+    }
+    const marsC = mkCircle(0, 0, rMars);
+    const impC = mkCircle(0, 0, bImp);
+    const escC = mkCircle(0, 0, bEsc);
+    const bpTraces = [
+      { x: marsC.x, y: marsC.y, mode: 'lines', fill: 'toself', fillcolor: 'rgba(190,87,49,0.42)', line: { color: '#DD8354', width: 2.0 }, name: 'Mars Disk (3,389.5 km)' },
+      { x: impC.x, y: impC.y, mode: 'lines', line: { color: C.coral, width: 2.2, dash: 'dash' }, name: 'Atmospheric Impact Wall (' + bImp.toFixed(0) + ' km)' },
+      { x: escC.x, y: escC.y, mode: 'lines', line: { color: C.amber, width: 2.0, dash: 'dot' }, name: 'Hyperbolic Escape Ceiling (' + bEsc.toFixed(0) + ' km)' }
+    ];
+    const p1x = [], p1y = [], p1t = [], p2x = [], p2y = [], p2t = [];
+    for (const sat of (mm.fleet_sats || [])) {
+      if (sat.plane === 1) { p1x.push(sat.bt_km); p1y.push(sat.br_km); p1t.push(sat.name); }
+      else { p2x.push(sat.bt_km); p2y.push(sat.br_km); p2t.push(sat.name); }
+    }
+    bpTraces.push(
+      { x: p1x, y: p1y, text: p1t, mode: 'markers', name: 'Fleet Plane 1 (Sat 1–4)', marker: { color: C.green, size: 10, line: { color: '#FFFFFF', width: 1.2 } }, hovertemplate: '<b>%{text}</b><br>B·T=%{x:.0f} km, B·R=%{y:.0f} km<extra>Plane 1</extra>' },
+      { x: p2x, y: p2y, text: p2t, mode: 'markers', name: 'Fleet Plane 2 (Sat 5–8)', marker: { color: '#38BDF8', size: 10, symbol: 'diamond', line: { color: '#FFFFFF', width: 1.2 } }, hovertemplate: '<b>%{text}</b><br>B·T=%{x:.0f} km, B·R=%{y:.0f} km<extra>Plane 2</extra>' }
+    );
+    if (showBaseline) {
+      const ghScale = mm.ghost_outcome === 'ESCAPED' ? 1.55 : 1.05;
+      const gBt = Number(bp.bt_km || 5000) * ghScale;
+      const gBr = Number(bp.br_km || 2000) * ghScale;
+      bpTraces.push({
+        x: [Math.max(-spanKm * 0.92, Math.min(spanKm * 0.92, gBt))],
+        y: [Math.max(-spanKm * 0.92, Math.min(spanKm * 0.92, gBr))],
+        mode: 'markers+text', text: ['MEMS Ghost (' + (mm.ghost_outcome || 'ESCAPED') + ')'],
+        textposition: 'top center', textfont: { size: 9.5, color: C.coral },
+        name: baselineLbl,
+        marker: { color: C.coral, size: 11, symbol: 'x' }
+      });
+    }
+    Plotly.react('plotFtRight', bpTraces, {
+      uirevision: subUiRev + ':ftr_mars',
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+      margin: { l: 56, r: 16, t: 36, b: 42 },
+      xaxis: { title: 'B·T (km)', range: [-spanKm, spanKm], gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis: { title: 'B·R (km)', range: [-spanKm, spanKm], scaleanchor: 'x', scaleratio: 1, gridcolor: C.grid, zerolinecolor: C.zero },
+      legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 9.8 } }
+    }, plotCfg);
+    return;
+  }
+
   const rightTraces = [];
   const isPadMode = (sc === 'booster_rtls' || sc === 'lunar_lander');
   const cxB = isPadMode ? last.pad_e_m : last.err_e_m;
@@ -5982,16 +6326,6 @@ function renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baseli
   } else {
     spanM = Math.min(spanM, 4000.0);
   }
-
-  const mkCircle = (x0, y0, rad) => {
-    const xs = [], ys = [];
-    for (let a = 0; a <= 48; a++) {
-      const th = (2 * Math.PI * a) / 48;
-      xs.push(x0 + rad * Math.cos(th));
-      ys.push(y0 + rad * Math.sin(th));
-    }
-    return { x: xs, y: ys };
-  };
 
   if (sc === 'booster_rtls') {
     if (lblR) lblR.textContent = 'LZ-1 Terminal Landing Bullseye (25 m Pad + Live 3σ Ellipse)';

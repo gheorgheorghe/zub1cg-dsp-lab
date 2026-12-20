@@ -61,6 +61,13 @@ from host.hypersonic_hgv import (
     compute_reachable_footprint_polygon,
     point_in_geodetic_polygon,
 )
+from host.mars_moi_fleet import (
+    H_ATM_MARS_M,
+    R_MARS_M,
+    build_mars_moi_cockpit_truth,
+    mars_gravity_accel,
+    state_to_orbital_elements,
+)
 from host.tetrad_fdi import TetradFDIEngine, TetradGeometry
 from host.gnc_closed_loop import (
     BOOSTER_GNSS_BLACKOUT_NOMINAL,
@@ -1184,6 +1191,14 @@ SCENARIO_META = {
         "aiding_label": "INT8 TCN Thermal Cancel + Post-BO GNSS",
         "gnss_denied_window": (35.75, 347.25),
     },
+    "mars_moi_fleet": {
+        "label": "Mars 8-Satellite Fleet Orbit Insertion (212-Day Transfer → Mars Capture · Zero GNSS)",
+        "short": "Mars 8-Sat MOI",
+        "fs_hz": 2.0,
+        "default_warp": 10,
+        "aiding_label": "Star Tracker (Eclipse Blackout) · Zero GNSS · 11.8 min Light-Time",
+        "gnss_denied_window": (0.0, 1200.0),
+    },
     "bqm": {
         "label": "BQM-167A Pacific Racetracks & Splashdown (Vandenberg AFB · 3 Laps)",
         "short": "BQM-167A (Vandenberg)",
@@ -1645,6 +1660,7 @@ class StreamingNavFilter:
         self.spherical = scenario in ("bqm", "t38", "flight737", "satellite")
         self.orbital = scenario == "satellite"
         self.lunar = scenario == "lunar_lander"
+        self.mars = scenario == "mars_moi_fleet"
         self.p = p0.astype(np.float64).copy()
         self.v = v0.astype(np.float64).copy()
         self.R = R0.astype(np.float64).copy()
@@ -1672,6 +1688,8 @@ class StreamingNavFilter:
         ).astype(np.float64)
 
     def _grav_up(self, pos: np.ndarray) -> np.ndarray:
+        if self.mars:
+            return -mars_gravity_accel(pos, include_j2=True)
         if self.lunar:
             return np.array([0.0, 0.0, G_MOON], dtype=np.float64)
         if not self.spherical:
@@ -1955,6 +1973,7 @@ class LiveIMUServerState:
             "celestial_aiding": False,
             "flex_notch": True,
             "dark_lidar_on": True,
+            "mars_eclipse_blackout": True,
             "kill_gyro_axis": -1,
             "paused": False,
         }
@@ -2078,6 +2097,8 @@ class LiveIMUServerState:
             tr = build_lunar_lander_truth(duration_s=240.0, fs_hz=10.0)
         elif key == "hypersonic_hgv":
             tr = _build_hypersonic_hgv_cockpit_truth(duration_s=750.0, fs_hz=4.0)
+        elif key == "mars_moi_fleet":
+            tr = build_mars_moi_cockpit_truth(duration_s=1200.0, fs_hz=2.0)
         elif key == "bqm":
             tr = build_bqm_missile_truth(duration_s=570.0, fs_hz=20.0, site="vandenberg")
         elif key == "t38":
@@ -2133,11 +2154,11 @@ class LiveIMUServerState:
             tr["plan_z"] = np.round(pos[::step, 2], 1).tolist()
             tr["plan_z_unit"] = "m MSL"
             tr["plan_unit"] = "km"
-        elif key in ("booster_rtls", "lunar_lander", "hypersonic_hgv"):
+        elif key in ("booster_rtls", "lunar_lander", "hypersonic_hgv", "mars_moi_fleet"):
             tr["plan_x"] = np.round(pos[::step, 0] / 1000.0, 3).tolist()
             tr["plan_y"] = np.round(pos[::step, 1] / 1000.0, 3).tolist()
             tr["plan_z"] = np.round(pos[::step, 2] / 1000.0, 2).tolist()
-            tr["plan_z_unit"] = "km" if key == "lunar_lander" else "km MSL"
+            tr["plan_z_unit"] = "km MCI" if key == "mars_moi_fleet" else ("km" if key == "lunar_lander" else "km MSL")
             tr["plan_unit"] = "km"
         elif key == "monaco_gp":
             tr["plan_x"] = np.round(pos[::step, 0], 1).tolist()
@@ -2729,9 +2750,13 @@ class LiveIMUServerState:
             self.cfg["paused"] = paused_before
             return
 
-        # If seeking backward into a stored rewind checkpoint, restore that checkpoint cleanly
+        # If seeking backward into a stored rewind checkpoint that actually covers target_t_s, restore it cleanly
         cur_t = float(t_arr[min(max(self.idx - 1, 0), n_total - 1)])
-        if t_clamped < cur_t and self._rewind_snaps:
+        if (
+            t_clamped < cur_t
+            and self._rewind_snaps
+            and float(self._rewind_snaps[0].get("t_s", cur_t)) <= t_clamped + 5.0
+        ):
             self._apply_rewind_locked(max(1.0, cur_t - t_clamped))
             return
 
@@ -3191,6 +3216,7 @@ class LiveIMUServerState:
                 "celestial_aiding",
                 "flex_notch",
                 "dark_lidar_on",
+                "mars_eclipse_blackout",
                 "paused",
             ):
                 if bk in updates:
@@ -3693,16 +3719,20 @@ class LiveIMUServerState:
             # Tightly-coupled Celestial Star-Tracker observation (2 Hz Goldeye G-034 SWIR)
             star_R_meas = None
             star_sig_rad = None
-            if celestial_en and ((self.nav.step_count % 5) == 0):
+            mars_star_ok = (
+                sc == "mars_moi_fleet"
+                and (not bool(cfg.get("mars_eclipse_blackout", True)) or not bool(tr["eclipse_mask"][k]))
+            )
+            if (celestial_en or mars_star_ok) and ((self.nav.step_count % 4) == 0):
                 slew_j = float(np.linalg.norm(w_nav_dps))
                 obs_star = self.star_tracker.observe(R_true_step, self._last_rate_rms_dps, slew_rate_dps=slew_j)
                 star_R_meas = obs_star["R_meas"]
                 star_sig_rad = obs_star["sig_rad"]
                 self._last_celestial = obs_star["telemetry"]
-            elif not celestial_en:
+            elif not celestial_en and not mars_star_ok:
                 self._last_celestial = None
 
-            if cfg["filter_mode"] == "r5f_eskf_ai" and sc != "satellite" and not gnc_active and not self.mock and self.client is not None and self.r5f_ready:
+            if cfg["filter_mode"] == "r5f_eskf_ai" and sc not in ("satellite", "mars_moi_fleet") and not gnc_active and not self.mock and self.client is not None and self.r5f_ready:
                 last_nav = self._step_r5f_ipc_nav(
                     sc=sc,
                     dt=dt,
@@ -3793,6 +3823,8 @@ class LiveIMUServerState:
                     g_loc = G0 * (rv / rn)
             elif sc == "lunar_lander":
                 g_loc = np.array([0.0, 0.0, G_MOON])
+            elif sc == "mars_moi_fleet":
+                g_loc = -mars_gravity_accel(self.ghost_p, include_j2=True)
             else:
                 g_loc = g_up_flat
             a_g = 0.5 * (self.ghost_R @ f_ghost_chunk[j] + Rg_next @ f_ghost_chunk[j]) - g_loc
@@ -3889,7 +3921,7 @@ class LiveIMUServerState:
                 t_alt_3d /= 1000.0
                 e_alt_3d /= 1000.0
                 g_alt_3d /= 1000.0
-        elif sc in ("booster_rtls", "lunar_lander", "hypersonic_hgv"):
+        elif sc in ("booster_rtls", "lunar_lander", "hypersonic_hgv", "mars_moi_fleet"):
             t_alt_3d = float(p_true_end[2]) / 1000.0
             e_alt_3d = float(last_nav["p"][2]) / 1000.0
             g_alt_3d = float(self.ghost_p[2]) / 1000.0
@@ -4023,10 +4055,19 @@ class LiveIMUServerState:
         if sc in ("bqm", "t38", "flight737", "satellite"):
             alt_m_now = float(tr["alt_msl"][k_end]) if "alt_msl" in tr else float(np.linalg.norm(p_true_end - center_earth) - R_EARTH)
             agl_m_now = max(0.0, alt_m_now)
+        elif sc == "mars_moi_fleet":
+            alt_m_now = max(0.0, float(np.linalg.norm(p_true_end) - R_MARS_M))
+            agl_m_now = alt_m_now
         else:
             alt_m_now = float(p_true_end[2])
             agl_m_now = max(0.0, float(p_true_end[2] - pad_ref[2])) if sc in ("booster_rtls", "lunar_lander") else max(0.0, alt_m_now)
         sig3_h_now = float(3.0 * math.hypot(float(last_nav["p_std"][0]), float(last_nav["p_std"][1])))
+        mars_e_ft = float(tr["e_hist"][k_end]) if (sc == "mars_moi_fleet" and "e_hist" in tr) else None
+        mars_gh_e_ft = (
+            float(mars_e_ft + 0.65 * (1.0 - math.cos(min(ghost_att_deg * DEG2RAD, math.pi * 0.5))))
+            if (mars_e_ft is not None)
+            else None
+        )
         self.hist_ft.append({
             "t": round(t_cur, 2),
             "alt_m": round(alt_m_now, 2),
@@ -4044,6 +4085,8 @@ class LiveIMUServerState:
             "g_pad_e_m": round(float(self.ghost_p[0] - pad_ref[0]), 2),
             "g_pad_n_m": round(float(self.ghost_p[1] - pad_ref[1]), 2),
             "sig3_h_m": round(sig3_h_now, 2),
+            "mars_e": round(mars_e_ft, 4) if mars_e_ft is not None else None,
+            "mars_gh_e": round(mars_gh_e_ft, 4) if mars_gh_e_ft is not None else None,
         })
 
         lunar_ellipse: dict[str, Any] | None = None
@@ -4233,6 +4276,71 @@ class LiveIMUServerState:
                 "divert_cep50_m": 0.88,
             }
 
+        mars_moi: dict[str, Any] | None = None
+        if sc == "mars_moi_fleet":
+            est_el = state_to_orbital_elements(last_nav["p"], last_nav["v"])
+            true_el = state_to_orbital_elements(p_true_end, v_true_end)
+            gh_el = state_to_orbital_elements(self.ghost_p, self.ghost_v)
+            eclipse_en = bool(cfg.get("mars_eclipse_blackout", True))
+            in_ecl_win = bool(tr["eclipse_mask"][k_end])
+            burning_now = bool(float(tr["throttle_hist"][k_end]) > 0.5)
+            gh_att_rad = ghost_att_deg * DEG2RAD
+            gh_e_eff = float(true_el["e"]) + (0.65 * (1.0 - math.cos(min(gh_att_rad, math.pi * 0.5))) if (eclipse_en or t_cur > 200.0) else 0.0)
+            gh_e_disp = max(float(gh_el["e"]), gh_e_eff)
+            gh_outcome = "IMPACT" if gh_el["hp_km"] < (H_ATM_MARS_M / 1000.0) else ("CAPTURED" if gh_e_disp < 1.0 else "ESCAPED")
+            fleet_sats = []
+            n_cap_now = 0
+            for fs in tr.get("fleet_trajs", []):
+                pk = fs["pos_km"][k_end]
+                ek = float(fs["e_hist"][k_end])
+                hpk = float(fs["hp_hist_km"][k_end])
+                thk = float(fs["throttle_hist"][k_end])
+                st_str = "CAPTURED" if ek < 1.0 else ("BURNING" if thk > 0.5 else "APPROACH")
+                if ek < 1.0:
+                    n_cap_now += 1
+                st_tr = max(1, (k_end + 1) // 48)
+                tr_pts = fs["pos_km"][: k_end + 1 : st_tr]
+                fleet_sats.append({
+                    "sat_id": fs["sat_id"],
+                    "name": fs["name"],
+                    "plane": fs["plane"],
+                    "x_km": round(float(pk[0]), 1),
+                    "y_km": round(float(pk[1]), 1),
+                    "z_km": round(float(pk[2]), 1),
+                    "e": round(ek, 3),
+                    "hp_km": round(hpk, 1),
+                    "status": st_str,
+                    "bt_km": fs["bt_km"],
+                    "br_km": fs["br_km"],
+                    "tx": np.round(tr_pts[:, 0], 1).tolist(),
+                    "ty": np.round(tr_pts[:, 1], 1).tolist(),
+                    "tz": np.round(tr_pts[:, 2], 1).tolist(),
+                })
+            mars_moi = {
+                "e_now": round(float(true_el["e"]), 4),
+                "e_est": round(float(est_el["e"]), 4),
+                "hp_km": round(float(true_el["hp_km"]), 1),
+                "ha_km": round(float(true_el["ha_km"]), 1) if math.isfinite(true_el["ha_km"]) else None,
+                "alt_km": round(float(true_el["alt_km"]), 1),
+                "v_km_s": round(float(true_el["v_km_s"]), 3),
+                "captured": bool(true_el["e"] < 1.0),
+                "burning": burning_now,
+                "eclipse_blackout": eclipse_en,
+                "in_eclipse_window": in_ecl_win,
+                "star_tracker_active": bool(not eclipse_en or not in_ecl_win),
+                "light_time_min": tr["transfer_summary"]["light_time_min"],
+                "tof_days": tr["transfer_summary"]["tof_days"],
+                "c3_km2_s2": tr["transfer_summary"]["c3_km2_s2"],
+                "mars_radius_km": round(float(R_MARS_M / 1000.0), 1),
+                "bplane": tr["bplane"],
+                "ghost_e": round(gh_e_disp, 3),
+                "ghost_hp_km": round(float(gh_el["hp_km"]), 1),
+                "ghost_outcome": gh_outcome,
+                "fleet_captured_count": n_cap_now,
+                "fleet_total": len(fleet_sats),
+                "fleet_sats": fleet_sats,
+            }
+
         # 3D Chase / First-Person Seeker POV vehicle rig & sensor ray geometry
         v_nrm = max(speed_hud_mps, 1e-3)
         v_dir = (v_true_end / v_nrm).tolist()
@@ -4249,12 +4357,16 @@ class LiveIMUServerState:
             pov_thr_pct = 62.0 if agl_m_now > 5.0 else 18.0
             pov_gim_deg = 2.8
             pov_fin_deg = 0.0
+        elif sc == "mars_moi_fleet":
+            pov_thr_pct = 100.0 * float(tr["throttle_hist"][k_end])
+            pov_gim_deg = 1.6 * math.sin(0.07 * t_cur) if pov_thr_pct > 5.0 else 0.0
+            pov_fin_deg = 0.0
         else:
             pov_thr_pct = 0.0
             pov_gim_deg = 0.0
             pov_fin_deg = 0.0
 
-        pad_z_disp = float(pad_ref[2]) / 1000.0 if sc in ("booster_rtls", "lunar_lander", "hypersonic_hgv") else float(pad_ref[2])
+        pad_z_disp = float(pad_ref[2]) / 1000.0 if sc in ("booster_rtls", "lunar_lander", "hypersonic_hgv", "mars_moi_fleet") else float(pad_ref[2])
         lidar_rays: list[dict[str, Any]] | None = None
         if sc == "lunar_lander" and lunar_hda is not None and lunar_hda.get("dark_lidar_on", True):
             cone_rad = 15.0 * DEG2RAD
@@ -4420,6 +4532,7 @@ class LiveIMUServerState:
             "lunar_hda": lunar_hda,
             "booster_ellipse": booster_ellipse,
             "hgv_telemetry": hgv_telemetry,
+            "mars_moi": mars_moi,
             "tetrad_fdi": self._last_tetrad_status,
             "r5f_fc": self._r5f_fc_summary,
             "gnc": gnc_tlm,
