@@ -3930,6 +3930,8 @@ class LiveIMUServerState:
             "g_lon": g_lon,
             "gnss_lat": gn_lat,
             "gnss_lon": gn_lon,
+            "sig3_h_m": round(float(3.0 * math.hypot(float(last_nav["p_std"][0]), float(last_nav["p_std"][1]))), 2),
+            "sig3_v_m": round(float(3.0 * float(last_nav["p_std"][2])), 2),
         })
         self.hist_err.append({
             "t": round(t_cur, 2),
@@ -4161,15 +4163,20 @@ class LiveIMUServerState:
                 "tvc_chatter_raw_deg_s": round(chatter_raw, 1),
             }
 
-        # Live 4-gyro skewed tetrad parity-space FDI check (supports live kill_gyro_axis injection)
-        kill_axis = int(cfg.get("kill_gyro_axis", -1))
-        w_rad_last = np.asarray(tr["w_b"][k_end], dtype=np.float64)
-        y4_live = self._tetrad_geom.project(w_rad_last)
-        if 0 <= kill_axis <= 3:
-            y4_live = y4_live.copy()
-            y4_live[kill_axis] += 40.0 * DEG2RAD
-        f_live = np.asarray(tr["f_b"][k_end], dtype=np.float64)
-        fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
+        # Live 4-gyro skewed tetrad parity-space FDI check at true scenario rate (immune to time-warp dt distortion & restore race)
+        kill_axis = int(self.cfg.get("kill_gyro_axis", -1))
+        if kill_axis < 0 and (self._tetrad_fdi.fault_detected or self._tetrad_fdi.fault_isolated):
+            self._tetrad_fdi.clear_fault_latch()
+        fdi_out = None
+        for kk_fdi in range(max(0, k_end - cnt + 1), k_end + 1):
+            w_rad_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64)
+            y4_live = self._tetrad_geom.project(w_rad_k)
+            if 0 <= kill_axis <= 3:
+                y4_live = y4_live.copy()
+                y4_live[kill_axis] += 40.0 * DEG2RAD
+            f_live = np.asarray(tr["f_b"][kk_fdi], dtype=np.float64)
+            fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
+        assert fdi_out is not None
         self._last_tetrad_status = {
             "kill_axis": kill_axis,
             "parity_z": round(float(fdi_out.parity_z), 3),
@@ -4280,11 +4287,26 @@ class LiveIMUServerState:
                     "range_m": round(s_draw, 1),
                 })
 
+        f_spec_b = self.gnc_plant.f_b if (gnc_active and self.gnc_plant is not None) else f_true_chunk[-1]
+        f_norm = max(float(np.linalg.norm(f_spec_b)), 1e-3)
+        force_vec_b = (np.asarray(f_spec_b, dtype=np.float64) / f_norm).tolist()
+        grav_vec_b = (R_true_end.T @ np.array([0.0, 0.0, -1.0], dtype=np.float64)).tolist()
+        flex_notch_live = bool(cfg.get("flex_notch", True))
+        if booster_ellipse is not None:
+            flex_amp_deg = float(booster_ellipse.get("flex_rate_rms_dps", 0.5)) * (0.28 if flex_notch_live else 1.45)
+        else:
+            flex_amp_deg = (0.35 if flex_notch_live else 1.2) * (1.0 + 0.6 * max(0.0, g_load_hud - 1.0))
+
         pov_state = {
             "R_true": [[round(float(x), 4) for x in row] for row in R_true_end],
             "R_est": [[round(float(x), 4) for x in row] for row in last_nav["R"]],
             "R_ghost": [[round(float(x), 4) for x in row] for row in self.ghost_R],
             "v_dir": [round(float(x), 4) for x in v_dir],
+            "force_vec_b": [round(float(x), 4) for x in force_vec_b],
+            "gravity_vec_b": [round(float(x), 4) for x in grav_vec_b],
+            "flex_amp_deg": round(float(flex_amp_deg), 3),
+            "flex_phase_rad": round(float((t_cur * 11.3) % (2.0 * math.pi)), 3),
+            "flex_notch_on": flex_notch_live,
             "pad_xyz": [round(float(pad_ref[0]) / scale, 4), round(float(pad_ref[1]) / scale, 4), round(pad_z_disp, 3)],
             "agl_m": round(agl_m_now, 1),
             "vz_mps": round(vz_hud_mps, 2),
@@ -4294,6 +4316,7 @@ class LiveIMUServerState:
             "gimbal_deg": round(pov_gim_deg, 2),
             "fin_defl_deg": round(pov_fin_deg, 1),
             "sig3_h_m": round(sig3_h_now, 2),
+            "sig3_v_m": round(float(3.0 * float(last_nav["p_std"][2])), 2),
             "lidar_rays": lidar_rays,
         }
 

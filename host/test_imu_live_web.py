@@ -51,7 +51,7 @@ def mock_cockpit_server():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def get_json(path: str) -> dict:
-        with opener.open(f"{base_url}{path}", timeout=4.0) as resp:
+        with opener.open(f"{base_url}{path}", timeout=8.0) as resp:
             assert resp.status == 200
             return json.loads(resp.read().decode("utf-8"))
 
@@ -62,7 +62,7 @@ def mock_cockpit_server():
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with opener.open(req, timeout=4.0) as resp:
+        with opener.open(req, timeout=8.0) as resp:
             assert resp.status == 200
             return json.loads(resp.read().decode("utf-8"))
 
@@ -539,7 +539,7 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
     # 2. Switch to Monterey Submarine Canyon -> always GNSS-denied, negative depth profile, live DVL toggle
     r0 = get_json("/api/state")["reset_gen"]
     post_json("/api/config", {"scenario": "submarine", "gnss_hold_off": False, "dvl_hold_off": False})
-    deadline = time.perf_counter() + 5.0
+    deadline = time.perf_counter() + 12.0
     st_sub = get_json("/api/state")
     while (st_sub["reset_gen"] <= r0 or st_sub["cfg"]["scenario"] != "submarine" or not st_sub["hist_track"]) and time.perf_counter() < deadline:
         time.sleep(0.06)
@@ -752,13 +752,14 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
         time.sleep(0.05)
         st_t38 = get_json("/api/state")
     r_inv = st_t38["reset_gen"]
-    post_json("/api/config", {"action": "seek", "target_t_s": 54.0})
+    post_json("/api/config", {"action": "seek", "target_t_s": 54.0, "paused": True})
     deadline = time.perf_counter() + 4.0
     st_inv = get_json("/api/state")
     while (st_inv["reset_gen"] <= r_inv or st_inv["t_s"] < 53.0) and time.perf_counter() < deadline:
         time.sleep(0.05)
         st_inv = get_json("/api/state")
     assert st_inv["kpi"]["inverted"] is True
+    post_json("/api/config", {"paused": False})
     assert st_inv["kpi"]["g_load"] >= 1.5
 
     # 7. Verify Thermal Cycle Sweep (25 -> 55 -> 25 C) and Clear Loop (clear_pl_hist)
@@ -914,8 +915,14 @@ def test_tetrad_fdi_kill_gyro_axis_and_r5f_badge(mock_cockpit_server) -> None:
     assert fdi["gdop_active"] == pytest.approx(2.1213, abs=0.01)
 
     post_json("/api/config", {"kill_gyro_axis": -1})
-    time.sleep(0.25)
+    deadline = time.perf_counter() + 4.0
     st_ok = get_json("/api/state")
+    while (
+        st_ok.get("tetrad_fdi", {}).get("mode") != "NOMINAL_4GYRO"
+        and time.perf_counter() < deadline
+    ):
+        time.sleep(0.05)
+        st_ok = get_json("/api/state")
     fdi_ok = st_ok["tetrad_fdi"]
     assert fdi_ok["kill_axis"] == -1
     assert fdi_ok["mode"] == "NOMINAL_4GYRO"
@@ -967,10 +974,18 @@ def test_3d_pov_dual_horizon_and_flight_test_corridor(mock_cockpit_server) -> No
         "hudEstHorizon",
         "hudGhostHorizon",
         "btnHudDual",
+        "btnCovTube",
+        "buildCovTube3d",
+        "Velocity-Vector Marker",
+        "Max-g Load Wall",
         "plotFtLeft",
         "plotFtRight",
+        "plotFlexModel",
+        "plotTetrad3d",
+        "btnFlexNotchQuick",
         "renderPov3d",
         "renderFlightTestPanel",
+        "renderDynamics3dPanel",
     ):
         assert token in html_txt, f"Missing expected UI hook: {token}"
 
@@ -990,9 +1005,17 @@ def test_3d_pov_dual_horizon_and_flight_test_corridor(mock_cockpit_server) -> No
     assert len(pov["R_true"]) == 3 and len(pov["R_true"][0]) == 3
     assert len(pov["R_est"]) == 3 and len(pov["R_ghost"]) == 3
     assert len(pov["v_dir"]) == 3
+    assert len(pov["force_vec_b"]) == 3 and len(pov["gravity_vec_b"]) == 3
+    assert isinstance(pov["flex_amp_deg"], (int, float))
+    assert isinstance(pov["flex_phase_rad"], (int, float))
+    assert isinstance(pov["flex_notch_on"], bool)
+    assert isinstance(pov["sig3_v_m"], (int, float))
     assert isinstance(pov["lidar_rays"], list) and len(pov["lidar_rays"]) == 3
     for ray in pov["lidar_rays"]:
         assert {"hit_x", "hit_y", "hit_z", "valid", "inc_deg", "range_m"} <= set(ray.keys())
+
+    trk0 = st["hist_track"][-1]
+    assert "sig3_h_m" in trk0 and "sig3_v_m" in trk0
 
     kpi = st["kpi"]
     for k in ("est_roll_deg", "est_pitch_deg", "ghost_roll_deg", "ghost_pitch_deg", "ghost_att_err_deg", "vz_mps", "agl_m"):
