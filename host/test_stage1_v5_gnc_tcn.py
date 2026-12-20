@@ -183,4 +183,9 @@ def test_live_silicon_capture_helper_decode_hw_frames_signature() -> None:
     assert np.all(np.isfinite(arr))
     assert meta["source"] == "live_zuboard_1cg_silicon"
     assert meta["frames_captured"] == 240
-    assert meta["boxcar_log2"] == 13
+    assert meta["boxcar_log2"] == 11  # default 250 kHz FTRT -> decim=2500 -> floor(log2(2500)) = 11
+
+    _, meta_1m = capture_live_silicon_gyro_residuals(
+        fake_client, "stage1_v4_selfcal", n_runs=1, n_steps=120, fs_hil_hz=1_000_000.0
+    )
+    assert meta_1m["boxcar_log2"] == 13
