@@ -56,6 +56,7 @@ extern "C" {
 #define IPC_ADDR_RADAR_IMM         0x3FE00280U /* 0x3FE0_0280 .. 0x3FE0_033F (192 B) */
 #define IPC_ADDR_IMU_CMD           0x3FE01000U /* 0x3FE0_1000 .. 0x3FE0_107F (128 B) */
 #define IPC_ADDR_IMU_NAV           0x3FE01100U /* 0x3FE0_1100 .. 0x3FE0_11FF (256 B) */
+#define IPC_ADDR_IMU_BATCH         0x3FE02000U /* 0x3FE0_2000 .. 0x3FE0_383F (6,208 B, 16-cmd FTRT batch) */
 #define IPC_ADDR_RADAR_TBD_RING    0x3FE10000U /* 0x3FE1_0000 .. 0x3FE2_003F (65,600 B) */
 
 /* ============================================================================

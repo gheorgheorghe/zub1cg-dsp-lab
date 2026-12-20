@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import struct
 
 from zuboard_transport import (
+    IMU_BATCH_FLAG_FLUSH_AI,
+    IMU_BATCH_FLAG_LAST_ONLY,
     IPC_SLOT_IMU_CMD,
     IPC_SLOT_IMU_NAV,
     PL_SLOT_IMU_SPI,
@@ -326,6 +328,46 @@ class ImuClient(ZUBoardTransport):
             return ImuNavMailbox(seq_begin=2, seq_end=2)
         raw = self.ipc_read(IPC_SLOT_IMU_NAV, expected_bytes=IMU_NAV_MAILBOX_BYTES, retries=retries)
         return parse_imu_nav_mailbox(raw, strict=strict)
+
+    def batch_imu_steps(
+        self,
+        cmds: list[ImuNavCmd],
+        *,
+        flush_ai: bool = True,
+        last_only: bool = False,
+        strict: bool = True,
+        retries: int = 3,
+    ) -> list[ImuNavMailbox]:
+        """Run a list of `ImuNavCmd` steps back-to-back on Cortex-R5F via `CMD_IPC_BATCH (0x0C)`.
+
+        Automatically chunks commands into MTU-safe 10-step UDP batches (1,280 B payload).
+        When `last_only=True`, returns only the final `[ImuNavMailbox]` (minimizing UDP traffic).
+        """
+        if not cmds:
+            return []
+        if self.mock:
+            out = [ImuNavMailbox(seq_begin=2, seq_end=2, last_step_id=c.step_id) for c in cmds]
+            return [out[-1]] if last_only else out
+
+        base_flags = IMU_BATCH_FLAG_FLUSH_AI if flush_ai else 0
+        results: list[ImuNavMailbox] = []
+        max_per_pkt = 10
+        for i0 in range(0, len(cmds), max_per_pkt):
+            chunk = cmds[i0 : i0 + max_per_pkt]
+            is_last_chunk = (i0 + len(chunk)) >= len(cmds)
+            pkt_flags = base_flags | (IMU_BATCH_FLAG_LAST_ONLY if last_only else 0)
+            blob = b"".join(pack_imu_nav_cmd(c) for c in chunk)
+            raw = self.ipc_batch_raw(blob, len(chunk), flags=pkt_flags, retries=retries)
+            if last_only:
+                if is_last_chunk:
+                    results.append(parse_imu_nav_mailbox(raw[:IMU_NAV_MAILBOX_BYTES], strict=strict))
+            else:
+                for k in range(len(chunk)):
+                    off = k * IMU_NAV_MAILBOX_BYTES
+                    results.append(
+                        parse_imu_nav_mailbox(raw[off : off + IMU_NAV_MAILBOX_BYTES], strict=strict)
+                    )
+        return results
 
     def spi_reg_read(self, offset: int, *, slot: int = PL_SLOT_IMU_SPI) -> int:
         """Read a register from `sv_imu_spi_master` at the given PL AXI-Lite slot."""

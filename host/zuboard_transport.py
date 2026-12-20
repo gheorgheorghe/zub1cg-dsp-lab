@@ -48,18 +48,25 @@ CMD_DMA_STREAM  = 0x05
 CMD_TRACK_READ  = 0x06
 CMD_DMA_RESEND  = 0x07  # re-stream lost chunks of last DMA frame (no new CPI)
 CMD_IMM_READ    = 0x08  # read 192-byte bare-metal R5F IMM-CV/CA mailbox extension
-CMD_IPC_READ    = 0x09  # generic seqlock IPC read:  [0x09, slot_id] -> [0x89, bytes, ...]
-CMD_IPC_WRITE   = 0x0A  # generic seqlock IPC write: [0x0A, slot_id, bytes, ...] -> [0x8A, bytes]
+CMD_IPC_READ        = 0x09  # generic seqlock IPC read:  [0x09, slot_id] -> [0x89, bytes, ...]
+CMD_IPC_WRITE       = 0x0A  # generic seqlock IPC write: [0x0A, slot_id, bytes, ...] -> [0x8A, bytes]
+CMD_REG_BATCH_WRITE = 0x0B  # batched AXI-Lite writes:   [0x0B, n_pairs, off0, val0, ...] -> [0x8B, n_written]
+CMD_IPC_BATCH       = 0x0C  # FTRT batched R5F IPC:      [0x0C, n_cmds, flags, <n_cmds*128B>] -> [0x8C, seq, ...]
 
-RSP_REG_READ    = 0x81
-RSP_REG_WRITE   = 0x82
-RSP_DMA_CAP     = 0x83
-RSP_DMA_TX_LOAD = 0x84
-RSP_DMA_STREAM  = 0x85
-RSP_TRACK_READ  = 0x86
-RSP_IMM_READ    = 0x88
-RSP_IPC_READ    = 0x89
-RSP_IPC_WRITE   = 0x8A
+RSP_REG_READ        = 0x81
+RSP_REG_WRITE       = 0x82
+RSP_DMA_CAP         = 0x83
+RSP_DMA_TX_LOAD     = 0x84
+RSP_DMA_STREAM      = 0x85
+RSP_TRACK_READ      = 0x86
+RSP_IMM_READ        = 0x88
+RSP_IPC_READ        = 0x89
+RSP_IPC_WRITE       = 0x8A
+RSP_REG_BATCH_WRITE = 0x8B
+RSP_IPC_BATCH       = 0x8C
+
+IMU_BATCH_FLAG_FLUSH_AI  = 1 << 0
+IMU_BATCH_FLAG_LAST_ONLY = 1 << 1
 
 
 class ZUBoardTransport:
@@ -115,7 +122,10 @@ class ZUBoardTransport:
                 (rsp,) = struct.unpack("<I", data[:4])
                 if rsp == expected_rsp:
                     return data
-                if rsp in (RSP_REG_READ, RSP_REG_WRITE, RSP_DMA_CAP, RSP_DMA_TX_LOAD, RSP_DMA_STREAM):
+                if rsp in (
+                    RSP_REG_READ, RSP_REG_WRITE, RSP_DMA_CAP, RSP_DMA_TX_LOAD,
+                    RSP_DMA_STREAM, RSP_REG_BATCH_WRITE, RSP_IPC_BATCH,
+                ):
                     continue  # discard late duplicate/stray response from prior op
                 return data
         raise TimeoutError(
@@ -183,6 +193,95 @@ class ZUBoardTransport:
                 rsp, val = struct.unpack("<II", data[:8])
                 assert rsp == RSP_REG_WRITE, f"Unexpected REG_WRITE response: 0x{rsp:02x}"
                 return val
+            except (TimeoutError, socket.timeout):
+                if attempt + 1 >= n_tries:
+                    raise
+                self.udp_retries += 1
+                self._drain_rx()
+            finally:
+                self.sock.settimeout(old_t)
+        raise RuntimeError("unreachable")
+
+    def reg_batch_write(
+        self,
+        pairs: list[tuple[int, int]],
+        *,
+        slot: int | None = None,
+        retries: int = 3,
+    ) -> int:
+        """Write multiple (offset, value) PL AXI-Lite registers in one UDP packet via `CMD_REG_BATCH_WRITE`."""
+        if not pairs:
+            return 0
+        if self.mock:
+            for off, val in pairs:
+                self._mock_regs[self._encode_reg_offset(off, slot)] = int(val) & 0xFFFFFFFF
+            return len(pairs)
+
+        assert self.sock is not None
+        total = 0
+        max_per_pkt = 160
+        op_timeout = min(self.timeout, 1.0)
+        n_tries = max(1, int(retries))
+        for i0 in range(0, len(pairs), max_per_pkt):
+            chunk = pairs[i0 : i0 + max_per_pkt]
+            words: list[int] = [CMD_REG_BATCH_WRITE, len(chunk)]
+            for off, val in chunk:
+                words.append(self._encode_reg_offset(off, slot))
+                words.append(int(val) & 0xFFFFFFFF)
+            pkt = struct.pack(f"<{len(words)}I", *words)
+            for attempt in range(n_tries):
+                old_t = self.sock.gettimeout()
+                try:
+                    self.sock.settimeout(op_timeout)
+                    self.sock.sendto(pkt, (self.host, self.port))
+                    data = self._recv_expected(RSP_REG_BATCH_WRITE, bufsize=2048)
+                    rsp, n_wr = struct.unpack("<II", data[:8])
+                    assert rsp == RSP_REG_BATCH_WRITE, f"Unexpected REG_BATCH_WRITE rsp: 0x{rsp:02x}"
+                    total += int(n_wr)
+                    break
+                except (TimeoutError, socket.timeout):
+                    if attempt + 1 >= n_tries:
+                        raise
+                    self.udp_retries += 1
+                    self._drain_rx()
+                finally:
+                    self.sock.settimeout(old_t)
+        return total
+
+    def ipc_batch_raw(
+        self,
+        cmds_blob: bytes,
+        n_cmds: int,
+        *,
+        flags: int = IMU_BATCH_FLAG_FLUSH_AI,
+        retries: int = 3,
+    ) -> bytes:
+        """Execute 1..10 IMU commands back-to-back on Cortex-R5F via `CMD_IPC_BATCH (0x0C)`."""
+        n = int(n_cmds)
+        if n <= 0 or n > 10:
+            raise ValueError(f"ipc_batch_raw supports 1..10 commands per UDP packet, got {n}")
+        if self.mock:
+            return b"\x00" * (256 if (flags & IMU_BATCH_FLAG_LAST_ONLY) else (256 * n))
+
+        assert self.sock is not None
+        expected_pkts = 1 if (flags & IMU_BATCH_FLAG_LAST_ONLY) else math.ceil(n / 5)
+        pkt = struct.pack("<III", CMD_IPC_BATCH, n, int(flags) & 0xFFFFFFFF) + bytes(cmds_blob)
+        op_timeout = max(self.timeout, 2.5)
+        n_tries = max(1, int(retries))
+        for attempt in range(n_tries):
+            old_t = self.sock.gettimeout()
+            chunks: dict[int, bytes] = {}
+            try:
+                self.sock.settimeout(op_timeout)
+                self.sock.sendto(pkt, (self.host, self.port))
+                while len(chunks) < expected_pkts:
+                    data = self._recv_expected(RSP_IPC_BATCH, bufsize=2048)
+                    rsp, seq = struct.unpack("<II", data[:8])
+                    if rsp != RSP_IPC_BATCH or seq >= 0xFFFFFFF0:
+                        raise RuntimeError(f"CMD_IPC_BATCH error on A53/R5F: rsp=0x{rsp:02x} seq=0x{seq:08x}")
+                    if seq < expected_pkts:
+                        chunks[seq] = data[8:]
+                return b"".join(chunks[i] for i in range(expected_pkts))
             except (TimeoutError, socket.timeout):
                 if attempt + 1 >= n_tries:
                     raise

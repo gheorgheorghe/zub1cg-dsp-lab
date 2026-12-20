@@ -23,6 +23,7 @@ module mems_tcn_hyst_int8 (
     input  logic               tcn_en,          // CTRL[15]: live hardware enable
     input  logic               step_valid,      // Decimated frame strobe (100 Hz / 1 kHz)
     input  logic signed [31:0] pll_adj_in,      // Live on-chip PLL NCO delta-f word
+    input  logic [1:0]         fs_shift,        // CTRL[20:19]: 0=1MHz, 1=500kHz, 2=250kHz, 3=125kHz
     input  logic               temp_override_en,// Optional direct Q8.8 degC test input
     input  logic signed [15:0] temp_override_q8,
 
@@ -53,7 +54,7 @@ module mems_tcn_hyst_int8 (
             pll_scale_prod_r <= 48'sd0;
             pll_dT_q8_r      <= 16'sd0;
         end else begin
-            pll_adj_neg_r    <= -pll_adj_in;
+            pll_adj_neg_r    <= -(pll_adj_in >>> fs_shift);
             pll_scale_prod_r <= $signed({{16{pll_adj_neg_r[31]}}, pll_adj_neg_r}) * 48'sd44643;
             if (pll_dT_shifted > 32'sd32767) begin
                 pll_dT_q8_r <= 16'sd32767;

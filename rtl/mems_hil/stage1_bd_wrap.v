@@ -6,7 +6,9 @@
 // ============================================================================
 `timescale 1ns / 1ps
 
-module stage1_bd_wrap (
+module stage1_bd_wrap #(
+    parameter integer TICK_DIV = 240
+) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 aclk CLK" *)
     (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF s_axi:s_axis:m_axis, ASSOCIATED_RESET aresetn" *)
     input  wire        aclk,
@@ -47,7 +49,7 @@ module stage1_bd_wrap (
 );
 
     mems_hil_axis_wrap #(
-        .TICK_DIV(200)
+        .TICK_DIV(TICK_DIV)
     ) u_mems_hil_axis (
         .aclk          (aclk),
         .aresetn       (aresetn),

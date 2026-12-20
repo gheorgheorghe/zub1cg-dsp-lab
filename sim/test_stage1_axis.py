@@ -672,6 +672,147 @@ async def tb_stage1_pl_int8_tcn_bit_exact(dut):
     )
 
 
+@cocotb.test()
+async def tb_stage1_tier2_ftrt_overlap_and_notch(dut):
+    """Verify Tier 2 II=22 overlapped pipeline 0-LSB parity vs II=60, dynamic 250 kHz 2*f0 notch, and 20-bit RRW."""
+    from cocotb.triggers import ClockCycles
+
+    cocotb.start_soon(Clock(dut.aclk, 4, units="ns").start())  # 250 MHz clock!
+    dut.aresetn.value = 0
+    dut.s_axi_awvalid.value = 0
+    dut.s_axi_wvalid.value = 0
+    dut.s_axi_bready.value = 0
+    dut.s_axi_arvalid.value = 0
+    dut.s_axi_rready.value = 0
+    dut.s_axis_tdata.value = 0
+    dut.s_axis_tvalid.value = 0
+    dut.s_axis_tlast.value = 0
+    dut.m_axis_tready.value = 1
+    await ClockCycles(dut.aclk, 6)
+    dut.aresetn.value = 1
+    await ClockCycles(dut.aclk, 4)
+
+    # 1. Verify Tier 2 capability nibble in 0xF4[7:4] == 2 (and 0xF4[15:8] == 0xA5)
+    tcn_st = await axil_read(dut, 0xF4)
+    assert ((tcn_st >> 8) & 0xFF) == 0xA5, f"Missing 0xA5 signature: 0x{tcn_st:08X}"
+    assert ((tcn_st >> 4) & 0xF) == 2, f"Expected Tier 2 nibble 2 in 0xF4[7:4], got 0x{tcn_st:08X}"
+
+    fs = 250_000.0
+    dt = 1.0 / fs
+    f0 = 11_000.0
+    w0 = 2.0 * math.pi * f0
+    ag = 0.40
+    k_xy = 2.0 * ag * (120.0 * math.pi / 180.0)
+    pll_scale = (2**40 / (2.0 * math.pi * fs)) / (2**22)
+
+    async def run_at_div(tick_div: int, notch_en: bool, d1: int = 0, d2: int = 0, rrw: int = 0, n_frames: int = 8):
+        await axil_write(dut, 0x00, 0x6020)  # soft_rst=1, broadcast
+        await axil_write(dut, 0x00, 0x601E)  # soft_rst=0, broadcast
+        await axil_write(dut, 0x04, (tick_div << 24) | (6 << 16) | 100)  # decim=100 (2.5 kHz @ 250 kHz)
+        await axil_write(dut, 0x08, n_frames)
+        await axil_write(dut, 0x0C, int(round((f0 / fs) * (2**32))))
+        await axil_write(dut, 0x10, 1 << 22)
+        await axil_write(dut, 0x14, 0)
+        await axil_write(dut, 0x18, 0)
+        await axil_write(dut, 0x1C, to_s24(800.0 * pll_scale, 14))
+        await axil_write(dut, 0x20, to_s24(200_000.0 * dt * pll_scale, 14))
+        await axil_write(dut, 0x24, to_s24(160.0, 14))
+        await axil_write(dut, 0x28, to_s24(5_000.0 * dt, 14))
+        await axil_write(dut, 0x2C, to_s24(240.0, 14))
+        await axil_write(dut, 0x30, to_s24(12_000.0 * dt, 14))
+        await axil_write(dut, 0x34, to_s24(240.0, 14))
+        await axil_write(dut, 0x38, to_s24(12_000.0 * dt, 14))
+        for addr_lo, val in [
+            (0x54, math.cos(w0 * dt)), (0x5C, math.sin(w0 * dt)),
+            (0x64, math.cos(2.0 * math.pi * (f0 + 0.5) * dt)), (0x6C, math.sin(2.0 * math.pi * (f0 + 0.5) * dt)),
+        ]:
+            lo, hi = to_s36(val, 34)
+            await axil_write(dut, addr_lo, lo)
+            await axil_write(dut, addr_lo + 4, hi)
+        for addr_lo, val in [
+            (0x74, 0.5 * (w0 / 100_000.0) * dt),
+            (0x7C, 0.5 * (w0 / 95_000.0) * dt),
+            (0x84, 0.5 * k_xy * dt),
+            (0x8C, 0.0),
+            (0x94, 0.5 * (2.0 * ag * (100.0 * math.pi / 180.0)) * dt),
+        ]:
+            lo, hi = to_s36(val, 42)
+            await axil_write(dut, addr_lo, lo)
+            await axil_write(dut, addr_lo + 4, hi)
+        lo_dt, hi_dt = to_s36(0.5 * dt, 36)
+        await axil_write(dut, 0x9C, lo_dt)
+        await axil_write(dut, 0xA0, hi_dt)
+        await axil_write(dut, 0xA4, (200 << 16) | 400)  # Noise ON to verify PRNG bit-exactness too!
+        await axil_write(dut, 0xA8, 0xA5A51337)
+        await axil_write(dut, 0xAC, ((d2 & 0x1F) << 25) | ((d1 & 0x1F) << 20) | (rrw & 0xFFFFF))
+        await axil_write(dut, 0xB0, 0)
+        await axil_write(dut, 0xB4, 0)
+        await axil_write(dut, 0xB8, 0)
+        await axil_write(dut, 0xBC, 0)
+        await axil_write(dut, 0x44, 0)
+        await axil_write(dut, 0x48, 0)
+        await axil_write(dut, 0x4C, 0)
+        await axil_write(dut, 0x50, 0x1000)
+        await axil_write(dut, 0x40, int(round((w0 / 100_000.0) * (1 << 22))) & 0xFFFFFFFF)
+        await axil_write(dut, 0x00, 0x60DE)  # state_load + pi_load
+        ctrl = (2 << 19) | (0x0400 if notch_en else 0) | 0x001F  # fs_shift=2 (250 kHz)
+        t0 = cocotb.utils.get_sim_time(units="ns")
+        await axil_write(dut, 0x00, ctrl)
+        words = []
+        while len(words) < n_frames * 8:
+            await RisingEdge(dut.aclk)
+            if dut.m_axis_tvalid.value and dut.m_axis_tready.value:
+                words.append(from_s32(int(dut.m_axis_tdata.value)))
+        elapsed_ns = cocotb.utils.get_sim_time(units="ns") - t0
+        return words, elapsed_ns
+
+    # 2. Bit-exact 0-LSB parity: II=22 overlapped pipeline vs II=60 non-overlapped (including PRNG + 20-bit RRW!)
+    w_slow, t_slow = await run_at_div(60, notch_en=False, rrw=112000, n_frames=10)
+    w_fast, t_fast = await run_at_div(22, notch_en=False, rrw=112000, n_frames=10)
+    max_diff = max(abs(a - b) for a, b in zip(w_slow, w_fast))
+    speedup = t_slow / max(t_fast, 1.0)
+    cocotb.log.info(
+        f"Tier 2 II=22 vs II=60 parity (1000 ticks + PRNG + 20-bit RRW=112000): "
+        f"max_diff={max_diff} LSB | elapsed {t_slow/1e3:.1f} us -> {t_fast/1e3:.1f} us ({speedup:.2f}x faster)"
+    )
+    assert max_diff == 0, f"II=22 overlapped pipeline diverged from II=60 by {max_diff} LSB!"
+    assert speedup > 2.5, f"Expected >2.5x speedup from II=60 -> II=22, got {speedup:.2f}x"
+
+    # 3. Verify dynamic SRLC32E 2*f0 notch at fs=250 kHz (d1=5, d2=4 -> z^-6, z^-5 nulls 22 kHz!)
+    # Use lpf_shift=4 & decim=250 (1 kHz osr=1) with zero noise so 22 kHz ripple is clean and strong
+    await axil_write(dut, 0x00, 0x6020)
+    await axil_write(dut, 0x00, 0x601E)
+    await axil_write(dut, 0x04, (22 << 24) | (4 << 16) | 250)
+    await axil_write(dut, 0xA4, 0)
+    await axil_write(dut, 0xAC, (4 << 25) | (5 << 20))  # dynamic SRLC32E taps d1=5, d2=4 for 250 kHz
+    await axil_write(dut, 0x94, 0)
+    await axil_write(dut, 0x98, 0)
+    await axil_write(dut, 0x00, 0x60DE)
+    await axil_write(dut, 0x00, (2 << 19) | 0x001F)  # notch OFF first
+
+    async def cap8(n_fr: int):
+        out, cur = [], []
+        while len(out) < n_fr:
+            await RisingEdge(dut.aclk)
+            if dut.m_axis_tvalid.value and dut.m_axis_tready.value:
+                cur.append(from_s32(int(dut.m_axis_tdata.value)))
+                if len(cur) == 8:
+                    out.append(cur)
+                    cur = []
+        return out
+
+    _ = await cap8(8)
+    f_raw = await cap8(6)
+    dy_raw = sum(abs(fr[1]) for fr in f_raw) / (len(f_raw) * float(1 << 22))
+    await axil_write(dut, 0x00, (2 << 19) | 0x041F)  # notch ON with dynamic d1=5, d2=4
+    _ = await cap8(1)
+    f_nt = await cap8(6)
+    dy_nt = sum(abs(fr[1]) for fr in f_nt) / (len(f_nt) * float(1 << 22))
+    rej_db = 20.0 * math.log10(max(dy_raw / max(dy_nt, 1e-12), 1.0))
+    cocotb.log.info(f"Dynamic SRLC32E 2*f0 notch @ 250 kHz (d1=5, d2=4): dy {dy_raw:.3e} -> {dy_nt:.3e} ({rej_db:.1f} dB)")
+    assert rej_db > 25.0, f"Expected >25 dB 2*f0 rejection @ 250 kHz with d1=5,d2=4, got {rej_db:.1f} dB"
+
+
 def test_runner():
     root = Path(__file__).resolve().parents[1]
     runner = get_runner("verilator")

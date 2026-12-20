@@ -84,6 +84,7 @@ typedef struct {
 
     uint32_t          mb_seq_even;
     uint32_t          last_cmd_step_id;
+    uint32_t          last_single_cmd_step_id;
     uint32_t          ai_sample_count;
     uint32_t          ai_eval_count;
     uint8_t           ai_slice_stage; /* 0=idle, 1=need L2, 2=need L3, 3=need L4, 4=need head */
@@ -132,6 +133,29 @@ bool imu_nav_runner_tick_1khz(
     bool              tcn_active,
     bool              slew_hold
 );
+
+/*
+ * Event-driven FTRT batch drain for shared DDR4 `imu_nav_batch_t` (0x3FE0_2000).
+ * Checks the 64-byte header cache line (< 0.3 us when idle); if A53 posted a
+ * new batch (`req_seq != ack_seq`), executes all `count` commands back-to-back
+ * at full 500 MHz R5F speed, writes all `outs[0..count-1]`, publishes the final
+ * snapshot to `IMU_NAV_MAILBOX_ADDR`, and commits `ack_seq = req_seq`.
+ * Returns number of commands processed (0 when idle).
+ */
+uint32_t imu_nav_runner_service_batch(
+    imu_nav_runner_t *r,
+    uintptr_t         batch_addr,
+    int32_t           tcn_bias_mdph,
+    int32_t           selfcal_bias_mdph,
+    uint32_t          tcn_slice_max_us,
+    uint32_t          loop_wcet_us,
+    uint32_t          pl_status,
+    bool              tcn_active,
+    bool              slew_hold
+);
+
+/* Initialize the shared DDR4 batch ring header cleanly on R5F boot. */
+void imu_nav_runner_init_batch(uintptr_t batch_addr);
 
 /* Human-readable detected SPI Click chip name for UART diagnostics. */
 const char *imu_nav_chip_name(imu_click_chip_t chip);

@@ -59,6 +59,7 @@ module mems_ctrl_top (
     output logic signed [31:0] u_x_k1_out,
     output logic signed [31:0] u_y_k1_out,
     output logic               plant_start,
+    output logic               ctrl_done,
 
     // Baseband telemetry matching the 12-panel dashboard (32-bit high-Q PI outputs!)
     output logic signed [23:0] dx_out,
@@ -73,25 +74,26 @@ module mems_ctrl_top (
 );
 
     // ------------------------------------------------------------------------
-    // Deterministic 14-Cycle Control Pipeline Shift Register (seeded by tick_en)
-    //   ctrl_pipe[5]  = T+6  (pll/agc/ftr updated -> rot_mul = pll * freqco)
-    //   ctrl_pipe[6]  = T+7  (clq updated -> phi_eff = base + rot_prod)
-    //   ctrl_pipe[7]  = T+8  (rot_mul = clq * phi_eff)
-    //   ctrl_pipe[8]  = T+9  (ftr_rot updated; rot_mul = ftr * phi_eff)
-    //   ctrl_pipe[9]  = T+10 (clq_rot updated)
-    //   ctrl_pipe[10] = T+11 (remod MREG for t_k using cos_hold, sin_hold)
-    //   ctrl_pipe[11] = T+12 (commit u_k; remod MREG for t_{k+1} using cos/sin_next)
-    //   ctrl_pipe[12] = T+13 (commit u_k1, update cos/sin_hold, fire plant_start!)
+    // Deterministic 12-Cycle Control Pipeline Shift Register (seeded by tick_en)
+    //   ctrl_pipe[5]  = T+6  (pll/agc/ftr updated -> rot_prod_a = pll * freqco)
+    //   ctrl_pipe[6]  = T+7  (clq updated -> ctrl_done=1; phi_eff = base + rot_prod_a)
+    //   ctrl_pipe[7]  = T+8  (parallel RotateDrive2: rot_a = clq*phi, rot_b = ftr*phi)
+    //   ctrl_pipe[8]  = T+9  (parallel commit ftr_rot & clq_rot)
+    //   ctrl_pipe[9]  = T+10 (remod MREG for t_k using cos_hold, sin_hold)
+    //   ctrl_pipe[10] = T+11 (commit u_k & fire plant_start!; remod MREG for t_{k+1})
+    //   ctrl_pipe[11] = T+12 (commit u_k1 for plant step_idx==1, update cos/sin_hold)
     // ------------------------------------------------------------------------
-    logic [12:0] ctrl_pipe;
+    logic [11:0] ctrl_pipe;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            ctrl_pipe <= 13'd0;
+            ctrl_pipe <= 12'd0;
         end else begin
-            ctrl_pipe <= {ctrl_pipe[11:0], tick_en};
+            ctrl_pipe <= {ctrl_pipe[10:0], tick_en};
         end
     end
+
+    assign ctrl_done = ctrl_pipe[6];
 
     // ------------------------------------------------------------------------
     // 1. 40-bit High-Q Carrier NCO (3-Cycle BRAM18E2 + 2-DSP Taylor Interpolator)
@@ -133,7 +135,7 @@ module mems_ctrl_top (
                 cos_next_reg <= signed'(nco_tdata[15:0]);
                 sin_next_reg <= signed'(nco_tdata[31:16]);
             end
-            if (ctrl_pipe[12]) begin
+            if (ctrl_pipe[11]) begin
                 cos_hold <= cos_next_reg;
                 sin_hold <= sin_next_reg;
             end
@@ -324,12 +326,14 @@ module mems_ctrl_top (
     );
 
     // ------------------------------------------------------------------------
-    // 5. Time-Shared RotateDrive2 (1x 32x24 = 3 DSPs) & Re-Mod (3x 32x16 = 6 DSPs)
-    //    Saves 12 DSP48E2/axis (36 DSPs across 3-axis triad!) with zero Turbo loss.
+    // 5. Parallel RotateDrive2 (2x 32x24 = 6 DSPs) & Time-Shared Re-Mod (6 DSPs)
+    //    Unrolling RotateDrive2 + launching plant_start on ctrl_pipe[10] (T+11 -> T+12)
+    //    cuts control latency from 14 -> 12 cycles for II=22 FTRT overlap!
     // ------------------------------------------------------------------------
     logic signed [31:0] rot_a_sel;
     logic signed [23:0] rot_b_sel;
-    logic signed [55:0] rot_prod_r;
+    logic signed [55:0] rot_prod_a_r;
+    logic signed [55:0] rot_prod_b_r;
     logic signed [23:0] phi_eff_q22;
     logic signed [31:0] ftr_rot_q22, clq_rot_q22;
 
@@ -337,18 +341,13 @@ module mems_ctrl_top (
         if (ctrl_pipe[5]) begin
             rot_a_sel = pll_adj_out;
             rot_b_sel = drive_phi_freqco;
-        end else if (ctrl_pipe[7]) begin
-            rot_a_sel = clq_adj_out;
-            rot_b_sel = phi_eff_q22;
         end else begin
-            rot_a_sel = ftr_adj_out;
+            rot_a_sel = clq_adj_out;
             rot_b_sel = phi_eff_q22;
         end
     end
 
-    logic signed [15:0] remod_cos_sel, remod_sin_sel;
-    assign remod_cos_sel = ctrl_pipe[10] ? cos_hold : cos_next_reg;
-    assign remod_sin_sel = ctrl_pipe[10] ? sin_hold : sin_next_reg;
+    logic signed [15:0] remod_cos_r, remod_sin_r;
 
     logic signed [47:0] u_drv_prod_r, u_ftr_prod_r, u_clq_prod_r;
     logic signed [47:0] u_sns_sum, u_drv_rnd, u_sns_rnd;
@@ -362,10 +361,13 @@ module mems_ctrl_top (
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            rot_prod_r   <= 56'sd0;
+            rot_prod_a_r <= 56'sd0;
+            rot_prod_b_r <= 56'sd0;
             phi_eff_q22  <= 24'sd0;
             ftr_rot_q22  <= 32'sd0;
             clq_rot_q22  <= 32'sd0;
+            remod_cos_r  <= 16'sd32760;
+            remod_sin_r  <= 16'sd0;
             u_drv_prod_r <= 48'sd0;
             u_ftr_prod_r <= 48'sd0;
             u_clq_prod_r <= 48'sd0;
@@ -375,37 +377,46 @@ module mems_ctrl_top (
             u_y_k1_out   <= 32'sd0;
             plant_start  <= 1'b0;
         end else begin
-            // Shared RotateDrive2 multiplier (fires at T+6, T+8, T+9)
-            if (ctrl_pipe[5] || ctrl_pipe[7] || ctrl_pipe[8]) begin
-                rot_prod_r <= 56'(rot_a_sel) * 56'(rot_b_sel);
+            // Parallel RotateDrive2 multipliers (T+6: pll*freqco; T+8: clq*phi || ftr*phi)
+            if (ctrl_pipe[5] || ctrl_pipe[7]) begin
+                rot_prod_a_r <= 56'(rot_a_sel) * 56'(rot_b_sel);
+            end
+            if (ctrl_pipe[7]) begin
+                rot_prod_b_r <= 56'(ftr_adj_out) * 56'(phi_eff_q22);
             end
             if (ctrl_pipe[6]) begin
-                phi_eff_q22 <= drive_phi_base + rot_prod_r[45:22];
+                phi_eff_q22 <= drive_phi_base + rot_prod_a_r[45:22];
             end
             if (ctrl_pipe[8]) begin
-                ftr_rot_q22 <= ftr_adj_out + rot_prod_r[53:22];
+                ftr_rot_q22 <= ftr_adj_out + rot_prod_a_r[53:22];
+                clq_rot_q22 <= clq_adj_out - rot_prod_b_r[53:22];
+                // Pre-register carrier cos/sin for t_k (removes LUT mux before DSP B-port!)
+                remod_cos_r <= cos_hold;
+                remod_sin_r <= sin_hold;
             end
             if (ctrl_pipe[9]) begin
-                clq_rot_q22 <= clq_adj_out - rot_prod_r[53:22];
+                // Pre-register carrier cos/sin for t_{k+1}
+                remod_cos_r <= cos_next_reg;
+                remod_sin_r <= sin_next_reg;
             end
 
-            // Shared 3-multiplier Re-Mod (T+11 = t_k, T+12 = t_{k+1})
-            if (ctrl_pipe[10] || ctrl_pipe[11]) begin
-                u_drv_prod_r <= 48'(agc_adj_out) * 48'(remod_cos_sel);
-                u_ftr_prod_r <= 48'(ftr_rot_q22) * 48'(remod_cos_sel);
-                u_clq_prod_r <= 48'(clq_rot_q22) * 48'(remod_sin_sel);
+            // Shared 3-multiplier Re-Mod (T+10 = t_k, T+11 = t_{k+1}) directly from registered cos/sin
+            if (ctrl_pipe[9] || ctrl_pipe[10]) begin
+                u_drv_prod_r <= 48'(agc_adj_out) * 48'(remod_cos_r);
+                u_ftr_prod_r <= 48'(ftr_rot_q22) * 48'(remod_cos_r);
+                u_clq_prod_r <= 48'(clq_rot_q22) * 48'(remod_sin_r);
             end
 
-            // Commit t_k at T+12, commit t_{k+1} & fire plant_start at T+13
+            // Commit t_k & fire plant_start at T+11 -> T+12; commit t_{k+1} at T+12 -> T+13
             plant_start <= 1'b0;
-            if (ctrl_pipe[11]) begin
-                u_x_k_out <= mode_swap ? u_sns_eff : u_drv_eff;
-                u_y_k_out <= mode_swap ? u_drv_eff : u_sns_eff;
-            end
-            if (ctrl_pipe[12]) begin
-                u_x_k1_out  <= mode_swap ? u_sns_eff : u_drv_eff;
-                u_y_k1_out  <= mode_swap ? u_drv_eff : u_sns_eff;
+            if (ctrl_pipe[10]) begin
+                u_x_k_out   <= mode_swap ? u_sns_eff : u_drv_eff;
+                u_y_k_out   <= mode_swap ? u_drv_eff : u_sns_eff;
                 plant_start <= 1'b1;
+            end
+            if (ctrl_pipe[11]) begin
+                u_x_k1_out <= mode_swap ? u_sns_eff : u_drv_eff;
+                u_y_k1_out <= mode_swap ? u_drv_eff : u_sns_eff;
             end
         end
     end
@@ -414,7 +425,8 @@ module mems_ctrl_top (
     assign unused_ok = &{1'b0, sat_pll, sat_agc, sat_clq, sat_ftr,
                          pi_valid_pll, pi_valid_agc, pi_valid_clq, pi_valid_ftr,
                          clq_dec_prod_r[39:38], clq_dec_prod_r[13:0],
-                         rot_prod_r[55:54], rot_prod_r[21:0],
+                         rot_prod_a_r[55:54], rot_prod_a_r[21:0],
+                         rot_prod_b_r[55:54], rot_prod_b_r[21:0],
                          u_drv_rnd[47:32], u_sns_rnd[47:32]};
 
 endmodule

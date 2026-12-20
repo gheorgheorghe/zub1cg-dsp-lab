@@ -162,6 +162,7 @@ def capture_live_silicon_gyro_residuals(
     n_runs: int,
     n_steps: int,
     fs_hz: float = 10.0,
+    fs_hil_hz: float = 250_000.0,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Capture n_runs x n_steps x 3 real silicon gyro residuals (dps) from ZUBoard 1CG Triad."""
     eff_tier, _ = _build_effective_tier_cfg(tier_key, {})
@@ -178,95 +179,112 @@ def capture_live_silicon_gyro_residuals(
             out[r] = b_jitter + rw + rng.normal(0.0, arw_dps, size=(n_steps, 3))
         return out, {"source": "mock_calibrated_model", "frames_captured": 0}
 
-    p = PRESETS["drg_11khz_q100k"]
-    fs_hw = 100.0
-    decim = int(round(HIL_FS_HZ / fs_hw))
-    boxcar_log2 = 13
-    turbo_div = 32
-    ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | CTRL_NOTCH_2F0 | CTRL_PL_TCN_EN
+    from host.generate_hil_imu_csvs import program_triad_base_single_pass
+    from host.gyro_dashboard import (
+        default_lpf_shift_for_fs,
+        detect_tier2_ftrt,
+        pack_rrw_notch_reg,
+        scale_tier_noise_for_fs,
+        tcn_fs_shift_for_fs,
+    )
 
-    client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
-    time.sleep(0.01)
-    program_cvg_preset(client, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
-    client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
-    client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
-    dt_hil = 1.0 / HIL_FS_HZ
-    w0 = p.w0
-    k_xy = 2.0 * p.angular_gain * (p.quad_equiv_dps * DEG2RAD)
-    for addr_lo, val, frac in [
-        (0x54, math.cos(w0 * dt_hil), 34),
-        (0x5C, math.sin(w0 * dt_hil), 34),
-        (0x64, math.cos(2.0 * math.pi * (p.f0_hz + eff_tier["split_hz"]) * dt_hil), 34),
-        (0x6C, math.sin(2.0 * math.pi * (p.f0_hz + eff_tier["split_hz"]) * dt_hil), 34),
-        (0x74, 0.5 * (w0 / p.q_x) * dt_hil, SMALL_COEFF_FRAC),
-        (0x7C, 0.5 * (w0 / p.q_y) * dt_hil, SMALL_COEFF_FRAC),
-        (0x84, 0.5 * k_xy * dt_hil, SMALL_COEFF_FRAC),
-    ]:
-        lo, hi = _to_s36(val, frac)
-        client.reg_write(addr_lo, lo)
-        client.reg_write(addr_lo + 4, hi)
-    client.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
-    set_turbo_decim(client, decim=decim, lpf_shift=8, tick_div=turbo_div, boxcar_log2=boxcar_log2)
-    client.reg_write(REG_NOISE_AMP, ((eff_tier["adc_noise"] & 0xFFFF) << 16) | (eff_tier["force_noise"] & 0xFFFF))
-    client.reg_write(REG_RRW_STEP, eff_tier["rrw_step"] & 0xFFFF)
+    t_cap0 = time.perf_counter()
+    p = PRESETS["drg_11khz_q100k"]
+    tier2 = detect_tier2_ftrt(client)
+    fs_hw = 100.0
+    decim = max(1, int(round(fs_hil_hz / fs_hw)))
+    lpf_shift = default_lpf_shift_for_fs(fs_hil_hz)
+    boxcar_log2 = min(13, int(math.floor(math.log2(max(decim, 1)))))
+    turbo_div = 22 if tier2 else 32
+    use_notch = tier2 or (abs(fs_hil_hz - HIL_FS_HZ) < 1.0)
+    tcn_sh = tcn_fs_shift_for_fs(fs_hil_hz) if tier2 else None
+    tcn_sh_bits = ((tcn_sh & 0x3) << 19) if tcn_sh is not None else 0
+    ctrl_en = (
+        CTRL_PLL
+        | CTRL_AGC
+        | CTRL_CLQ
+        | CTRL_FTR
+        | (CTRL_NOTCH_2F0 if use_notch else 0)
+        | CTRL_PL_TCN_EN
+        | tcn_sh_bits
+    )
+
+    program_triad_base_single_pass(
+        client,
+        p,
+        decim=decim,
+        lpf_shift=lpf_shift,
+        turbo_div=turbo_div,
+        boxcar_log2=boxcar_log2,
+        split_hz=eff_tier["split_hz"],
+        ctrl_en=ctrl_en,
+        pkt_frames=16,
+        fs_hil_hz=fs_hil_hz,
+        use_batch_write=tier2,
+    )
+    adc_n, frc_n, rrw_n = scale_tier_noise_for_fs(eff_tier, fs_hil_hz, rrw_max=(0xFFFFF if tier2 else 65535))
+    rrw_reg = pack_rrw_notch_reg(rrw_n, fs_hil_hz, p.f0_hz, tier2=tier2)
+    client.reg_write(REG_NOISE_AMP, ((adc_n & 0xFFFF) << 16) | (frc_n & 0xFFFF))
+    client.reg_write(REG_RRW_STEP, rrw_reg)
     client.reg_write(REG_SY_SETPOINT, int(round(eff_tier["sy_setpoint_frac"] * (1 << 22))) & 0xFFFFFF)
     client.reg_write(REG_SLEW_SX_THRESH, 1200)
-    k_phi_reg = int(round((0.020 * DEG2RAD * (1 << 22)) * (1 << 22) / ((2**40) / HIL_FS_HZ)))
+    k_phi_reg = int(round((0.020 * DEG2RAD * (1 << 22)) * (1 << 22) / ((2**40) / fs_hil_hz)))
     client.reg_write(REG_DRIVE_PHI_FREQCO, k_phi_reg & 0xFFFFFF)
 
     for ax in range(3):
         client.reg_write(0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en)
         client.reg_write(REG_NOISE_SEED, 0x51A5_0001 + ax * 0x1337 + int(abs(eff_tier["bias_dph"][ax]) * 11))
         bias_dps = eff_tier["bias_dph"][ax] / 3600.0
-        lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
+        lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / fs_hil_hz, SMALL_COEFF_FRAC)
         client.reg_write(0x8C, lo_gxy)
         client.reg_write(0x90, hi_gxy)
+        client.reg_write(0x94, 0)
+        client.reg_write(0x98, 0)
 
     client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
-    ctrl_stream = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en | CTRL_STREAM_RATE | CTRL_CLQ_SLEW_FREEZE
+    ctrl_cap = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en | CTRL_CLQ_SLEW_FREEZE
     client.reg_write(0x00, CTRL_TRIAD_EN | CTRL_RUN | ctrl_en)
-    time.sleep(0.18)
+    time.sleep(max(0.05, 0.18 * (fs_hil_hz / HIL_FS_HZ)))
     _ = client.capture_words(16 * 24)
-    client.reg_write(0x00, ctrl_stream)
+    client.reg_write(0x00, ctrl_cap)
 
-    # Capture 20 independent live-silicon bursts (each burst = 240 real 100 Hz Triad frames -> interpolated to 2400 10 Hz steps)
-    # Using distinct hardware PRNG seeds per shot!
+    # Capture each shot in ONE contiguous 240-frame S2MM burst (zero MM2S tx_zero upload!)
     frames_per_shot = 240
     total_frames = 0
     out = np.zeros((n_runs, n_steps, 3), dtype=np.float64)
-    tx_zero = np.zeros(frames_per_shot * 3, dtype="<u4")
     x_in = np.linspace(0.0, 1.0, frames_per_shot)
     x_out = np.linspace(0.0, 1.0, n_steps)
+    omega_zero = np.zeros(frames_per_shot, dtype=np.float64)
 
     for r in range(n_runs):
         # Program fresh unique 3-axis hardware PRNG seed on ZUBoard 1CG for every Monte Carlo shot
         for ax in range(3):
-            client.reg_write(0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en | CTRL_TRIAD_EN | CTRL_RUN | CTRL_STREAM_RATE)
+            client.reg_write(0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en | CTRL_TRIAD_EN | CTRL_RUN)
             client.reg_write(REG_NOISE_SEED, (0xA55A_1000 + r * 0x0101 + ax * 0x3133) & 0xFFFFFFFF)
-        client.reg_write(0x00, ctrl_stream)
+        client.reg_write(0x00, ctrl_cap)
 
-        # Capture in 16-frame DMA chunks (240 frames = 15 DMA bursts, ~0.25 s wall per shot!)
-        rx_list = []
-        for b0 in range(0, frames_per_shot, 16):
-            rx_b = client.dma_stream(tx_zero[b0 * 3 : (b0 + 16) * 3], 16 * 24).reshape(16, 3, 8)
-            rx_list.append(rx_b)
-        rx_shot = np.concatenate(rx_list, axis=0)
+        # Single zero-gap 240-frame S2MM DMA capture (5,760 words << 65,536 MAX_CAPTURE_SAMPLES)
+        rx_shot = client.capture_words(frames_per_shot * 24).reshape(frames_per_shot, 3, 8)
         total_frames += frames_per_shot
 
         w_shot = np.zeros((frames_per_shot, 3), dtype=np.float64)
-        omega_zero = np.zeros(frames_per_shot, dtype=np.float64)
         for ax in range(3):
-            dec = decode_hw_frames(rx_shot[:, ax, :], p, fs_hw, omega_zero, boxcar_log2=boxcar_log2)
+            dec = decode_hw_frames(
+                rx_shot[:, ax, :], p, fs_hw, omega_zero,
+                lpf_shift=lpf_shift, boxcar_log2=boxcar_log2, fs_hil_hz=fs_hil_hz,
+            )
             w_shot[:, ax] = dec.omega_ff_dps
         for ax in range(3):
-            # Upsample live silicon noise/bias trace across the 240 s descent preserving exact bias & variance
             out[r, :, ax] = np.interp(x_out, x_in, w_shot[:, ax])
 
+    wall_s = time.perf_counter() - t_cap0
     return out, {
         "source": "live_zuboard_1cg_silicon",
         "frames_captured": total_frames,
         "boxcar_log2": boxcar_log2,
         "fs_hw_hz": fs_hw,
+        "fs_hil_hz": fs_hil_hz,
+        "capture_wall_s": round(wall_s, 3),
     }
 
 

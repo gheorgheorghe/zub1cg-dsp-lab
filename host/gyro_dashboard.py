@@ -33,10 +33,104 @@ from model.mems_gyro_model import (
 )
 
 
-HIL_FS_HZ = 1_000_000.0  # 100 MHz pl_clk0 / TICK_DIV=100
+HIL_FS_HZ = 1_000_000.0  # Nominal 1 MHz physics tick (also supports FTRT 500/250/200 kHz)
 PRNG_FORCE_LSB_PER_AMP = 9.2376     # sigma(fn_q22) = 9.2376 * force_noise_amp
 PRNG_ADC_LSB_PER_AMP = 9.2376       # sigma(an_q22) = 9.2376 * adc_noise_amp (Stage 1 v2 Q2.22)
 SMALL_COEFF_FRAC = 42               # Stage 1 v2 Q-6.42 high-Q kick coefficients (256x finer)
+
+
+def default_lpf_shift_for_fs(fs_hil_hz: float = HIL_FS_HZ) -> int:
+    """Choose lock-in LPF shift keeping ~622 Hz cutoff across FTRT physics tick rates."""
+    if fs_hil_hz >= 750_000.0:
+        return 8
+    if fs_hil_hz >= 375_000.0:
+        return 7
+    if fs_hil_hz >= 175_000.0:
+        return 6
+    return 5
+
+
+def scale_tier_noise_for_fs(
+    tier_cfg: dict,
+    fs_hil_hz: float = HIL_FS_HZ,
+    *,
+    rrw_max: int = 65535,
+) -> tuple[int, int, int]:
+    """Scale 1 MHz-calibrated (adc_noise, force_noise, rrw_step) for arbitrary ``fs_hil_hz``.
+
+    White noise per-tick std scales as sqrt(fs_hil_hz / 1 MHz) to preserve physical ARW
+    (deg/sqrt(hr)). Rate random walk step scales as (1 MHz / fs_hil_hz)^1.5 because both
+    step count (~fs) and Q-6.42 bias-per-LSB (~1/dt = fs) scale with fs_hil_hz.
+    """
+    ratio = max(float(fs_hil_hz) / HIL_FS_HZ, 1e-3)
+    arw_scale = math.sqrt(ratio)
+    rrw_scale = (1.0 / ratio) ** 1.5
+    adc_n = max(0, min(65535, int(round(float(tier_cfg["adc_noise"]) * arw_scale))))
+    frc_n = max(0, min(65535, int(round(float(tier_cfg["force_noise"]) * arw_scale))))
+    rrw_n = max(0, min(int(rrw_max), int(round(float(tier_cfg["rrw_step"]) * rrw_scale))))
+    return adc_n, frc_n, rrw_n
+
+
+def notch_taps_for_fs(fs_hil_hz: float = HIL_FS_HZ, f0_hz: float = 11_000.0) -> tuple[int, int]:
+    """Return dynamic SRLC32E 2*f0 comb-notch tap indices (d1, d2) for `0xAC[29:20]`.
+
+    H(z) = 1/4 * (1 + z^-(d1+1)) * (1 + z^-(d2+1)) places two adjacent nulls bracketing
+    `half_period = fs_hil_hz / (4*f0_hz)` with exact 1.0 DC gain and 0 extra LUTs:
+      - 1000 kHz -> (22, 21) (-60.5 dB @ 22 kHz)
+      -  500 kHz -> (11, 10) (-48.0 dB @ 22 kHz)
+      -  250 kHz -> ( 5,  4) (-35.7 dB @ 22 kHz)
+      -  200 kHz -> ( 4,  3) (-30.7 dB @ 22 kHz)
+    """
+    half_p = float(fs_hil_hz) / max(4.0 * float(f0_hz), 1.0)
+    d1 = max(1, min(22, int(math.ceil(half_p)) - 1))
+    d2 = max(1, min(21, int(math.floor(half_p)) - 1))
+    return d1, d2
+
+
+def pack_rrw_notch_reg(
+    rrw_step: int,
+    fs_hil_hz: float = HIL_FS_HZ,
+    f0_hz: float = 11_000.0,
+    *,
+    tier2: bool = False,
+) -> int:
+    """Pack `0xAC` (REG_RRW_STEP): legacy 16-bit RRW or Tier 2 20-bit RRW + dynamic SRLC32E notch taps."""
+    if not tier2:
+        return int(rrw_step) & 0xFFFF
+    d1, d2 = notch_taps_for_fs(fs_hil_hz, f0_hz)
+    return ((d2 & 0x1F) << 25) | ((d1 & 0x1F) << 20) | (int(rrw_step) & 0xFFFFF)
+
+
+def tcn_fs_shift_for_fs(fs_hil_hz: float = HIL_FS_HZ) -> int | None:
+    """Return exact `CTRL[20:19]` right-shift for autonomous PL INT8 TCN self-thermometry, or None."""
+    for sh, target in ((0, 1_000_000.0), (1, 500_000.0), (2, 250_000.0), (3, 125_000.0)):
+        if abs(float(fs_hil_hz) - target) <= 10.0:
+            return sh
+    return None
+
+
+def detect_tier2_ftrt(client: ZUBoardClient | None) -> bool:
+    """Detect Tier 2 FTRT silicon (II=22, 240 MHz, dynamic SRLC32E notch, 20-bit RRW) via `0xF4[7:4] >= 2`."""
+    if client is None or getattr(client, "mock", True):
+        return False
+    try:
+        tcn_st = int(client.reg_read(0xF4))
+        return ((tcn_st >> 8) & 0xFF) == 0xA5 and ((tcn_st >> 4) & 0xF) >= 2
+    except Exception:
+        return False
+
+
+def hw_sf_cal_for_fs(fs_hil_hz: float = HIL_FS_HZ, f0_hz: float = 11_000.0) -> float:
+    """Exact fixed-point scale-factor calibration for BRAM+Taylor NCO + Strang CVG plant.
+
+    In the symmetric Strang Kick-Rotate-Kick integrator, the carrier-phase factor
+    ``cos(theta/2)`` scales the Coriolis kick and the FTR rebalancing kick identically and
+    cancels out to <15 ppm across 200 kHz..1 MHz (verified on live XCZU1CG silicon:
+    raw SF = 1.000471 @ 1 MHz, 1.000485 @ 500 kHz, 1.000478 @ 250 kHz, 1.000476 @ 200 kHz).
+    The remaining constant offset is the BRAM+Taylor NCO amplitude factor (32768/32760)^2.
+    """
+    _ = (fs_hil_hz, f0_hz)
+    return HW_SF_CAL_DEFAULT
 
 
 def _to_s36(val: float, frac: int) -> tuple[int, int]:
@@ -53,16 +147,17 @@ def compute_noise_regs(
     enable_noise: bool = True,
     rrw_step_amp: int = 0,
     seed: int = 0xA5A51337,
+    fs_hil_hz: float = HIL_FS_HZ,
 ) -> tuple[int, int, int]:
     """Convert physical ARW / readout noise into Stage 1.5 AXI-Lite PRNG registers."""
     if not enable_noise:
         return 0, seed & 0xFFFFFFFF, 0
     arw_rad_sqrt_s = (params.arw_deg_sqrt_hr * DEG2RAD) / 60.0
-    u_noise_std = 2.0 * params.angular_gain * arw_rad_sqrt_s * math.sqrt(HIL_FS_HZ)
+    u_noise_std = 2.0 * params.angular_gain * arw_rad_sqrt_s * math.sqrt(fs_hil_hz)
     force_amp = int(round((u_noise_std * (1 << 22)) / PRNG_FORCE_LSB_PER_AMP))
     force_amp = max(0, min(65535, force_amp))
 
-    readout_std = params.readout_noise_rms * math.sqrt(HIL_FS_HZ)
+    readout_std = params.readout_noise_rms * math.sqrt(fs_hil_hz)
     adc_amp = int(round((readout_std * (1 << 22)) / PRNG_ADC_LSB_PER_AMP))
     adc_amp = max(0, min(65535, adc_amp))
 
@@ -74,16 +169,18 @@ def program_cvg_preset(
     client: ZUBoardClient,
     params: GyroParams,
     decim: int = 500,
-    lpf_shift: int = 8,
+    lpf_shift: int | None = None,
     pkt_frames: int = 400,
     enable_noise: bool = False,
     rrw_step_amp: int = 0,
     noise_seed: int = 0xA5A51337,
     enable_clq: bool = True,
     enable_ftr: bool = True,
+    fs_hil_hz: float = HIL_FS_HZ,
 ) -> None:
     """Write full DRG/HRG plant, PRNG noise, & closed-loop controller parameters over AXI-Lite."""
-    dt = 1.0 / HIL_FS_HZ
+    dt = 1.0 / fs_hil_hz
+    eff_lpf_shift = default_lpf_shift_for_fs(fs_hil_hz) if lpf_shift is None else int(lpf_shift)
     w0 = params.w0
     wy = 2.0 * math.pi * (params.f0_hz + params.mode_split_hz)
     ag = params.angular_gain
@@ -92,15 +189,15 @@ def program_cvg_preset(
 
     # Hold in soft reset while programming
     client.reg_write(0x00, 0x20)
-    client.reg_write(0x04, ((lpf_shift & 0xF) << 16) | (decim & 0xFFFF))
+    client.reg_write(0x04, ((eff_lpf_shift & 0xF) << 16) | (decim & 0xFFFF))
     client.reg_write(0x08, pkt_frames)
-    client.reg_write(0x0C, int(round((params.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
+    client.reg_write(0x0C, int(round((params.f0_hz / fs_hil_hz) * (2**32))) & 0xFFFFFFFF)
     client.reg_write(0x10, 1 << 22)  # DX_SETPOINT = 1.0
     client.reg_write(0x14, 0)        # SX_SETPOINT = 0.0
     client.reg_write(0x18, 0)        # SY_SETPOINT = 0.0
 
     # Stage 1 v2 High-Q gains: Q2.22 err -> 32-bit Q10.22 out / 40-bit NCO (GAIN_FRAC = 14)
-    pll_scale = (2**40 / (2.0 * math.pi * HIL_FS_HZ)) / (2**22)
+    pll_scale = (2**40 / (2.0 * math.pi * fs_hil_hz)) / (2**22)
 
     client.reg_write(0x1C, _to_s24(800.0 * pll_scale, 14))
     client.reg_write(0x20, _to_s24(200_000.0 * dt * pll_scale, 14))
@@ -140,7 +237,8 @@ def program_cvg_preset(
 
     # Stage 1.5 PRNG thermal force, pickoff ADC, and RRW bias-walk registers (0xA4..0xAC)
     noise_cfg, seed_val, rrw_cfg = compute_noise_regs(
-        params, enable_noise=enable_noise, rrw_step_amp=rrw_step_amp, seed=noise_seed
+        params, enable_noise=enable_noise, rrw_step_amp=rrw_step_amp, seed=noise_seed,
+        fs_hil_hz=fs_hil_hz,
     )
     client.reg_write(0xA4, noise_cfg)
     client.reg_write(0xA8, seed_val)
@@ -161,8 +259,13 @@ def program_cvg_preset(
     client.reg_write(0x00, 0x01 | loop_mask)
 
 
-def set_rate_dps(client: ZUBoardClient, params: GyroParams, rate_dps: float) -> None:
-    dt = 1.0 / HIL_FS_HZ
+def set_rate_dps(
+    client: ZUBoardClient,
+    params: GyroParams,
+    rate_dps: float,
+    fs_hil_hz: float = HIL_FS_HZ,
+) -> None:
+    dt = 1.0 / fs_hil_hz
     cor_half = 0.5 * (2.0 * params.angular_gain * (rate_dps * DEG2RAD)) * dt
     lo, hi = _to_s36(cor_half, SMALL_COEFF_FRAC)
     client.reg_write(0x94, lo)
@@ -238,35 +341,38 @@ def decode_hw_frames(
     decim_hz: float,
     omega_true: np.ndarray,
     *,
-    lpf_shift: int = 8,
+    lpf_shift: int | None = None,
     boxcar_log2: int = 0,
-    sf_cal: float = HW_SF_CAL_DEFAULT,
+    sf_cal: float | None = None,
     match_lpf_ff: bool = True,
     comp_group_delay: bool = True,
+    fs_hil_hz: float = HIL_FS_HZ,
 ) -> SimResult:
     """Convert raw 8-word FPGA telemetry frames into physical SimResult with FF Rate & Angle.
 
     When ``match_lpf_ff=True`` (default), matches ``sv_lockin``'s 3-stage cascaded IIR LPF
-    (tau = 2^lpf_shift / 1 MHz) onto ``ftr_aligned`` via an exact moment-matched causal FIR,
+    (tau = 2^lpf_shift / fs_hil_hz) onto ``ftr_aligned`` via an exact moment-matched causal FIR,
     uses a 4th-order central difference for ``dsx/dt``, and applies a unity-DC-gain 3-tap
     zero-phase magnitude compensator restoring both ``sv_lockin`` LPF (1.5*(w*tau)^2) and
     optional ``REG_DECIM[23:20]`` hardware boxcar sinc roll-off ((w*T_box)^2 / 24).
 
     When ``comp_group_delay=True`` (default), advances ``omega_ff`` (and ``omega_ftr`` for
     the boxcar portion) via 4-point cubic Lagrange interpolation by the exact causal hardware
-    boxcar delay ``0.5 * (2^boxcar_log2 - 1) / HIL_FS_HZ`` (plus ``3 * tau`` lock-in LPF
+    boxcar delay ``0.5 * (2^boxcar_log2 - 1) / fs_hil_hz`` (plus ``3 * tau`` lock-in LPF
     group delay when ``match_lpf_ff=True``), eliminating phase lag on high-frequency dynamics.
     """
     n = raw.shape[0]
     dt = 1.0 / decim_hz
     t_s = np.arange(n) * dt
+    eff_lpf_shift = default_lpf_shift_for_fs(fs_hil_hz) if lpf_shift is None else int(lpf_shift)
+    eff_sf_cal = hw_sf_cal_for_fs(fs_hil_hz, params.f0_hz) if sf_cal is None else float(sf_cal)
 
     dx = raw[:, 0].astype(np.float64) / float(1 << 22)
     dy = raw[:, 1].astype(np.float64) / float(1 << 22)
     sx = raw[:, 2].astype(np.float64) / float(1 << 22)
     sy = raw[:, 3].astype(np.float64) / float(1 << 22)
 
-    pll_lsb_hz = HIL_FS_HZ / float(2**40)
+    pll_lsb_hz = fs_hil_hz / float(2**40)
     pll_adj_hz = raw[:, 4].astype(np.float64) * pll_lsb_hz
     agc_adj = raw[:, 5].astype(np.float64) / float(1 << 22)
     clq_adj = raw[:, 6].astype(np.float64) / float(1 << 22)
@@ -278,15 +384,15 @@ def decode_hw_frames(
     clq_aligned = ftr_adj * sd + clq_adj * cd
     sx_aligned = sx * cd - sy * sd
 
-    scale_dps = sf_cal * RAD2DEG / (2.0 * params.angular_gain * amp)
+    scale_dps = eff_sf_cal * RAD2DEG / (2.0 * params.angular_gain * amp)
     gamma_y = params.w0 / params.q_y
 
     omega_ftr = ftr_aligned * scale_dps
 
     box_n = (1 << int(boxcar_log2)) if int(boxcar_log2) > 0 else 1
-    t_box_s = (0.5 * float(box_n - 1) / HIL_FS_HZ) if box_n > 1 else 0.0
-    t_box_win_s = (float(box_n) / HIL_FS_HZ) if box_n > 1 else 0.0
-    tau = float(1 << lpf_shift) / HIL_FS_HZ
+    t_box_s = (0.5 * float(box_n - 1) / fs_hil_hz) if box_n > 1 else 0.0
+    t_box_win_s = (float(box_n) / fs_hil_hz) if box_n > 1 else 0.0
+    tau = float(1 << eff_lpf_shift) / fs_hil_hz
     lpf_matched = False
 
     if match_lpf_ff and n >= 5 and decim_hz >= 200.0:

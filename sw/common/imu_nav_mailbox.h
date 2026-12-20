@@ -154,6 +154,38 @@ typedef struct {
 typedef char imu_nav_cmd_size_check[(sizeof(imu_nav_cmd_t) == 128U) ? 1 : -1];
 typedef char imu_nav_mailbox_size_check[(sizeof(imu_nav_mailbox_t) == 256U) ? 1 : -1];
 
+/*
+ * Faster-Than-Real-Time (FTRT) Event-Driven Batch IPC Ring @ 0x3FE0_2000:
+ *   Allows A53 -> R5F submission of up to 16 IMU/GNC steps in one handshake
+ *   so Cortex-R5F drains steps back-to-back at full 500 MHz speed (~45-80 us/step,
+ *   >150x RT @ 100 Hz) instead of waiting for the 1 kHz real-time wall-clock loop.
+ *   Zero dynamic allocation, strictly 64-byte cache-line aligned (6,208 bytes total).
+ */
+#define IMU_NAV_BATCH_ADDR         IPC_ADDR_IMU_BATCH /* 0x3FE0_2000 */
+#define IMU_NAV_BATCH_MAGIC        0x494D5542U        /* 'IMUB' */
+#define IMU_NAV_BATCH_MAX_CMDS     16U
+#define IMU_BATCH_FLAG_FLUSH_AI    (1U << 0)          /* Run AI-IMU CNN slices synchronously per step */
+#define IMU_BATCH_FLAG_LAST_ONLY   (1U << 1)          /* UDP response returns only final mailbox */
+
+typedef struct {
+    /* Cache line 0 (0x00..0x3F): Handshake header */
+    uint32_t magic;            /* 0x00: IMU_NAV_BATCH_MAGIC */
+    uint32_t req_seq;          /* 0x04: Incremented by A53 after flushing cmds[] */
+    uint32_t ack_seq;          /* 0x08: Set to req_seq by R5F after flushing outs[] */
+    uint32_t count;            /* 0x0C: Commands in batch (1..IMU_NAV_BATCH_MAX_CMDS) */
+    uint32_t flags;            /* 0x10: IMU_BATCH_FLAG_* */
+    uint32_t r5f_batch_us;     /* 0x14: R5F total execution time for this batch (us) */
+    uint32_t reserved_hdr[10]; /* 0x18..0x3F: Pad to 64 bytes */
+
+    /* Cache lines 1..32 (2048 B): A53 -> R5F command array */
+    imu_nav_cmd_t     cmds[IMU_NAV_BATCH_MAX_CMDS];
+
+    /* Cache lines 33..96 (4096 B): R5F -> A53 output telemetry array */
+    imu_nav_mailbox_t outs[IMU_NAV_BATCH_MAX_CMDS];
+} imu_nav_batch_t;
+
+typedef char imu_nav_batch_size_check[(sizeof(imu_nav_batch_t) == 6208U) ? 1 : -1];
+
 #ifdef __cplusplus
 }
 #endif

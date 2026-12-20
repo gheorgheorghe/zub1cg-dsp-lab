@@ -161,10 +161,13 @@ if {[llength $zub_boards] > 0} {
 
 # Configure PS8 pl_clk0 = 100 MHz (preserving Avnet board preset IOPLL/GbE/LPDDR4),
 # and synthesize exact PL clocks via MMCM (clk_wiz_pl):
-#   stage1_mems / stage2_radar -> 200.000 MHz
-#   stage2_radar_ai            -> 150.000 MHz (post-route WNS +1.377 ns, Fmax ~189 MHz)
+#   stage1_mems / stage1_mems_imu -> 240.000 MHz (Tier 2 FTRT overlapped II=22 -> 10.91 MHz/axis!)
+#   stage2_radar                  -> 200.000 MHz
+#   stage2_radar_ai               -> 150.000 MHz (post-route WNS +1.377 ns, Fmax ~189 MHz)
 set pl_clk_mhz 100
-if {$project_sel eq "stage1_mems" || $project_sel eq "stage1_mems_imu" || $project_sel eq "stage2_radar"} {
+if {$project_sel eq "stage1_mems" || $project_sel eq "stage1_mems_imu"} {
+    set pl_clk_mhz 240
+} elseif {$project_sel eq "stage2_radar"} {
     set pl_clk_mhz 200
 } elseif {$project_sel eq "stage2_radar_ai"} {
     set pl_clk_mhz 150
@@ -231,6 +234,9 @@ set_property -dict [list \
 
 # 4. Swappable Project DSP Slot (stage0_bd_wrap, stage1_bd_wrap, or stage2_bd_wrap)
 create_bd_cell -type module -reference $slot_module dsp_slot_0
+if {$slot_module eq "stage1_bd_wrap"} {
+    set_property -dict [list CONFIG.TICK_DIV $pl_clk_mhz] [get_bd_cells dsp_slot_0]
+}
 
 # 5. Interconnects (SmartConnect for AXI-Lite control and HP0 DDR data)
 create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 smc_ctrl
