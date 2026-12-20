@@ -1,0 +1,40 @@
+1
+00:00:00,000 --> 00:00:03,167
+Booster RTLS · Live 3D Chase-Cam POV on ZUBoard 1CG
+Side-by-side GeoMap + 6-DOF TVC Plume vs. Consumer MEMS Ghost
+
+2
+00:00:03,167 --> 00:00:06,500
+Dual-Horizon HUD + Breathing 3σ Uncertainty Tube
+True vs. Active ESKF & Ghost Sky · Cortex-R5F Flight Computer
+
+3
+00:00:06,500 --> 00:00:10,000
+Bending Notch OFF (14.2/23.8 Hz) + Gyro Axis G2 Fault
+Tetrad Parity FDI isolates G2 in 1 step → 3-Gyro Triad (GDOP 2.12)
+
+4
+00:00:10,000 --> 00:00:13,167
+Cascaded Bending Notch ON + All 4 Gyros Restored
+Fuselage oscillation calms instantly · 4-Gyro Nominal (GDOP 1.50)
+
+5
+00:00:13,167 --> 00:00:16,750
+Lunar South Pole Lander · 3D Shackleton DEM + 1st-Person POV
+Zero GNSS · 1/6 g Descent with Cyan Velocity-Vector FPM
+
+6
+00:00:16,750 --> 00:00:20,583
+3-Beam Doppler Flash-LiDAR + Autonomous HDA Divert
+Clears 19.4° crater hazard onto Safe Bench [63, 35] m (0.88 m CEP)
+
+7
+00:00:20,583 --> 00:00:24,000
+Mach-8.6 Hypersonic HGV · 311 s Plasma Blackout
+Shrinking Edwards AFB RWY 22L Footprint + On-Chip PL INT8 TCN
+
+8
+00:00:24,000 --> 00:00:28,000
+Real-Time h–V Entry Corridor & Edwards TAEM Gate
+Surfing Thermal (150 W/cm²), Max-g (65 kPa) & Glide Floor Walls
+

@@ -338,7 +338,30 @@ def build_spec_sheet() -> Path:
   </div>
   {boxcar_section}
   <div class="card">
-    <h2>4. Live-Silicon Cockpit Stress-Test Walkthrough</h2>
+    <h2>4. Live-Silicon Flight-Test &amp; 3D POV Cockpit Showcase</h2>
+    <p>
+      This live hardware capture walks through the dual-display cockpit running against the booted ZUBoard
+      triad and bare-metal Cortex-R5F flight computer. It cycles across an orbital booster landing chase view,
+      structural bending-notch and four-gyro fault isolation, a lunar crater first-person descent with Doppler
+      lidar hazard avoidance, and hypersonic re-entry through the Edwards landing corridor.
+    </p>
+    <div class="demo-video-wrap">
+      <video controls playsinline preload="metadata" src="imu_hootl_flight_test_showcase.mp4">
+        Your browser does not support embedded MP4 playback.
+        <a href="imu_hootl_flight_test_showcase.mp4">Download imu_hootl_flight_test_showcase.mp4</a>.
+      </video>
+    </div>
+    <div class="demo-meta">
+      <span>Live ZUBoard 1CG silicon capture (VER 0x5A550104) · 28 s silent H.264 MP4 with burned-in captions</span>
+      <span>
+        <a href="imu_hootl_flight_test_showcase.mp4" download>Download MP4 →</a>
+        &nbsp;·&nbsp;
+        <a href="imu_hootl_flight_test_showcase.srt" download>Captions (.srt) →</a>
+      </span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>5. Live-Silicon Cockpit Stress-Test Walkthrough</h2>
     <p>
       The recorded browser walkthrough below exercises the live web cockpit against the running hardware triad.
       It verifies persistent map zoom during live updates, pause and reset recovery, live hardware filter bypass,
@@ -356,7 +379,7 @@ def build_spec_sheet() -> Path:
     </div>
   </div>
   <div class="card">
-    <h2>5. Interactive Qualification Report Index</h2>
+    <h2>6. Interactive Qualification Report Index</h2>
     <p>
       Each qualification campaign below opens a standalone Observatory-Light interactive report containing raw
       time-series traces, residual plots, spot-check comparisons, and hardware register signoff tables.
