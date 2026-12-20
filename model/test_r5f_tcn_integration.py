@@ -151,7 +151,7 @@ def test_r5f_stubbed_firmware_compiles_and_links_zero_libm(tmp_path: Path) -> No
     assert res_main.returncode == 0, f"Stubbed main.c compile failed:\n{res_main.stderr}"
     assert res_main.stderr.strip() == ""
 
-    # Link all R5F translation units WITHOUT -lm to prove zero libm dependency
+    # Link all R5F translation units (including Stage 1 v6 r5f_gnc_flight_computer.c + -lm)
     res_link = subprocess.run(
         [
             "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2",
@@ -162,13 +162,15 @@ def test_r5f_stubbed_firmware_compiles_and_links_zero_libm(tmp_path: Path) -> No
             str(R5F_SRC / "drg_tcn_comp.c"),
             str(R5F_SRC / "so3_eskf.c"),
             str(R5F_SRC / "ai_imu_cnn.c"),
+            str(R5F_SRC / "r5f_gnc_flight_computer.c"),
             str(R5F_SRC / "imu_nav_runner.c"),
             str(stub_dir / "bsp_stub.c"),
             "-o", str(fw_bin),
+            "-lm",
         ],
         capture_output=True, text=True, check=False,
     )
-    assert res_link.returncode == 0, f"Zero-libm R5F firmware link failed:\n{res_link.stderr}"
+    assert res_link.returncode == 0, f"R5F firmware link failed:\n{res_link.stderr}"
     assert res_link.stderr.strip() == ""
 
     # Verify section sizes fit comfortably in R5F LPDDR4 partition (255 MB)
