@@ -5262,7 +5262,7 @@ function renderState(d) {
   }
   const plUiRev = subUiRev + ':' + plOverlayMode + ':' + biasUnit;
 
-  if (isPlotVis('plotPl') && !isUiBusy()) {
+  if (shouldDrawPlot('plotPl') && !isUiBusy()) {
   if (plOverlayMode === 'hyst') {
     const temps = pl.map(p => Number(p.temp_c ?? 25.0));
     const wzVals = pl.map(p => Number(p.wz_err ?? 0.0) * uScale);
@@ -5439,7 +5439,7 @@ function renderState(d) {
   } // end isPlotVis('plotPl')
 
   // Plot 3: Navigation Drift & 3-Sigma Covariance Bound
-  if (isPlotVis('plotErr') && !isUiBusy()) {
+  if (shouldDrawPlot('plotErr') && !isUiBusy()) {
   const er = d.hist_err;
   const tEr = er.map(p => p.t);
   const errTraces = [
@@ -5465,7 +5465,7 @@ function renderState(d) {
   } // end isPlotVis('plotErr')
 
   // Plot 4: Position Measurements & Estimate vs. Ground Truth (m)
-  if (isPlotVis('plotPosMeas') && !isUiBusy()) {
+  if (shouldDrawPlot('plotPosMeas') && !isUiBusy()) {
   const tTrk = trk.map(p => p.t);
   const posTraces = [];
   let posYTitle = 'Position (m)';
@@ -5523,7 +5523,7 @@ function renderState(d) {
   } // end isPlotVis('plotPosMeas')
 
   // Plot 5: Live PL 3-Axis Gyro Rate Measurement vs. Ground Truth (dps)
-  if (isPlotVis('plotRateMeas') && !isUiBusy()) {
+  if (shouldDrawPlot('plotRateMeas') && !isUiBusy()) {
   Plotly.react('plotRateMeas', [
     { x: tPl, y: pl.map(p => p.wx_true), mode: 'lines', name: 'ωx Truth (dps)', line: { color: C.blue, width: 1.6, dash: 'dash' } },
     { x: tPl, y: pl.map(p => p.wx_meas), mode: 'lines', name: 'ωx Meas (' + activeSensorLbl + ')', line: { color: C.blue, width: 2.2 } },
@@ -5548,21 +5548,21 @@ function renderState(d) {
   }
 
   // Row 2b: Live Flight-Test Phase-Space Corridor & Auto-Zooming Terminal Bullseye (only when scrolled into viewport!)
-  if ((isPlotVis('plotFtLeft') || isPlotVis('plotFtRight')) && !isUiBusy()) {
+  if ((shouldDrawPlot('plotFtLeft') || shouldDrawPlot('plotFtRight')) && !isUiBusy()) {
     renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baselineLbl, plotCfg);
   }
 
   // Row 2c: Live 3D Force-Vector & Structural-Flex Vehicle Mini-Model + 3D Skewed-Tetrad Gyro Constellation
-  if ((isPlotVis('plotFlexModel') || isPlotVis('plotTetrad3d')) && !isUiBusy()) {
+  if ((shouldDrawPlot('plotFlexModel') || shouldDrawPlot('plotTetrad3d')) && !isUiBusy()) {
     renderDynamics3dPanel(d, subUiRev, plotCfg);
   }
 
   // Row 3: Interactive IEEE Std 952 ADEV Bathtub & Live Spec/Register Readout (only when visible)
-  if (isPlotVis('plotAdev') && !isUiBusy()) {
+  if (shouldDrawPlot('plotAdev') && !isUiBusy()) {
     renderAdevAndSpec(d);
   }
   // Row 4: Interactive SWIR IR Camera Performance Curve (NEA vs. Magnitude) & Link Budget (only when visible)
-  if (isPlotVis('plotIrPerf') && !isUiBusy()) {
+  if (shouldDrawPlot('plotIrPerf') && !isUiBusy()) {
     renderIrPerfAndSpec(d);
   }
 
@@ -6815,6 +6815,7 @@ function renderDynamics3dPanel(d, subUiRev, plotCfg) {
 
 // Viewport-Only Chart Scheduler (IntersectionObserver) + Input-Priority Guard + Slim Poll Cache
 const visiblePlots = new Set(['plotMap', 'plotPov']);
+const initializedPlots = new Set();
 let last3dRestyleMs = 0;
 let uiBusyUntil = 0;
 let scrollCatchupRaf = 0;
@@ -6826,6 +6827,13 @@ let lastRenderedSeq = -1;
 
 function isPlotVis(id) {
   return visiblePlots.size === 0 || visiblePlots.has(id);
+}
+function shouldDrawPlot(id) {
+  if (!initializedPlots.has(id)) {
+    initializedPlots.add(id);
+    return true;
+  }
+  return isPlotVis(id);
 }
 function isUiBusy() {
   return performance.now() < uiBusyUntil;
