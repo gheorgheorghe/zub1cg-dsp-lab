@@ -1093,7 +1093,7 @@ def build_hypersonic_hgv_truth(
     east = (lon - EDWARDS_LON_DEG) * DEG2RAD * R_EARTH_M * cos_e
     north = (lat - EDWARDS_LAT_DEG) * DEG2RAD * R_EARTH_M
     up = alt - EDWARDS_ALT_M
-    p_enu = np.column_stack([east, north, up])
+    p_enu_raw = np.column_stack([east, north, up])
     v_enu = np.column_stack(
         [
             spd * np.cos(gam) * np.sin(psi),
@@ -1101,19 +1101,41 @@ def build_hypersonic_hgv_truth(
             spd * np.sin(gam),
         ]
     )
+    # Exact trapezoidal position closure from v_enu in local ENU (eliminates flat-vs-geodesic drift)
+    p_enu = np.zeros_like(p_enu_raw)
+    p_enu[0] = p_enu_raw[0]
+    for i in range(n - 1):
+        p_enu[i + 1] = p_enu[i] + 0.5 * (v_enu[i] + v_enu[i + 1]) * dt
 
+    # Convert NED/FRD attitude matrix to right-handed ENU/FLU so cockpit ESKF & 3D POV match exactly:
+    #   R_enu_flu = P_enu_from_ned @ R_ned_frd @ P_frd_from_flu  (both proper SO(3) rotations, det = +1)
+    P_enu_ned = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]], dtype=np.float64)
+    P_frd_flu = np.diag([1.0, -1.0, -1.0]).astype(np.float64)
     R_arr = np.zeros((n, 3, 3), dtype=np.float64)
-    omega_b = np.zeros((n, 3), dtype=np.float64)
-    f_b = np.zeros((n, 3), dtype=np.float64)
     for i in range(n):
-        R_i = _attitude_from_path(float(psi[i]), float(gam[i]), float(bank_rad[i]))
-        R_arr[i] = R_i
-        if i > 0:
-            dR = R_arr[i - 1].T @ R_i
-            omega_b[i] = Rotation.from_matrix(dR).as_rotvec() / dt
-        dv = (v_enu[i] - v_enu[max(i - 1, 0)]) / dt if i > 0 else np.zeros(3)
-        a_spec_ned = np.array([dv[1], dv[0], -dv[2] - G0_M_S2])
-        f_b[i] = R_i.T @ a_spec_ned
+        R_ned = _attitude_from_path(float(psi[i]), float(gam[i]), float(bank_rad[i]))
+        R_arr[i] = P_enu_ned @ R_ned @ P_frd_flu
+
+    # Forward body angular rate & midpoint specific force under altitude-varying spherical gravity g(h)
+    omega_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        dR = R_arr[i].T @ R_arr[i + 1]
+        omega_b[i] = Rotation.from_matrix(dR).as_rotvec() / dt
+    if n > 1:
+        omega_b[-1] = omega_b[-2]
+
+    a_enu = np.zeros((n, 3), dtype=np.float64)
+    if n > 1:
+        a_enu[:-1] = (v_enu[1:] - v_enu[:-1]) / dt
+        a_enu[-1] = a_enu[-2]
+    f_b = np.zeros((n, 3), dtype=np.float64)
+    for i in range(n - 1):
+        h_mid = max(0.0, 0.5 * (float(p_enu[i, 2]) + float(p_enu[i + 1, 2])) + EDWARDS_ALT_M)
+        g_mid = np.array([0.0, 0.0, gravity_at_alt(h_mid)], dtype=np.float64)
+        R_mid = 0.5 * (R_arr[i] + R_arr[i + 1])
+        f_b[i] = np.linalg.solve(R_mid, a_enu[i] + g_mid)
+    if n > 1:
+        f_b[-1] = f_b[-2]
 
     return {
         "scenario": "hypersonic_hgv",

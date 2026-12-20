@@ -34,7 +34,7 @@ const PALETTES = {
   }
 };
 
-let themeMode = 'light';
+let themeMode = 'dark';
 try {
   const savedTheme = localStorage.getItem('imu_cockpit_theme');
   if (savedTheme === 'dark' || savedTheme === 'light') themeMode = savedTheme;

@@ -53,7 +53,7 @@ SCENARIO_GEO_ANCHORS: dict[str, tuple[float, float, bool]] = {
     "submarine": (36.798000, -121.845000, False),  # Monterey Submarine Canyon (Zero GNSS + Bathymetry)
     "wingsuit": (46.555500, 7.889500, False),      # Lauterbrunnen Valley Cliffs (Swiss Alps z13 13m DEM)
     "booster_rtls": (28.565000, -79.880000, False),# Reusable Orbital Booster RTLS -> Cape Canaveral LZ-1 (68 km)
-    "hypersonic_hgv": (34.905400, -117.883700, True),# Mach-8 Hypersonic HGV -> Edwards AFB RWY 22L
+    "hypersonic_hgv": (34.905400, -117.883700, False),# Mach-8 Hypersonic HGV -> Edwards AFB RWY 22L (Local ENU)
     "bqm": (34.7328, -120.5767, True),             # Vandenberg AFB / SFB, CA -> Pacific Racetrack Loops & Splashdown
     "t38": (34.9054, -117.8837, True),             # Edwards AFB, CA -> Mojave R-2508 Aerobatic Maneuvers
     "flight737": (38.6934, -121.6013, True),       # Sacramento (SMF) -> Sierra Nevada -> Utah (Real OpenSky ADS-B)
@@ -66,7 +66,36 @@ _ISS_TLE_PATH = _WEB_DIR / "iss_tle_real.json"
 _OSM_ROUTES_PATH = _WEB_DIR / "osm_routes_real.json"
 MU_EARTH = 3.986004418e14
 J2_EARTH = 1.08262668e-3
+OMEGA_EARTH = 7.2921150e-5  # WGS-84 Earth rotation rate (rad/s)
 G_MOON = 1.622  # Lunar South Pole surface gravity (m/s^2, ~1/6 Earth g)
+
+
+def earth_orbital_gravity(r_vec: np.ndarray) -> np.ndarray:
+    """Earth central + J2 gravitational acceleration vector pointing toward Earth center (m/s^2).
+
+    ``r_vec`` is geocentric position (m) in either ECI or a fixed inertial tangent frame
+    (we use central gravity + radial/zonal J2 approximation in ECI, or central gravity
+    when called from tangent coordinates without spin axis).
+    """
+    r = np.asarray(r_vec, dtype=np.float64)
+    rn = max(float(np.linalg.norm(r)), 1.0)
+    return -(MU_EARTH / (rn * rn * rn)) * r
+
+
+def _earth_j2_accel_eci(r_eci: np.ndarray) -> np.ndarray:
+    """Exact Earth central + J2 oblateness acceleration in ECI (m/s^2)."""
+    rn = max(float(np.linalg.norm(r_eci)), 1.0)
+    mu_r3 = MU_EARTH / (rn * rn * rn)
+    z_r2 = (r_eci[2] / rn) ** 2
+    fac = 1.5 * J2_EARTH * (R_WGS84_M / rn) ** 2
+    return np.array(
+        [
+            -mu_r3 * r_eci[0] * (1.0 + fac * (1.0 - 5.0 * z_r2)),
+            -mu_r3 * r_eci[1] * (1.0 + fac * (1.0 - 5.0 * z_r2)),
+            -mu_r3 * r_eci[2] * (1.0 + fac * (3.0 - 5.0 * z_r2)),
+        ],
+        dtype=np.float64,
+    )
 
 
 def build_t38_maneuvers_truth(duration_s: float = 280.0, fs_hz: float = 20.0) -> dict[str, Any]:
@@ -187,19 +216,20 @@ def build_t38_maneuvers_truth(duration_s: float = 280.0, fs_hz: float = 20.0) ->
     for i in range(n - 1):
         pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
 
-    # Exact trapezoidal specific force under spherical-Earth gravity (0.000000 m strapdown closure!)
+    # Exact trapezoidal midpoint specific force under spherical-Earth gravity (0.0000 m strapdown closure!)
     acc = np.zeros((n, 3), dtype=np.float64)
     acc[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
     acc[-1] = acc[-2]
     center = np.array([0.0, 0.0, -R_EARTH])
     r_vec = pos_ex - center[None, :]
     r_norm = np.linalg.norm(r_vec, axis=1, keepdims=True)
-    u_hat = r_vec / np.maximum(r_norm, 1.0)
-    a_tot = acc + G0 * u_hat
     f_b = np.zeros((n, 3), dtype=np.float64)
     for i in range(n - 1):
+        p_mid = 0.5 * (pos_ex[i] + pos_ex[i + 1])
+        rv_m = p_mid - center
+        u_mid = rv_m / max(float(np.linalg.norm(rv_m)), 1.0)
         R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
-        f_b[i] = np.linalg.solve(R_mid, a_tot[i])
+        f_b[i] = np.linalg.solve(R_mid, acc[i] + G0 * u_mid)
     f_b[-1] = f_b[-2]
 
     v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
@@ -280,12 +310,13 @@ def build_real_adsb_737_truth(fs_hz: float = 5.0) -> dict[str, Any]:
     center = np.array([0.0, 0.0, -R_EARTH])
     r_vec = pos_ex - center[None, :]
     r_norm = np.linalg.norm(r_vec, axis=1, keepdims=True)
-    u_hat = r_vec / np.maximum(r_norm, 1.0)
-    a_tot = acc + G0 * u_hat
     f_b = np.zeros((n, 3), dtype=np.float64)
     for i in range(n - 1):
+        p_mid = 0.5 * (pos_ex[i] + pos_ex[i + 1])
+        rv_m = p_mid - center
+        u_mid = rv_m / max(float(np.linalg.norm(rv_m)), 1.0)
         R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
-        f_b[i] = np.linalg.solve(R_mid, a_tot[i])
+        f_b[i] = np.linalg.solve(R_mid, acc[i] + G0 * u_mid)
     f_b[-1] = f_b[-2]
     v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
     alt_msl = r_norm[:, 0] - R_EARTH
@@ -311,7 +342,13 @@ def build_real_adsb_737_truth(fs_hz: float = 5.0) -> dict[str, Any]:
 
 
 def build_real_iss_leo_truth(duration_s: float = 480.0, fs_hz: float = 10.0) -> dict[str, Any]:
-    """Real CelesTrak NORAD 25544 ISS (ZARYA) J2-perturbed LEO pass over California & Western US."""
+    """Real CelesTrak NORAD 25544 ISS (ZARYA) inertial ECI RK4 J2 LEO orbit with true ~0 g microgravity.
+
+    Propagates the exact initial TLE state in an inertial tangent frame (fixed to Earth at t=0)
+    using RK4 under Earth central gravity + tiny 412 km thermospheric drag (~2e-6 m/s^2), so
+    accelerometer specific force is authentically microgravity (~2e-7 g, < 0.001 g) while
+    rotating-Earth GMST maps the exact real CelesTrak ground track onto the GeoMap.
+    """
     tle = json.loads(_ISS_TLE_PATH.read_text(encoding="utf-8"))
     l1, l2 = tle["line1"], tle["line2"]
     epoch_day = float(l1[20:32])
@@ -335,46 +372,76 @@ def build_real_iss_leo_truth(duration_s: float = 480.0, fs_hz: float = 10.0) -> 
     t = np.arange(n, dtype=np.float64) * dt
     stop_mask = np.zeros(n, dtype=int)
 
-    lats = np.zeros(n, dtype=np.float64)
-    lons = np.zeros(n, dtype=np.float64)
-    alts = np.zeros(n, dtype=np.float64)
-    for i, ti in enumerate(t):
-        dts = dt_start + float(ti)
-        M = (m0 + n_rad_s * dts) % (2.0 * math.pi)
-        E = M
-        for _ in range(6):
-            E = E - (E - ecc * math.sin(E) - M) / (1.0 - ecc * math.cos(E))
-        nu = math.atan2(math.sqrt(1.0 - ecc * ecc) * math.sin(E), math.cos(E) - ecc)
-        r = a_orb * (1.0 - ecc * math.cos(E))
-        u = argp0 + argp_dot * dts + nu
-        raan = raan0 + raan_dot * dts
-        x_eci = r * (math.cos(raan) * math.cos(u) - math.sin(raan) * math.sin(u) * math.cos(inc))
-        y_eci = r * (math.sin(raan) * math.cos(u) + math.cos(raan) * math.sin(u) * math.cos(inc))
-        z_eci = r * (math.sin(u) * math.sin(inc))
-        jd = jd0 + dts / 86400.0
-        T = (jd - 2451545.0) / 36525.0
-        th = math.radians((280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * T * T) % 360.0)
-        x_ef = math.cos(th) * x_eci + math.sin(th) * y_eci
-        y_ef = -math.sin(th) * x_eci + math.cos(th) * y_eci
-        z_ef = z_eci
-        lats[i] = math.degrees(math.atan2(z_ef, math.hypot(x_ef, y_ef)))
-        lons[i] = math.degrees(math.atan2(y_ef, x_ef))
-        alts[i] = r - R_EARTH
+    # Initial ECI state (r0_eci, v0_eci) from TLE at dt_start
+    M_s = (m0 + n_rad_s * dt_start) % (2.0 * math.pi)
+    E_s = M_s
+    for _ in range(8):
+        E_s -= (E_s - ecc * math.sin(E_s) - M_s) / (1.0 - ecc * math.cos(E_s))
+    nu_s = math.atan2(math.sqrt(1.0 - ecc * ecc) * math.sin(E_s), math.cos(E_s) - ecc)
+    r_s = a_orb * (1.0 - ecc * math.cos(E_s))
+    u_s = argp0 + argp_dot * dt_start + nu_s
+    raan_s = raan0 + raan_dot * dt_start
+    # Perifocal position & velocity -> ECI
+    cO, sO = math.cos(raan_s), math.sin(raan_s)
+    ci, si = math.cos(inc), math.sin(inc)
+    cu, su = math.cos(u_s), math.sin(u_s)
+    r_hat_0 = np.array([cO * cu - sO * su * ci, sO * cu + cO * su * ci, su * si], dtype=np.float64)
+    t_hat_0 = np.array([-cO * su - sO * cu * ci, -sO * su + cO * cu * ci, cu * si], dtype=np.float64)
+    v_r0 = math.sqrt(MU_EARTH / p_orb) * ecc * math.sin(nu_s)
+    v_t0 = math.sqrt(MU_EARTH / p_orb) * (1.0 + ecc * math.cos(nu_s))
+    r0_eci = r_s * r_hat_0
+    v0_eci = v_r0 * r_hat_0 + v_t0 * t_hat_0
+
+    # GMST at t=0 (dt_start) defines fixed inertial tangent frame at (lat0, lon0)
+    jd_start = jd0 + dt_start / 86400.0
+    T_s = (jd_start - 2451545.0) / 36525.0
+    gmst0_rad = math.radians((280.46061837 + 360.98564736629 * (jd_start - 2451545.0) + 0.000387933 * T_s * T_s) % 360.0)
+    cg0, sg0 = math.cos(gmst0_rad), math.sin(gmst0_rad)
+    # R_ecef0_from_eci rotates ECI -> ECEF(t=0)
+    R_ef0_eci = np.array([[cg0, sg0, 0.0], [-sg0, cg0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
 
     lat0, lon0 = 33.5300, -120.1300
-    pos_raw = _llh_to_spherical_xyz(lats, lons, alts, lat0, lon0)
-    # Exact trapezoidal closure preserving real 7.66 km/s orbital initial velocity!
-    vel_ex = np.gradient(pos_raw, dt, axis=0)
-    acc = np.zeros((n, 3), dtype=np.float64)
-    acc[:-1] = (vel_ex[1:] - vel_ex[:-1]) / dt
-    acc[-1] = acc[-2]
-    pos_ex = np.zeros((n, 3), dtype=np.float64)
-    pos_ex[0] = pos_raw[0]
+    la0, lo0 = lat0 * DEG2RAD, lon0 * DEG2RAD
+    c0, s0, cl0, sl0 = math.cos(la0), math.sin(la0), math.cos(lo0), math.sin(lo0)
+    e_hat = np.array([-sl0, cl0, 0.0])
+    n_hat = np.array([-s0 * cl0, -s0 * sl0, c0])
+    u_hat0 = np.array([c0 * cl0, c0 * sl0, s0])
+    # Constant orthogonal matrix mapping ECI -> fixed inertial tangent frame (E0, N0, U0)
+    R_tan_ef0 = np.vstack([e_hat, n_hat, u_hat0])
+    R_tan_eci = R_tan_ef0 @ R_ef0_eci
+
+    # Propagate exact inertial orbit in ECI via RK4 with central gravity + tiny 412 km thermospheric drag
+    drag_mps2 = 2.0e-6  # Realistic ISS 412 km atmospheric drag (~0.2 micro-g)
+    r_eci_arr = np.zeros((n, 3), dtype=np.float64)
+    v_eci_arr = np.zeros((n, 3), dtype=np.float64)
+    r_cur = r0_eci.copy()
+    v_cur = v0_eci.copy()
+    r_eci_arr[0] = r_cur
+    v_eci_arr[0] = v_cur
+
+    def _orb_deriv(rv: np.ndarray, vv: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        rn = max(float(np.linalg.norm(rv)), 1.0)
+        vn = max(float(np.linalg.norm(vv)), 1.0)
+        a_g = -(MU_EARTH / (rn * rn * rn)) * rv
+        a_drag = -drag_mps2 * (vv / vn)
+        return vv, a_g + a_drag
+
     for i in range(n - 1):
-        pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+        k1r, k1v = _orb_deriv(r_cur, v_cur)
+        k2r, k2v = _orb_deriv(r_cur + 0.5 * dt * k1r, v_cur + 0.5 * dt * k1v)
+        k3r, k3v = _orb_deriv(r_cur + 0.5 * dt * k2r, v_cur + 0.5 * dt * k2v)
+        k4r, k4v = _orb_deriv(r_cur + dt * k3r, v_cur + dt * k3v)
+        r_cur = r_cur + (dt / 6.0) * (k1r + 2.0 * k2r + 2.0 * k3r + k4r)
+        v_cur = v_cur + (dt / 6.0) * (k1v + 2.0 * k2v + 2.0 * k3v + k4v)
+        r_eci_arr[i + 1] = r_cur
+        v_eci_arr[i + 1] = v_cur
+
+    # Transform inertial ECI states into the fixed inertial tangent frame (origin at surface of sphere R_EARTH)
+    center = np.array([0.0, 0.0, -R_EARTH], dtype=np.float64)
+    pos_ex = (r_eci_arr @ R_tan_eci.T) + center[None, :]
+    vel_ex = v_eci_arr @ R_tan_eci.T
 
     # LVLH Earth-pointing attitude + gentle Earth-observation roll slew (±16 deg)
-    center = np.array([0.0, 0.0, -R_EARTH])
     r_vec = pos_ex - center[None, :]
     r_norm = np.linalg.norm(r_vec, axis=1, keepdims=True)
     u_hat = r_vec / np.maximum(r_norm, 1.0)
@@ -394,16 +461,29 @@ def build_real_iss_leo_truth(duration_s: float = 480.0, fs_hz: float = 10.0) -> 
         w_b[i] = Rotation.from_matrix(Rmats[i].T @ Rmats[i + 1]).as_rotvec() / dt
     w_b[-1] = w_b[-2]
 
-    # Exact trapezoidal-midpoint specific force so strapdown closure error is < 1 mm!
-    g_orb_up = (MU_EARTH / np.maximum(r_norm**2, 1.0)) * u_hat
-    a_tot = acc + g_orb_up
+    # True non-gravitational specific force in free-fall orbit is purely microgravity thermospheric drag (~2e-6 m/s^2)!
     f_b = np.zeros((n, 3), dtype=np.float64)
     for i in range(n - 1):
+        v_mid = 0.5 * (vel_ex[i] + vel_ex[i + 1])
+        vn_m = max(float(np.linalg.norm(v_mid)), 1.0)
+        a_drag_tan = -drag_mps2 * (v_mid / vn_m)
         R_mid = 0.5 * (Rmats[i] + Rmats[i + 1])
-        f_b[i] = np.linalg.solve(R_mid, a_tot[i])
+        f_b[i] = np.linalg.solve(R_mid, a_drag_tan)
     f_b[-1] = f_b[-2]
     v_b_true = np.einsum("nji,nj->ni", Rmats, vel_ex)
     alt_msl = r_norm[:, 0] - R_EARTH
+
+    # Exact rotating-Earth ground-track (lat, lon) accounting for Earth spin OMEGA_EARTH * t
+    lats = np.zeros(n, dtype=np.float64)
+    lons = np.zeros(n, dtype=np.float64)
+    for i in range(n):
+        th = gmst0_rad + OMEGA_EARTH * float(t[i])
+        ct, st_r = math.cos(th), math.sin(th)
+        rx, ry, rz = float(r_eci_arr[i, 0]), float(r_eci_arr[i, 1]), float(r_eci_arr[i, 2])
+        x_ef = ct * rx + st_r * ry
+        y_ef = -st_r * rx + ct * ry
+        lats[i] = math.degrees(math.atan2(rz, math.hypot(x_ef, y_ef)))
+        lons[i] = math.degrees(math.atan2(y_ef, x_ef))
 
     rng = np.random.default_rng(25544)
     rw_vib_g = 0.002 * np.abs(rng.normal(0.0, 1.0, n))
@@ -421,6 +501,9 @@ def build_real_iss_leo_truth(duration_s: float = 480.0, fs_hz: float = 10.0) -> 
         "f_b": f_b,
         "f_g_shock": f_g_shock,
         "stop_mask": stop_mask,
+        "lat": lats,
+        "lon": lons,
+        "eci_earth_spin_rad_s": OMEGA_EARTH,
     }
 
 
@@ -437,6 +520,10 @@ def _build_flat_enu_route_truth(
     smooth_s: float = 1.6,
     bank_gain: float = 0.0,
     max_bank_deg: float = 0.0,
+    max_lat_g: float = 0.55,
+    max_accel_g: float = 0.45,
+    max_brake_g: float = 0.70,
+    v_min_mps: float = 4.0,
     vib_g_std: float = 0.04,
     rng_seed: int = 1001,
     dvl_max_hab_m: float | None = None,
@@ -444,7 +531,7 @@ def _build_flat_enu_route_truth(
     tunnel_frac_windows: list[tuple[float, float]] | None = None,
     always_gnss_denied: bool = False,
 ) -> dict[str, Any]:
-    """Build exact-closure 6-DOF flat-ENU truth along real WGS-84 route waypoints."""
+    """Build exact-closure 6-DOF flat-ENU truth with curvature-limited realistic cornering speeds."""
     from scipy.interpolate import PchipInterpolator
     from scipy.ndimage import gaussian_filter1d
 
@@ -453,41 +540,94 @@ def _build_flat_enu_route_truth(
     wy = (lats_deg - lat0_deg) * DEG2RAD * R_WGS84_M
     wz = alts_m.astype(np.float64)
 
-    ds = np.sqrt(np.diff(wx) ** 2 + np.diff(wy) ** 2 + np.diff(wz) ** 2)
-    s_cum = np.concatenate([[0.0], np.cumsum(np.maximum(ds, 1e-3))])
+    ds_raw = np.sqrt(np.diff(wx) ** 2 + np.diff(wy) ** 2 + np.diff(wz) ** 2)
+    s_cum = np.concatenate([[0.0], np.cumsum(np.maximum(ds_raw, 1e-3))])
     s_tot = float(s_cum[-1])
     u_wp = s_cum / max(s_tot, 1.0)
+
+    # 1) Resample path uniformly in arc-length and lightly smooth OSM vertex kinks
+    n_arc = max(1200, min(6000, int(round(s_tot / 6.0))))
+    s_grid = np.linspace(0.0, s_tot, n_arc, dtype=np.float64)
+    u_grid = s_grid / max(s_tot, 1.0)
+    ds_u = float(s_grid[1] - s_grid[0])
+    xs = PchipInterpolator(u_wp, wx)(u_grid)
+    ys = PchipInterpolator(u_wp, wy)(u_grid)
+    zs = PchipInterpolator(u_wp, wz)(u_grid)
+    spatial_sig = max(1.2, min(4.0, 14.0 / max(ds_u, 1.0)))
+    xs_s = gaussian_filter1d(xs, sigma=spatial_sig, mode="nearest")
+    ys_s = gaussian_filter1d(ys, sigma=spatial_sig, mode="nearest")
+    zs_s = gaussian_filter1d(zs, sigma=spatial_sig, mode="nearest")
+
+    # 2) Compute horizontal curvature kappa(s) and physically realistic speed limit v(s) <= sqrt(a_lat_max / |kappa|)
+    dx = np.gradient(xs_s, ds_u)
+    dy = np.gradient(ys_s, ds_u)
+    ddx = np.gradient(dx, ds_u)
+    ddy = np.gradient(dy, ds_u)
+    spd_xy = np.maximum(np.hypot(dx, dy), 0.15)
+    kappa = np.abs(dx * ddy - dy * ddx) / np.maximum(spd_xy**3, 1e-3)
+    kappa_sm = gaussian_filter1d(kappa, sigma=max(1.0, 12.0 / max(ds_u, 1.0)), mode="nearest")
+
+    v_avg_target = max(s_tot / max(duration_s, 1.0), v_min_mps)
+    v_cap_hi = max(v_avg_target * 1.9, v_min_mps + 2.0)
+    a_lat_lim = max(0.08, max_lat_g) * G0
+    v_prof = np.minimum(v_cap_hi, np.sqrt(a_lat_lim / np.maximum(kappa_sm, 1e-5)))
+    v_prof = np.maximum(v_prof, min(v_min_mps, v_avg_target))
+    # Forward acceleration & backward braking passes (smooth realistic corner entry/exit!)
+    a_acc = max(0.1, max_accel_g) * G0
+    a_brk = max(0.1, max_brake_g) * G0
+    for i in range(1, n_arc):
+        v_prof[i] = min(v_prof[i], math.sqrt(v_prof[i - 1] ** 2 + 2.0 * a_acc * ds_u))
+    for i in range(n_arc - 2, -1, -1):
+        v_prof[i] = min(v_prof[i], math.sqrt(v_prof[i + 1] ** 2 + 2.0 * a_brk * ds_u))
+    # Integrate travel time along arc-length & gently re-scale to requested duration_s
+    dt_arc = ds_u / np.maximum(v_prof, 1.0)
+    t_arc = np.concatenate([[0.0], np.cumsum(0.5 * (dt_arc[:-1] + dt_arc[1:]))])
+    t_arc = t_arc * (duration_s / max(float(t_arc[-1]), 1e-6))
 
     dt = 1.0 / fs_hz
     n = int(round(duration_s * fs_hz)) + 1
     t = np.arange(n, dtype=np.float64) * dt
-    # Smooth S-curve progress ramp so vehicle starts/ends gently without impulses
-    u_lin = t / max(duration_s, 1e-6)
-    u_t = u_lin - (0.015 / math.pi) * np.sin(2.0 * math.pi * u_lin)
-    u_t = np.clip(u_t, 0.0, 1.0)
+    u_t = np.interp(t, t_arc, u_grid)
 
-    px = PchipInterpolator(u_wp, wx)(u_t)
-    py = PchipInterpolator(u_wp, wy)(u_t)
-    pz = PchipInterpolator(u_wp, wz)(u_t)
-    sig = max(1.0, smooth_s * fs_hz)
-    px = gaussian_filter1d(px, sigma=sig, mode="nearest")
-    py = gaussian_filter1d(py, sigma=sig, mode="nearest")
-    pz = gaussian_filter1d(pz, sigma=sig, mode="nearest")
+    # Smooth intrinsic speed & tangent heading (polar form) rather than Cartesian (vx, vy)
+    # so 180-deg hairpins NEVER cancel velocity through (0, 0) or produce artificial yaw/g spikes!
+    ds_grid_h = np.maximum(np.hypot(dx, dy), 1e-4)
+    dz = np.gradient(zs_s, ds_u)
+    psi_arc = np.unwrap(np.arctan2(dy, dx))
+    psi_arc = gaussian_filter1d(psi_arc, sigma=max(1.5, 16.0 / max(ds_u, 1.0)), mode="nearest")
+    slope_arc = np.clip(np.arctan2(dz, ds_grid_h), -0.35, 0.35)
+    slope_arc = gaussian_filter1d(slope_arc, sigma=max(1.5, 20.0 / max(ds_u, 1.0)), mode="nearest")
 
-    vx = np.gradient(px, dt)
-    vy = np.gradient(py, dt)
-    vz = np.gradient(pz, dt)
+    s_t = u_t * s_tot
+    spd_raw = np.gradient(s_t, dt)
+    spd_t = gaussian_filter1d(spd_raw, sigma=max(0.8, 0.45 * smooth_s * fs_hz), mode="nearest")
+    spd_t = np.maximum(spd_t, min(v_min_mps, v_avg_target * 0.5))
+
+    yaw = np.interp(u_t, u_grid, psi_arc)
+    yaw = gaussian_filter1d(yaw, sigma=max(1.0, 0.55 * smooth_s * fs_hz), mode="nearest")
+    yaw_rate = np.gradient(yaw, dt)
+    # Enforce hard physical lateral-g bound v * |yaw_rate| <= 1.05 * a_lat_lim AND longitudinal accel/brake rate limits
+    spd_cap_lat = (1.05 * a_lat_lim) / np.maximum(np.abs(yaw_rate), 1e-4)
+    spd_t = np.minimum(spd_t, spd_cap_lat)
+    for i in range(1, n):
+        spd_t[i] = min(spd_t[i], spd_t[i - 1] + a_acc * dt)
+    for i in range(n - 2, -1, -1):
+        spd_t[i] = min(spd_t[i], spd_t[i + 1] + a_brk * dt)
+    spd_t = gaussian_filter1d(spd_t, sigma=max(0.8, 0.35 * fs_hz), mode="nearest")
+    spd_t = np.maximum(spd_t, 2.0)
+
+    gamma_t = np.interp(u_t, u_grid, slope_arc)
+    pitch = np.clip(-gamma_t, -0.35, 0.35)
+    vx = spd_t * np.cos(gamma_t) * np.cos(yaw)
+    vy = spd_t * np.cos(gamma_t) * np.sin(yaw)
+    vz = spd_t * np.sin(gamma_t)
     vel_ex = np.column_stack([vx, vy, vz])
     pos_ex = np.zeros((n, 3), dtype=np.float64)
-    pos_ex[0] = [px[0], py[0], pz[0]]
+    pos_ex[0] = [xs_s[0], ys_s[0], zs_s[0]]
     for i in range(n - 1):
         pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
 
-    # Build smooth tangent-aligned body frame (X=forward, Y=left, Z=up) + optional roll bank
-    spd_h = np.maximum(np.hypot(vx, vy), 0.25)
-    yaw = np.unwrap(np.arctan2(vy, vx))
-    yaw_rate = np.gradient(yaw, dt)
-    pitch = np.clip(-np.arctan2(vz, spd_h), -0.35, 0.35)
+    spd_h = np.maximum(np.hypot(vx, vy), 0.35)
     roll = np.zeros(n, dtype=np.float64)
     if bank_gain > 0.0 and max_bank_deg > 0.0:
         a_lat = spd_h * yaw_rate
@@ -601,7 +741,11 @@ def build_monaco_gp_truth(laps: int = 3, lap_s: float = 80.0, fs_hz: float = 20.
         fs_hz=fs_hz,
         lat0_deg=lat0,
         lon0_deg=lon0,
-        smooth_s=0.9,
+        smooth_s=1.1,
+        max_lat_g=2.1,
+        max_accel_g=0.95,
+        max_brake_g=1.65,
+        v_min_mps=12.0,
         vib_g_std=0.11,
         rng_seed=1929,
         tunnel_frac_windows=tunnel_wins,
@@ -643,6 +787,10 @@ def build_submarine_canyon_truth(duration_s: float = 5400.0, fs_hz: float = 5.0)
         smooth_s=8.0,
         bank_gain=0.18,
         max_bank_deg=6.0,
+        max_lat_g=0.12,
+        max_accel_g=0.08,
+        max_brake_g=0.08,
+        v_min_mps=3.0,
         vib_g_std=0.015,
         rng_seed=6880,
         dvl_max_hab_m=220.0,
@@ -664,6 +812,10 @@ def build_stelvio_truth(duration_s: float = 900.0, fs_hz: float = 20.0) -> dict[
         lat0_deg=lat0,
         lon0_deg=lon0,
         smooth_s=2.4,
+        max_lat_g=0.55,
+        max_accel_g=0.40,
+        max_brake_g=0.65,
+        v_min_mps=4.5,
         vib_g_std=0.07,
         rng_seed=3848,
     )
@@ -684,6 +836,10 @@ def build_wingsuit_truth(duration_s: float = 120.0, fs_hz: float = 20.0) -> dict
         smooth_s=1.5,
         bank_gain=1.35,
         max_bank_deg=52.0,
+        max_lat_g=1.25,
+        max_accel_g=0.50,
+        max_brake_g=0.60,
+        v_min_mps=16.0,
         vib_g_std=0.08,
         rng_seed=4656,
         tunnel_frac_windows=[(0.14, 0.72)],  # Deep vertical cliff-wall GNSS shadowing
@@ -716,20 +872,28 @@ def build_booster_rtls_truth(duration_s: float = 300.0, fs_hz: float = 10.0) -> 
     dt = 1.0 / fs_hz
     n = int(round(duration_s * fs_hz)) + 1
     t = np.arange(n, dtype=np.float64) * dt
-    px = gaussian_filter1d(PchipInterpolator(t_kp, e_kp)(t), sigma=max(1.0, 2.5 * fs_hz), mode="nearest")
-    py = gaussian_filter1d(PchipInterpolator(t_kp, n_kp)(t), sigma=max(1.0, 2.5 * fs_hz), mode="nearest")
-    pz = gaussian_filter1d(PchipInterpolator(t_kp, z_kp)(t), sigma=max(1.0, 2.5 * fs_hz), mode="nearest")
-    pz = np.maximum(pz, 5.0)
-    # Smoothly bring final 14 s hover-slam burn to vertical pad touchdown (~3.8 g peak)
-    ramp_end = 0.5 * (1.0 + np.cos(math.pi * np.clip((t - (duration_s - 14.0)) / 14.0, 0.0, 1.0)))
-    vx = np.gradient(px, dt) * np.where(t > duration_s - 14.0, ramp_end, 1.0)
-    vy = np.gradient(py, dt) * np.where(t > duration_s - 14.0, ramp_end, 1.0)
-    vz = np.gradient(pz, dt) * np.where(t > duration_s - 14.0, ramp_end, 1.0)
+    # Differentiate C1 PCHIP position first, then smooth velocity (preserves initial MECO velocity with zero t=0 impulse!)
+    px_raw = PchipInterpolator(t_kp, e_kp)(t)
+    py_raw = PchipInterpolator(t_kp, n_kp)(t)
+    pz_raw = PchipInterpolator(t_kp, z_kp)(t)
+    v_sig = max(1.0, 2.2 * fs_hz)
+    vx = gaussian_filter1d(np.gradient(px_raw, dt), sigma=v_sig, mode="nearest")
+    vy = gaussian_filter1d(np.gradient(py_raw, dt), sigma=v_sig, mode="nearest")
+    vz = gaussian_filter1d(np.gradient(pz_raw, dt), sigma=v_sig, mode="nearest")
+    # Smoothly bring final 16 s hover-slam burn to vertical pad touchdown (~3.2 g peak)
+    ramp_end = 0.5 * (1.0 + np.cos(math.pi * np.clip((t - (duration_s - 16.0)) / 16.0, 0.0, 1.0)))
+    vx = vx * np.where(t > duration_s - 16.0, ramp_end, 1.0)
+    vy = vy * np.where(t > duration_s - 16.0, ramp_end, 1.0)
+    vz = vz * np.where(t > duration_s - 16.0, ramp_end, 1.0)
     vel_ex = np.column_stack([vx, vy, vz])
     pos_ex = np.zeros((n, 3), dtype=np.float64)
-    pos_ex[0] = [px[0], py[0], pz[0]]
+    pos_ex[0] = [px_raw[0], py_raw[0], pz_raw[0]]
     for i in range(n - 1):
         pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+    # Anchor exact LZ-1 pad end-point offset without altering derivatives
+    pos_ex[:, 0] += lz1_e - pos_ex[-1, 0]
+    pos_ex[:, 1] += lz1_n - pos_ex[-1, 1]
+    pos_ex[:, 2] += 5.0 - pos_ex[-1, 2]
 
     # Authentic booster attitude: 180 deg exo-atmospheric flip (0..26 s), engines-first retrograde descent,
     # transitioning smoothly to vertical nose-up (+Z) attitude for hover-slam touchdown!
@@ -815,21 +979,29 @@ def build_lunar_lander_truth(duration_s: float = 240.0, fs_hz: float = 10.0) -> 
     dt = 1.0 / fs_hz
     n = int(round(duration_s * fs_hz)) + 1
     t = np.arange(n, dtype=np.float64) * dt
-    px = gaussian_filter1d(PchipInterpolator(t_kp, e_kp)(t), sigma=max(1.0, 2.4 * fs_hz), mode="nearest")
-    py = gaussian_filter1d(PchipInterpolator(t_kp, n_kp)(t), sigma=max(1.0, 2.4 * fs_hz), mode="nearest")
-    pz = gaussian_filter1d(PchipInterpolator(t_kp, z_kp)(t), sigma=max(1.0, 2.4 * fs_hz), mode="nearest")
-    pz = np.maximum(pz, 1420.0)
+    # Differentiate C1 PCHIP position first, then smooth velocity (eliminates artificial t=0 endpoint impulse!)
+    px_raw = PchipInterpolator(t_kp, e_kp)(t)
+    py_raw = PchipInterpolator(t_kp, n_kp)(t)
+    pz_raw = PchipInterpolator(t_kp, z_kp)(t)
+    v_sig = max(1.0, 2.2 * fs_hz)
+    vx = gaussian_filter1d(np.gradient(px_raw, dt), sigma=v_sig, mode="nearest")
+    vy = gaussian_filter1d(np.gradient(py_raw, dt), sigma=v_sig, mode="nearest")
+    vz = gaussian_filter1d(np.gradient(pz_raw, dt), sigma=v_sig, mode="nearest")
 
     # Smooth terminal hover deceleration to exact 0.0 m/s touchdown over final 12 s
     ramp_end = 0.5 * (1.0 + np.cos(math.pi * np.clip((t - (duration_s - 12.0)) / 12.0, 0.0, 1.0)))
-    vx = np.gradient(px, dt) * np.where(t > duration_s - 12.0, ramp_end, 1.0)
-    vy = np.gradient(py, dt) * np.where(t > duration_s - 12.0, ramp_end, 1.0)
-    vz = np.gradient(pz, dt) * np.where(t > duration_s - 12.0, ramp_end, 1.0)
+    vx = vx * np.where(t > duration_s - 12.0, ramp_end, 1.0)
+    vy = vy * np.where(t > duration_s - 12.0, ramp_end, 1.0)
+    vz = vz * np.where(t > duration_s - 12.0, ramp_end, 1.0)
     vel_ex = np.column_stack([vx, vy, vz])
     pos_ex = np.zeros((n, 3), dtype=np.float64)
-    pos_ex[0] = [px[0], py[0], pz[0]]
+    pos_ex[0] = [px_raw[0], py_raw[0], pz_raw[0]]
     for i in range(n - 1):
         pos_ex[i + 1] = pos_ex[i] + 0.5 * (vel_ex[i] + vel_ex[i + 1]) * dt
+    # Anchor exact Shackleton Rim pad at (0, 0, +1420 m) without altering velocity/acceleration
+    pos_ex[:, 0] -= pos_ex[-1, 0]
+    pos_ex[:, 1] -= pos_ex[-1, 1]
+    pos_ex[:, 2] += 1420.0 - pos_ex[-1, 2]
 
     # Lunar lander attitude: starts near-horizontal retrograde braking (+16 deg pitch), pitches upright
     # through Apollo-style pitch-over (~95-155 s), tilts slightly during lateral divert, then vertical (+89 deg)

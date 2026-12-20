@@ -226,6 +226,8 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
   margin-right: 2px;
 }
 button.quick-chip {

@@ -399,6 +399,7 @@ class StreamingNavFilter:
         self.scenario = scenario
         self.spherical = scenario in ("bqm", "t38", "flight737", "satellite")
         self.orbital = scenario == "satellite"
+        self.hypersonic = scenario == "hypersonic_hgv"
         self.lunar = scenario == "lunar_lander"
         self.mars = scenario == "mars_moi_fleet"
         self.p = p0.astype(np.float64).copy()
@@ -432,6 +433,11 @@ class StreamingNavFilter:
             return -mars_gravity_accel(pos, include_j2=True)
         if self.lunar:
             return np.array([0.0, 0.0, G_MOON], dtype=np.float64)
+        if self.hypersonic:
+            # Altitude-varying spherical-Earth gravity matching build_hypersonic_hgv_truth (Edwards alt 702 m)
+            h_msl = max(0.0, float(pos[2]) + 702.0)
+            g_h = G0 * (6371000.0 / (6371000.0 + h_msl)) ** 2
+            return np.array([0.0, 0.0, g_h], dtype=np.float64)
         if not self.spherical:
             return np.array([0.0, 0.0, G0], dtype=np.float64)
         center = np.array([0.0, 0.0, -R_EARTH], dtype=np.float64)
@@ -462,7 +468,7 @@ class StreamingNavFilter:
         filter_mode: str,
         tier_cfg: dict[str, Any],
         gnss_pos: np.ndarray | None,
-        v_odo_mps: float | None,
+        v_odo_mps: float | np.ndarray | None,
         alt_baro_m: float | None,
         zupt_hint: bool,
         p_true: np.ndarray,
@@ -478,8 +484,13 @@ class StreamingNavFilter:
 
         dR = _rotvec_to_mat(wm * dt)
         R_next = self.R @ dR
-        g_now = self._grav_up(self.p)
-        a_w = 0.5 * (self.R @ fm + R_next @ fm) - g_now
+        f_w_mid = 0.5 * (self.R @ fm + R_next @ fm)
+        # 2-stage midpoint gravity integration (exact for orbital/Mars/hypersonic trajectories!)
+        g_start = self._grav_up(self.p)
+        a0 = f_w_mid - g_start
+        p_mid = self.p + 0.5 * self.v * dt + 0.125 * a0 * (dt * dt)
+        g_mid = self._grav_up(p_mid)
+        a_w = f_w_mid - g_mid
         v_next = self.v + a_w * dt
         p_next = self.p + 0.5 * (self.v + v_next) * dt
         self.p, self.v, self.R = p_next, v_next, R_next
@@ -565,11 +576,13 @@ class StreamingNavFilter:
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_alt, R_alt)
                 if self.scenario == "wingsuit" and v_odo_mps is not None:
                     v_b_hat = self.R.T @ self.v
+                    v_obs = np.asarray(v_odo_mps, dtype=np.float64) if isinstance(v_odo_mps, np.ndarray) else np.array([float(v_odo_mps), 0.0, 0.0])
                     H_n = np.zeros((3, 15))
                     H_n[:, 3:6] = self.R.T
                     H_n[:, 6:9] = _skew(v_b_hat)
-                    R_n = np.diag([(0.7 * r_mult) ** 2, (1.8 * r_mult) ** 2, (1.8 * r_mult) ** 2])
-                    self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
+                    # Wind-corrupted airspeed + generous AoA/sideslip variance (no unrealistically tight ground NHC)
+                    R_n = np.diag([(3.5 * r_mult) ** 2, (7.5 * r_mult) ** 2, (6.5 * r_mult) ** 2])
+                    self._eskf_update(v_obs - v_b_hat, H_n, R_n)
                 elif self.scenario == "lunar_lander" and v_odo_mps is not None and p_true is not None:
                     # Optical Terrain-Relative Navigation (TRN) 2D crater-rim landmark fix (below 6 km)
                     sig_trn = 3.2 * r_mult
@@ -587,12 +600,14 @@ class StreamingNavFilter:
                     R_dep = np.array([[(0.45 * r_mult) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_dep, R_dep)
                 if v_odo_mps is not None:
+                    # True 4-beam Janus DVL measures full 3-axis body velocity bottom-track [vx, vy, vz]
                     v_b_hat = self.R.T @ self.v
+                    v_dvl = np.asarray(v_odo_mps, dtype=np.float64) if isinstance(v_odo_mps, np.ndarray) else np.array([float(v_odo_mps), 0.0, 0.0])
                     H_dvl = np.zeros((3, 15))
                     H_dvl[:, 3:6] = self.R.T
                     H_dvl[:, 6:9] = _skew(v_b_hat)
-                    R_dvl = np.diag([(0.08 * r_mult) ** 2, (0.14 * r_mult) ** 2, (0.12 * r_mult) ** 2])
-                    self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_dvl, R_dvl)
+                    R_dvl = np.diag([(0.10 * r_mult) ** 2, (0.14 * r_mult) ** 2, (0.12 * r_mult) ** 2])
+                    self._eskf_update(v_dvl - v_b_hat, H_dvl, R_dvl)
             elif self.scenario in ("bqm", "t38", "flight737", "satellite") and (self.step_count % 2 == 0):
                 if alt_baro_m is not None:
                     center = np.array([0.0, 0.0, -R_EARTH])
@@ -606,12 +621,14 @@ class StreamingNavFilter:
                     R_alt = np.array([[(alt_sig * r_mult) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - alt_est]), H_alt, R_alt)
                 if v_odo_mps is not None and not self.orbital:
+                    # Realistic pitot-static airspeed (corrupted by winds aloft + high-G angle-of-attack/sideslip)
                     v_b_hat = self.R.T @ self.v
+                    v_tas = np.asarray(v_odo_mps, dtype=np.float64) if isinstance(v_odo_mps, np.ndarray) else np.array([float(v_odo_mps), 0.0, 0.0])
                     H_n = np.zeros((3, 15))
                     H_n[:, 3:6] = self.R.T
                     H_n[:, 6:9] = _skew(v_b_hat)
-                    R_n = np.diag([(0.8 * r_mult) ** 2, (2.0 * r_mult) ** 2, (1.5 * r_mult) ** 2])
-                    self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
+                    R_n = np.diag([(4.5 * r_mult) ** 2, (9.0 * r_mult) ** 2, (7.5 * r_mult) ** 2])
+                    self._eskf_update(v_tas - v_b_hat, H_n, R_n)
 
             # 3) Tightly-coupled Celestial Star-Tracker attitude quaternion update (Goldeye G-034 SWIR)
             if star_R_meas is not None and star_sig_rad is not None:

@@ -70,6 +70,7 @@ from host.gyro_dashboard import (
 from host.hootl.scenarios import (
     G_MOON,
     MU_EARTH,
+    OMEGA_EARTH,
     PLEIADES_STARS,
     SCENARIO_GEO_ANCHORS,
     SCENARIO_META,
@@ -250,6 +251,8 @@ class LiveIMUServerState:
         self._fdi_multi_isolated_ax: int | None = None
         self._fdi_multi_ambiguous = False
         self._fdi_rng = np.random.default_rng(9102)
+        self._mars_burn_dv_loss_active = 0.0
+        self._mars_burn_dv_loss_ghost = 0.0
         self._last_tetrad_status: dict[str, Any] = {
             "arch": "tetrad_4",
             "n_gyros": 4,
@@ -334,7 +337,7 @@ class LiveIMUServerState:
             return self._truth_cache[cache_key]
 
         # Fast versioned disk cache across restarts (makes switching to Mars/HGV/Endurance < 40 ms!)
-        cache_dir = Path(tempfile.gettempdir()) / "zub1cg_hootl_truth_cache_v2"
+        cache_dir = Path(tempfile.gettempdir()) / "zub1cg_hootl_truth_cache_v3"
         cache_file = cache_dir / f"{key}_{'ext' if ext else 'std'}.pkl"
         if cache_file.is_file():
             try:
@@ -397,6 +400,47 @@ class LiveIMUServerState:
         else:
             raise ValueError(f"Unknown scenario: {key}")
 
+        # Enforce exact trapezoidal midpoint strapdown closure on legacy CSV & RK4 truth builders
+        # so zero-noise unaided strapdown recovers exact pos_w & R_wb to < 0.05 m across every scenario.
+        if key in ("auto", "bqm", "walk", "startracker", "mars_moi_fleet") and len(tr["t"]) > 2:
+            t_c = np.asarray(tr["t"], dtype=np.float64)
+            dt_c = float(t_c[1] - t_c[0])
+            vel_c = np.asarray(tr["vel_w"], dtype=np.float64)
+            pos_raw_c = np.asarray(tr["pos_w"], dtype=np.float64)
+            R_c = np.asarray(tr["R_wb"], dtype=np.float64)
+            n_c = len(t_c)
+            pos_c = np.zeros_like(pos_raw_c)
+            pos_c[0] = pos_raw_c[0]
+            for ii in range(n_c - 1):
+                pos_c[ii + 1] = pos_c[ii] + 0.5 * (vel_c[ii] + vel_c[ii + 1]) * dt_c
+            w_c = np.zeros((n_c, 3), dtype=np.float64)
+            for ii in range(n_c - 1):
+                w_c[ii] = Rotation.from_matrix(R_c[ii].T @ R_c[ii + 1]).as_rotvec() / dt_c
+            w_c[-1] = w_c[-2]
+            a_c = np.zeros((n_c, 3), dtype=np.float64)
+            a_c[:-1] = (vel_c[1:] - vel_c[:-1]) / dt_c
+            a_c[-1] = a_c[-2]
+            f_c = np.zeros((n_c, 3), dtype=np.float64)
+            center_c = np.array([0.0, 0.0, -R_EARTH], dtype=np.float64)
+            g_flat_c = np.array([0.0, 0.0, G0], dtype=np.float64)
+            for ii in range(n_c - 1):
+                p_mid_c = 0.5 * (pos_c[ii] + pos_c[ii + 1])
+                if key == "bqm":
+                    rv_c = p_mid_c - center_c
+                    g_mid_c = G0 * (rv_c / max(float(np.linalg.norm(rv_c)), 1.0))
+                elif key == "mars_moi_fleet":
+                    g_mid_c = -mars_gravity_accel(p_mid_c, include_j2=True)
+                else:
+                    g_mid_c = g_flat_c
+                R_mid_c = 0.5 * (R_c[ii] + R_c[ii + 1])
+                f_c[ii] = np.linalg.solve(R_mid_c, a_c[ii] + g_mid_c)
+            f_c[-1] = f_c[-2]
+            tr["pos_w"] = pos_c
+            tr["w_b"] = w_c
+            tr["f_b"] = f_c
+            if key == "bqm":
+                tr["alt_msl"] = np.linalg.norm(pos_c - center_c[None, :], axis=1) - R_EARTH
+
         # Precompute compact planned-path polyline for fast browser rendering
         pos = tr["pos_w"]
         n = len(pos)
@@ -441,7 +485,7 @@ class LiveIMUServerState:
             tr["plan_z_unit"] = "m"
             tr["plan_unit"] = "m"
 
-        if key == "hypersonic_hgv":
+        if key in ("hypersonic_hgv", "satellite") and "lat" in tr and "lon" in tr:
             p_lat = tr["lat"][::step]
             p_lon = tr["lon"][::step]
             c_lat, c_lon, m_zoom = _fit_map_zoom(p_lat, p_lon)
@@ -809,10 +853,44 @@ class LiveIMUServerState:
         c["gyro_params"] = dict(self.cfg["gyro_params"])
         return c
 
-    def _reset_mission_locked(self) -> None:
+    def _reset_fdi_state_locked(self, clear_kill: bool = True) -> None:
+        """Reset multi-gyro parity FDI state while preserving the active constellation schema."""
+        self._tetrad_fdi.reset()
+        self._fdi_ramp_age_s = 0.0
+        self._fdi_multi_cusum = 0.0
+        self._fdi_multi_p_accum[:] = 0.0
+        self._fdi_multi_isolated_ax = None
+        self._fdi_multi_ambiguous = False
+        if clear_kill:
+            self.cfg["kill_gyro_axis"] = -1
+            self.cfg["fdi_fault_mode"] = "step"
+        arch_c = str(self.cfg.get("fdi_arch", "tetrad_4"))
+        gm_c = self._multi_fdi_geoms.get(arch_c, self._multi_fdi_geoms["tetrad_4"])
+        self._last_tetrad_status = {
+            "arch": arch_c,
+            "n_gyros": gm_c.n_gyros,
+            "parity_dim": gm_c.parity_dim,
+            "fault_mode": str(self.cfg.get("fdi_fault_mode", "step")),
+            "kill_axis": int(self.cfg.get("kill_gyro_axis", -1)),
+            "parity_z": 0.0,
+            "cusum_stat": 0.0,
+            "mode": f"NOMINAL_{gm_c.n_gyros}GYRO",
+            "isolated_axis": None,
+            "faulted_axes": [],
+            "ambiguous": False,
+            "ramp_dps": 0.0,
+            "gdop_active": round(float(gm_c.gdop_nom), 4),
+            "fault_detected": False,
+            "fault_isolated": False,
+            "axes_h": gm_c.H.round(4).tolist(),
+        }
+
+    def _reset_mission_locked(self, preloaded_tr: dict[str, Any] | None = None) -> None:
         sc = self.cfg["scenario"]
-        self.truth = self._load_scenario(sc)
+        self.truth = preloaded_tr if preloaded_tr is not None else self._load_scenario(sc)
         self.idx = 0
+        self._mars_burn_dv_loss_active = 0.0
+        self._mars_burn_dv_loss_ghost = 0.0
         self.thermal_shock_rem_s = 0.0
         self.thermal_cycle_active = False
         self.thermal_cycle_t0 = 0.0
@@ -858,18 +936,9 @@ class LiveIMUServerState:
         self._booster_flex_notch.reset()
         self._booster_flex_prev_g_filt = 0.0
         self._booster_flex_prev_g_raw = 0.0
-        self._tetrad_fdi.reset()
-        self.cfg["kill_gyro_axis"] = -1
-        self._last_tetrad_status = {
-            "kill_axis": -1,
-            "parity_z": 0.0,
-            "cusum_stat": 0.0,
-            "mode": "NOMINAL_4GYRO",
-            "isolated_axis": None,
-            "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
-            "fault_detected": False,
-            "fault_isolated": False,
-        }
+        self._mars_burn_dv_loss_active = 0.0
+        self._mars_burn_dv_loss_ghost = 0.0
+        self._reset_fdi_state_locked(clear_kill=True)
         self._last_celestial = None
         self._last_rate_rms_dps = 0.001
         # Defer any R5F IPC mailbox I/O outside self.lock so HTTP /api/state & /api/config never stall.
@@ -1194,18 +1263,9 @@ class LiveIMUServerState:
         self._booster_flex_notch.reset()
         self._booster_flex_prev_g_filt = 0.0
         self._booster_flex_prev_g_raw = 0.0
-        self._tetrad_fdi.reset()
-        self.cfg["kill_gyro_axis"] = -1
-        self._last_tetrad_status = {
-            "kill_axis": -1,
-            "parity_z": 0.0,
-            "cusum_stat": 0.0,
-            "mode": "NOMINAL_4GYRO",
-            "isolated_axis": None,
-            "gdop_active": round(float(self._tetrad_geom.gdop_full), 4),
-            "fault_detected": False,
-            "fault_isolated": False,
-        }
+        self._mars_burn_dv_loss_active = 0.0
+        self._mars_burn_dv_loss_ghost = 0.0
+        self._reset_fdi_state_locked(clear_kill=True)
         self._last_celestial = None
         self.mock_triad.reset(eff_tier, w_t_dps)
         self.ghost_triad.reset(ghost_tier, w_t_dps)
@@ -1647,9 +1707,25 @@ class LiveIMUServerState:
         while not self.stop_event.is_set():
             t0 = time.perf_counter()
             try:
+                # Preload any uncached scenario truth OUTSIDE self.lock so /api/state never stalls during cold builds!
+                preload_tr: dict[str, Any] | None = None
+                preload_key: tuple[str, bool] | None = None
                 with self.lock:
                     if self._reset_mission_flag:
-                        self._reset_mission_locked()
+                        sc_req = str(self.cfg["scenario"])
+                        ext_req = bool(self.cfg.get("endurance_mode", False))
+                        ckey = f"{sc_req}:{'ext' if ext_req else 'std'}"
+                        if ckey not in self._truth_cache:
+                            preload_key = (sc_req, ext_req)
+                if preload_key is not None:
+                    preload_tr = self._load_scenario(preload_key[0], endurance=preload_key[1])
+
+                with self.lock:
+                    if self._reset_mission_flag:
+                        sc_now = str(self.cfg["scenario"])
+                        ext_now = bool(self.cfg.get("endurance_mode", False))
+                        use_tr = preload_tr if preload_key == (sc_now, ext_now) else None
+                        self._reset_mission_locked(preloaded_tr=use_tr)
                     elif self._pending_seek_s is not None:
                         self._apply_seek_locked(self._pending_seek_s)
                     elif self._pending_rewind_s is not None:
@@ -1951,19 +2027,239 @@ class LiveIMUServerState:
         )
         w_ghost_dps = ghost_res["w_dps"]
 
-        # Synthesize 3-axis accelerometer measurements
+        # Synthesize 3-axis accelerometer measurements with realistic tier-matched
+        # scale-factor ppm, thermal bias shift (mg/C), and Vibration Rectification Error (VRE ~ g_rms^2)
+        _ACCEL_SF_PPM = {"stage1_v4_selfcal": 50.0, "tactical_uncal_130": 400.0, "consumer_mems": 2500.0}
+        _ACCEL_TC_MG_C = {"stage1_v4_selfcal": 0.05, "tactical_uncal_130": 0.60, "consumer_mems": 3.00}
+        _ACCEL_VRE_UG_G2 = {"stage1_v4_selfcal": 0.20, "tactical_uncal_130": 15.0, "consumer_mems": 85.0}
+        t_key_acc = cfg["tier"] if cfg["tier"] in _ACCEL_SF_PPM else "stage1_v4_selfcal"
+        dT_acc = self.thermal_temp_c - 25.0
+        g_rms_sq = np.maximum(f_norm_g - 1.0, 0.0) ** 2 + (4.5**2 if vib_active else 0.0)
+        sf_act = 1.0 + _ACCEL_SF_PPM[t_key_acc] * 1e-6 * np.array([1.0, -0.7, 0.5])
+        tc_act = (_ACCEL_TC_MG_C[t_key_acc] * 1e-3 * G0 * dT_acc) * np.array([0.8, -0.6, 1.0])
+        vre_act = (_ACCEL_VRE_UG_G2[t_key_acc] * 1e-6 * G0 * g_rms_sq)[:, None] * np.array([0.7, 0.5, 0.9])[None, :]
         f_meas_chunk = (
-            f_true_chunk
+            f_true_chunk * sf_act[None, :]
             + np.array(tier_cfg["accel_bias_mps2"])
+            + tc_act[None, :]
+            + vre_act
             + self.rng_accel.normal(0.0, tier_cfg["accel_noise_mps2"], f_true_chunk.shape)
             + vib_a_extra
         )
+        g_key_acc = t_key_acc if baseline_mode == "active_openloop" else "consumer_mems"
+        sf_gh = 1.0 + _ACCEL_SF_PPM[g_key_acc] * 1e-6 * np.array([1.0, -0.7, 0.5])
+        tc_gh = (_ACCEL_TC_MG_C[g_key_acc] * 1e-3 * G0 * dT_acc) * np.array([0.8, -0.6, 1.0])
+        vre_gh = (_ACCEL_VRE_UG_G2[g_key_acc] * 1e-6 * G0 * g_rms_sq)[:, None] * np.array([0.7, 0.5, 0.9])[None, :]
         f_ghost_chunk = (
-            f_true_chunk
+            f_true_chunk * sf_gh[None, :]
             + np.array(ghost_cfg["accel_bias_mps2"])
+            + tc_gh[None, :]
+            + vre_gh
             + self.rng_accel.normal(0.0, ghost_cfg["accel_noise_mps2"], f_true_chunk.shape)
             + vib_a_extra
         )
+
+        # Closed-Loop Booster 14.2/23.8 Hz Structural-Bending Plant & Cascaded RBJ Notch
+        # Feeds residual bending rate directly into w_nav_dps when Notch is OFF!
+        flex_rate_dps_chunk = np.zeros((cnt, 3), dtype=np.float64)
+        booster_flex_stats: dict[str, float | bool] | None = None
+        if sc == "booster_rtls":
+            flex_notch_on = bool(cfg.get("flex_notch", True))
+            t_mid_flex = float(tr["t"][i1 - 1])
+            vib_g_flex = booster_vib_profile_g_rms(t_mid_flex)
+            vib_exc_g = max(vib_g_flex, 0.35)
+            thrust_live = bool(vib_g_flex >= 1.5 or (10.0 <= t_mid_flex <= 45.0) or (t_mid_flex >= 255.0))
+            in_sq, out_sq, chat_act_sq, chat_raw_sq = 0.0, 0.0, 0.0, 0.0
+            n_sub_flex = max(25, cnt)
+            dt_sub_flex = 0.01
+            kw_flex = 3.8
+            g_scale_deg = 14.0 / 2.4
+            wf_hist = np.zeros((n_sub_flex, 2), dtype=np.float64)
+            for s_fi in range(n_sub_flex):
+                wf = self._booster_flex_plant.step(np.zeros(2, dtype=np.float64), vib_exc_g, thrust_live)
+                wf_notched = self._booster_flex_notch.step(wf)
+                wf_ctrl = wf_notched if flex_notch_on else wf
+                wf_hist[s_fi] = wf_ctrl[:2]
+                in_sq += float(np.dot(wf, wf))
+                out_sq += float(np.dot(wf_ctrl, wf_ctrl))
+                g_act = min(14.0, math.hypot(wf_ctrl[0], wf_ctrl[1]) * kw_flex * g_scale_deg)
+                g_raw = min(14.0, math.hypot(wf[0], wf[1]) * kw_flex * g_scale_deg)
+                r_act = abs(g_act - self._booster_flex_prev_g_filt) / dt_sub_flex
+                r_raw = abs(g_raw - self._booster_flex_prev_g_raw) / dt_sub_flex
+                self._booster_flex_prev_g_filt = g_act
+                self._booster_flex_prev_g_raw = g_raw
+                chat_act_sq += r_act * r_act
+                chat_raw_sq += r_raw * r_raw
+            flex_in_rms = math.sqrt(in_sq / n_sub_flex) * RAD2DEG
+            flex_out_rms = math.sqrt(out_sq / n_sub_flex) * RAD2DEG
+            notch_rej_db = (
+                20.0 * math.log10(max(flex_out_rms, 1e-6) / max(flex_in_rms, 1e-6))
+                if (flex_notch_on and flex_in_rms > 1e-6)
+                else 0.0
+            )
+            chatter_act = math.sqrt(chat_act_sq / n_sub_flex)
+            chatter_raw = math.sqrt(chat_raw_sq / n_sub_flex)
+            # Couple residual pitch/yaw bending rate straight into the nav gyro stream
+            idx_map = np.linspace(0, n_sub_flex - 1, cnt).astype(int)
+            flex_rate_dps_chunk[:, 1] = wf_hist[idx_map, 0] * RAD2DEG
+            flex_rate_dps_chunk[:, 2] = wf_hist[idx_map, 1] * RAD2DEG
+            booster_flex_stats = {
+                "flex_notch_on": flex_notch_on,
+                "notch_rej_db": round(notch_rej_db, 1),
+                "flex_rate_rms_dps": round(flex_out_rms, 2),
+                "tvc_chatter_rms_deg_s": round(chatter_act, 1),
+                "tvc_chatter_raw_deg_s": round(chatter_raw, 1),
+            }
+
+        # Closed-Loop Multi-Gyro Parity-Space FDI (4-Gyro Tetrad 1D | 5-Gyro Pentad 2D | 6-Gyro Dual-Box 3D)
+        # Computes actual rate fault leakage w_fdi_leak_dps = H_active^+ @ fault_active into StreamingNavFilter!
+        fdi_arch = str(self.cfg.get("fdi_arch", "tetrad_4"))
+        fdi_mode = str(self.cfg.get("fdi_fault_mode", "step"))
+        geom_m = self._multi_fdi_geoms.get(fdi_arch, self._multi_fdi_geoms["tetrad_4"])
+        kill_axis = int(self.cfg.get("kill_gyro_axis", -1))
+        if kill_axis >= geom_m.n_gyros:
+            kill_axis = -1
+        w_fdi_leak_dps = np.zeros((cnt, 3), dtype=np.float64)
+
+        if fdi_arch == "tetrad_4" and fdi_mode == "step":
+            if kill_axis < 0 and (self._tetrad_fdi.fault_detected or self._tetrad_fdi.fault_isolated):
+                self._tetrad_fdi.clear_fault_latch()
+            fdi_out = None
+            H4_pinv = np.linalg.pinv(geom_m.H)
+            for j_fdi in range(cnt):
+                kk_fdi = i0 + j_fdi
+                w_rad_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64)
+                y4_live = self._tetrad_geom.project(w_rad_k)
+                fault_vec = np.zeros(4, dtype=np.float64)
+                if 0 <= kill_axis <= 3:
+                    y4_live = y4_live.copy()
+                    y4_live[kill_axis] += 40.0 * DEG2RAD
+                    fault_vec[kill_axis] = 40.0
+                f_live = np.asarray(tr["f_b"][kk_fdi], dtype=np.float64)
+                fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
+                # Only leaks into nav on the single step before isolation (or if unisolated)
+                if 0 <= kill_axis <= 3 and not (fdi_out.fault_isolated and fdi_out.isolated_axis == kill_axis):
+                    w_fdi_leak_dps[j_fdi] = H4_pinv @ fault_vec
+            assert fdi_out is not None
+            iso_list = [int(fdi_out.isolated_axis)] if (fdi_out.fault_isolated and fdi_out.isolated_axis is not None) else []
+            self._last_tetrad_status = {
+                "arch": "tetrad_4",
+                "n_gyros": 4,
+                "parity_dim": 1,
+                "fault_mode": "step",
+                "kill_axis": kill_axis,
+                "parity_z": round(float(fdi_out.parity_z), 3),
+                "cusum_stat": round(float(fdi_out.cusum_stat), 3),
+                "mode": str(fdi_out.mode),
+                "isolated_axis": fdi_out.isolated_axis,
+                "faulted_axes": iso_list,
+                "ambiguous": False,
+                "ramp_dps": 0.0,
+                "gdop_active": round(float(fdi_out.gdop_active), 4),
+                "fault_detected": bool(fdi_out.fault_detected),
+                "fault_isolated": bool(fdi_out.fault_isolated),
+                "axes_h": geom_m.H.round(4).tolist(),
+            }
+        elif fdi_arch == "dual_box_6" and fdi_mode == "box_a":
+            # Complete Box A (axes 0, 1, 2) power/FPGA loss -> Box B (axes 3, 4, 5) takes over at GDOP = sqrt(3)
+            self._last_tetrad_status = {
+                "arch": "dual_box_6",
+                "n_gyros": 6,
+                "parity_dim": 3,
+                "fault_mode": "box_a",
+                "kill_axis": -1,
+                "parity_z": 99.9,
+                "cusum_stat": 100.0,
+                "mode": "BOX_B_ACTIVE_3GYRO",
+                "isolated_axis": 0,
+                "faulted_axes": [0, 1, 2],
+                "ambiguous": False,
+                "ramp_dps": 0.0,
+                "gdop_active": round(math.sqrt(3.0), 4),
+                "fault_detected": True,
+                "fault_isolated": True,
+                "axes_h": geom_m.H.round(4).tolist(),
+            }
+        else:
+            # Multi-dimensional SVD parity-space FDI for Slow-Ramp (all 3 archs) & Step (5-gyro pentad / 6-gyro dual-box)
+            sigma_p = 0.015  # dps
+            p_dim = geom_m.parity_dim
+            p_z_last = 0.0
+            ramp_cur_dps = 0.0
+            H_full_pinv = np.linalg.pinv(geom_m.H)
+            for j_fdi in range(cnt):
+                kk_fdi = i0 + j_fdi
+                w_dps_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64) * RAD2DEG
+                y_n = (geom_m.H @ w_dps_k) + self._fdi_rng.normal(0.0, sigma_p, size=geom_m.n_gyros)
+                fault_vec = np.zeros(geom_m.n_gyros, dtype=np.float64)
+                if 0 <= kill_axis < geom_m.n_gyros:
+                    if fdi_mode == "ramp":
+                        self._fdi_ramp_age_s += dt
+                        ramp_cur_dps = 0.08 * self._fdi_ramp_age_s
+                        y_n[kill_axis] += ramp_cur_dps
+                        fault_vec[kill_axis] = ramp_cur_dps
+                    else:
+                        y_n[kill_axis] += 40.0
+                        fault_vec[kill_axis] = 40.0
+                pk = geom_m.V @ y_n
+                p_z_last = float(np.linalg.norm(pk)) / sigma_p
+                if self._fdi_multi_isolated_ax is None and not self._fdi_multi_ambiguous:
+                    if p_z_last > 2.2:
+                        self._fdi_multi_p_accum[:p_dim] = 0.85 * self._fdi_multi_p_accum[:p_dim] + pk
+                    self._fdi_multi_cusum = max(0.0, self._fdi_multi_cusum + (p_z_last - 2.6))
+                    trig = (p_z_last > 12.0) if fdi_mode == "step" else (self._fdi_multi_cusum > 10.0)
+                    if trig:
+                        if p_dim == 1 and fdi_mode == "ramp":
+                            # 1D parity theorem: scalar residual detects slow ramp, but all 4 columns have identical |v_k|=0.5!
+                            self._fdi_multi_ambiguous = True
+                        else:
+                            iso_k = geom_m.isolate_from_parity_vec(
+                                self._fdi_multi_p_accum[:p_dim], list(range(geom_m.n_gyros)), self._fdi_rng
+                            )
+                            self._fdi_multi_isolated_ax = int(iso_k)
+
+                # Closed-loop fault leakage: unisolated slow ramp on 4-gyro tetrad leaks directly into nav gyro!
+                if 0 <= kill_axis < geom_m.n_gyros:
+                    if self._fdi_multi_isolated_ax is None:
+                        w_fdi_leak_dps[j_fdi] = H_full_pinv @ fault_vec
+                    elif self._fdi_multi_isolated_ax != kill_axis:
+                        act_idx = [a for a in range(geom_m.n_gyros) if a != self._fdi_multi_isolated_ax]
+                        w_fdi_leak_dps[j_fdi] = np.linalg.pinv(geom_m.H[act_idx]) @ fault_vec[act_idx]
+
+            if self._fdi_multi_ambiguous:
+                mode_s = "DETECTED_1D_AMBIGUOUS"
+                gdop_s = geom_m.gdop_nom
+                faulted = []
+                det_b, iso_b = True, False
+            elif self._fdi_multi_isolated_ax is not None:
+                mode_s = f"RECONFIGURED_{geom_m.n_gyros - 1}GYRO"
+                gdop_s = geom_m.gdop_1fault
+                faulted = [int(self._fdi_multi_isolated_ax)]
+                det_b, iso_b = True, True
+            else:
+                mode_s = f"NOMINAL_{geom_m.n_gyros}GYRO"
+                gdop_s = geom_m.gdop_nom
+                faulted = []
+                det_b, iso_b = False, False
+
+            self._last_tetrad_status = {
+                "arch": fdi_arch,
+                "n_gyros": geom_m.n_gyros,
+                "parity_dim": p_dim,
+                "fault_mode": fdi_mode,
+                "kill_axis": kill_axis,
+                "parity_z": round(p_z_last, 3),
+                "cusum_stat": round(self._fdi_multi_cusum, 3),
+                "mode": mode_s,
+                "isolated_axis": self._fdi_multi_isolated_ax,
+                "faulted_axes": faulted,
+                "ambiguous": bool(self._fdi_multi_ambiguous),
+                "ramp_dps": round(ramp_cur_dps, 3),
+                "gdop_active": round(float(gdop_s), 4),
+                "fault_detected": det_b,
+                "fault_isolated": iso_b,
+                "axes_h": geom_m.H.round(4).tolist(),
+            }
 
         # Step Live Navigation Filter + Uncompensated Ghost Strapdown across the chunk
         gnss_lo, gnss_hi = SCENARIO_META[sc]["gnss_denied_window"]
@@ -2009,8 +2305,21 @@ class LiveIMUServerState:
                 else:
                     dvl_ok = dvl_in_range
                 if dvl_ok:
-                    v_src = float((R_true_step.T @ self.gnc_plant.v)[0]) if gnc_active else float(tr["v_b_true"][k, 0])
-                    v_odo = float(v_src * 1.0015 + self.rng_odo.normal(0.0, 0.08))
+                    v_b_src = (R_true_step.T @ self.gnc_plant.v) if gnc_active else np.asarray(tr["v_b_true"][k], dtype=np.float64)
+                    if sc == "submarine":
+                        # True 4-beam Janus 3-axis DVL bottom-track velocity [vx, vy, vz] + ocean current jitter
+                        v_odo = v_b_src * 1.0015 + self.rng_odo.normal(0.0, [0.08, 0.11, 0.09])
+                    elif sc in ("bqm", "t38", "flight737", "wingsuit"):
+                        # Wind-corrupted pitot-static airspeed (realistic 8-14 m/s winds aloft + turbulence)
+                        w_wind_w = np.array([
+                            9.5 * math.cos(0.008 * t_cur),
+                            6.5 * math.sin(0.006 * t_cur + 0.7),
+                            0.8 * math.sin(0.03 * t_cur),
+                        ], dtype=np.float64)
+                        v_air_b = v_b_src - (R_true_step.T @ w_wind_w)
+                        v_odo = v_air_b + self.rng_odo.normal(0.0, [1.4, 2.2, 1.8])
+                    else:
+                        v_odo = float(float(v_b_src[0]) * 1.0015 + self.rng_odo.normal(0.0, 0.08))
             alt_baro = (
                 None
                 if trn_shadow
@@ -2024,13 +2333,14 @@ class LiveIMUServerState:
             last_alt_baro = alt_baro
             zupt_hint = bool(tr["zupt"][k]) if "zupt" in tr else bool(tr["stop_mask"][k])
 
-            # Remove the intentionally injected kick rate from navigation integration while preserving real gyro distortion
+            # Remove the intentionally injected kick rate from navigation integration while preserving real gyro distortion,
+            # plus closed-loop multi-gyro FDI fault leakage and booster structural-bending flex rate!
             w_res_j = w_meas_dps[j] - w_cmd_dps[j]
             if gnc_active:
-                w_nav_dps = (self.gnc_plant.w / DEG2RAD) + w_res_j
+                w_nav_dps = (self.gnc_plant.w / DEG2RAD) + w_res_j + w_fdi_leak_dps[j] + flex_rate_dps_chunk[j]
                 f_nav_j = self.gnc_plant.f_b + acc_bias_vec + self.rng_accel.normal(0.0, acc_noise_std, 3) + vib_a_extra[j]
             else:
-                w_nav_dps = w_true_chunk[j] + w_res_j
+                w_nav_dps = w_true_chunk[j] + w_res_j + w_fdi_leak_dps[j] + flex_rate_dps_chunk[j]
                 f_nav_j = f_meas_chunk[j]
             w_g_dps = w_ghost_dps[j] - (w_cmd_dps[j] - w_true_chunk[j])
 
@@ -2129,23 +2439,31 @@ class LiveIMUServerState:
                     p_true=tr["pos_w"][k],
                 )
 
-            # Uncompensated Consumer-MEMS ghost strapdown
+            # Uncompensated Consumer-MEMS ghost strapdown (2-stage midpoint gravity matching StreamingNavFilter)
             dR_g = _rotvec_to_mat(w_g_dps * DEG2RAD * dt)
             Rg_next = self.ghost_R @ dR_g
-            if sc in ("bqm", "t38", "flight737", "satellite"):
-                rv = self.ghost_p - center_earth
-                rn = max(float(np.linalg.norm(rv)), 1.0)
-                if sc == "satellite":
-                    g_loc = (MU_EARTH / (rn * rn)) * (rv / rn)
-                else:
-                    g_loc = G0 * (rv / rn)
-            elif sc == "lunar_lander":
-                g_loc = np.array([0.0, 0.0, G_MOON])
-            elif sc == "mars_moi_fleet":
-                g_loc = -mars_gravity_accel(self.ghost_p, include_j2=True)
-            else:
-                g_loc = g_up_flat
-            a_g = 0.5 * (self.ghost_R @ f_ghost_chunk[j] + Rg_next @ f_ghost_chunk[j]) - g_loc
+            f_gh_w_mid = 0.5 * (self.ghost_R @ f_ghost_chunk[j] + Rg_next @ f_ghost_chunk[j])
+
+            def _ghost_grav_up(p_g: np.ndarray) -> np.ndarray:
+                if sc in ("bqm", "t38", "flight737", "satellite"):
+                    rv = p_g - center_earth
+                    rn = max(float(np.linalg.norm(rv)), 1.0)
+                    if sc == "satellite":
+                        return (MU_EARTH / (rn * rn)) * (rv / rn)
+                    return G0 * (rv / rn)
+                if sc == "hypersonic_hgv":
+                    h_msl_g = max(0.0, float(p_g[2]) + 702.0)
+                    return np.array([0.0, 0.0, G0 * (6371000.0 / (6371000.0 + h_msl_g)) ** 2])
+                if sc == "lunar_lander":
+                    return np.array([0.0, 0.0, G_MOON])
+                if sc == "mars_moi_fleet":
+                    return -mars_gravity_accel(p_g, include_j2=True)
+                return g_up_flat
+
+            g_loc0 = _ghost_grav_up(self.ghost_p)
+            a_g0 = f_gh_w_mid - g_loc0
+            p_g_mid = self.ghost_p + 0.5 * self.ghost_v * dt + 0.125 * a_g0 * (dt * dt)
+            a_g = f_gh_w_mid - _ghost_grav_up(p_g_mid)
             vg_next = self.ghost_v + a_g * dt
             self.ghost_p = self.ghost_p + 0.5 * (self.ghost_v + vg_next) * dt
             self.ghost_v = vg_next
@@ -2217,15 +2535,20 @@ class LiveIMUServerState:
         geo_anchor = tr.get("geo_anchor")
         if geo_anchor is not None:
             lat0, lon0, sph = geo_anchor
+            lon_rot_deg = (-OMEGA_EARTH * t_cur * RAD2DEG) if sc == "satellite" else 0.0
+
+            def _wrap_lon(lo_deg: float) -> float:
+                return ((lo_deg + 180.0) % 360.0) - 180.0
+
             t_lat_a, t_lon_a = _xyz_to_latlon(p_true_end, lat0, lon0, spherical=sph)
             e_lat_a, e_lon_a = _xyz_to_latlon(last_nav["p"], lat0, lon0, spherical=sph)
             g_lat_a, g_lon_a = _xyz_to_latlon(self.ghost_p, lat0, lon0, spherical=sph)
-            t_lat, t_lon = round(float(t_lat_a[0]), 6), round(float(t_lon_a[0]), 6)
-            e_lat, e_lon = round(float(e_lat_a[0]), 6), round(float(e_lon_a[0]), 6)
-            g_lat, g_lon = round(float(g_lat_a[0]), 6), round(float(g_lon_a[0]), 6)
+            t_lat, t_lon = round(float(t_lat_a[0]), 6), round(_wrap_lon(float(t_lon_a[0]) + lon_rot_deg), 6)
+            e_lat, e_lon = round(float(e_lat_a[0]), 6), round(_wrap_lon(float(e_lon_a[0]) + lon_rot_deg), 6)
+            g_lat, g_lon = round(float(g_lat_a[0]), 6), round(_wrap_lon(float(g_lon_a[0]) + lon_rot_deg), 6)
             if last_gnss_pos is not None:
                 gn_lat_a, gn_lon_a = _xyz_to_latlon(last_gnss_pos, lat0, lon0, spherical=sph)
-                gn_lat, gn_lon = round(float(gn_lat_a[0]), 6), round(float(gn_lon_a[0]), 6)
+                gn_lat, gn_lon = round(float(gn_lat_a[0]), 6), round(_wrap_lon(float(gn_lon_a[0]) + lon_rot_deg), 6)
             else:
                 gn_lat, gn_lon = None, None
         else:
@@ -2380,12 +2703,19 @@ class LiveIMUServerState:
             alt_m_now = float(p_true_end[2])
             agl_m_now = max(0.0, float(p_true_end[2] - pad_ref[2])) if sc in ("booster_rtls", "lunar_lander") else max(0.0, alt_m_now)
         sig3_h_now = float(3.0 * math.hypot(float(last_nav["p_std"][0]), float(last_nav["p_std"][1])))
-        mars_e_ft = float(tr["e_hist"][k_end]) if (sc == "mars_moi_fleet" and "e_hist" in tr) else None
-        mars_gh_e_ft = (
-            float(mars_e_ft + 0.65 * (1.0 - math.cos(min(ghost_att_deg * DEG2RAD, math.pi * 0.5))))
-            if (mars_e_ft is not None)
-            else None
-        )
+        mars_e_ft: float | None = None
+        mars_gh_e_ft: float | None = None
+        if sc == "mars_moi_fleet" and "e_hist" in tr:
+            # Integrate live finite-burn thrust-pointing delta-V loss from active ESKF & ghost attitude errors!
+            a_burn_chunk = float(np.mean(np.linalg.norm(f_true_chunk, axis=1)))
+            if a_burn_chunk > 0.2:
+                dv_step = a_burn_chunk * chunk_dt_s
+                self._mars_burn_dv_loss_active += dv_step * (1.0 - math.cos(min(att_err_deg * DEG2RAD, math.pi * 0.5)))
+                self._mars_burn_dv_loss_ghost += dv_step * (1.0 - math.cos(min(ghost_att_deg * DEG2RAD, math.pi * 0.5)))
+            # d(e)/d(dv_loss) ~ 0.00082 per m/s around Mars periapsis capture (~1,080 m/s burn -> de ~ 0.89)
+            e_base_now = float(tr["e_hist"][k_end])
+            mars_e_ft = float(e_base_now + 0.00082 * self._mars_burn_dv_loss_active)
+            mars_gh_e_ft = float(e_base_now + 0.00082 * self._mars_burn_dv_loss_ghost)
         self.hist_ft.append({
             "t": round(t_cur, 2),
             "alt_m": round(alt_m_now, 2),
@@ -2467,38 +2797,13 @@ class LiveIMUServerState:
                 if sig3_h_b <= BOOSTER_SAFE_MISS_M
                 else ("MARGINAL LZ-1" if sig3_h_b <= 100.0 else "OFF-PAD HAZARD")
             )
-            # Live 100 Hz flexible-airframe 14.2/23.8 Hz structural-bending & cascaded RBJ notch telemetry
-            flex_notch_on = bool(cfg.get("flex_notch", True))
-            vib_exc_g = max(vib_g_now, 0.35)
-            thrust_live = bool(vib_g_now >= 1.5 or (10.0 <= t_cur <= 45.0) or (t_cur >= 255.0))
-            in_sq, out_sq, chat_act_sq, chat_raw_sq = 0.0, 0.0, 0.0, 0.0
-            n_sub_flex = 25
-            dt_sub_flex = 0.01
-            kw_flex = 3.8
-            g_scale_deg = 14.0 / 2.4
-            for _ in range(n_sub_flex):
-                wf = self._booster_flex_plant.step(np.zeros(2, dtype=np.float64), vib_exc_g, thrust_live)
-                wf_notched = self._booster_flex_notch.step(wf)
-                wf_ctrl = wf_notched if flex_notch_on else wf
-                in_sq += float(np.dot(wf, wf))
-                out_sq += float(np.dot(wf_ctrl, wf_ctrl))
-                g_act = min(14.0, math.hypot(wf_ctrl[0], wf_ctrl[1]) * kw_flex * g_scale_deg)
-                g_raw = min(14.0, math.hypot(wf[0], wf[1]) * kw_flex * g_scale_deg)
-                r_act = abs(g_act - self._booster_flex_prev_g_filt) / dt_sub_flex
-                r_raw = abs(g_raw - self._booster_flex_prev_g_raw) / dt_sub_flex
-                self._booster_flex_prev_g_filt = g_act
-                self._booster_flex_prev_g_raw = g_raw
-                chat_act_sq += r_act * r_act
-                chat_raw_sq += r_raw * r_raw
-            flex_in_rms = math.sqrt(in_sq / n_sub_flex) * RAD2DEG
-            flex_out_rms = math.sqrt(out_sq / n_sub_flex) * RAD2DEG
-            notch_rej_db = (
-                20.0 * math.log10(max(flex_out_rms, 1e-6) / max(flex_in_rms, 1e-6))
-                if (flex_notch_on and flex_in_rms > 1e-6)
-                else 0.0
-            )
-            chatter_act = math.sqrt(chat_act_sq / n_sub_flex)
-            chatter_raw = math.sqrt(chat_raw_sq / n_sub_flex)
+            bf = booster_flex_stats or {
+                "flex_notch_on": bool(cfg.get("flex_notch", True)),
+                "notch_rej_db": 0.0,
+                "flex_rate_rms_dps": 0.0,
+                "tvc_chatter_rms_deg_s": 0.0,
+                "tvc_chatter_raw_deg_s": 0.0,
+            }
             booster_ellipse = {
                 "agl_m": round(max(0.0, float(p_true_end[2] - lz1_pad[2])), 1),
                 "speed_mps": round(speed_hud_mps, 2),
@@ -2517,139 +2822,11 @@ class LiveIMUServerState:
                 "ghost_horiz_err_m": round(float(math.hypot(float(dg_b[0]), float(dg_b[1]))), 2),
                 "pad_x_km": round(float(lz1_pad[0]) / 1000.0, 4),
                 "pad_y_km": round(float(lz1_pad[1]) / 1000.0, 4),
-                "flex_notch_on": flex_notch_on,
-                "notch_rej_db": round(notch_rej_db, 1),
-                "flex_rate_rms_dps": round(flex_out_rms, 2),
-                "tvc_chatter_rms_deg_s": round(chatter_act, 1),
-                "tvc_chatter_raw_deg_s": round(chatter_raw, 1),
-            }
-
-        # Live Multi-Gyro Parity-Space FDI (4-Gyro Tetrad 1D | 5-Gyro Pentad 2D | 6-Gyro Dual-Box 3D)
-        fdi_arch = str(self.cfg.get("fdi_arch", "tetrad_4"))
-        fdi_mode = str(self.cfg.get("fdi_fault_mode", "step"))
-        geom_m = self._multi_fdi_geoms.get(fdi_arch, self._multi_fdi_geoms["tetrad_4"])
-        kill_axis = int(self.cfg.get("kill_gyro_axis", -1))
-        if kill_axis >= geom_m.n_gyros:
-            kill_axis = -1
-
-        if fdi_arch == "tetrad_4" and fdi_mode == "step":
-            if kill_axis < 0 and (self._tetrad_fdi.fault_detected or self._tetrad_fdi.fault_isolated):
-                self._tetrad_fdi.clear_fault_latch()
-            fdi_out = None
-            for kk_fdi in range(max(0, k_end - cnt + 1), k_end + 1):
-                w_rad_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64)
-                y4_live = self._tetrad_geom.project(w_rad_k)
-                if 0 <= kill_axis <= 3:
-                    y4_live = y4_live.copy()
-                    y4_live[kill_axis] += 40.0 * DEG2RAD
-                f_live = np.asarray(tr["f_b"][kk_fdi], dtype=np.float64)
-                fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
-            assert fdi_out is not None
-            iso_list = [int(fdi_out.isolated_axis)] if (fdi_out.fault_isolated and fdi_out.isolated_axis is not None) else []
-            self._last_tetrad_status = {
-                "arch": "tetrad_4",
-                "n_gyros": 4,
-                "parity_dim": 1,
-                "fault_mode": "step",
-                "kill_axis": kill_axis,
-                "parity_z": round(float(fdi_out.parity_z), 3),
-                "cusum_stat": round(float(fdi_out.cusum_stat), 3),
-                "mode": str(fdi_out.mode),
-                "isolated_axis": fdi_out.isolated_axis,
-                "faulted_axes": iso_list,
-                "ambiguous": False,
-                "ramp_dps": 0.0,
-                "gdop_active": round(float(fdi_out.gdop_active), 4),
-                "fault_detected": bool(fdi_out.fault_detected),
-                "fault_isolated": bool(fdi_out.fault_isolated),
-                "axes_h": geom_m.H.round(4).tolist(),
-            }
-        elif fdi_arch == "dual_box_6" and fdi_mode == "box_a":
-            # Complete Box A (axes 0, 1, 2) power/FPGA loss -> Box B (axes 3, 4, 5) takes over at GDOP = sqrt(3)
-            self._last_tetrad_status = {
-                "arch": "dual_box_6",
-                "n_gyros": 6,
-                "parity_dim": 3,
-                "fault_mode": "box_a",
-                "kill_axis": -1,
-                "parity_z": 99.9,
-                "cusum_stat": 100.0,
-                "mode": "BOX_B_ACTIVE_3GYRO",
-                "isolated_axis": 0,
-                "faulted_axes": [0, 1, 2],
-                "ambiguous": False,
-                "ramp_dps": 0.0,
-                "gdop_active": round(math.sqrt(3.0), 4),
-                "fault_detected": True,
-                "fault_isolated": True,
-                "axes_h": geom_m.H.round(4).tolist(),
-            }
-        else:
-            # Multi-dimensional SVD parity-space FDI for Slow-Ramp (all 3 archs) & Step (5-gyro pentad / 6-gyro dual-box)
-            sigma_p = 0.015  # dps
-            p_dim = geom_m.parity_dim
-            p_z_last = 0.0
-            ramp_cur_dps = 0.0
-            for kk_fdi in range(max(0, k_end - cnt + 1), k_end + 1):
-                w_dps_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64) * RAD2DEG
-                y_n = (geom_m.H @ w_dps_k) + self._fdi_rng.normal(0.0, sigma_p, size=geom_m.n_gyros)
-                if 0 <= kill_axis < geom_m.n_gyros:
-                    if fdi_mode == "ramp":
-                        self._fdi_ramp_age_s += dt
-                        ramp_cur_dps = 0.08 * self._fdi_ramp_age_s
-                        y_n[kill_axis] += ramp_cur_dps
-                    else:
-                        y_n[kill_axis] += 40.0
-                pk = geom_m.V @ y_n
-                p_z_last = float(np.linalg.norm(pk)) / sigma_p
-                if self._fdi_multi_isolated_ax is None and not self._fdi_multi_ambiguous:
-                    if p_z_last > 2.2:
-                        self._fdi_multi_p_accum[:p_dim] = 0.85 * self._fdi_multi_p_accum[:p_dim] + pk
-                    self._fdi_multi_cusum = max(0.0, self._fdi_multi_cusum + (p_z_last - 2.6))
-                    trig = (p_z_last > 12.0) if fdi_mode == "step" else (self._fdi_multi_cusum > 10.0)
-                    if trig:
-                        if p_dim == 1 and fdi_mode == "ramp":
-                            # 1D parity theorem: scalar residual detects slow ramp, but all 4 columns have identical |v_k|=0.5!
-                            self._fdi_multi_ambiguous = True
-                        else:
-                            iso_k = geom_m.isolate_from_parity_vec(
-                                self._fdi_multi_p_accum[:p_dim], list(range(geom_m.n_gyros)), self._fdi_rng
-                            )
-                            self._fdi_multi_isolated_ax = int(iso_k)
-
-            if self._fdi_multi_ambiguous:
-                mode_s = "DETECTED_1D_AMBIGUOUS"
-                gdop_s = geom_m.gdop_nom
-                faulted = []
-                det_b, iso_b = True, False
-            elif self._fdi_multi_isolated_ax is not None:
-                mode_s = f"RECONFIGURED_{geom_m.n_gyros - 1}GYRO"
-                gdop_s = geom_m.gdop_1fault
-                faulted = [int(self._fdi_multi_isolated_ax)]
-                det_b, iso_b = True, True
-            else:
-                mode_s = f"NOMINAL_{geom_m.n_gyros}GYRO"
-                gdop_s = geom_m.gdop_nom
-                faulted = []
-                det_b, iso_b = False, False
-
-            self._last_tetrad_status = {
-                "arch": fdi_arch,
-                "n_gyros": geom_m.n_gyros,
-                "parity_dim": p_dim,
-                "fault_mode": fdi_mode,
-                "kill_axis": kill_axis,
-                "parity_z": round(p_z_last, 3),
-                "cusum_stat": round(self._fdi_multi_cusum, 3),
-                "mode": mode_s,
-                "isolated_axis": self._fdi_multi_isolated_ax,
-                "faulted_axes": faulted,
-                "ambiguous": bool(self._fdi_multi_ambiguous),
-                "ramp_dps": round(ramp_cur_dps, 3),
-                "gdop_active": round(float(gdop_s), 4),
-                "fault_detected": det_b,
-                "fault_isolated": iso_b,
-                "axes_h": geom_m.H.round(4).tolist(),
+                "flex_notch_on": bool(bf["flex_notch_on"]),
+                "notch_rej_db": float(bf["notch_rej_db"]),
+                "flex_rate_rms_dps": float(bf["flex_rate_rms_dps"]),
+                "tvc_chatter_rms_deg_s": float(bf["tvc_chatter_rms_deg_s"]),
+                "tvc_chatter_raw_deg_s": float(bf["tvc_chatter_raw_deg_s"]),
             }
 
         hgv_telemetry: dict[str, Any] | None = None
