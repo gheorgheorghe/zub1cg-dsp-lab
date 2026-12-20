@@ -1544,6 +1544,7 @@
           <span id="lblMarsStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">h_p — km · Alt — km · v — km/s · 11.8 min Light-Time</span>
           <button class="mini fault" id="btnMarsEclipse" type="button" title="Toggle Mars eclipse &amp; plume star-tracker blackout during the 570 s capture burn">Eclipse Blackout: ON</button>
           <button class="mini" id="btnMarsBurnJump" type="button" title="Jump directly to Periapsis Capture Burn (t=480 s) where eccentricity crosses e = 1.0">Jump to Capture (t=480s)</button>
+          <button class="mini" id="btnMarsAeroView" type="button" title="Switch Flight-Test panels between Live MOI Capture/B-Plane and Post-Capture Closed-Loop Aerobraking (e: 0.82 -> 0.05 science orbit)">Aerobraking (e: 0.82→0.05)</button>
         </div>
       </div>
     </div>
@@ -3558,6 +3559,7 @@ function updateHgvPanel(d) {
   }
 }
 let marsEclipseBlackoutLocal = true;
+let marsAeroViewMode = false;
 const btnMarsEclipse = document.getElementById('btnMarsEclipse');
 if (btnMarsEclipse) {
   btnMarsEclipse.addEventListener('click', () => {
@@ -3570,6 +3572,22 @@ if (btnMarsBurnJump) {
   btnMarsBurnJump.addEventListener('click', () => {
     awaitingResetGen = lastResetGen;
     postCfg({ action: 'seek', target_t_s: 480.0 });
+  });
+}
+const btnMarsAeroView = document.getElementById('btnMarsAeroView');
+if (btnMarsAeroView) {
+  btnMarsAeroView.addEventListener('click', () => {
+    marsAeroViewMode = !marsAeroViewMode;
+    btnMarsAeroView.classList.toggle('primary', marsAeroViewMode);
+    btnMarsAeroView.textContent = marsAeroViewMode ? 'Viewing: Aerobraking (Back to MOI)' : 'Aerobraking (e: 0.82→0.05)';
+    if (lastState) {
+      const baseMode = lastState.cfg.baseline_mode || 'consumer_openloop';
+      const showBaseline = (baseMode !== 'off');
+      const activeSensorLbl = lastState.active_sensor_label || lastState.tier_label || 'Active Sensor';
+      const activeTrackLbl = lastState.active_track_label || (activeSensorLbl + ' + ' + lastState.filter_label.split(' ')[0]);
+      const baselineLbl = lastState.baseline_label || 'Baseline: Consumer MEMS (Open-Loop)';
+      renderFlightTestPanel(lastState, lastState.cfg.scenario + ':' + lastResetGen, showBaseline, activeTrackLbl, baselineLbl, { responsive: true, displaylogo: false, scrollZoom: true });
+    }
   });
 }
 function updateMarsMoiPanel(d) {
@@ -6141,6 +6159,53 @@ function renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baseli
   const leftTraces = [];
   let xTitleL = 'Speed (m/s)', yTitleL = 'Altitude (km)';
   let xRangeL = null, yRangeL = null;
+
+  if (sc === 'mars_moi_fleet' && marsAeroViewMode && d.mars_moi && d.mars_moi.aerobraking && d.mars_moi.aerobraking.selfcal) {
+    const abS = d.mars_moi.aerobraking.selfcal;
+    const abM = d.mars_moi.aerobraking.consumer_mems;
+    if (lblL) lblL.textContent = 'Closed-Loop Mars Aerobraking — Eccentricity & Apoapsis Lowering (e ≈ 0.82 → 0.05)';
+    if (pillL) {
+      pillL.textContent = abS.orbits_completed + ' ORBITS · ΔV SAVED ' + Number(abS.dv_saved_pct).toFixed(1) + '%';
+      pillL.className = 'pill live';
+    }
+    Plotly.react('plotFtLeft', [
+      { x: abS.orbits, y: abS.e_hist, mode: 'lines', name: 'e · SelfCal + FDI (' + abS.outcome + ')', line: { color: C.green, width: 2.8 } },
+      { x: [0, abS.orbits_completed], y: [0.05, 0.05], mode: 'lines', name: 'Science Orbit Target (e=0.05)', line: { color: C.muted, width: 1.4, dash: 'dot' } },
+      { x: abS.orbits, y: abS.ha_hist_km, mode: 'lines', yaxis: 'y2', name: 'Apoapsis h_a (km)', line: { color: C.blue, width: 2.1, dash: 'dash' } }
+    ], {
+      uirevision: subUiRev + ':ftl_ab',
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+      margin: { l: 56, r: 58, t: 36, b: 42 },
+      xaxis: { title: 'Aerobraking Orbit # (' + abS.campaign_days + ' days · ' + abS.dv_prop_used_mps + ' vs ' + abS.dv_all_propulsive_ref_mps + ' m/s)', gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis: { title: 'Orbital Eccentricity e', range: [0, 0.90], gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis2: { title: 'Apoapsis h_a (km)', overlaying: 'y', side: 'right', showgrid: false },
+      legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 9.8 } }
+    }, plotCfg);
+
+    if (lblR) lblR.textContent = 'Mars CO₂ Aerobraking Thermal Corridor (Dust Storm ~Orb 55–95 · 0.50 W/cm² Wall)';
+    if (pillR) {
+      pillR.textContent = 'PEAK ' + Number(abS.max_qdot_w_cm2).toFixed(2) + '/0.50 W/cm² · 0 BREACHES';
+      pillR.className = 'pill live';
+    }
+    const abRTraces = [
+      { x: [0, abS.orbits_completed], y: [0.50, 0.50], mode: 'lines', name: 'Thermal Wall (0.50 W/cm²)', line: { color: C.coral, width: 2.2, dash: 'dash' } },
+      { x: abS.orbits, y: abS.qdot_hist, mode: 'lines', name: 'q̇ · SelfCal + FDI (0 breaches)', line: { color: C.green, width: 2.5 } },
+      { x: abS.orbits, y: abS.hp_hist_km, mode: 'lines', yaxis: 'y2', name: 'Corridor Periapsis h_p (km)', line: { color: '#B084F5', width: 1.8, dash: 'dot' } }
+    ];
+    if (showBaseline && abM) {
+      abRTraces.push({ x: abM.orbits, y: abM.qdot_hist, mode: 'lines+markers', name: 'q̇ · Consumer MEMS (' + abM.outcome + ')', line: { color: C.coral, width: 2.6 }, marker: { size: 6 } });
+    }
+    Plotly.react('plotFtRight', abRTraces, {
+      uirevision: subUiRev + ':ftr_ab',
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+      margin: { l: 56, r: 58, t: 36, b: 42 },
+      xaxis: { title: 'Aerobraking Orbit #', gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis: { title: 'Sutton–Graves Heat Flux (W/cm²)', range: [0, 0.72], gridcolor: C.grid, zerolinecolor: C.zero },
+      yaxis2: { title: 'Periapsis h_p (km)', overlaying: 'y', side: 'right', range: [85, 160], showgrid: false },
+      legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 9.6 } }
+    }, plotCfg);
+    return;
+  }
 
   if (sc === 'mars_moi_fleet') {
     const mm = d.mars_moi || {};

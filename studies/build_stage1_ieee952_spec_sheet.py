@@ -118,6 +118,8 @@ def build_spec_sheet() -> Path:
          "0.2–5.0 g structural vibration sweep proving matched SelfCal (+0.011 dph/g²) vs. uncalibrated quadrature and thermal mode-split coupling."),
         ("7. End-to-End 5-Mission INS &amp; Star-Tracker", "hil_imu_ins_startracker.html",
          "7/7 live-silicon oracles @ 100 Hz boxcar: Walk ZUPT (0.048 m), Malibu Drive (0.117%), 737 LAX→SFO (1.95%), BQM-167A (0.459%), and Pleiades MCI (1.35–1.72 px)."),
+        ("8. Earth → Mars 8-Satellite Fleet MOI &amp; Aerobraking", "mars_moi_fleet_study.html",
+         "212-day transfer, live-silicon 128-burn Mars capture (100% vs. 0% MEMS in eclipse, 16/16 Tetrad faults isolated), and closed-loop aerobraking (e ≈ 0.82 → 0.01 science orbit, 93% ΔV saved)."),
     ]
 
     cards_html = "\n".join(

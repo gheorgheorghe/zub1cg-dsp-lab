@@ -4339,6 +4339,7 @@ class LiveIMUServerState:
                 "fleet_captured_count": n_cap_now,
                 "fleet_total": len(fleet_sats),
                 "fleet_sats": fleet_sats,
+                "aerobraking": tr.get("aerobraking"),
             }
 
         # 3D Chase / First-Person Seeker POV vehicle rig & sensor ray geometry

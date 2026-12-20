@@ -1041,6 +1041,8 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
         "marsMoiPanel",
         "btnMarsEclipse",
         "btnMarsBurnJump",
+        "btnMarsAeroView",
+        "Closed-Loop Mars Aerobraking",
         "Mars Capture Dynamics",
         "Mars B-Plane Capture Bullseye",
         "Mars Limb (R=3,389.5 km)",
@@ -1072,6 +1074,8 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
     assert mm["fleet_total"] == 8 and len(mm["fleet_sats"]) == 8
     assert mm["bplane"]["b_impact_km"] > 3500.0
     assert mm["bplane"]["b_escape_km"] > mm["bplane"]["b_impact_km"]
+    assert mm["aerobraking"]["selfcal"]["outcome"] == "SCIENCE_ORBIT_LOCKED"
+    assert mm["aerobraking"]["selfcal"]["e_final"] < 0.05
     assert st["hist_ft"][-1]["mars_e"] is not None
 
     # Seek into the post-capture window (t=820 s) to verify e < 1.0 and 8/8 fleet captured
