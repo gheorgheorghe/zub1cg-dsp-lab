@@ -17,10 +17,14 @@ from host.mars_moi_fleet import (
     bplane_radius_for_periapsis,
     build_mars_moi_cockpit_truth,
     periapsis_from_bplane,
+    run_mars_aerobraking_campaign,
     run_mars_fleet_monte_carlo,
     run_moi_burn_6dof,
+    simulate_aerobraking_pass,
     solve_earth_mars_transfer,
     state_to_orbital_elements,
+    AB_QDOT_LIMIT_W_CM2,
+    AB_TARGET_E,
 )
 
 
@@ -115,10 +119,20 @@ def test_fleet_monte_carlo_and_cockpit_truth_builder() -> None:
     assert mc["falsification"]["tsiolkovsky_dv_pass"] is True
     assert mc["falsification"]["misalignment_breaks_capture_pass"] is True
     assert mc["falsification"]["midburn_fault_fdi_pass"] is True
+    assert mc["falsification"]["aerobraking_zero_drag_pass"] is True
+    assert mc["falsification"]["aerobraking_deep_dip_breaches_wall_pass"] is True
 
     assert mc["regimes"]["selfcal_tetrad_fdi"]["capture_rate_pct"] == 100.0
     assert mc["regimes"]["consumer_mems_eclipse"]["capture_rate_pct"] < mc["regimes"]["selfcal_tetrad_fdi"]["capture_rate_pct"]
     assert mc["regimes"]["consumer_mems_star_aided"]["capture_rate_pct"] > mc["regimes"]["consumer_mems_eclipse"]["capture_rate_pct"]
+
+    ab_self = mc["aerobraking"]["selfcal_tetrad_fdi"]
+    ab_mems = mc["aerobraking"]["consumer_mems_eclipse"]
+    assert ab_self["outcome"] == "SCIENCE_ORBIT_LOCKED"
+    assert ab_self["e_final"] <= AB_TARGET_E
+    assert ab_self["thermal_breaches"] == 0
+    assert ab_self["dv_saved_pct"] > 85.0
+    assert ab_mems["outcome"] in ("THERMAL_EXCEEDANCE", "ATMOSPHERIC_LOSS")
 
     truth = build_mars_moi_cockpit_truth(duration_s=1200.0, fs_hz=2.0)
     assert truth["name"] == "mars_moi_fleet"
@@ -127,3 +141,22 @@ def test_fleet_monte_carlo_and_cockpit_truth_builder() -> None:
     assert np.all(truth["gnss_denied_mask"])
     assert np.any(truth["eclipse_mask"])
     assert truth["e_hist"][0] > 1.0 and truth["e_hist"][-1] < 1.0
+    assert truth["aerobraking"]["selfcal"]["outcome"] == "SCIENCE_ORBIT_LOCKED"
+
+
+def test_closed_loop_mars_aerobraking_zero_drag_and_thermal_wall() -> None:
+    rp = R_MARS_M + 108_000.0
+    ra = rp * (1.0 + 0.818) / (1.0 - 0.818)
+    zpass = simulate_aerobraking_pass(rp_m=rp, ra_m=ra, cd=0.0, dt=2.0)
+    assert abs(zpass["e_out"] - 0.818) < 1e-5
+    assert zpass["dv_drag_mps"] == 0.0
+
+    deep = simulate_aerobraking_pass(rp_m=R_MARS_M + 88_000.0, ra_m=ra, density_scale=1.50, dt=2.0)
+    assert deep["qdot_peak_w_cm2"] > AB_QDOT_LIMIT_W_CM2
+
+    camp = run_mars_aerobraking_campaign("selfcal_tetrad_fdi", e0=0.818, hp0_km=303.0, seed=0)
+    assert camp["outcome"] == "SCIENCE_ORBIT_LOCKED"
+    assert camp["e_final"] < AB_TARGET_E
+    assert camp["max_qdot_w_cm2"] < AB_QDOT_LIMIT_W_CM2
+    assert camp["dv_prop_used_mps"] < 120.0
+    assert camp["dv_all_propulsive_ref_mps"] > 950.0
