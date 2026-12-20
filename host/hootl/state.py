@@ -196,15 +196,24 @@ class LiveIMUServerState:
             try:
                 tcn_st = int(self.client.reg_read(REG_TCN_STATUS))
                 self.has_pl_tcn = ((tcn_st >> 8) & 0xFF) == 0xA5
-                self.has_tier2_ftrt = self.has_pl_tcn and (((tcn_st >> 4) & 0xF) >= 2)
+                tcn_nib = (tcn_st >> 4) & 0xF
+                self.has_tier2_ftrt = self.has_pl_tcn and (tcn_nib >= 2)
+                self.ftrt_tier = tcn_nib if self.has_pl_tcn else 1
                 if self.has_tier2_ftrt:
-                    if self.turbo_div == 32:
-                        self.turbo_div = 22
-                    if abs(self.pl_clk_hz - 200_000_000.0) < 1e3:
-                        self.pl_clk_hz = 240_000_000.0
+                    if tcn_nib >= 3:
+                        if self.turbo_div in (32, 22):
+                            self.turbo_div = 14
+                        if abs(self.pl_clk_hz - 200_000_000.0) < 1e3 or abs(self.pl_clk_hz - 240_000_000.0) < 1e3:
+                            self.pl_clk_hz = 270_000_000.0
+                    else:
+                        if self.turbo_div == 32:
+                            self.turbo_div = 22
+                        if abs(self.pl_clk_hz - 200_000_000.0) < 1e3:
+                            self.pl_clk_hz = 240_000_000.0
             except Exception:
                 self.has_pl_tcn = False
                 self.has_tier2_ftrt = False
+                self.ftrt_tier = 1
 
         self.cfg: dict[str, Any] = {
             "scenario": args.scenario,
@@ -1781,7 +1790,7 @@ class LiveIMUServerState:
                         reset_needed = True
             if "time_warp" in updates:
                 tw = int(updates["time_warp"])
-                if tw in (1, 3, 6, 15, 30, 45, 50, 60, 85) or (1 <= tw <= 100):
+                if tw in (1, 3, 6, 15, 30, 45, 50, 60, 85, 120, 150, 155, 160) or (1 <= tw <= 200):
                     self.cfg["time_warp"] = tw
             if updates.get("action") == "reset":
                 if self._demo_active and self._stop_guided_demo_locked(completed=False):
@@ -1936,11 +1945,12 @@ class LiveIMUServerState:
         baseline_mode = cfg.get("baseline_mode", "consumer_openloop")
         ghost_cfg = tier_cfg if baseline_mode == "active_openloop" else TIERS["consumer_mems"]
 
-        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x..85x)
+        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x..160x)
         warp = int(cfg["time_warp"])
         if warp > 6:
             base_chunk_s = 0.11 * warp
-            max_chunk_n = 330 if warp > 60 else 260
+            dma_cap_n = max(4, 2600 // max(self._osr, 1))  # 2600 * 24 = 62,400 <= 65,536 DMA limit
+            max_chunk_n = min(dma_cap_n, 480 if warp > 100 else (330 if warp > 60 else 260))
             chunk_n = max(4, min(max_chunk_n, int(round(base_chunk_s * fs_hz))))
         else:
             base_chunk_s = 0.12 * warp

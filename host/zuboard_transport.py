@@ -65,8 +65,12 @@ RSP_IPC_WRITE       = 0x8A
 RSP_REG_BATCH_WRITE = 0x8B
 RSP_IPC_BATCH       = 0x8C
 
-IMU_BATCH_FLAG_FLUSH_AI  = 1 << 0
-IMU_BATCH_FLAG_LAST_ONLY = 1 << 1
+IMU_BATCH_FLAG_FLUSH_AI   = 1 << 0
+IMU_BATCH_FLAG_LAST_ONLY  = 1 << 1
+IMU_BATCH_FLAG_STAGE_ONLY = 1 << 2
+IMU_BATCH_FLAG_COMPACT    = 1 << 3
+IMU_BATCH_OFFSET_SHIFT    = 16
+IMU_NAV_BATCH_MAX_CMDS    = 32
 
 
 class ZUBoardTransport:
@@ -254,18 +258,50 @@ class ZUBoardTransport:
         n_cmds: int,
         *,
         flags: int = IMU_BATCH_FLAG_FLUSH_AI,
+        base_step_id: int = 0,
+        dt_s: float = 0.01,
         retries: int = 3,
     ) -> bytes:
-        """Execute 1..10 IMU commands back-to-back on Cortex-R5F via `CMD_IPC_BATCH (0x0C)`."""
+        """Execute (or stage) IMU commands back-to-back on Cortex-R5F via `CMD_IPC_BATCH (0x0C)`.
+
+        Supports up to 11 full 128-byte commands (1,420 B) or 27 bit-exact 52-byte compact
+        commands (1,424 B) in a single non-fragmented UDP packet, and up to 32 commands in
+        the DDR4 ring via `IMU_BATCH_FLAG_STAGE_ONLY | (cmd_offset << 16)`.
+        """
         n = int(n_cmds)
-        if n <= 0 or n > 10:
-            raise ValueError(f"ipc_batch_raw supports 1..10 commands per UDP packet, got {n}")
+        is_compact = bool(flags & IMU_BATCH_FLAG_COMPACT)
+        is_stage = bool(flags & IMU_BATCH_FLAG_STAGE_ONLY)
+        cmd_offset = (int(flags) >> IMU_BATCH_OFFSET_SHIFT) & 0xFF
+        max_pkt = 27 if is_compact else 11
+        if n <= 0 or n > max_pkt or (cmd_offset + n) > IMU_NAV_BATCH_MAX_CMDS:
+            raise ValueError(
+                f"ipc_batch_raw invalid batch size: n={n} (max_pkt={max_pkt}), offset={cmd_offset}"
+            )
+        total_cmds = cmd_offset + n
         if self.mock:
-            return b"\x00" * (256 if (flags & IMU_BATCH_FLAG_LAST_ONLY) else (256 * n))
+            if is_stage:
+                return b""
+            return b"\x00" * (256 if (flags & IMU_BATCH_FLAG_LAST_ONLY) else (256 * total_cmds))
 
         assert self.sock is not None
-        expected_pkts = 1 if (flags & IMU_BATCH_FLAG_LAST_ONLY) else math.ceil(n / 5)
-        pkt = struct.pack("<III", CMD_IPC_BATCH, n, int(flags) & 0xFFFFFFFF) + bytes(cmds_blob)
+        if is_compact:
+            dt_bits = struct.unpack("<I", struct.pack("<f", float(dt_s)))[0]
+            hdr = struct.pack(
+                "<5I",
+                CMD_IPC_BATCH,
+                n,
+                int(flags) & 0xFFFFFFFF,
+                int(base_step_id) & 0xFFFFFFFF,
+                dt_bits,
+            )
+        else:
+            hdr = struct.pack("<III", CMD_IPC_BATCH, n, int(flags) & 0xFFFFFFFF)
+        pkt = hdr + bytes(cmds_blob)
+        expected_pkts = (
+            1
+            if (is_stage or (flags & IMU_BATCH_FLAG_LAST_ONLY))
+            else math.ceil(total_cmds / 5)
+        )
         op_timeout = max(self.timeout, 2.5)
         n_tries = max(1, int(retries))
         for attempt in range(n_tries):
@@ -274,6 +310,14 @@ class ZUBoardTransport:
             try:
                 self.sock.settimeout(op_timeout)
                 self.sock.sendto(pkt, (self.host, self.port))
+                if is_stage:
+                    data = self._recv_expected(RSP_IPC_BATCH, bufsize=2048)
+                    rsp, ack_tot = struct.unpack("<II", data[:8])
+                    if rsp != RSP_IPC_BATCH or ack_tot != total_cmds:
+                        raise RuntimeError(
+                            f"CMD_IPC_BATCH stage error: rsp=0x{rsp:02x} ack={ack_tot} != {total_cmds}"
+                        )
+                    return b""
                 while len(chunks) < expected_pkts:
                     data = self._recv_expected(RSP_IPC_BATCH, bufsize=2048)
                     rsp, seq = struct.unpack("<II", data[:8])

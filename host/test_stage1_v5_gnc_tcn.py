@@ -74,7 +74,8 @@ def test_tcn_emit_systemverilog_syntax_rnd_guard_and_verilator_lint(tmp_path: Pa
 
     # 1. No post-accumulator `+ 32'sd32` (must fold +32 once into b_rom so Vivado never infers DSP48E2.RND!)
     assert "(acc_reg + 32'sd32)" not in text
-    assert "shifted_val = acc_reg >>> 6;" in text
+    assert "(wb_acc_r + 32'sd32)" not in text
+    assert "shifted_val = wb_acc_r >>> 6;" in text
 
     # 2. Verify head bias bh[0] = -3825 had +32 folded in -> -3793
     assert "5'd24: b_rom = -32'sd3793;" in text
@@ -87,7 +88,8 @@ def test_tcn_emit_systemverilog_syntax_rnd_guard_and_verilator_lint(tmp_path: Pa
     # 4. Also verify the checked-in production RTL maintains the exact same Vivado RND invariant!
     prod_rtl = (REPO_ROOT / "rtl" / "mems_hil" / "mems_tcn_hyst_int8.sv").read_text()
     assert "(acc_reg + 32'sd32)" not in prod_rtl
-    assert "shifted_val = acc_reg >>> 6;" in prod_rtl
+    assert "(wb_acc_r + 32'sd32)" not in prod_rtl
+    assert "shifted_val = wb_acc_r >>> 6;" in prod_rtl
     assert re.search(r"5'd24:\s*b_rom\s*=\s*-32'sd3793;", prod_rtl) is not None
 
     # 5. If Verilator is installed (CI & local), lint the freshly emitted RTL cleanly with -Wall

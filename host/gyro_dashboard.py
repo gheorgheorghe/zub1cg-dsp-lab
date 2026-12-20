@@ -127,15 +127,33 @@ def tcn_fs_shift_for_fs(fs_hil_hz: float = HIL_FS_HZ) -> int | None:
     return None
 
 
-def detect_tier2_ftrt(client: ZUBoardClient | None) -> bool:
-    """Detect Tier 2 FTRT silicon (II=22, 240 MHz, dynamic SRLC32E notch, 20-bit RRW) via `0xF4[7:4] >= 2`."""
+def detect_ftrt_tier(client: ZUBoardClient | None) -> tuple[int, int, float]:
+    """Return `(tier_nibble, default_turbo_div, default_pl_clk_hz)` from `0xF4` (`REG_TCN_STATUS`).
+
+    - Tier 3 (`0xF4[7:4] >= 3`): `II=14` @ `270.0 MHz` (`19.29 MHz/axis` -> `154.3x RT` @ `125 kHz`)
+    - Tier 2 (`0xF4[7:4] == 2`): `II=22` @ `240.0 MHz` (`10.91 MHz/axis` ->  `87.3x RT` @ `125 kHz`)
+    - Legacy (`0xF4[7:4] <  2`): `II=32` @ `200.0 MHz` (` 6.25 MHz/axis`)
+    """
     if client is None or getattr(client, "mock", True):
-        return False
+        return 1, 32, 200_000_000.0
     try:
         tcn_st = int(client.reg_read(0xF4))
-        return ((tcn_st >> 8) & 0xFF) == 0xA5 and ((tcn_st >> 4) & 0xF) >= 2
+        if ((tcn_st >> 8) & 0xFF) != 0xA5:
+            return 1, 32, 200_000_000.0
+        nib = (tcn_st >> 4) & 0xF
+        if nib >= 3:
+            return 3, 14, 270_000_000.0
+        if nib == 2:
+            return 2, 22, 240_000_000.0
     except Exception:
-        return False
+        pass
+    return 1, 32, 200_000_000.0
+
+
+def detect_tier2_ftrt(client: ZUBoardClient | None) -> bool:
+    """Detect Tier 2+ FTRT silicon (dynamic SRLC32E notch, 20-bit RRW, overlapped pipeline) via `0xF4[7:4] >= 2`."""
+    tier_nib, _, _ = detect_ftrt_tier(client)
+    return tier_nib >= 2
 
 
 def hw_sf_cal_for_fs(fs_hil_hz: float = HIL_FS_HZ, f0_hz: float = 11_000.0) -> float:

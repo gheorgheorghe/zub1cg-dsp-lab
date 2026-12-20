@@ -161,12 +161,12 @@ if {[llength $zub_boards] > 0} {
 
 # Configure PS8 pl_clk0 = 100 MHz (preserving Avnet board preset IOPLL/GbE/LPDDR4),
 # and synthesize exact PL clocks via MMCM (clk_wiz_pl):
-#   stage1_mems / stage1_mems_imu -> 240.000 MHz (Tier 2 FTRT overlapped II=22 -> 10.91 MHz/axis!)
+#   stage1_mems / stage1_mems_imu -> 270.000 MHz (Tier 3 FTRT overlapped II=14 -> 19.29 MHz/axis, 154.3x RT @ 125 kHz!)
 #   stage2_radar                  -> 200.000 MHz
 #   stage2_radar_ai               -> 150.000 MHz (post-route WNS +1.377 ns, Fmax ~189 MHz)
 set pl_clk_mhz 100
 if {$project_sel eq "stage1_mems" || $project_sel eq "stage1_mems_imu"} {
-    set pl_clk_mhz 240
+    set pl_clk_mhz 270
 } elseif {$project_sel eq "stage2_radar"} {
     set pl_clk_mhz 200
 } elseif {$project_sel eq "stage2_radar_ai"} {

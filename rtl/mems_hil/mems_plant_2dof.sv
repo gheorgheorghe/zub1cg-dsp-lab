@@ -85,6 +85,7 @@ module mems_plant_2dof #(
 
     // 14-cycle micro-sequencer (0 = IDLE + Kick 1 X launch on tick_en, 1..13 = 4-lane Strang-split)
     logic [3:0] step_idx;
+    (* equivalent_register_removal = "no" *) logic [3:0] step_idx_l [0:3];
     logic       busy;
     (* equivalent_register_removal = "no" *) logic [3:0] busy_l;
     logic       state_load_d1;
@@ -105,6 +106,8 @@ module mems_plant_2dof #(
     logic signed [9:0]  g_fx, g_fy, g_ax, g_ay;
     logic signed [9:0]  noise_g_sel;
     logic [15:0]        noise_amp_sel;
+    logic signed [9:0]  noise_g_r;
+    logic [15:0]        noise_amp_r;
     logic signed [26:0] noise_prod_r;
     logic signed [26:0] noise_shf;
     logic signed [31:0] fn_x_q22_r, fn_y_q22_r;
@@ -119,8 +122,9 @@ module mems_plant_2dof #(
     assign g_ay = 10'(signed'(rng0[31:24])) + 10'(signed'(rng1[31:24])) +
                   10'(signed'(rng2[31:24])) + 10'(signed'(rng3[31:24]));
 
+    (* equivalent_register_removal = "no" *) logic [3:0] step_idx_n;
     always_comb begin
-        unique case (step_idx)
+        unique case (step_idx_n)
             4'd1:    begin noise_g_sel = g_fx; noise_amp_sel = force_noise_amp; end
             4'd2:    begin noise_g_sel = g_fy; noise_amp_sel = force_noise_amp; end
             4'd3:    begin noise_g_sel = g_ax; noise_amp_sel = adc_noise_amp;   end
@@ -136,8 +140,9 @@ module mems_plant_2dof #(
 
     // Slow Rate Random Walk (RRW) accumulator added to half_gxy_dt
     logic signed [51:0] gxy_walk_acc;
+    (* max_fanout = 16 *) logic signed [35:0] gxy_walk_hi_r;
     logic signed [35:0] eff_half_gxy_dt;
-    assign eff_half_gxy_dt = half_gxy_dt + gxy_walk_acc[51:16];
+    assign eff_half_gxy_dt = half_gxy_dt + gxy_walk_hi_r;
 
     // ------------------------------------------------------------------------
     // 4 Parallel 3-Stage Pipelined 48x37 Signed Multipliers (24 DSP48E2 total)
@@ -162,6 +167,7 @@ module mems_plant_2dof #(
 
     logic signed [47:0] term_r       [0:3];
     logic               term_neg_r   [0:3];
+    logic               term_cin_r   [0:3];
 
     localparam logic [1:0] MODE_C     = 2'd0;
     localparam logic [1:0] MODE_SMALL = 2'd1;
@@ -187,7 +193,7 @@ module mems_plant_2dof #(
                 mul_a[0] = vx_r;        mul_b[0] = 37'(half_gx_dt);  mul_mode[0] = MODE_SMALL; mul_neg[0] = 1'b1;
             end
         end else begin
-            unique case (step_idx)
+            unique case (step_idx_l[0])
                 4'd1:  begin mul_a[0] = vy_r;   mul_b[0] = 37'(half_gy_dt); mul_mode[0] = MODE_SMALL; mul_neg[0] = 1'b1; end
                 4'd4:  begin mul_a[0] = x_r;    mul_b[0] = 37'(cos_tx);     mul_mode[0] = MODE_C;     mul_neg[0] = 1'b0; end
                 4'd5:  begin mul_a[0] = y_r;    mul_b[0] = 37'(cos_ty);     mul_mode[0] = MODE_C;     mul_neg[0] = 1'b0; end
@@ -202,7 +208,7 @@ module mems_plant_2dof #(
                 mul_a[1] = y_r;         mul_b[1] = 37'(half_kxy_dt); mul_mode[1] = MODE_SMALL; mul_neg[1] = 1'b1;
             end
         end else begin
-            unique case (step_idx)
+            unique case (step_idx_l[1])
                 4'd1:  begin mul_a[1] = x_r;  mul_b[1] = 37'(half_kxy_dt); mul_mode[1] = MODE_SMALL; mul_neg[1] = 1'b1; end
                 4'd4:  begin mul_a[1] = vx_h; mul_b[1] = 37'(sin_tx);      mul_mode[1] = MODE_C;     mul_neg[1] = 1'b0; end
                 4'd5:  begin mul_a[1] = vy_h; mul_b[1] = 37'(sin_ty);      mul_mode[1] = MODE_C;     mul_neg[1] = 1'b0; end
@@ -217,7 +223,7 @@ module mems_plant_2dof #(
                 mul_a[2] = vy_r;        mul_b[2] = c_xy_x_now;       mul_mode[2] = MODE_SMALL; mul_neg[2] = 1'b0;
             end
         end else begin
-            unique case (step_idx)
+            unique case (step_idx_l[2])
                 4'd1:  begin mul_a[2] = vx_r;   mul_b[2] = c_xy_y_r;    mul_mode[2] = MODE_SMALL; mul_neg[2] = 1'b0; end
                 4'd4:  begin mul_a[2] = x_r;    mul_b[2] = 37'(sin_tx); mul_mode[2] = MODE_C;     mul_neg[2] = 1'b1; end
                 4'd5:  begin mul_a[2] = y_r;    mul_b[2] = 37'(sin_ty); mul_mode[2] = MODE_C;     mul_neg[2] = 1'b1; end
@@ -232,7 +238,7 @@ module mems_plant_2dof #(
                 mul_a[3] = 48'(ux0_now); mul_b[3] = 37'(half_dt_q36); mul_mode[3] = MODE_U; mul_neg[3] = 1'b0;
             end
         end else begin
-            unique case (step_idx)
+            unique case (step_idx_l[3])
                 4'd1:  begin mul_a[3] = 48'(uy0_r); mul_b[3] = 37'(half_dt_q36); mul_mode[3] = MODE_U; mul_neg[3] = 1'b0; end
                 4'd4:  begin mul_a[3] = vx_h;       mul_b[3] = 37'(cos_tx);      mul_mode[3] = MODE_C; mul_neg[3] = 1'b0; end
                 4'd5:  begin mul_a[3] = vy_h;       mul_b[3] = 37'(cos_ty);      mul_mode[3] = MODE_C; mul_neg[3] = 1'b0; end
@@ -243,46 +249,56 @@ module mems_plant_2dof #(
         end
     end
 
-    logic signed [84:0] prod_shifted [0:3];
-    logic signed [47:0] term_comb    [0:3];
+    logic signed [47:0] term_comb [0:3];
+    logic               rnd_bit   [0:3];
+    logic               cin_comb  [0:3];
 
-    // Apply rounding shift in Stage 2 and defer two's-complement negation to Stage 3
-    // (cuts 2 CARRY8 levels / ~0.85 ns off prod_r -> term_r with 0-LSB bit-exact parity!)
+    // Exact zero-CARRY8 Stage-2 rounding & Stage-3 carry-in folding (0-LSB bit-exact!):
+    //   floor((P + 2^(S-1)) / 2^S) == (P >>> S) + P[S-1] for ALL signed two's-complement P,
+    //   and -(trunc + rnd) == ~trunc + !rnd == (neg ? ~trunc : trunc) + (neg ^ rnd).
+    //   Eliminates the entire 48-bit Stage-2 rounding CARRY8 chain (-2.09 ns!) AND 4x Stage-3 negation chains!
     always_comb begin
         for (int l = 0; l < 4; l++) begin
             if (prod_mode_r[l] == MODE_U) begin
-                prod_shifted[l] = (prod_r[l] + (85'sd1 <<< (U_SHIFT - 1))) >>> U_SHIFT;
+                term_comb[l] = signed'(prod_r[l][U_SHIFT +: 48]);
+                rnd_bit[l]   = prod_r[l][U_SHIFT - 1];
             end else if (prod_mode_r[l] == MODE_SMALL) begin
-                prod_shifted[l] = (prod_r[l] + (85'sd1 <<< (SMALL_FRAC - 1))) >>> SMALL_FRAC;
+                term_comb[l] = signed'({{5{prod_r[l][84]}}, prod_r[l][84:SMALL_FRAC]});
+                rnd_bit[l]   = prod_r[l][SMALL_FRAC - 1];
             end else begin
-                prod_shifted[l] = (prod_r[l] + (85'sd1 <<< (C_FRAC - 1))) >>> C_FRAC;
+                term_comb[l] = signed'(prod_r[l][C_FRAC +: 48]);
+                rnd_bit[l]   = prod_r[l][C_FRAC - 1];
             end
-            term_comb[l] = prod_shifted[l][47:0];
+            cin_comb[l] = prod_neg_r[l] ^ rnd_bit[l];
         end
     end
 
     logic signed [47:0] t0_s, t1_s, t2_s, t3_s;
-    logic signed [47:0] sum_01, sum_23, sum_all;
-    assign t0_s    = term_neg_r[0] ? -term_r[0] : term_r[0];
-    assign t1_s    = term_neg_r[1] ? -term_r[1] : term_r[1];
-    assign t2_s    = term_neg_r[2] ? -term_r[2] : term_r[2];
-    assign t3_s    = term_neg_r[3] ? -term_r[3] : term_r[3];
-    assign sum_01  = t0_s + t1_s;
-    assign sum_23  = t2_s + t3_s;
-    assign sum_all = sum_01 + sum_23;
+    logic signed [47:0] sum_01, sum_23;
+    logic signed [47:0] v_base_r;
+    logic signed [47:0] v_csa_s, v_csa_c, v_sum_csa;
+    assign t0_s      = term_neg_r[0] ? ~term_r[0] : term_r[0];
+    assign t1_s      = term_neg_r[1] ? ~term_r[1] : term_r[1];
+    assign t2_s      = term_neg_r[2] ? ~term_r[2] : term_r[2];
+    assign t3_s      = term_neg_r[3] ? ~term_r[3] : term_r[3];
+    assign sum_01    = t0_s + t1_s + 48'(term_cin_r[0]) + 48'(term_cin_r[1]);
+    assign sum_23    = t2_s + t3_s + 48'(term_cin_r[2]) + 48'(term_cin_r[3]);
+    assign v_csa_s   = v_base_r ^ sum_01 ^ sum_23;
+    assign v_csa_c   = ((v_base_r & sum_01) | (v_base_r & sum_23) | (sum_01 & sum_23)) <<< 1;
+    assign v_sum_csa = v_csa_s + v_csa_c;
 
     // Early-commit registered Q4.44 -> Q2.22 pickoff conversion:
     //   x_n is finalized at step_idx==7 -> x_q22_r updates at step_idx==8 (5 cycles early!)
     //   y_n is finalized at step_idx==8 -> y_q22_r updates at step_idx==9 (4 cycles early!)
-    //   Both are bit-exact to x_r/y_r because Kick 2 only updates vx/vy, never x/y!
+    //   Selecting on state_load_d1 removes high-fanout step_idx from the 48-bit CARRY8 path!
     logic signed [47:0] x_src, y_src;
     logic signed [47:0] x_rnd, y_rnd;
     logic signed [24:0] x_noisy_ext, y_noisy_ext;
     logic signed [23:0] x_q22_c, y_q22_c;
     logic signed [23:0] x_q22_r, y_q22_r;
 
-    assign x_src       = (busy && (step_idx == 4'd8)) ? x_n : x_r;
-    assign y_src       = (busy && (step_idx == 4'd9)) ? y_n : y_r;
+    assign x_src       = state_load_d1 ? x_r : x_n;
+    assign y_src       = state_load_d1 ? y_r : y_n;
     assign x_rnd       = x_src + (48'sd1 <<< 21);
     assign y_rnd       = y_src + (48'sd1 <<< 21);
     assign x_noisy_ext = 25'(signed'(x_rnd[22 +: 24])) + 25'(an_x_q22_r);
@@ -308,6 +324,7 @@ module mems_plant_2dof #(
             y_n          <= '0;
             vy_rot       <= '0;
             vx_n         <= '0;
+            v_base_r     <= '0;
             uy0_r        <= '0;
             ux1_r        <= '0;
             uy1_r        <= '0;
@@ -323,8 +340,11 @@ module mems_plant_2dof #(
                 prod_neg_r[l]  <= 1'b0;
                 term_r[l]      <= '0;
                 term_neg_r[l]  <= 1'b0;
+                term_cin_r[l]  <= 1'b0;
             end
             step_idx      <= 4'd0;
+            step_idx_n    <= 4'd0;
+            for (int l = 0; l < 4; l++) step_idx_l[l] <= 4'd0;
             busy          <= 1'b0;
             busy_l        <= 4'b0;
             state_load_d1 <= 1'b0;
@@ -333,12 +353,15 @@ module mems_plant_2dof #(
             rng1          <= 32'h3C6E_F372;
             rng2          <= 32'h9E37_79B9;
             rng3          <= 32'hBB67_AE85;
+            noise_g_r     <= 10'sd0;
+            noise_amp_r   <= 16'd0;
             noise_prod_r  <= 27'sd0;
             fn_x_q22_r    <= 32'sd0;
             fn_y_q22_r    <= 32'sd0;
             an_x_q22_r    <= 24'sd0;
             an_y_q22_r    <= 24'sd0;
             gxy_walk_acc  <= 52'sd0;
+            gxy_walk_hi_r <= 36'sd0;
             x_q22_r       <= 24'sd0;
             y_q22_r       <= 24'sd0;
         end else begin
@@ -360,16 +383,21 @@ module mems_plant_2dof #(
                 busy         <= 1'b0;
                 busy_l       <= 4'b0;
                 step_idx     <= 4'd0;
+                step_idx_n   <= 4'd0;
+                for (int l = 0; l < 4; l++) step_idx_l[l] <= 4'd0;
                 rng0         <= eff_seed;
                 rng1         <= eff_seed ^ 32'h9E37_79B9;
                 rng2         <= eff_seed ^ 32'h3C6E_F372;
                 rng3         <= eff_seed ^ 32'hBB67_AE85;
+                noise_g_r    <= 10'sd0;
+                noise_amp_r  <= 16'd0;
                 noise_prod_r <= 27'sd0;
                 fn_x_q22_r   <= 32'sd0;
                 fn_y_q22_r   <= 32'sd0;
                 an_x_q22_r   <= 24'sd0;
                 an_y_q22_r   <= 24'sd0;
-                gxy_walk_acc <= 52'sd0;
+                gxy_walk_acc  <= 52'sd0;
+                gxy_walk_hi_r <= 36'sd0;
             end else begin
                 // Stage 0 -> 1 -> 2 across all 4 parallel 48x37 lanes
                 for (int l = 0; l < 4; l++) begin
@@ -384,17 +412,22 @@ module mems_plant_2dof #(
 
                     term_r[l]      <= term_comb[l];
                     term_neg_r[l]  <= prod_neg_r[l];
+                    term_cin_r[l]  <= cin_comb[l];
                 end
 
-                // Single time-shared 10x16 PRNG noise multiplier (1 DSP48E2)
-                noise_prod_r <= 27'(noise_g_sel) * 27'(signed'({1'b0, noise_amp_sel}));
+                // Time-shared 10x16 PRNG noise multiplier with DSP AREG/BREG + PREG (>450 MHz!)
+                noise_g_r    <= noise_g_sel;
+                noise_amp_r  <= noise_amp_sel;
+                noise_prod_r <= 27'(noise_g_r) * 27'(signed'({1'b0, noise_amp_r}));
 
                 if (!busy) begin
                     if (tick_en) begin
-                        busy     <= 1'b1;
-                        busy_l   <= 4'b1111;
-                        step_idx <= 4'd1;
-                        uy0_r    <= u_y_k  + fn_y_q22_r;
+                        busy       <= 1'b1;
+                        busy_l     <= 4'b1111;
+                        step_idx   <= 4'd1;
+                        step_idx_n <= 4'd1;
+                        for (int l = 0; l < 4; l++) step_idx_l[l] <= 4'd1;
+                        uy0_r      <= u_y_k  + fn_y_q22_r;
                         if (!LATE_UK1) begin
                             ux1_r <= u_x_k1 + fn_x_q22_r;
                             uy1_r <= u_y_k1 + fn_y_q22_r;
@@ -407,11 +440,15 @@ module mems_plant_2dof #(
                         rng2 <= xorshift32(rng2);
                         rng3 <= xorshift32(rng3);
                         if (rrw_step_amp != 20'd0) begin
-                            gxy_walk_acc <= (rng0[0] ^ rng2[1])
-                                          ? (gxy_walk_acc + 52'(signed'({1'b0, rrw_step_amp})))
-                                          : (gxy_walk_acc - 52'(signed'({1'b0, rrw_step_amp})));
+                            logic signed [51:0] walk_nxt;
+                            walk_nxt = (rng0[0] ^ rng2[1])
+                                     ? (gxy_walk_acc + 52'(signed'({1'b0, rrw_step_amp})))
+                                     : (gxy_walk_acc - 52'(signed'({1'b0, rrw_step_amp})));
+                            gxy_walk_acc  <= walk_nxt;
+                            gxy_walk_hi_r <= walk_nxt[51:16];
                         end else begin
-                            gxy_walk_acc <= 52'sd0;
+                            gxy_walk_acc  <= 52'sd0;
+                            gxy_walk_hi_r <= 36'sd0;
                         end
                     end
                 end else begin
@@ -421,37 +458,43 @@ module mems_plant_2dof #(
                         uy1_r <= u_y_k1 + fn_y_q22_r;
                     end
 
-                    // Latch time-shared PRNG noise outputs on steps 2..5
+                    // Latch AREG-pipelined PRNG noise outputs on steps 3..6 (2+ cyc before step_idx==8!)
                     unique case (step_idx)
-                        4'd2: fn_x_q22_r <= (force_noise_amp != 16'd0) ? 32'(noise_shf) : 32'sd0;
-                        4'd3: fn_y_q22_r <= (force_noise_amp != 16'd0) ? 32'(noise_shf) : 32'sd0;
-                        4'd4: an_x_q22_r <= (adc_noise_amp   != 16'd0) ? noise_shf[23:0] : 24'sd0;
-                        4'd5: an_y_q22_r <= (adc_noise_amp   != 16'd0) ? noise_shf[23:0] : 24'sd0;
+                        4'd3: fn_x_q22_r <= (force_noise_amp != 16'd0) ? 32'(noise_shf) : 32'sd0;
+                        4'd4: fn_y_q22_r <= (force_noise_amp != 16'd0) ? 32'(noise_shf) : 32'sd0;
+                        4'd5: an_x_q22_r <= (adc_noise_amp   != 16'd0) ? noise_shf[23:0] : 24'sd0;
+                        4'd6: an_y_q22_r <= (adc_noise_amp   != 16'd0) ? noise_shf[23:0] : 24'sd0;
                         default: ;
                     endcase
 
-                    // Stage 3: commit tree-added terms on exact arrival cycles
+                    // Pre-stage v_base_r 1 cycle early + commit 1-level 3:2 CSA terms (>350 MHz, 0-LSB!)
                     unique case (step_idx)
-                        4'd3:  vx_h <= vx_r + sum_all;
-                        4'd4:  vy_h <= vy_r + sum_all;
+                        4'd2:  v_base_r <= vx_r;
+                        4'd3:  begin vx_h <= v_sum_csa; v_base_r <= vy_r; end
+                        4'd4:  vy_h <= v_sum_csa;
                         4'd7:  begin x_n <= sum_01; vx_rot <= sum_23; end
                         4'd8:  begin y_n <= sum_01; vy_rot <= sum_23; end
-                        4'd12: vx_n <= vx_rot + sum_all;
+                        4'd11: v_base_r <= vx_rot;
+                        4'd12: begin vx_n <= v_sum_csa; v_base_r <= vy_rot; end
                         4'd13: begin
-                            x_r       <= x_n;
-                            vx_r      <= vx_n;
-                            y_r       <= y_n;
-                            vy_r      <= vy_rot + sum_all;
-                            busy      <= 1'b0;
-                            busy_l    <= 4'b0;
-                            step_idx  <= 4'd0;
-                            step_done <= 1'b1;
+                            x_r        <= x_n;
+                            vx_r       <= vx_n;
+                            y_r        <= y_n;
+                            vy_r       <= v_sum_csa;
+                            busy       <= 1'b0;
+                            busy_l     <= 4'b0;
+                            step_idx   <= 4'd0;
+                            step_idx_n <= 4'd0;
+                            for (int l = 0; l < 4; l++) step_idx_l[l] <= 4'd0;
+                            step_done  <= 1'b1;
                         end
                         default: ;
                     endcase
 
                     if (step_idx != 4'd13) begin
-                        step_idx <= step_idx + 4'd1;
+                        step_idx   <= step_idx + 4'd1;
+                        step_idx_n <= step_idx_n + 4'd1;
+                        for (int l = 0; l < 4; l++) step_idx_l[l] <= step_idx_l[l] + 4'd1;
                     end
                 end
             end
@@ -469,8 +512,10 @@ module mems_plant_2dof #(
 
     logic unused_ok;
     assign unused_ok = &{1'b0,
-                         prod_shifted[0][84:48], prod_shifted[1][84:48],
-                         prod_shifted[2][84:48], prod_shifted[3][84:48],
+                         prod_r[0][84:82], prod_r[0][32:0],
+                         prod_r[1][84:82], prod_r[1][32:0],
+                         prod_r[2][84:82], prod_r[2][32:0],
+                         prod_r[3][84:82], prod_r[3][32:0],
                          x_rnd[47:46], x_rnd[21:0], y_rnd[47:46], y_rnd[21:0],
                          noise_shf[26:24], gxy_walk_acc[15:0]};
 

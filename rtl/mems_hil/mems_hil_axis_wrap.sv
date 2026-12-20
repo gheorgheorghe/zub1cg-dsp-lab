@@ -87,10 +87,12 @@ module mems_hil_axis_wrap #(
     logic        bus_rd_en;
     logic [7:0]  bus_rd_addr;
     logic [31:0] bus_rd_data;
+    logic [31:0] bus_rd_data_r;
 
     sv_axil_slave_if #(
         .ADDR_W  (8),
-        .PIPE_WR (1'b1)
+        .PIPE_WR (1'b1),
+        .PIPE_RD (1'b1)
     ) u_axil_if (
         .aclk          (aclk),
         .aresetn       (aresetn),
@@ -117,7 +119,7 @@ module mems_hil_axis_wrap #(
         .wr_strb       (bus_wr_strb),
         .rd_en         (bus_rd_en),
         .rd_addr       (bus_rd_addr),
-        .rd_data       (bus_rd_data)
+        .rd_data       (bus_rd_data_r)
     );
 
     logic [5:0] wr_idx;
@@ -180,8 +182,21 @@ module mems_hil_axis_wrap #(
                              ((wr_idx >= 6'd21) && (wr_idx <= 6'd38)) ||
                              (wr_idx == 6'd42) || (wr_idx == 6'd44);
 
+    // Local pipelined AXI-Lite reset & read-axis fanout registers (>300 MHz!)
+    (* equivalent_register_removal = "no", max_fanout = 64 *) logic axil_rst_n_r;
+    (* equivalent_register_removal = "no" *) logic [1:0] rd_axis_r;
+
     always_ff @(posedge aclk) begin
+        axil_rst_n_r <= aresetn;
         if (!aresetn) begin
+            rd_axis_r <= 2'd0;
+        end else begin
+            rd_axis_r <= rd_axis;
+        end
+    end
+
+    always_ff @(posedge aclk) begin
+        if (!axil_rst_n_r) begin
             state_load_pulse      <= '0;
             pi_load_pulse         <= '0;
             tcn_manual_step_pulse <= 1'b0;
@@ -283,47 +298,55 @@ module mems_hil_axis_wrap #(
         end
     end
 
-    // Read channel mux (registered by u_axil_if on bus_rd_en)
+    // 2-stage pipelined read channel mux (bus_rd_data -> bus_rd_data_r -> u_axil_if/s_axi_rdata)
     logic [5:0] rd_idx;
     assign rd_idx = bus_rd_addr[7:2];
 
     logic clq_slew_hold_ro;
-    assign clq_slew_hold_ro = triad_en ? (|clq_slew_hold) : clq_slew_hold[rd_axis];
+    assign clq_slew_hold_ro = triad_en ? (|clq_slew_hold) : clq_slew_hold[rd_axis_r];
 
     always_comb begin
         if (rd_idx == 6'd3) begin
-            bus_rd_data = ax_base_freq[rd_axis];
+            bus_rd_data = ax_base_freq[rd_axis_r];
         end else if ((rd_idx >= 6'd21) && (rd_idx <= 6'd38)) begin
-            bus_rd_data = ax_plant_lo_hi[rd_axis][5'(rd_idx - 6'd21)];
+            bus_rd_data = ax_plant_lo_hi[rd_axis_r][5'(rd_idx - 6'd21)];
         end else if (rd_idx == 6'd42) begin
-            bus_rd_data = ax_noise_seed[rd_axis];
+            bus_rd_data = ax_noise_seed[rd_axis_r];
         end else if (rd_idx == 6'd44) begin
-            bus_rd_data = ax_drive_phi[rd_axis];
+            bus_rd_data = ax_drive_phi[rd_axis_r];
         end else if (rd_idx < 6'd48) begin
             bus_rd_data = rw_regs[rd_idx];
         end else begin
             unique case (rd_idx)
-                6'd48: bus_rd_data = {{8{dx_telem[rd_axis][23]}}, dx_telem[rd_axis]}; // 0xC0 DX_RO
-                6'd49: bus_rd_data = {{8{dy_telem[rd_axis][23]}}, dy_telem[rd_axis]}; // 0xC4 DY_RO
-                6'd50: bus_rd_data = {{8{sx_bus[rd_axis][23]}}, sx_bus[rd_axis]};     // 0xC8 SX_RO
-                6'd51: bus_rd_data = {{8{sy_bus[rd_axis][23]}}, sy_bus[rd_axis]};     // 0xCC SY_RO
-                6'd52: bus_rd_data = pll_adj_bus[rd_axis];                            // 0xD0 PLL_ADJ_RO
-                6'd53: bus_rd_data = agc_adj_bus[rd_axis];                            // 0xD4 AGC_ADJ_RO
-                6'd54: bus_rd_data = clq_adj_bus[rd_axis];                            // 0xD8 CLQ_ADJ_RO
-                6'd55: bus_rd_data = ftr_adj_bus[rd_axis];                            // 0xDC FTR_ADJ_RO
-                6'd56: bus_rd_data = {y_q14[rd_axis], x_q14[rd_axis]};                // 0xE0 PICKOFF_XY
+                6'd48: bus_rd_data = {{8{dx_telem[rd_axis_r][23]}}, dx_telem[rd_axis_r]}; // 0xC0 DX_RO
+                6'd49: bus_rd_data = {{8{dy_telem[rd_axis_r][23]}}, dy_telem[rd_axis_r]}; // 0xC4 DY_RO
+                6'd50: bus_rd_data = {{8{sx_bus[rd_axis_r][23]}}, sx_bus[rd_axis_r]};     // 0xC8 SX_RO
+                6'd51: bus_rd_data = {{8{sy_bus[rd_axis_r][23]}}, sy_bus[rd_axis_r]};     // 0xCC SY_RO
+                6'd52: bus_rd_data = pll_adj_bus[rd_axis_r];                              // 0xD0 PLL_ADJ_RO
+                6'd53: bus_rd_data = agc_adj_bus[rd_axis_r];                              // 0xD4 AGC_ADJ_RO
+                6'd54: bus_rd_data = clq_adj_bus[rd_axis_r];                              // 0xD8 CLQ_ADJ_RO
+                6'd55: bus_rd_data = ftr_adj_bus[rd_axis_r];                              // 0xDC FTR_ADJ_RO
+                6'd56: bus_rd_data = {y_q14[rd_axis_r], x_q14[rd_axis_r]};                // 0xE0 PICKOFF_XY
                 6'd57: bus_rd_data = {16'h0001, 8'd3, axis_sel, triad_en,
                                       clq_slew_hold_ro, stream_ovf,
-                                      rw_regs[0][0], step_done_sticky, 1'b1};         // 0xE4 STATUS
-                6'd58: bus_rd_data = frame_cnt;                                       // 0xE8 FRAME_CNT
-                6'd59: bus_rd_data = VERSION_ID;                                      // 0xEC VERSION
-                6'd60: bus_rd_data = tcn_bias_mdph;                                   // 0xF0 TCN_BIAS_MDPH (gated by CTRL[15])
-                6'd61: bus_rd_data = {tcn_step_cnt, 8'hA5, 4'd2, 1'b0,
-                                      tcn_busy, tcn_valid, pl_tcn_en};                // 0xF4 TCN_STATUS ([15:8]=0xA5, [7:4]=2 Tier-2 FTRT)
-                6'd62: bus_rd_data = {{16{tcn_temp_dT_q8[15]}}, tcn_temp_dT_q8};      // 0xF8 TCN_TEMP_Q8
-                6'd63: bus_rd_data = tcn_bias_raw_mdph;                               // 0xFC TCN_BIAS_RAW_MDPH
+                                      rw_regs[0][0], step_done_sticky, 1'b1};             // 0xE4 STATUS
+                6'd58: bus_rd_data = frame_cnt;                                           // 0xE8 FRAME_CNT
+                6'd59: bus_rd_data = VERSION_ID;                                          // 0xEC VERSION
+                6'd60: bus_rd_data = tcn_bias_mdph;                                       // 0xF0 TCN_BIAS_MDPH (gated by CTRL[15])
+                6'd61: bus_rd_data = {tcn_step_cnt, 8'hA5, 4'd3, 1'b0,
+                                      tcn_busy, tcn_valid, pl_tcn_en};                    // 0xF4 TCN_STATUS ([15:8]=0xA5, [7:4]=3 Tier-3 II=14 FTRT)
+                6'd62: bus_rd_data = {{16{tcn_temp_dT_q8[15]}}, tcn_temp_dT_q8};          // 0xF8 TCN_TEMP_Q8
+                6'd63: bus_rd_data = tcn_bias_raw_mdph;                                   // 0xFC TCN_BIAS_RAW_MDPH
                 default: bus_rd_data = 32'hDEAD_BEEF;
             endcase
+        end
+    end
+
+    always_ff @(posedge aclk) begin
+        if (!axil_rst_n_r) begin
+            bus_rd_data_r <= 32'h0;
+        end else begin
+            bus_rd_data_r <= bus_rd_data;
         end
     end
 
@@ -381,6 +404,7 @@ module mems_hil_axis_wrap #(
     logic [15:0]        boxcar_win_start_c;
     logic signed [45:0] boxcar_round_c;
     logic [15:0]        decim_div_m1_r;
+    logic [31:0]        pkt_frames_m1_r;
     logic [3:0]         boxcar_log2_r;
     logic               boxcar_active_r;
     logic [15:0]        boxcar_win_start_r;
@@ -395,8 +419,9 @@ module mems_hil_axis_wrap #(
     assign boxcar_round_c     = boxcar_active_c ? (46'sd1 <<< (boxcar_log2 - 4'd1)) : 46'sd0;
 
     always_ff @(posedge aclk) begin
-        if (!aresetn) begin
+        if (!axil_rst_n_r) begin
             decim_div_m1_r     <= 16'd499;
+            pkt_frames_m1_r    <= 32'd0;
             boxcar_log2_r      <= 4'd0;
             boxcar_active_r    <= 1'b0;
             boxcar_win_start_r <= 16'd0;
@@ -405,6 +430,7 @@ module mems_hil_axis_wrap #(
             notch_d2_r         <= 5'd21; // Legacy 1 MHz 22 kHz comb notch (z^-22)
         end else begin
             decim_div_m1_r     <= decim_div - 16'd1;
+            pkt_frames_m1_r    <= pkt_frames - 32'd1;
             boxcar_log2_r      <= boxcar_log2;
             boxcar_active_r    <= boxcar_active_c;
             boxcar_win_start_r <= boxcar_win_start_c;
@@ -435,11 +461,95 @@ module mems_hil_axis_wrap #(
                 ? stream_cor_reg[ax]
                 : signed'({ax_plant_lo_hi[ax][17][3:0], ax_plant_lo_hi[ax][16]});
 
+            // Per-axis local config staging registers (breaks cross-die rw_regs fanout into 3x DSP columns at 280+ MHz)
+            (* equivalent_register_removal = "no" *) logic [7:0]         tick_div_ax_r;
+            (* equivalent_register_removal = "no" *) logic [3:0]         lpf_shift_ax_r;
+            (* equivalent_register_removal = "no" *) logic [5:0]         en_flags_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [23:0] dx_sp_ax_r, sx_sp_ax_r, sy_sp_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [23:0] pll_kp_ax_r, pll_ki_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [23:0] agc_kp_ax_r, agc_ki_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [23:0] clq_kp_ax_r, clq_ki_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [23:0] ftr_kp_ax_r, ftr_ki_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [23:0] phi_freqco_ax_r;
+            (* equivalent_register_removal = "no" *) logic [23:0]        slew_thr_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [15:0] decouple_k_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [35:0] half_dt_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [35:0] cos_tx_ax_r, sin_tx_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [35:0] cos_ty_ax_r, sin_ty_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [35:0] hgx_ax_r, hgy_ax_r;
+            (* equivalent_register_removal = "no" *) logic signed [35:0] hkxy_ax_r, hgxy_ax_r;
+            (* equivalent_register_removal = "no" *) logic [15:0]        force_noise_ax_r, adc_noise_ax_r;
+            (* equivalent_register_removal = "no" *) logic [19:0]        rrw_step_ax_r;
+
+            always_ff @(posedge aclk) begin
+                if (!axil_rst_n_r) begin
+                    tick_div_ax_r    <= 8'd0;
+                    lpf_shift_ax_r   <= 4'd8;
+                    en_flags_ax_r    <= 6'd0;
+                    dx_sp_ax_r       <= 24'sd4194304;
+                    sx_sp_ax_r       <= 24'sd0;
+                    sy_sp_ax_r       <= 24'sd0;
+                    pll_kp_ax_r      <= 24'sd0;
+                    pll_ki_ax_r      <= 24'sd0;
+                    agc_kp_ax_r      <= 24'sd0;
+                    agc_ki_ax_r      <= 24'sd0;
+                    clq_kp_ax_r      <= 24'sd0;
+                    clq_ki_ax_r      <= 24'sd0;
+                    ftr_kp_ax_r      <= 24'sd0;
+                    ftr_ki_ax_r      <= 24'sd0;
+                    phi_freqco_ax_r  <= 24'sd0;
+                    slew_thr_ax_r    <= 24'd0;
+                    decouple_k_ax_r  <= 16'sd0;
+                    half_dt_ax_r     <= 36'sd0;
+                    cos_tx_ax_r      <= 36'sd0;
+                    sin_tx_ax_r      <= 36'sd0;
+                    cos_ty_ax_r      <= 36'sd0;
+                    sin_ty_ax_r      <= 36'sd0;
+                    hgx_ax_r         <= 36'sd0;
+                    hgy_ax_r         <= 36'sd0;
+                    hkxy_ax_r        <= 36'sd0;
+                    hgxy_ax_r        <= 36'sd0;
+                    force_noise_ax_r <= 16'd0;
+                    adc_noise_ax_r   <= 16'd0;
+                    rrw_step_ax_r    <= 20'd0;
+                end else begin
+                    tick_div_ax_r    <= rw_regs[1][31:24];
+                    lpf_shift_ax_r   <= lpf_shift;
+                    en_flags_ax_r    <= {rw_regs[0][11], rw_regs[0][9], rw_regs[0][4:1]};
+                    dx_sp_ax_r       <= signed'(rw_regs[4][23:0]);
+                    sx_sp_ax_r       <= signed'(rw_regs[5][23:0]);
+                    sy_sp_ax_r       <= signed'(rw_regs[6][23:0]);
+                    pll_kp_ax_r      <= signed'(rw_regs[7][23:0]);
+                    pll_ki_ax_r      <= signed'(rw_regs[8][23:0]);
+                    agc_kp_ax_r      <= signed'(rw_regs[9][23:0]);
+                    agc_ki_ax_r      <= signed'(rw_regs[10][23:0]);
+                    clq_kp_ax_r      <= signed'(rw_regs[11][23:0]);
+                    clq_ki_ax_r      <= signed'(rw_regs[12][23:0]);
+                    ftr_kp_ax_r      <= signed'(rw_regs[13][23:0]);
+                    ftr_ki_ax_r      <= signed'(rw_regs[14][23:0]);
+                    phi_freqco_ax_r  <= signed'(rw_regs[45][23:0]);
+                    slew_thr_ax_r    <= rw_regs[46][23:0];
+                    decouple_k_ax_r  <= signed'(rw_regs[47][15:0]);
+                    half_dt_ax_r     <= signed'({rw_regs[40][3:0], rw_regs[39]});
+                    cos_tx_ax_r      <= signed'({ax_plant_lo_hi[ax][1][3:0],  ax_plant_lo_hi[ax][0]});
+                    sin_tx_ax_r      <= signed'({ax_plant_lo_hi[ax][3][3:0],  ax_plant_lo_hi[ax][2]});
+                    cos_ty_ax_r      <= signed'({ax_plant_lo_hi[ax][5][3:0],  ax_plant_lo_hi[ax][4]});
+                    sin_ty_ax_r      <= signed'({ax_plant_lo_hi[ax][7][3:0],  ax_plant_lo_hi[ax][6]});
+                    hgx_ax_r         <= signed'({ax_plant_lo_hi[ax][9][3:0],  ax_plant_lo_hi[ax][8]});
+                    hgy_ax_r         <= signed'({ax_plant_lo_hi[ax][11][3:0], ax_plant_lo_hi[ax][10]});
+                    hkxy_ax_r        <= signed'({ax_plant_lo_hi[ax][13][3:0], ax_plant_lo_hi[ax][12]});
+                    hgxy_ax_r        <= signed'({ax_plant_lo_hi[ax][15][3:0], ax_plant_lo_hi[ax][14]});
+                    force_noise_ax_r <= rw_regs[41][15:0];
+                    adc_noise_ax_r   <= rw_regs[41][31:16];
+                    rrw_step_ax_r    <= rw_regs[43][19:0];
+                end
+            end
+
             mems_hil_top #(.TICK_DIV(TICK_DIV)) u_hil (
                 .clk                (aclk),
                 .rst_n              (core_rst_n_ax_r[ax]),
                 .run_enable         (ax_run_en),
-                .tick_div_cfg       (rw_regs[1][31:24]),
+                .tick_div_cfg       (tick_div_ax_r),
 
                 .state_load         (state_load_pulse[ax]),
                 .x_init             (signed'({rw_regs[18][15:0], rw_regs[17]})),
@@ -451,47 +561,47 @@ module mems_hil_axis_wrap #(
                 .pll_init           (signed'(rw_regs[15])),
                 .agc_init           (signed'(rw_regs[16])),
 
-                .cos_tx             (signed'({ax_plant_lo_hi[ax][1][3:0],  ax_plant_lo_hi[ax][0]})),
-                .sin_tx             (signed'({ax_plant_lo_hi[ax][3][3:0],  ax_plant_lo_hi[ax][2]})),
-                .cos_ty             (signed'({ax_plant_lo_hi[ax][5][3:0],  ax_plant_lo_hi[ax][4]})),
-                .sin_ty             (signed'({ax_plant_lo_hi[ax][7][3:0],  ax_plant_lo_hi[ax][6]})),
-                .half_gx_dt         (signed'({ax_plant_lo_hi[ax][9][3:0],  ax_plant_lo_hi[ax][8]})),
-                .half_gy_dt         (signed'({ax_plant_lo_hi[ax][11][3:0], ax_plant_lo_hi[ax][10]})),
-                .half_kxy_dt        (signed'({ax_plant_lo_hi[ax][13][3:0], ax_plant_lo_hi[ax][12]})),
-                .half_gxy_dt        (signed'({ax_plant_lo_hi[ax][15][3:0], ax_plant_lo_hi[ax][14]})),
+                .cos_tx             (cos_tx_ax_r),
+                .sin_tx             (sin_tx_ax_r),
+                .cos_ty             (cos_ty_ax_r),
+                .sin_ty             (sin_ty_ax_r),
+                .half_gx_dt         (hgx_ax_r),
+                .half_gy_dt         (hgy_ax_r),
+                .half_kxy_dt        (hkxy_ax_r),
+                .half_gxy_dt        (hgxy_ax_r),
                 .half_cor_dt        (eff_half_cor_dt[ax]),
-                .half_dt_q36        (signed'({rw_regs[40][3:0], rw_regs[39]})),
-                .force_noise_amp    (rw_regs[41][15:0]),
-                .adc_noise_amp      (rw_regs[41][31:16]),
-                .rrw_step_amp       (rw_regs[43][19:0]),
+                .half_dt_q36        (half_dt_ax_r),
+                .force_noise_amp    (force_noise_ax_r),
+                .adc_noise_amp      (adc_noise_ax_r),
+                .rrw_step_amp       (rrw_step_ax_r),
                 .noise_seed         (ax_noise_seed[ax]),
 
                 .base_freq_word     (ax_base_freq[ax]),
-                .lpf_shift          (lpf_shift),
-                .enable_pll         (rw_regs[0][1]),
-                .enable_agc         (rw_regs[0][2]),
-                .enable_clq         (rw_regs[0][3]),
-                .enable_ftr         (rw_regs[0][4]),
-                .mode_swap          (rw_regs[0][9]),
-                .clq_slew_freeze_en (rw_regs[0][11]),
+                .lpf_shift          (lpf_shift_ax_r),
+                .enable_pll         (en_flags_ax_r[0]),
+                .enable_agc         (en_flags_ax_r[1]),
+                .enable_clq         (en_flags_ax_r[2]),
+                .enable_ftr         (en_flags_ax_r[3]),
+                .mode_swap          (en_flags_ax_r[4]),
+                .clq_slew_freeze_en (en_flags_ax_r[5]),
 
-                .dx_setpoint        (signed'(rw_regs[4][23:0])),
-                .sx_setpoint        (signed'(rw_regs[5][23:0])),
-                .sy_setpoint        (signed'(rw_regs[6][23:0])),
+                .dx_setpoint        (dx_sp_ax_r),
+                .sx_setpoint        (sx_sp_ax_r),
+                .sy_setpoint        (sy_sp_ax_r),
 
                 .drive_phi_base     (signed'(ax_drive_phi[ax][23:0])),
-                .drive_phi_freqco   (signed'(rw_regs[45][23:0])),
-                .slew_sx_thresh     (rw_regs[46][23:0]),
-                .clq_decouple_k     (signed'(rw_regs[47][15:0])),
+                .drive_phi_freqco   (phi_freqco_ax_r),
+                .slew_sx_thresh     (slew_thr_ax_r),
+                .clq_decouple_k     (decouple_k_ax_r),
 
-                .pll_kp             (signed'(rw_regs[7][23:0])),
-                .pll_ki             (signed'(rw_regs[8][23:0])),
-                .agc_kp             (signed'(rw_regs[9][23:0])),
-                .agc_ki             (signed'(rw_regs[10][23:0])),
-                .clq_kp             (signed'(rw_regs[11][23:0])),
-                .clq_ki             (signed'(rw_regs[12][23:0])),
-                .ftr_kp             (signed'(rw_regs[13][23:0])),
-                .ftr_ki             (signed'(rw_regs[14][23:0])),
+                .pll_kp             (pll_kp_ax_r),
+                .pll_ki             (pll_ki_ax_r),
+                .agc_kp             (agc_kp_ax_r),
+                .agc_ki             (agc_ki_ax_r),
+                .clq_kp             (clq_kp_ax_r),
+                .clq_ki             (clq_ki_ax_r),
+                .ftr_kp             (ftr_kp_ax_r),
+                .ftr_ki             (ftr_ki_ax_r),
 
                 .tick_pulse         (tick_pulse[ax]),
                 .ctrl_done          (ctrl_done[ax]),
@@ -576,6 +686,11 @@ module mems_hil_axis_wrap #(
     logic [4:0]         frame_last_word;
     logic               tx_active;
     logic [31:0]        burst_frame_cnt;
+    logic [31:0]        m_axis_tdata_r;
+    logic               m_axis_tvalid_r;
+    logic               m_axis_tlast_r;
+    logic               tx_ready_int;
+    assign tx_ready_int = !m_axis_tvalid_r || m_axis_tready;
     logic signed [31:0] telem_in   [0:NUM_AXES-1][0:7];
     logic signed [45:0] box_acc    [0:NUM_AXES-1][0:7];
     logic signed [45:0] box_sum    [0:NUM_AXES-1][0:7];
@@ -630,6 +745,9 @@ module mems_hil_axis_wrap #(
             drain_sum_r      <= 46'sd0;
             word_idx         <= 5'd0;
             burst_frame_cnt  <= 32'd0;
+            m_axis_tdata_r   <= 32'd0;
+            m_axis_tvalid_r  <= 1'b0;
+            m_axis_tlast_r   <= 1'b0;
             frame_cnt        <= 32'd0;
             stream_ovf       <= 1'b0;
             step_done_sticky <= 1'b0;
@@ -735,17 +853,32 @@ module mems_hil_axis_wrap #(
                 end else begin
                     box_drain_idx <= box_drain_idx + 5'd1;
                 end
-            end else if (tx_active && m_axis_tready) begin
+            end
+
+            // Independent of decim_strobe (breaks decim_cnt -> burst_frame_cnt/R setup path at 280+ MHz!)
+            if (tx_active && tx_ready_int) begin
                 if (word_idx == frame_last_word) begin
                     tx_active <= 1'b0;
                     word_idx  <= 5'd0;
-                    if (burst_frame_cnt == (pkt_frames - 32'd1)) begin
+                    if (burst_frame_cnt == pkt_frames_m1_r) begin
                         burst_frame_cnt <= 32'd0;
                     end else begin
                         burst_frame_cnt <= burst_frame_cnt + 32'd1;
                     end
                 end else begin
                     word_idx <= word_idx + 5'd1;
+                end
+            end
+
+            // 1-stage AXI4-Stream forward register slice (eliminates combinational TLAST path into axi_dma_0 at 280+ MHz)
+            if (tx_ready_int) begin
+                if (tx_active) begin
+                    m_axis_tvalid_r <= 1'b1;
+                    m_axis_tdata_r  <= snap_words[word_idx];
+                    m_axis_tlast_r  <= (word_idx == frame_last_word) && (burst_frame_cnt == pkt_frames_m1_r);
+                end else begin
+                    m_axis_tvalid_r <= 1'b0;
+                    m_axis_tlast_r  <= 1'b0;
                 end
             end
         end
@@ -773,10 +906,9 @@ module mems_hil_axis_wrap #(
         .tcn_step_cnt     (tcn_step_cnt)
     );
 
-    assign m_axis_tdata  = snap_words[word_idx];
-    assign m_axis_tvalid = tx_active;
-    assign m_axis_tlast  = tx_active && (word_idx == frame_last_word) &&
-                           (burst_frame_cnt == (pkt_frames - 32'd1));
+    assign m_axis_tdata  = m_axis_tdata_r;
+    assign m_axis_tvalid = m_axis_tvalid_r;
+    assign m_axis_tlast  = m_axis_tlast_r;
 
     logic unused_ok;
     assign unused_ok = &{1'b0, drain_shifted[45:32], bus_rd_en, bus_wr_addr[1:0], bus_rd_addr[1:0], s_axis_tlast,

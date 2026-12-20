@@ -692,10 +692,10 @@ async def tb_stage1_tier2_ftrt_overlap_and_notch(dut):
     dut.aresetn.value = 1
     await ClockCycles(dut.aclk, 4)
 
-    # 1. Verify Tier 2 capability nibble in 0xF4[7:4] == 2 (and 0xF4[15:8] == 0xA5)
+    # 1. Verify Tier 3 capability nibble in 0xF4[7:4] == 3 (>= 2 backward-compatible) and 0xF4[15:8] == 0xA5
     tcn_st = await axil_read(dut, 0xF4)
     assert ((tcn_st >> 8) & 0xFF) == 0xA5, f"Missing 0xA5 signature: 0x{tcn_st:08X}"
-    assert ((tcn_st >> 4) & 0xF) == 2, f"Expected Tier 2 nibble 2 in 0xF4[7:4], got 0x{tcn_st:08X}"
+    assert ((tcn_st >> 4) & 0xF) == 3, f"Expected Tier 3 nibble 3 in 0xF4[7:4], got 0x{tcn_st:08X}"
 
     fs = 250_000.0
     dt = 1.0 / fs
@@ -766,17 +766,44 @@ async def tb_stage1_tier2_ftrt_overlap_and_notch(dut):
         elapsed_ns = cocotb.utils.get_sim_time(units="ns") - t0
         return words, elapsed_ns
 
-    # 2. Bit-exact 0-LSB parity: II=22 overlapped pipeline vs II=60 non-overlapped (including PRNG + 20-bit RRW!)
+    # 2. Bit-exact 0-LSB parity: Tier 3 II=14 and Tier 2 II=22 overlapped pipelines vs II=60 non-overlapped
     w_slow, t_slow = await run_at_div(60, notch_en=False, rrw=112000, n_frames=10)
-    w_fast, t_fast = await run_at_div(22, notch_en=False, rrw=112000, n_frames=10)
-    max_diff = max(abs(a - b) for a, b in zip(w_slow, w_fast))
-    speedup = t_slow / max(t_fast, 1.0)
+    w_t2, t_t2 = await run_at_div(22, notch_en=False, rrw=112000, n_frames=10)
+    w_t3, t_t3 = await run_at_div(14, notch_en=False, rrw=112000, n_frames=10)
+    max_diff_22 = max(abs(a - b) for a, b in zip(w_slow, w_t2))
+    max_diff_14 = max(abs(a - b) for a, b in zip(w_slow, w_t3))
+    speedup_22 = t_slow / max(t_t2, 1.0)
+    speedup_14 = t_slow / max(t_t3, 1.0)
     cocotb.log.info(
-        f"Tier 2 II=22 vs II=60 parity (1000 ticks + PRNG + 20-bit RRW=112000): "
-        f"max_diff={max_diff} LSB | elapsed {t_slow/1e3:.1f} us -> {t_fast/1e3:.1f} us ({speedup:.2f}x faster)"
+        f"Tier 3 II=14 & Tier 2 II=22 vs II=60 parity (1000 ticks + PRNG + 20-bit RRW=112000): "
+        f"max_diff_22={max_diff_22} LSB, max_diff_14={max_diff_14} LSB | "
+        f"elapsed {t_slow/1e3:.1f} us -> {t_t2/1e3:.1f} us ({speedup_22:.2f}x) -> {t_t3/1e3:.1f} us ({speedup_14:.2f}x)"
     )
-    assert max_diff == 0, f"II=22 overlapped pipeline diverged from II=60 by {max_diff} LSB!"
-    assert speedup > 2.5, f"Expected >2.5x speedup from II=60 -> II=22, got {speedup:.2f}x"
+    assert max_diff_22 == 0, f"II=22 overlapped pipeline diverged from II=60 by {max_diff_22} LSB!"
+    assert max_diff_14 == 0, f"Tier 3 II=14 split-IIR pipeline diverged from II=60 by {max_diff_14} LSB!"
+    assert speedup_22 > 2.5, f"Expected >2.5x speedup from II=60 -> II=22, got {speedup_22:.2f}x"
+    assert speedup_14 > 3.8, f"Expected >3.8x speedup from II=60 -> II=14, got {speedup_14:.2f}x"
+
+    # 2b. Verify 1-stage AXI4-Stream forward skid register at II=14 under aggressive m_axis_tready backpressure
+    await axil_write(dut, 0x00, 0x6020)
+    await axil_write(dut, 0x00, 0x601E)
+    await axil_write(dut, 0x04, (14 << 24) | (6 << 16) | 100)
+    await axil_write(dut, 0x08, 5)  # TLAST every 5 frames (40 words)
+    await axil_write(dut, 0x00, 0x60DE)
+    await axil_write(dut, 0x00, (2 << 19) | 0x001F)
+    w_bp, tl_bp = [], []
+    cyc_bp = 0
+    while len(w_bp) < 80:
+        # Toggle m_axis_tready deterministically (stalling 2 out of every 3 clocks)
+        dut.m_axis_tready.value = 1 if (cyc_bp % 3 == 0) else 0
+        await RisingEdge(dut.aclk)
+        cyc_bp += 1
+        if dut.m_axis_tvalid.value and dut.m_axis_tready.value:
+            w_bp.append(from_s32(int(dut.m_axis_tdata.value)))
+            tl_bp.append(int(dut.m_axis_tlast.value))
+    dut.m_axis_tready.value = 1
+    assert w_bp == w_t3, "AXI4-Stream backpressure corrupted II=14 telemetry words!"
+    assert [i for i, v in enumerate(tl_bp) if v == 1] == [39, 79], f"Backpressure TLAST mismatch: {tl_bp}"
 
     # 3. Verify dynamic SRLC32E 2*f0 notch at fs=250 kHz (d1=5, d2=4 -> z^-6, z^-5 nulls 22 kHz!)
     # Use lpf_shift=4 & decim=250 (1 kHz osr=1) with zero noise so 22 kHz ripple is clean and strong

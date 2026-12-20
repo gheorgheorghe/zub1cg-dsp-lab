@@ -9,6 +9,7 @@
 #if defined(__arm__) && !defined(R5F_GNC_HOST_TEST)
 #include "r5f_hal.h"
 #endif
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -23,6 +24,58 @@ static inline float u32_bits_to_f32(uint32_t bits) {
     float val;
     memcpy(&val, &bits, sizeof(val));
     return val;
+}
+
+/* Singularity-free Shepperd extraction of Hamilton quaternion [w, x, y, z] from row-major 3x3 SO(3) matrix */
+static void rotmat_f32_to_quat_f64(const float R[9], double q_out[4]) {
+    const float r00 = R[0], r01 = R[1], r02 = R[2];
+    const float r10 = R[3], r11 = R[4], r12 = R[5];
+    const float r20 = R[6], r21 = R[7], r22 = R[8];
+    const float tr  = r00 + r11 + r22;
+    float qw, qx, qy, qz;
+
+    if (tr > 0.0f) {
+        float s = 2.0f * sqrtf(tr + 1.0f);
+        float inv_s = 1.0f / s;
+        qw = 0.25f * s;
+        qx = (r21 - r12) * inv_s;
+        qy = (r02 - r20) * inv_s;
+        qz = (r10 - r01) * inv_s;
+    } else if (r00 >= r11 && r00 >= r22) {
+        float s = 2.0f * sqrtf(fmaxf(1.0f + r00 - r11 - r22, 1e-12f));
+        float inv_s = 1.0f / s;
+        qw = (r21 - r12) * inv_s;
+        qx = 0.25f * s;
+        qy = (r01 + r10) * inv_s;
+        qz = (r02 + r20) * inv_s;
+    } else if (r11 >= r22) {
+        float s = 2.0f * sqrtf(fmaxf(1.0f + r11 - r00 - r22, 1e-12f));
+        float inv_s = 1.0f / s;
+        qw = (r02 - r20) * inv_s;
+        qx = (r01 + r10) * inv_s;
+        qy = 0.25f * s;
+        qz = (r12 + r21) * inv_s;
+    } else {
+        float s = 2.0f * sqrtf(fmaxf(1.0f + r22 - r00 - r11, 1e-12f));
+        float inv_s = 1.0f / s;
+        qw = (r10 - r01) * inv_s;
+        qx = (r02 + r20) * inv_s;
+        qy = (r12 + r21) * inv_s;
+        qz = 0.25f * s;
+    }
+    if (qw < 0.0f) {
+        qw = -qw; qx = -qx; qy = -qy; qz = -qz;
+    }
+    float n = sqrtf(qw * qw + qx * qx + qy * qy + qz * qz);
+    if (n > 1e-9f) {
+        float inv_n = 1.0f / n;
+        q_out[0] = (double)(qw * inv_n);
+        q_out[1] = (double)(qx * inv_n);
+        q_out[2] = (double)(qy * inv_n);
+        q_out[3] = (double)(qz * inv_n);
+    } else {
+        q_out[0] = 1.0; q_out[1] = 0.0; q_out[2] = 0.0; q_out[3] = 0.0;
+    }
 }
 
 static inline uint32_t gnc_timer_ticks_u32(const imu_nav_runner_t *r) {
@@ -504,8 +557,11 @@ static void execute_nav_step_core(
     bool                 slew_hold,
     bool                 publish_to_single_mb
 ) {
-    const bool     have_cmd = (cmd_opt != NULL);
-    const uint32_t flags    = have_cmd ? cmd_opt->flags : 0U;
+    const bool     have_cmd       = (cmd_opt != NULL);
+    const uint32_t flags          = have_cmd ? cmd_opt->flags : 0U;
+    const bool     gnc_en         = have_cmd && ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U);
+    const bool     gnc_ext_nav    = gnc_en && ((flags & IMU_NAV_FLAG_GNC_EXT_NAV) != 0U);
+    const bool     gnc_single_f32 = gnc_en && !gnc_ext_nav && ((flags & IMU_NAV_FLAG_GNC_SINGLE_F32) != 0U);
 
     /* 1. Feed AI-IMU causal INT8 1D-CNN (time-sliced @ 1 kHz, or flushed in batch mode) */
     bool ai_en = ((flags & IMU_CMD_FLAG_AI_ADAPT) != 0U) || (!have_cmd && r->spi_chip_online);
@@ -513,58 +569,62 @@ static void execute_nav_step_core(
         start_ai_sample(r, f_curr, w_curr, flush_ai);
     }
 
-    /* 2. Propagate & update 15-state float64 SO(3) ESKF */
-    uint32_t t_eskf0 = now_us(r);
-    double q_acc_m = ai_en ? r->cnn_out.q_acc_mult : 1.0;
-    double q_gyr_m = ai_en ? r->cnn_out.q_gyr_mult : 1.0;
-    double r_nhc_m = ai_en ? r->cnn_out.r_nhc_mult : 1.0;
-    double r_grv_m = ai_en ? r->cnn_out.r_grav_mult : 1.0;
-
-    so3_eskf_propagate(&r->eskf, dt_s, w_curr, r->f_prev, f_curr, q_acc_m, q_gyr_m);
-    r->f_prev[0] = f_curr[0];
-    r->f_prev[1] = f_curr[1];
-    r->f_prev[2] = f_curr[2];
-
+    /* 2. Propagate & update 15-state float64 SO(3) ESKF (skipped in single-nav float32 GNC FTRT mode) */
     bool zupt_applied = false;
-    if (!r->eskf.strapdown_only) {
-        if (have_cmd && (flags & IMU_CMD_FLAG_GNSS_VALID)) {
-            double p_gnss[3] = {
-                (double)cmd_opt->gnss_pos_m[0],
-                (double)cmd_opt->gnss_pos_m[1],
-                (double)cmd_opt->gnss_pos_m[2]
-            };
-            so3_eskf_update_gnss(&r->eskf, p_gnss, 0.45);
-        }
-        bool ai_zupt = ai_en && (r->ai_eval_count > 0U) && (r->cnn_out.p_zupt >= IMU_AI_ZUPT_THRESH);
-        if ((have_cmd && (flags & IMU_CMD_FLAG_ZUPT_HINT)) || ai_zupt) {
-            double sig_z = ai_en ? (0.015 * r_grv_m) : 0.015;
-            if (sig_z > 0.25) sig_z = 0.25;
-            so3_eskf_update_zupt(&r->eskf, sig_z);
-            zupt_applied = true;
-        } else if (have_cmd && (flags & IMU_CMD_FLAG_ODO_VALID)) {
-            so3_eskf_update_nhc_odo(
-                &r->eskf,
-                (double)cmd_opt->v_odo_mps,
-                0.12,
-                0.25 * r_nhc_m,
-                0.15 * r_nhc_m
-            );
-        }
-        if (have_cmd && (flags & IMU_CMD_FLAG_BARO_VALID)) {
-            so3_eskf_update_baro(&r->eskf, (double)cmd_opt->alt_baro_m, 0.75 * r_grv_m);
-        }
-    }
+    if (!gnc_single_f32) {
+        uint32_t t_eskf0 = now_us(r);
+        double q_acc_m = ai_en ? r->cnn_out.q_acc_mult : 1.0;
+        double q_gyr_m = ai_en ? r->cnn_out.q_gyr_mult : 1.0;
+        double r_nhc_m = ai_en ? r->cnn_out.r_nhc_mult : 1.0;
+        double r_grv_m = ai_en ? r->cnn_out.r_grav_mult : 1.0;
 
-    uint32_t dt_eskf = now_us(r) - t_eskf0;
-    r->eskf_last_us = dt_eskf;
-    if (dt_eskf > r->eskf_max_us) {
-        r->eskf_max_us = dt_eskf;
+        so3_eskf_propagate(&r->eskf, dt_s, w_curr, r->f_prev, f_curr, q_acc_m, q_gyr_m);
+        r->f_prev[0] = f_curr[0];
+        r->f_prev[1] = f_curr[1];
+        r->f_prev[2] = f_curr[2];
+
+        if (!r->eskf.strapdown_only) {
+            if (have_cmd && (flags & IMU_CMD_FLAG_GNSS_VALID)) {
+                double p_gnss[3] = {
+                    (double)cmd_opt->gnss_pos_m[0],
+                    (double)cmd_opt->gnss_pos_m[1],
+                    (double)cmd_opt->gnss_pos_m[2]
+                };
+                so3_eskf_update_gnss(&r->eskf, p_gnss, 0.45);
+            }
+            bool ai_zupt = ai_en && (r->ai_eval_count > 0U) && (r->cnn_out.p_zupt >= IMU_AI_ZUPT_THRESH);
+            if ((have_cmd && (flags & IMU_CMD_FLAG_ZUPT_HINT)) || ai_zupt) {
+                double sig_z = ai_en ? (0.015 * r_grv_m) : 0.015;
+                if (sig_z > 0.25) sig_z = 0.25;
+                so3_eskf_update_zupt(&r->eskf, sig_z);
+                zupt_applied = true;
+            } else if (have_cmd && (flags & IMU_CMD_FLAG_ODO_VALID)) {
+                so3_eskf_update_nhc_odo(
+                    &r->eskf,
+                    (double)cmd_opt->v_odo_mps,
+                    0.12,
+                    0.25 * r_nhc_m,
+                    0.15 * r_nhc_m
+                );
+            }
+            if (have_cmd && (flags & IMU_CMD_FLAG_BARO_VALID)) {
+                so3_eskf_update_baro(&r->eskf, (double)cmd_opt->alt_baro_m, 0.75 * r_grv_m);
+            }
+        }
+
+        uint32_t dt_eskf = now_us(r) - t_eskf0;
+        r->eskf_last_us = dt_eskf;
+        if (dt_eskf > r->eskf_max_us) {
+            r->eskf_max_us = dt_eskf;
+        }
+    } else {
+        r->f_prev[0] = f_curr[0];
+        r->f_prev[1] = f_curr[1];
+        r->f_prev[2] = f_curr[2];
     }
 
     /* 3. Optional Stage 1 v6 bare-metal GNC Flight Computer step (bit 9) */
-    if (have_cmd && ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U)) {
-        double Rd[3][3];
-        so3_quat_to_rotmat(r->eskf.q, Rd);
+    if (gnc_en) {
         r5f_gnc_fc_input_t gnc_in;
         memset(&gnc_in, 0, sizeof(gnc_in));
         gnc_in.dt_s = (float)dt_s;
@@ -586,17 +646,26 @@ static void execute_nav_step_core(
             : cmd_opt->alt_baro_m;
         gnc_in.raddop_valid = (cmd_opt->reserved_cmd[1] != 0U) ? 1U : 0U;
         gnc_in.raddop_vz_mps = u32_bits_to_f32(cmd_opt->reserved_cmd[1]);
-        gnc_in.use_external_nav = 0U; /* Run full internal clamped SO(3) nav + notch + guidance */
-        gnc_in.ext_p_hat[0] = (float)r->eskf.p[0];
-        gnc_in.ext_p_hat[1] = (float)r->eskf.p[1];
-        gnc_in.ext_p_hat[2] = (float)r->eskf.p[2];
-        gnc_in.ext_v_hat[0] = (float)r->eskf.v[0];
-        gnc_in.ext_v_hat[1] = (float)r->eskf.v[1];
-        gnc_in.ext_v_hat[2] = (float)r->eskf.v[2];
-        for (int rr = 0; rr < 3; ++rr) {
-            for (int cc = 0; cc < 3; ++cc) {
-                gnc_in.ext_R_hat[rr * 3 + cc] = (float)Rd[rr][cc];
-                gnc_in.R_ref[rr * 3 + cc] = (float)Rd[rr][cc];
+        gnc_in.use_external_nav = gnc_ext_nav ? 1U : 0U;
+        if (gnc_single_f32) {
+            for (int k = 0; k < 9; ++k) {
+                gnc_in.R_ref[k]     = g_gnc_fc.nav.R[k];
+                gnc_in.ext_R_hat[k] = g_gnc_fc.nav.R[k];
+            }
+        } else {
+            double Rd[3][3];
+            so3_quat_to_rotmat(r->eskf.q, Rd);
+            gnc_in.ext_p_hat[0] = (float)r->eskf.p[0];
+            gnc_in.ext_p_hat[1] = (float)r->eskf.p[1];
+            gnc_in.ext_p_hat[2] = (float)r->eskf.p[2];
+            gnc_in.ext_v_hat[0] = (float)r->eskf.v[0];
+            gnc_in.ext_v_hat[1] = (float)r->eskf.v[1];
+            gnc_in.ext_v_hat[2] = (float)r->eskf.v[2];
+            for (int rr = 0; rr < 3; ++rr) {
+                for (int cc = 0; cc < 3; ++cc) {
+                    gnc_in.ext_R_hat[rr * 3 + cc] = (float)Rd[rr][cc];
+                    gnc_in.R_ref[rr * 3 + cc]     = (float)Rd[rr][cc];
+                }
             }
         }
         gnc_in.notch_enabled = ((flags & IMU_NAV_FLAG_FLEX_NOTCH_EN) != 0U) ? 1U : 0U;
@@ -610,6 +679,25 @@ static void execute_nav_step_core(
             g_gnc_step_d10us_max = dt_d10us;
         }
         g_gnc_active = true;
+
+        /* Mirror float32 clamped GNC nav pose & covariance diagonal into eskf state for unified telemetry */
+        if (gnc_single_f32) {
+            for (int a = 0; a < 3; ++a) {
+                r->eskf.p[a]          = (double)g_gnc_fc.nav.p[a];
+                r->eskf.v[a]          = (double)g_gnc_fc.nav.v[a];
+                r->eskf.ba[a]         = (double)g_gnc_fc.nav.ba[a];
+                r->eskf.bg[a]         = (double)g_gnc_fc.nav.bg[a];
+                r->eskf.P[a][a]       = (double)g_gnc_fc.nav.P[a][a];
+                r->eskf.P[a + 6][a + 6] = (double)g_gnc_fc.nav.P[a + 6][a + 6];
+            }
+            rotmat_f32_to_quat_f64(g_gnc_fc.nav.R, r->eskf.q);
+            r->eskf.step_count++;
+            uint32_t gnc_us = dt_d10us / 10U;
+            r->eskf_last_us = gnc_us;
+            if (gnc_us > r->eskf_max_us) {
+                r->eskf_max_us = gnc_us;
+            }
+        }
     } else {
         g_gnc_active = false;
     }

@@ -62,12 +62,12 @@ module mems_hil_top #(
     output logic signed [31:0] pll_adj_out, agc_adj_out, clq_adj_out, ftr_adj_out
 );
 
-    // Runtime-programmable Turbo tick divider (clamped >= 22 with overlapped Kick-2 / Ctrl
-    // pipeline: 12-cyc ctrl + 10-cyc plant-to-pickoff = 22 cyc, zero hazard on 14-cyc plant!)
+    // Runtime-programmable Turbo tick divider (clamped >= 14 with Tier 3 Split-IIR Ctrl || Plant
+    // full overlap: 14-cyc zero-bubble plant overlapped 100% with 12-cyc AREG-pipelined ctrl, 0-LSB exact!)
     logic [7:0] eff_tick_div;
     logic [7:0] div_cnt;
     assign eff_tick_div = (tick_div_cfg == 8'd0)  ? 8'(TICK_DIV) :
-                          (tick_div_cfg < 8'd22)  ? 8'd22        :
+                          (tick_div_cfg < 8'd14)  ? 8'd14        :
                                                     tick_div_cfg;
 
     always_ff @(posedge clk) begin

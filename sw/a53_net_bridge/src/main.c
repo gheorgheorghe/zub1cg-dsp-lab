@@ -392,11 +392,29 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     }
 
     if (cmd == CMD_IPC_BATCH && p->tot_len >= 12) {
-        uint32_t n_cmds = req[1];
-        uint32_t bflags = req[2];
-        uint32_t max_cmds = (uint32_t)((p->tot_len - 12U) / sizeof(imu_nav_cmd_t));
-        if (n_cmds > max_cmds) n_cmds = max_cmds;
-        if (n_cmds > IMU_NAV_BATCH_MAX_CMDS) n_cmds = IMU_NAV_BATCH_MAX_CMDS;
+        uint32_t hdr5[5] = {0};
+        u16_t hlen = (p->tot_len < sizeof(hdr5)) ? p->tot_len : sizeof(hdr5);
+        pbuf_copy_partial(p, hdr5, hlen, 0);
+
+        uint32_t n_cmds     = hdr5[1];
+        uint32_t bflags     = hdr5[2];
+        uint32_t cmd_offset = (bflags >> IMU_BATCH_OFFSET_SHIFT) & IMU_BATCH_OFFSET_MASK;
+        int      is_compact = ((bflags & IMU_BATCH_FLAG_COMPACT) != 0U);
+        uint32_t hdr_bytes  = is_compact ? 20U : 12U;
+        uint32_t rec_bytes  = is_compact ? (uint32_t)sizeof(imu_nav_compact_step_t)
+                                         : (uint32_t)sizeof(imu_nav_cmd_t);
+
+        if (p->tot_len < hdr_bytes || cmd_offset >= IMU_NAV_BATCH_MAX_CMDS) {
+            pbuf_free(p);
+            uint32_t err[2] = {0x8CU, 0xFFFFFFFFU};
+            send_udp_words(pcb, addr, port, err, 2U);
+            return;
+        }
+        uint32_t max_pkt_cmds = (uint32_t)((p->tot_len - hdr_bytes) / rec_bytes);
+        if (n_cmds > max_pkt_cmds) n_cmds = max_pkt_cmds;
+        if (cmd_offset + n_cmds > IMU_NAV_BATCH_MAX_CMDS) {
+            n_cmds = IMU_NAV_BATCH_MAX_CMDS - cmd_offset;
+        }
 
         imu_nav_batch_t *b = (imu_nav_batch_t *)(UINTPTR)IMU_NAV_BATCH_ADDR;
         if (n_cmds == 0U) {
@@ -405,12 +423,55 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             send_udp_words(pcb, addr, port, err, 2U);
             return;
         }
-        pbuf_copy_partial(p, &b->cmds[0], (u16_t)(n_cmds * sizeof(imu_nav_cmd_t)), 12U);
-        pbuf_free(p);
 
-        /* Flush cmds[] before publishing header req_seq so R5F sees clean inputs */
+        if (is_compact) {
+            imu_nav_compact_step_t csteps[IMU_NAV_BATCH_MAX_CMDS];
+            pbuf_copy_partial(p, csteps, (u16_t)(n_cmds * sizeof(imu_nav_compact_step_t)), 20U);
+            pbuf_free(p);
+            uint32_t base_step_id = hdr5[3];
+            uint32_t dt_bits      = hdr5[4];
+            float dt_val = 0.01f;
+            memcpy(&dt_val, &dt_bits, 4U);
+            for (uint32_t i = 0U; i < n_cmds; ++i) {
+                imu_nav_cmd_t *dst = &b->cmds[cmd_offset + i];
+                const imu_nav_compact_step_t *src = &csteps[i];
+                memset(dst, 0, sizeof(*dst));
+                dst->magic     = IMU_NAV_CMD_MAGIC;
+                dst->version   = IMU_NAV_MAILBOX_VERSION;
+                dst->seq_begin = 2U;
+                dst->step_id   = base_step_id + i;
+                dst->flags     = src->flags;
+                dst->dt_s      = dt_val;
+                for (int k = 0; k < 3; ++k) {
+                    dst->w_meas_rads[k] = src->w_meas_rads[k];
+                    dst->f_meas_mps2[k] = src->f_meas_mps2[k];
+                    dst->gnss_pos_m[k]  = src->gnss_pos_m[k];
+                }
+                dst->alt_baro_m = src->alt_baro_m;
+                if ((src->flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U) {
+                    dst->reserved_cmd[1] = src->aux1_bits;
+                    dst->reserved_cmd[2] = src->aux2_bits;
+                } else {
+                    memcpy(&dst->v_odo_mps, &src->aux1_bits, 4U);
+                    dst->reserved_cmd[2] = src->aux2_bits;
+                }
+                dst->seq_end = 2U;
+            }
+        } else {
+            pbuf_copy_partial(p, &b->cmds[cmd_offset], (u16_t)(n_cmds * sizeof(imu_nav_cmd_t)), 12U);
+            pbuf_free(p);
+        }
+
+        uint32_t total_cmds = cmd_offset + n_cmds;
+        if (bflags & IMU_BATCH_FLAG_STAGE_ONLY) {
+            uint32_t ack_stage[2] = {0x8CU, total_cmds};
+            send_udp_words(pcb, addr, port, ack_stage, 2U);
+            return;
+        }
+
+        /* Flush cmds[0..total_cmds-1] before publishing header req_seq so R5F sees clean inputs */
         ipc_dsb();
-        Xil_DCacheFlushRange((INTPTR)&b->cmds[0], n_cmds * (uint32_t)sizeof(imu_nav_cmd_t));
+        Xil_DCacheFlushRange((INTPTR)&b->cmds[0], total_cmds * (uint32_t)sizeof(imu_nav_cmd_t));
 
         /* Sync req_seq with current ack_seq on first call after reboot */
         Xil_DCacheInvalidateRange((INTPTR)IMU_NAV_BATCH_ADDR, IPC_CACHE_LINE_BYTES);
@@ -424,14 +485,14 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         g_imu_batch_req_seq = next_seq;
 
         bv->magic = IMU_NAV_BATCH_MAGIC;
-        bv->count = n_cmds;
-        bv->flags = bflags;
+        bv->count = total_cmds;
+        bv->flags = bflags & 0xFFFFU;
         ipc_dsb();
         bv->req_seq = next_seq;
         ipc_dsb();
         Xil_DCacheFlushRange((INTPTR)IMU_NAV_BATCH_ADDR, IPC_CACHE_LINE_BYTES);
 
-        /* Spin-wait for R5F event-driven completion (typically ~0.4-1.5 ms for 10 cmds!) */
+        /* Spin-wait for R5F event-driven completion (typically ~0.4-1.5 ms for up to 32 cmds!) */
         XTime t0, now;
         XTime_GetTime(&t0);
         int ok = 0;
@@ -453,7 +514,7 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             return;
         }
 
-        Xil_DCacheInvalidateRange((INTPTR)&b->outs[0], n_cmds * (uint32_t)sizeof(imu_nav_mailbox_t));
+        Xil_DCacheInvalidateRange((INTPTR)&b->outs[0], total_cmds * (uint32_t)sizeof(imu_nav_mailbox_t));
         ipc_dsb();
 
         if (bflags & IMU_BATCH_FLAG_LAST_ONLY) {
@@ -462,7 +523,7 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             if (rp) {
                 uint32_t hdr[2] = {0x8CU, 0U};
                 memcpy(rp->payload, hdr, 8U);
-                memcpy((uint8_t *)rp->payload + 8U, &b->outs[n_cmds - 1U], sizeof(imu_nav_mailbox_t));
+                memcpy((uint8_t *)rp->payload + 8U, &b->outs[total_cmds - 1U], sizeof(imu_nav_mailbox_t));
                 udp_sendto(pcb, rp, addr, port);
                 pbuf_free(rp);
             }
@@ -470,8 +531,8 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             /* Stream up to 5 x 256 B = 1,280 B outputs per UDP packet (< 1,472 B MTU) */
             const uint32_t outs_per_pkt = 5U;
             uint32_t seq = 0U;
-            for (uint32_t sent = 0U; sent < n_cmds; sent += outs_per_pkt) {
-                uint32_t chunk = n_cmds - sent;
+            for (uint32_t sent = 0U; sent < total_cmds; sent += outs_per_pkt) {
+                uint32_t chunk = total_cmds - sent;
                 if (chunk > outs_per_pkt) chunk = outs_per_pkt;
                 u16_t nbytes = (u16_t)(8U + chunk * sizeof(imu_nav_mailbox_t));
                 struct pbuf *rp = pbuf_alloc(PBUF_TRANSPORT, nbytes, PBUF_RAM);

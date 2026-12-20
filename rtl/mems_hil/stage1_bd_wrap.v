@@ -7,7 +7,7 @@
 `timescale 1ns / 1ps
 
 module stage1_bd_wrap #(
-    parameter integer TICK_DIV = 240
+    parameter integer TICK_DIV = 270
 ) (
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 aclk CLK" *)
     (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF s_axi:s_axis:m_axis, ASSOCIATED_RESET aresetn" *)

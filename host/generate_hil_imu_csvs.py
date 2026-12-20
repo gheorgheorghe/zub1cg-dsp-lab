@@ -45,6 +45,7 @@ from host.gyro_dashboard import (
     capture_telemetry_frames,
     decode_hw_frames,
     default_lpf_shift_for_fs,
+    detect_ftrt_tier,
     detect_tier2_ftrt,
     pack_rrw_notch_reg,
     scale_tier_noise_for_fs,
@@ -1219,8 +1220,9 @@ def run_triad_on_fpga(
         w_hw_dps = w_true_dps
         f_hw_g = f_norm_g
 
-    tier2 = detect_tier2_ftrt(client)
-    eff_turbo_div = 22 if (tier2 and turbo_div == 32) else int(turbo_div)
+    ftrt_tier, auto_div, auto_clk_hz = detect_ftrt_tier(client)
+    tier2 = ftrt_tier >= 2
+    eff_turbo_div = auto_div if (tier2 and turbo_div == 32) else int(turbo_div)
 
     # 1. Single-pass Triad programming (Tier 2 dynamic SRLC32E notch works at all fs_hil_hz!)
     use_notch_2f0 = bool(tier_cfg.get("notch_2f0", False)) and (tier2 or abs(fs_hil_hz - HIL_FS_HZ) < 1.0)
@@ -1275,7 +1277,7 @@ def run_triad_on_fpga(
         for off, val in tail_pairs:
             client.reg_write(off, val)
     # Settle ~1.5 s simulated gyro time (scales down proportionally with FTRT speedup!)
-    clk_scale = (200.0 / 240.0) * (eff_turbo_div / 32.0) if tier2 else 1.0
+    clk_scale = (200_000_000.0 / auto_clk_hz) * (eff_turbo_div / 32.0) if tier2 else 1.0
     settle_wall_s = max(0.03, 0.25 * (fs_hil_hz / HIL_FS_HZ) * clk_scale)
     time.sleep(settle_wall_s)
     _ = client.capture_words(16 * 24)

@@ -182,7 +182,7 @@ def capture_live_silicon_gyro_residuals(
     from host.generate_hil_imu_csvs import program_triad_base_single_pass
     from host.gyro_dashboard import (
         default_lpf_shift_for_fs,
-        detect_tier2_ftrt,
+        detect_ftrt_tier,
         pack_rrw_notch_reg,
         scale_tier_noise_for_fs,
         tcn_fs_shift_for_fs,
@@ -190,12 +190,12 @@ def capture_live_silicon_gyro_residuals(
 
     t_cap0 = time.perf_counter()
     p = PRESETS["drg_11khz_q100k"]
-    tier2 = detect_tier2_ftrt(client)
+    ftrt_tier, turbo_div, pl_clk_hz = detect_ftrt_tier(client)
+    tier2 = ftrt_tier >= 2
     fs_hw = 100.0
     decim = max(1, int(round(fs_hil_hz / fs_hw)))
     lpf_shift = default_lpf_shift_for_fs(fs_hil_hz)
     boxcar_log2 = min(13, int(math.floor(math.log2(max(decim, 1)))))
-    turbo_div = 22 if tier2 else 32
     use_notch = tier2 or (abs(fs_hil_hz - HIL_FS_HZ) < 1.0)
     tcn_sh = tcn_fs_shift_for_fs(fs_hil_hz) if tier2 else None
     tcn_sh_bits = ((tcn_sh & 0x3) << 19) if tcn_sh is not None else 0
@@ -244,7 +244,8 @@ def capture_live_silicon_gyro_residuals(
     client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
     ctrl_cap = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en | CTRL_CLQ_SLEW_FREEZE
     client.reg_write(0x00, CTRL_TRIAD_EN | CTRL_RUN | ctrl_en)
-    time.sleep(max(0.05, 0.18 * (fs_hil_hz / HIL_FS_HZ)))
+    clk_scale = (200_000_000.0 / pl_clk_hz) * (turbo_div / 32.0) if tier2 else 1.0
+    time.sleep(max(0.03, 0.18 * (fs_hil_hz / HIL_FS_HZ) * clk_scale))
     _ = client.capture_words(16 * 24)
     client.reg_write(0x00, ctrl_cap)
 
