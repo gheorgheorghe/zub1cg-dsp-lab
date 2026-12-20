@@ -952,3 +952,52 @@ def test_lunar_dark_lidar_hda_telemetry(mock_cockpit_server) -> None:
     assert hda_off["dark_lidar_on"] is False
     assert hda_off["lidar_beams_active"] == 0
     assert hda_off["hda_divert_active"] is False
+
+
+def test_3d_pov_dual_horizon_and_flight_test_corridor(mock_cockpit_server) -> None:
+    """Verify 3D Chase/Cockpit POV state, 3-beam Lunar LiDAR rays, Dual-Horizon KPIs & Flight-Test corridor hist."""
+    _base, _opener, get_json, post_json = mock_cockpit_server
+
+    html_txt = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
+    for token in (
+        "pov_chase",
+        "pov_cockpit",
+        "btnPovChase",
+        "btnPovCockpit",
+        "hudEstHorizon",
+        "hudGhostHorizon",
+        "btnHudDual",
+        "plotFtLeft",
+        "plotFtRight",
+        "renderPov3d",
+        "renderFlightTestPanel",
+    ):
+        assert token in html_txt, f"Missing expected UI hook: {token}"
+
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "lunar_lander", "dark_lidar_on": True, "paused": False})
+    deadline = time.perf_counter() + 5.0
+    st = get_json("/api/state")
+    while (
+        st["reset_gen"] <= r0
+        or st["cfg"]["scenario"] != "lunar_lander"
+        or len(st.get("hist_ft") or []) < 1
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st = get_json("/api/state")
+
+    pov = st["pov_state"]
+    assert len(pov["R_true"]) == 3 and len(pov["R_true"][0]) == 3
+    assert len(pov["R_est"]) == 3 and len(pov["R_ghost"]) == 3
+    assert len(pov["v_dir"]) == 3
+    assert isinstance(pov["lidar_rays"], list) and len(pov["lidar_rays"]) == 3
+    for ray in pov["lidar_rays"]:
+        assert {"hit_x", "hit_y", "hit_z", "valid", "inc_deg", "range_m"} <= set(ray.keys())
+
+    kpi = st["kpi"]
+    for k in ("est_roll_deg", "est_pitch_deg", "ghost_roll_deg", "ghost_pitch_deg", "ghost_att_err_deg", "vz_mps", "agl_m"):
+        assert k in kpi and isinstance(kpi[k], (int, float))
+
+    ft0 = st["hist_ft"][-1]
+    for k in ("alt_m", "agl_m", "speed_mps", "vz_mps", "g_load", "err_e_m", "err_n_m", "pad_e_m", "pad_n_m", "sig3_h_m"):
+        assert k in ft0

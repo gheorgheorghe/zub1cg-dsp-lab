@@ -666,6 +666,30 @@
       background: #2EC492;
       transition: width 0.1s linear, background-color 0.15s ease;
     }
+    .hud-dual-leg {
+      grid-column: 1 / -1;
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      margin-top: 2px;
+      padding-top: 3px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+      font-size: 9.2px;
+      color: #BEC4CE;
+      white-space: nowrap;
+    }
+    .hud-dual-leg span { display: inline-flex; align-items: center; gap: 3px; }
+    .hud-sw { display: inline-block; width: 10px; height: 0; border-top: 2px solid #FFFFFF; }
+    .hud-sw.est { border-top: 2px dashed #4DA3FF; }
+    .hud-sw.ghost { border-top: 2px dotted #F06A50; }
+    .grid-ft {
+      display: grid;
+      grid-template-columns: 1.12fr 0.88fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    @media (max-width: 1020px) { .grid-ft { grid-template-columns: 1fr; } }
+    .plot-ft { width: 100%; height: 340px; }
     .kpis {
       display: grid;
       grid-template-columns: repeat(6, minmax(135px, 1fr));
@@ -1369,8 +1393,12 @@
             <option value="carto-darkmatter">GeoMap · Carto Dark</option>
             <option value="enu">Local ENU (2D East vs North)</option>
             <option value="terrain3d">3D Terrain &amp; Altitude (Real DEM)</option>
+            <option value="pov_chase">3D Chase-Cam POV (Vehicle + Ghost)</option>
+            <option value="pov_cockpit">1st-Person Seeker / Cockpit POV</option>
           </select>
           <button class="mini" id="btnToggle3d" title="Quick-toggle between 2D GeoMap and 3D Terrain & Altitude view">3D Terrain</button>
+          <button class="mini" id="btnPovChase" title="Lock 3D chase camera behind the live vehicle with translucent Consumer MEMS Ghost">3D Chase POV</button>
+          <button class="mini" id="btnPovCockpit" title="Switch to first-person cockpit / nose-seeker POV looking down the flight corridor & LiDAR beams">1st-Person POV</button>
           <select id="selTerrainExag" aria-label="3D Vertical Exaggeration" style="display:none" title="Adjust 3D vertical relief exaggeration without resetting camera orbit">
             <option value="1">Vert Exag 1×</option>
             <option value="3" selected>Vert Exag 3×</option>
@@ -1390,7 +1418,8 @@
             <option value="dss">Inverted IR Plate</option>
           </select>
           <button class="mini" id="btnToggleHud" title="Show or hide the Live 3D Attitude Artificial Horizon &amp; G-Meter HUD">Hide HUD</button>
-          <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds">Reset Zoom</button>
+          <button class="mini" id="btnHudDual" title="Cycle Dual-Horizon overlay comparing True Sky vs. Active ESKF and Consumer MEMS Ghost Sky">Dual HUD: Both</button>
+          <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds or re-lock POV camera">Reset Zoom</button>
         </div>
       </div>
       <div id="phaseBadgeBar" class="phase-bar" style="display:none" aria-label="Live Mission Flight Phase"></div>
@@ -1602,6 +1631,14 @@
                   <line x1="-14" y1="48" x2="14" y2="48" />
                 </g>
               </g>
+              <g id="hudGhostHorizon" transform="translate(46,46) rotate(0) translate(0,0)" opacity="0.88">
+                <line x1="-80" y1="0" x2="80" y2="0" stroke="#F06A50" stroke-width="1.9" stroke-dasharray="2.5 2.5" />
+                <path d="M-16 -3 L-11 0 L-16 3 M16 -3 L11 0 L16 3" fill="none" stroke="#F06A50" stroke-width="1.4" />
+              </g>
+              <g id="hudEstHorizon" transform="translate(46,46) rotate(0) translate(0,0)" opacity="0.95">
+                <line x1="-80" y1="0" x2="80" y2="0" stroke="#4DA3FF" stroke-width="2.0" stroke-dasharray="5 3" />
+                <path d="M-24 0 H-13 L-10 3 M24 0 H13 L10 3" fill="none" stroke="#4DA3FF" stroke-width="1.6" stroke-linecap="round" />
+              </g>
             </g>
             <circle cx="46" cy="46" r="41" fill="none" stroke="rgba(236,238,242,0.55)" stroke-width="1.5" />
             <g stroke="rgba(236,238,242,0.7)" stroke-width="1.1">
@@ -1621,12 +1658,19 @@
           <span class="hud-k">HDG</span><span class="hud-v" id="hudHdg">000°</span>
           <span class="hud-k">SPD</span><span class="hud-v" id="hudSpd">0.0 m/s</span>
           <span class="hud-k">ALT</span><span class="hud-v" id="hudAlt">0 m</span>
+          <span class="hud-k" style="color:#4DA3FF">EST Δ</span><span class="hud-v" id="hudEstErr" style="color:#2EC492">0.00°</span>
+          <span class="hud-k" style="color:#F06A50">GH Δ</span><span class="hud-v" id="hudGhostErr" style="color:#F06A50">0.00°</span>
           <div class="hud-g-wrap">
             <div class="hud-g-head">
               <span class="hud-k" id="hudGLbl">G-LOAD</span>
               <span class="hud-v" id="hudGVal" style="color:#2EC492">1.00 g</span>
             </div>
             <div class="hud-g-track"><div class="hud-g-fill" id="hudGFill"></div></div>
+          </div>
+          <div class="hud-dual-leg" id="hudDualLeg">
+            <span><i class="hud-sw"></i>True</span>
+            <span><i class="hud-sw est"></i>ESKF</span>
+            <span><i class="hud-sw ghost"></i>Ghost</span>
           </div>
         </div>
       </div>
@@ -1659,6 +1703,23 @@
         </div>
       </div>
       <div id="plotPl" class="plot-sub"></div>
+    </div>
+  </div>
+
+  <div class="grid-ft" id="flightTestPanel" aria-label="Flight-Test Phase-Space Corridor and Terminal Bullseye">
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblFtLeftTitle">Flight-Test Phase-Space Corridor</span>
+        <span id="pillFtMode" class="pill live">LIVE ENVELOPE</span>
+      </div>
+      <div id="plotFtLeft" class="plot-ft"></div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblFtRightTitle">Terminal Pad / Track Error Bullseye (3σ)</span>
+        <span id="pillFtBullseye" class="pill mock">AUTO-ZOOM</span>
+      </div>
+      <div id="plotFtRight" class="plot-ft"></div>
     </div>
   </div>
 
@@ -2066,6 +2127,8 @@ let last2dMapStyle = mapStyle;
 let terrainExag = 3;
 let terrain3dInitKey = null;
 let terrain3dDynIdx = null;
+let povManualOrbit = false;
+let hudDualMode = 'both';
 let isMapInteracting = false;
 let mapWheelTimer = null;
 let localGyroParams = null;
@@ -2081,7 +2144,10 @@ function exagToAspectZ(exag) {
 (() => {
   const el = document.getElementById('plotMap');
   if (!el) return;
-  el.addEventListener('pointerdown', () => { isMapInteracting = true; }, { passive: true });
+  el.addEventListener('pointerdown', () => {
+    isMapInteracting = true;
+    if (mapStyle === 'pov_chase' || mapStyle === 'pov_cockpit') povManualOrbit = true;
+  }, { passive: true });
   window.addEventListener('pointerup', () => { isMapInteracting = false; }, { passive: true });
   window.addEventListener('pointercancel', () => { isMapInteracting = false; }, { passive: true });
   el.addEventListener('wheel', () => {
@@ -3556,6 +3622,12 @@ function updateAttitudeHud(d) {
   const roll = Number(d.kpi.roll_deg ?? 0);
   const pitch = Number(d.kpi.pitch_deg ?? 0);
   const hdg = Number(d.kpi.heading_deg ?? 0);
+  const estRoll = Number(d.kpi.est_roll_deg ?? roll);
+  const estPitch = Number(d.kpi.est_pitch_deg ?? pitch);
+  const ghostRoll = Number(d.kpi.ghost_roll_deg ?? roll);
+  const ghostPitch = Number(d.kpi.ghost_pitch_deg ?? pitch);
+  const attErr = Number(d.kpi.att_err_deg ?? 0);
+  const ghostAttErr = Number(d.kpi.ghost_att_err_deg ?? 0);
   const inv = Boolean(d.kpi.inverted);
   const gLoad = Number(d.kpi.g_load ?? 1.0);
   const spd = Number(d.kpi.speed_mps ?? 0);
@@ -3565,9 +3637,38 @@ function updateAttitudeHud(d) {
   box.classList.toggle('inverted', inv);
   const horizon = document.getElementById('hudHorizon');
   if (horizon) {
-    // 1.1 px per degree of pitch, clamped cleanly inside dial; rotate by -roll so horizon tilts authentically
     const pitchPx = Math.max(-52, Math.min(52, pitch * 1.1));
     horizon.setAttribute('transform', 'translate(46,46) rotate(' + (-roll).toFixed(1) + ') translate(0,' + pitchPx.toFixed(1) + ')');
+  }
+  const estHor = document.getElementById('hudEstHorizon');
+  if (estHor) {
+    const showEst = (hudDualMode === 'both' || hudDualMode === 'est');
+    estHor.style.display = showEst ? '' : 'none';
+    if (showEst) {
+      const epPx = Math.max(-52, Math.min(52, estPitch * 1.1));
+      estHor.setAttribute('transform', 'translate(46,46) rotate(' + (-estRoll).toFixed(1) + ') translate(0,' + epPx.toFixed(1) + ')');
+    }
+  }
+  const ghostHor = document.getElementById('hudGhostHorizon');
+  if (ghostHor) {
+    const showGh = (hudDualMode === 'both' || hudDualMode === 'ghost') && (d.cfg.baseline_mode !== 'off');
+    ghostHor.style.display = showGh ? '' : 'none';
+    if (showGh) {
+      const gpPx = Math.max(-52, Math.min(52, ghostPitch * 1.1));
+      ghostHor.setAttribute('transform', 'translate(46,46) rotate(' + (-ghostRoll).toFixed(1) + ') translate(0,' + gpPx.toFixed(1) + ')');
+    }
+  }
+  const legEl = document.getElementById('hudDualLeg');
+  if (legEl) legEl.style.display = hudDualMode === 'off' ? 'none' : 'flex';
+  const estErrEl = document.getElementById('hudEstErr');
+  if (estErrEl) {
+    estErrEl.textContent = attErr.toFixed(2) + '°';
+    estErrEl.style.color = attErr > 2.0 ? '#F06A50' : (attErr > 0.5 ? '#E8B339' : '#2EC492');
+  }
+  const ghErrEl = document.getElementById('hudGhostErr');
+  if (ghErrEl) {
+    ghErrEl.textContent = ghostAttErr.toFixed(1) + '°';
+    ghErrEl.style.color = ghostAttErr > 5.0 ? '#F06A50' : '#E8B339';
   }
   const skyEl = document.getElementById('hudSky');
   const gndEl = document.getElementById('hudGround');
@@ -3606,6 +3707,7 @@ document.getElementById('btnResetZoom').addEventListener('click', () => {
   mapZoomRev += 1;
   terrain3dInitKey = null;
   terrain3dDynIdx = null;
+  povManualOrbit = false;
   if (lastState) renderState(lastState);
 });
 document.getElementById('selTerrainExag').addEventListener('change', e => {
@@ -3618,16 +3720,24 @@ document.getElementById('selTerrainExag').addEventListener('change', e => {
 });
 function sync3dToggleBtn() {
   const btn = document.getElementById('btnToggle3d');
-  if (!btn) return;
+  const bChase = document.getElementById('btnPovChase');
+  const bCockpit = document.getElementById('btnPovCockpit');
   const is3d = (mapStyle === 'terrain3d');
-  btn.textContent = is3d ? '2D Map' : '3D Terrain';
-  btn.classList.toggle('primary', is3d);
+  const isChase = (mapStyle === 'pov_chase');
+  const isCockpit = (mapStyle === 'pov_cockpit');
+  if (btn) {
+    btn.textContent = is3d ? '2D Map' : '3D Terrain';
+    btn.classList.toggle('primary', is3d);
+  }
+  if (bChase) bChase.classList.toggle('primary', isChase);
+  if (bCockpit) bCockpit.classList.toggle('primary', isCockpit);
 }
 sync3dToggleBtn();
 
 document.getElementById('selMapStyle').addEventListener('change', e => {
   mapStyle = e.target.value;
-  if (mapStyle !== 'terrain3d') last2dMapStyle = mapStyle;
+  if (mapStyle !== 'terrain3d' && mapStyle !== 'pov_chase' && mapStyle !== 'pov_cockpit') last2dMapStyle = mapStyle;
+  povManualOrbit = false;
   sync3dToggleBtn();
   mapZoomRev += 1;
   if (lastState) renderState(lastState);
@@ -3636,14 +3746,52 @@ document.getElementById('btnToggle3d').addEventListener('click', () => {
   if (mapStyle === 'terrain3d') {
     mapStyle = last2dMapStyle || (themeMode === 'dark' ? 'carto-darkmatter' : 'open-street-map');
   } else {
-    last2dMapStyle = mapStyle;
+    if (mapStyle !== 'pov_chase' && mapStyle !== 'pov_cockpit') last2dMapStyle = mapStyle;
     mapStyle = 'terrain3d';
   }
   document.getElementById('selMapStyle').value = mapStyle;
+  povManualOrbit = false;
   sync3dToggleBtn();
   mapZoomRev += 1;
   if (lastState) renderState(lastState);
 });
+document.getElementById('btnPovChase').addEventListener('click', () => {
+  if (mapStyle === 'pov_chase') {
+    mapStyle = last2dMapStyle || (themeMode === 'dark' ? 'carto-darkmatter' : 'open-street-map');
+  } else {
+    if (mapStyle !== 'terrain3d' && mapStyle !== 'pov_cockpit') last2dMapStyle = mapStyle;
+    mapStyle = 'pov_chase';
+  }
+  document.getElementById('selMapStyle').value = mapStyle;
+  povManualOrbit = false;
+  sync3dToggleBtn();
+  mapZoomRev += 1;
+  if (lastState) renderState(lastState);
+});
+document.getElementById('btnPovCockpit').addEventListener('click', () => {
+  if (mapStyle === 'pov_cockpit') {
+    mapStyle = last2dMapStyle || (themeMode === 'dark' ? 'carto-darkmatter' : 'open-street-map');
+  } else {
+    if (mapStyle !== 'terrain3d' && mapStyle !== 'pov_chase') last2dMapStyle = mapStyle;
+    mapStyle = 'pov_cockpit';
+  }
+  document.getElementById('selMapStyle').value = mapStyle;
+  povManualOrbit = false;
+  sync3dToggleBtn();
+  mapZoomRev += 1;
+  if (lastState) renderState(lastState);
+});
+const btnHudDualEl = document.getElementById('btnHudDual');
+if (btnHudDualEl) {
+  const dualCycle = ['both', 'est', 'ghost', 'off'];
+  const dualLabels = { both: 'Dual HUD: Both', est: 'Dual HUD: ESKF', ghost: 'Dual HUD: Ghost', off: 'Dual HUD: Off' };
+  btnHudDualEl.addEventListener('click', () => {
+    const idx = dualCycle.indexOf(hudDualMode);
+    hudDualMode = dualCycle[(idx + 1) % dualCycle.length];
+    btnHudDualEl.textContent = dualLabels[hudDualMode];
+    if (lastState) updateAttitudeHud(lastState);
+  });
+}
 document.getElementById('selStarView').addEventListener('change', e => {
   starViewMode = e.target.value;
   if (lastState) renderState(lastState);
@@ -4044,19 +4192,25 @@ function renderState(d) {
   const lblMapEl = document.getElementById('lblMapTitle');
   const isStarMode = (d.cfg.scenario === 'startracker');
   const isLunarMode = (d.cfg.scenario === 'lunar_lander');
-  const useTerrain3d = !isStarMode && (mapStyle === 'terrain3d' || (isLunarMode && mapStyle !== 'enu'));
-  const useGeoMap = !isStarMode && !useTerrain3d && !!d.plan.has_geo && mapStyle !== 'enu';
+  const usePov3d = !isStarMode && (mapStyle === 'pov_chase' || mapStyle === 'pov_cockpit');
+  const useTerrain3d = !isStarMode && !usePov3d && (mapStyle === 'terrain3d' || (isLunarMode && mapStyle !== 'enu'));
+  const useGeoMap = !isStarMode && !usePov3d && !useTerrain3d && !!d.plan.has_geo && mapStyle !== 'enu';
   selMapEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
   btnToggle3dEl.style.display = (isStarMode || (!d.plan.has_geo && !isLunarMode)) ? 'none' : '';
+  const btnPovChaseEl = document.getElementById('btnPovChase');
+  const btnPovCockpitEl = document.getElementById('btnPovCockpit');
+  if (btnPovChaseEl) btnPovChaseEl.style.display = isStarMode ? 'none' : '';
+  if (btnPovCockpitEl) btnPovCockpitEl.style.display = isStarMode ? 'none' : '';
   selTerrainExagEl.style.display = useTerrain3d ? '' : 'none';
   selStarViewEl.style.display = isStarMode ? '' : 'none';
   selStarCmapEl.style.display = isStarMode ? '' : 'none';
   irKnobPanelEl.style.display = isStarMode ? '' : 'none';
-  const curRenderKind = isStarMode ? 'star' : (useTerrain3d ? 'terrain3d' : (useGeoMap ? 'geo' : 'enu'));
+  const curRenderKind = isStarMode ? 'star' : (usePov3d ? 'pov3d' : (useTerrain3d ? 'terrain3d' : (useGeoMap ? 'geo' : 'enu')));
   if (lastMapRenderKind !== null && lastMapRenderKind !== curRenderKind) {
     Plotly.purge('plotMap');
     terrain3dInitKey = null;
     terrain3dDynIdx = null;
+    povManualOrbit = false;
   }
   lastMapRenderKind = curRenderKind;
 
@@ -4172,6 +4326,8 @@ function renderState(d) {
       annotations,
       legend: { orientation: 'h', y: -0.12, font: { size: 10.5, color: C.ink } }
     }, plotCfg);
+  } else if (usePov3d) {
+    renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, mapUiRev, plotCfg);
   } else if (useTerrain3d) {
     const sc = d.cfg.scenario;
     const u = d.plan.unit;
@@ -4900,6 +5056,9 @@ function renderState(d) {
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
+  // Row 2b: Live Flight-Test Phase-Space Corridor & Auto-Zooming Terminal Bullseye
+  renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baselineLbl, plotCfg);
+
   // Row 3: Interactive IEEE Std 952 ADEV Bathtub & Live Spec/Register Readout
   renderAdevAndSpec(d);
   // Row 4: Interactive SWIR IR Camera Performance Curve (NEA vs. Magnitude) & Link Budget
@@ -4914,6 +5073,519 @@ function renderState(d) {
     ' · CTRL[10] Notch: ' + (d.cfg.notch_2f0 ? 'ON' : 'OFF') +
     ' · Boxcar: ' + (bk > 0 ? ('N=' + (1 << bk)) : 'OFF') +
     ' · TCN: ' + (d.cfg.tcn_comp ? 'ON' : 'OFF');
+}
+
+function _mulR3(R, v) {
+  return [
+    R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2],
+    R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2],
+    R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2]
+  ];
+}
+
+function buildVehicleRig3d(sc, cx, cy, cz, R, Lxy, Lz, thrPct) {
+  const segs = [];
+  const addSeg = (a, b) => {
+    const wa = _mulR3(R, a);
+    const wb = _mulR3(R, b);
+    segs.push([cx + wa[0] * Lxy, cy + wa[1] * Lxy, cz + wa[2] * Lz]);
+    segs.push([cx + wb[0] * Lxy, cy + wb[1] * Lxy, cz + wb[2] * Lz]);
+    segs.push([null, null, null]);
+  };
+  if (sc === 'booster_rtls') {
+    // Tall Falcon-9 first stage along body +Z, 4 landing legs at -Z, 4 grid-fins near +Z
+    addSeg([0, 0, -1.1], [0, 0, 1.3]);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      addSeg([0, 0, -0.95], [0.55 * ca, 0.55 * sa, -1.35]);
+      addSeg([0.12 * ca, 0.12 * sa, 1.05], [0.52 * ca, 0.52 * sa, 1.05]);
+    }
+  } else if (sc === 'lunar_lander') {
+    // Descent stage octagon + 4 wide landing struts
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      addSeg([0, 0, 0.45], [0.55 * ca, 0.55 * sa, 0.1]);
+      addSeg([0.55 * ca, 0.55 * sa, 0.1], [0.85 * ca, 0.85 * sa, -0.75]);
+    }
+    addSeg([-0.42, -0.42, 0.15], [0.42, -0.42, 0.15]);
+    addSeg([0.42, -0.42, 0.15], [0.42, 0.42, 0.15]);
+    addSeg([0.42, 0.42, 0.15], [-0.42, 0.42, 0.15]);
+    addSeg([-0.42, 0.42, 0.15], [-0.42, -0.42, 0.15]);
+  } else if (sc === 'hypersonic_hgv') {
+    // Sharp lifting-body delta wedge along body +X
+    addSeg([1.4, 0, 0], [-0.9, -0.85, -0.05]);
+    addSeg([1.4, 0, 0], [-0.9, 0.85, -0.05]);
+    addSeg([-0.9, -0.85, -0.05], [-0.9, 0.85, -0.05]);
+    addSeg([1.4, 0, 0], [-0.85, 0, 0.32]);
+    addSeg([-0.85, 0, 0.32], [-0.9, -0.85, -0.05]);
+    addSeg([-0.85, 0, 0.32], [-0.9, 0.85, -0.05]);
+  } else if (sc === 't38' || sc === 'bqm' || sc === 'flight737' || sc === 'wingsuit') {
+    // Swept aircraft / wingsuit silhouette along body +X
+    addSeg([1.3, 0, 0], [-1.1, 0, 0]);
+    addSeg([0.25, 0, 0], [-0.45, -1.15, -0.05]);
+    addSeg([0.25, 0, 0], [-0.45, 1.15, -0.05]);
+    addSeg([-0.85, 0, 0], [-1.1, -0.45, 0]);
+    addSeg([-0.85, 0, 0], [-1.1, 0.45, 0]);
+    addSeg([-0.8, 0, 0], [-1.1, 0, 0.52]);
+  } else {
+    // Ground vehicle / submarine / rover arrow along body +X
+    addSeg([1.1, 0, 0], [-0.9, 0, 0]);
+    addSeg([1.1, 0, 0], [0.45, -0.48, 0]);
+    addSeg([1.1, 0, 0], [0.45, 0.48, 0]);
+    addSeg([-0.9, -0.42, 0], [-0.9, 0.42, 0]);
+    addSeg([0, 0, 0], [0, 0, 0.42]);
+  }
+  const rx = segs.map(p => p[0]), ry = segs.map(p => p[1]), rz = segs.map(p => p[2]);
+  // Engine plume segments (when throttle active on booster / lunar lander)
+  const px = [], py = [], pz = [];
+  if ((sc === 'booster_rtls' || sc === 'lunar_lander') && thrPct > 5.0) {
+    const pLen = 0.65 + 1.45 * Math.min(1.0, thrPct / 100.0);
+    const z0 = (sc === 'booster_rtls') ? -1.15 : -0.45;
+    for (const off of [[0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14]]) {
+      const w0 = _mulR3(R, [off[0] * 0.5, off[1] * 0.5, z0]);
+      const w1 = _mulR3(R, [off[0] * 1.4, off[1] * 1.4, z0 - pLen]);
+      px.push(cx + w0[0] * Lxy, cx + w1[0] * Lxy, null);
+      py.push(cy + w0[1] * Lxy, cy + w1[1] * Lxy, null);
+      pz.push(cz + w0[2] * Lz, cz + w1[2] * Lz, null);
+    }
+  }
+  return { rx, ry, rz, px, py, pz };
+}
+
+function renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, mapUiRev, plotCfg) {
+  const sc = d.cfg.scenario;
+  const u = d.plan.unit || 'km';
+  const zUnit = d.plan.z_unit || (sc === 'walk' ? 'm' : 'm MSL');
+  const isCockpit = (mapStyle === 'pov_cockpit');
+  const lblMapEl = document.getElementById('lblMapTitle');
+  if (lblMapEl) {
+    lblMapEl.textContent = d.scenario_meta.label + (isCockpit ? ' — 1st-Person Seeker / Cockpit POV' : ' — 3D Chase-Cam POV (Vehicle + Ghost)');
+  }
+  const pov = d.pov_state || {};
+  const hasCur = trk.length > 0;
+  const cur = hasCur ? trk[trk.length - 1] : { tx: 0, ty: 0, tz: 0, ex: 0, ey: 0, ez: 0, gx: 0, gy: 0, gz: 0 };
+  const cx = Number(cur.tx ?? 0), cy = Number(cur.ty ?? 0), cz = Number(cur.tz ?? 0);
+  const Rtrue = pov.R_true || [[1,0,0],[0,1,0],[0,0,1]];
+  const Rghost = pov.R_ghost || Rtrue;
+  const aglM = Number(pov.agl_m ?? 0);
+  const thrPct = Number(pov.throttle_pct ?? 0);
+  const isKmZ = (zUnit === 'km' || zUnit === 'km MSL');
+
+  // Local scenario-adaptive 3D camera window centered on the live vehicle (tightens on terminal landing!)
+  let halfXY = 1.6;
+  let halfZ = isKmZ ? 1.2 : 450.0;
+  if (sc === 'walk') { halfXY = 16.0; halfZ = 8.0; }
+  else if (sc === 'monaco_gp') { halfXY = 260.0; halfZ = 140.0; }
+  else if (sc === 'auto' || sc === 'stelvio' || sc === 'pikes_peak' || sc === 'sf_ggb') { halfXY = 0.85; halfZ = 280.0; }
+  else if (sc === 'wingsuit') { halfXY = 0.75; halfZ = 420.0; }
+  else if (sc === 'submarine') { halfXY = 2.0; halfZ = 180.0; }
+  else if (sc === 't38' || sc === 'bqm') { halfXY = 4.5; halfZ = 1800.0; }
+  else if (sc === 'flight737') { halfXY = 18.0; halfZ = 3500.0; }
+  else if (sc === 'satellite') { halfXY = 180.0; halfZ = 120.0; }
+  else if (sc === 'hypersonic_hgv') { halfXY = Math.max(8.0, Math.min(48.0, 6.0 + aglM / 1600.0)); halfZ = Math.max(3.0, Math.min(22.0, 2.5 + aglM / 3200.0)); }
+  else if (sc === 'booster_rtls' || sc === 'lunar_lander') {
+    const aglKm = Math.max(aglM / 1000.0, 0.05);
+    halfXY = Math.max(0.28, Math.min(6.5, 0.22 + aglKm * 0.55));
+    halfZ = Math.max(0.22, Math.min(5.0, 0.18 + aglKm * 0.65));
+  }
+
+  const traces = [];
+  // 1) Local cropped real DEM terrain surface (sharp, fast WebGL)
+  const dem = terrainDemData ? terrainDemData[sc] : null;
+  if (dem && dem.x && dem.y && dem.z) {
+    const ix = [], iy = [];
+    for (let i = 0; i < dem.x.length; i++) {
+      if (dem.x[i] >= cx - halfXY * 1.45 && dem.x[i] <= cx + halfXY * 1.45) ix.push(i);
+    }
+    for (let j = 0; j < dem.y.length; j++) {
+      if (dem.y[j] >= cy - halfXY * 1.45 && dem.y[j] <= cy + halfXY * 1.45) iy.push(j);
+    }
+    const useX = ix.length >= 2 ? ix : dem.x.map((_, i) => i);
+    const useY = iy.length >= 2 ? iy : dem.y.map((_, j) => j);
+    const dxSub = useX.map(i => dem.x[i]);
+    const dySub = useY.map(j => dem.y[j]);
+    const dzSub = useY.map(j => useX.map(i => dem.z[j][i]));
+    const surfScale = (sc === 'lunar_lander')
+      ? [[0.0, '#161920'], [0.35, '#343A45'], [0.7, '#646D7C'], [1.0, '#B8C0CC']]
+      : [[0.0, '#352A87'], [0.22, '#0F6CD6'], [0.48, '#1AA0B2'], [0.72, '#6EBE74'], [0.9, '#F6C437'], [1.0, '#F9FB0E']];
+    traces.push({
+      type: 'surface', name: 'Terrain DEM',
+      x: dxSub, y: dySub, z: dzSub,
+      colorscale: surfScale, showscale: false,
+      opacity: themeMode === 'dark' ? 0.72 : 0.80,
+      hoverinfo: 'skip'
+    });
+  } else if (pov.pad_xyz) {
+    // Clean ground plane reference ring around landing pad / vehicle floor
+    const gzFloor = (sc === 'booster_rtls' || sc === 'lunar_lander' || sc === 'hypersonic_hgv') ? Number(pov.pad_xyz[2] || 0) : Math.min(0, cz - halfZ * 0.4);
+    const gx = [cx - halfXY, cx + halfXY], gy = [cy - halfXY, cy + halfXY];
+    traces.push({
+      type: 'surface', name: 'Ground Reference',
+      x: gx, y: gy, z: [[gzFloor, gzFloor], [gzFloor, gzFloor]],
+      colorscale: [[0, '#171C24'], [1, '#1E2633']], showscale: false,
+      opacity: 0.45, hoverinfo: 'skip'
+    });
+  }
+
+  // 2) Planned flight corridor ribbon + live FPGA trail
+  if (d.plan.x && d.plan.y && d.plan.z) {
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: 'Planned Corridor',
+      x: d.plan.x, y: d.plan.y, z: d.plan.z,
+      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.34)' : 'rgba(60,68,80,0.35)', width: 2.5 }
+    });
+  }
+  const ex3 = trk.map(p => p.ex), ey3 = trk.map(p => p.ey), ez3 = trk.map(p => (p.ez ?? 0));
+  traces.push({
+    type: 'scatter3d', mode: 'lines', name: activeTrackLbl,
+    x: ex3, y: ey3, z: ez3,
+    line: { color: '#4DA3FF', width: 4.5 }
+  });
+
+  // 3) Live 3D Vehicle Rig (oriented by real R_true!) + Glowing TVC Plume
+  const rigLxy = halfXY * 0.14;
+  const rigLz = halfZ * 0.14;
+  const rigTrue = buildVehicleRig3d(sc, cx, cy, cz, Rtrue, rigLxy, rigLz, thrPct);
+  traces.push({
+    type: 'scatter3d', mode: 'lines', name: 'Active Vehicle (True 6-DOF)',
+    x: rigTrue.rx, y: rigTrue.ry, z: rigTrue.rz,
+    line: { color: '#2EC492', width: 5.5 }
+  });
+  if (rigTrue.px.length > 0) {
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: 'TVC Plume (' + thrPct.toFixed(0) + '%)',
+      x: rigTrue.px, y: rigTrue.py, z: rigTrue.pz,
+      line: { color: '#F6C437', width: 6.0 }
+    });
+  }
+
+  // 4) Translucent Coral Consumer MEMS Ghost Vehicle Rig (oriented by real R_ghost!)
+  if (showBaseline && hasCur) {
+    let gx0 = Number(cur.gx ?? cx), gy0 = Number(cur.gy ?? cy), gz0 = Number(cur.gz ?? cz);
+    const dxG = gx0 - cx, dyG = gy0 - cy, dzG = gz0 - cz;
+    const clamped = (Math.abs(dxG) > halfXY * 0.92 || Math.abs(dyG) > halfXY * 0.92 || Math.abs(dzG) > halfZ * 0.92);
+    if (clamped) {
+      const sLim = Math.max(Math.abs(dxG) / (halfXY * 0.88), Math.abs(dyG) / (halfXY * 0.88), Math.abs(dzG) / (halfZ * 0.88), 1.0);
+      gx0 = cx + dxG / sLim;
+      gy0 = cy + dyG / sLim;
+      gz0 = cz + dzG / sLim;
+    }
+    const rigGh = buildVehicleRig3d(sc, gx0, gy0, gz0, Rghost, rigLxy * 0.95, rigLz * 0.95, 0);
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: clamped ? (baselineLbl + ' (Clamped Edge)') : baselineLbl,
+      x: rigGh.rx, y: rigGh.ry, z: rigGh.rz,
+      line: { color: 'rgba(240,106,80,0.85)', width: 4.0 }
+    });
+    // Dashed separation tether connecting active vehicle to Consumer MEMS Ghost
+    traces.push({
+      type: 'scatter3d', mode: 'lines', name: 'Ghost Drift Tether',
+      x: [cx, gx0], y: [cy, gy0], z: [cz, gz0],
+      line: { color: 'rgba(240,106,80,0.52)', width: 2.2, dash: 'dot' },
+      showlegend: false
+    });
+  }
+
+  // 5) Scenario-specific 3D sensor & landing overlays (3-Beam Lunar LiDAR + Shackleton HDA / LZ-1 Pad Ring)
+  if (sc === 'lunar_lander' && Array.isArray(pov.lidar_rays)) {
+    const lxOk = [], lyOk = [], lzOk = [];
+    const lxDrop = [], lyDrop = [], lzDrop = [];
+    for (const ray of pov.lidar_rays) {
+      if (ray.valid) {
+        lxOk.push(cx, ray.hit_x, null);
+        lyOk.push(cy, ray.hit_y, null);
+        lzOk.push(cz, ray.hit_z, null);
+      } else {
+        lxDrop.push(cx, ray.hit_x, null);
+        lyDrop.push(cy, ray.hit_y, null);
+        lzDrop.push(cz, ray.hit_z, null);
+      }
+    }
+    if (lxOk.length) {
+      traces.push({
+        type: 'scatter3d', mode: 'lines+markers', name: '3-Beam Doppler LiDAR (Locked)',
+        x: lxOk, y: lyOk, z: lzOk,
+        line: { color: '#2EC492', width: 3.5 },
+        marker: { size: 4, color: '#2EC492' }
+      });
+    }
+    if (lxDrop.length) {
+      traces.push({
+        type: 'scatter3d', mode: 'lines', name: 'LiDAR Grazing Dropout (>45°)',
+        x: lxDrop, y: lyDrop, z: lzDrop,
+        line: { color: '#F06A50', width: 2.4, dash: 'dash' }
+      });
+    }
+  }
+  if ((sc === 'booster_rtls' || sc === 'lunar_lander') && pov.pad_xyz) {
+    const px0 = Number(pov.pad_xyz[0]), py0 = Number(pov.pad_xyz[1]), pz0 = Number(pov.pad_xyz[2]) + (isKmZ ? 0.015 : 2.0);
+    const rPad = (sc === 'booster_rtls') ? 0.04 : 0.035;
+    const rxP = [], ryP = [], rzP = [];
+    for (let a = 0; a <= 32; a++) {
+      const th = (2 * Math.PI * a) / 32;
+      rxP.push(px0 + rPad * Math.cos(th));
+      ryP.push(py0 + rPad * Math.sin(th));
+      rzP.push(pz0);
+    }
+    traces.push({
+      type: 'scatter3d', mode: 'lines',
+      name: sc === 'booster_rtls' ? 'LZ-1 Pad Target' : 'Nominal Pad (19.4° Hazard)',
+      x: rxP, y: ryP, z: rzP,
+      line: { color: sc === 'booster_rtls' ? '#2EC492' : '#F06A50', width: 4.2 }
+    });
+    if (sc === 'lunar_lander') {
+      const dxSafe = px0 + 0.063, dySafe = py0 + 0.035;
+      const sxP = [], syP = [], szP = [];
+      for (let a = 0; a <= 32; a++) {
+        const th = (2 * Math.PI * a) / 32;
+        sxP.push(dxSafe + 0.03 * Math.cos(th));
+        syP.push(dySafe + 0.03 * Math.sin(th));
+        szP.push(pz0);
+      }
+      traces.push({
+        type: 'scatter3d', mode: 'lines', name: 'Safe HDA Bench [63, 35] m',
+        x: sxP, y: syP, z: szP,
+        line: { color: '#2EC492', width: 4.2 }
+      });
+    }
+  }
+
+  // 6) Smooth normalized camera lock centered on live vehicle (0, 0, 0 in box coords!)
+  const vd = pov.v_dir || [1, 0, 0];
+  let hNorm = Math.hypot(vd[0], vd[1]);
+  let fx = hNorm > 0.15 ? (vd[0] / hNorm) : Number(Rtrue[0][0] || 1);
+  let fy = hNorm > 0.15 ? (vd[1] / hNorm) : Number(Rtrue[1][0] || 0);
+  const fLen = Math.hypot(fx, fy) || 1.0;
+  fx /= fLen; fy /= fLen;
+  const sx = -fy, sy = fx;
+
+  let camObj;
+  const plotEl = document.getElementById('plotMap');
+  if (povManualOrbit && plotEl && plotEl._fullLayout && plotEl._fullLayout.scene && plotEl._fullLayout.scene.camera) {
+    camObj = JSON.parse(JSON.stringify(plotEl._fullLayout.scene.camera));
+  } else if (isCockpit) {
+    const isVertLander = (sc === 'booster_rtls' || sc === 'lunar_lander');
+    camObj = isVertLander
+      ? { eye: { x: -fx * 0.08, y: -fy * 0.08, z: 0.08 }, center: { x: fx * 0.25, y: fy * 0.25, z: -0.52 }, up: { x: fx, y: fy, z: 0.2 } }
+      : { eye: { x: fx * 0.05, y: fy * 0.05, z: 0.07 }, center: { x: fx * 0.92, y: fy * 0.92, z: Math.max(-0.45, Math.min(0.25, (vd[2] || 0) * 0.65)) }, up: { x: 0, y: 0, z: 1 } };
+  } else {
+    camObj = {
+      eye: { x: -fx * 1.15 + sx * 0.34, y: -fy * 1.15 + sy * 0.34, z: 0.56 },
+      center: { x: fx * 0.18, y: fy * 0.18, z: -0.08 },
+      up: { x: 0, y: 0, z: 1 }
+    };
+  }
+
+  const axStyle = {
+    gridcolor: C.grid, zerolinecolor: C.zero,
+    backgroundcolor: C.plot, showbackground: true, color: C.ink
+  };
+  if (!isMapInteracting) {
+    Plotly.react('plotMap', traces, {
+      uirevision: mapUiRev,
+      paper_bgcolor: C.paper,
+      font: { color: C.ink },
+      margin: { l: 4, r: 4, t: 4, b: 42 },
+      scene: {
+        dragmode: 'turntable',
+        xaxis: Object.assign({ title: 'East (' + u + ')', range: [cx - halfXY, cx + halfXY] }, axStyle),
+        yaxis: Object.assign({ title: 'North (' + u + ')', range: [cy - halfXY, cy + halfXY] }, axStyle),
+        zaxis: Object.assign({ title: 'Alt (' + zUnit + ')', range: [cz - halfZ, cz + halfZ] }, axStyle),
+        aspectmode: 'manual',
+        aspectratio: { x: 1.25, y: 1.25, z: 0.82 },
+        camera: camObj
+      },
+      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 10.5, color: C.ink } }
+    }, plotCfg);
+  }
+}
+
+function renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baselineLbl, plotCfg) {
+  const panel = document.getElementById('flightTestPanel');
+  if (!panel) return;
+  const sc = d.cfg.scenario;
+  if (sc === 'startracker') {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'grid';
+  const ft = Array.isArray(d.hist_ft) ? d.hist_ft : [];
+  const last = ft.length > 0 ? ft[ft.length - 1] : {
+    alt_m: 0, agl_m: 0, speed_mps: 0, vz_mps: 0, g_load: 1, yaw_rate_dps: 0,
+    err_e_m: 0, err_n_m: 0, g_err_e_m: 0, g_err_n_m: 0, pad_e_m: 0, pad_n_m: 0, g_pad_e_m: 0, g_pad_n_m: 0, sig3_h_m: 5
+  };
+  const lblL = document.getElementById('lblFtLeftTitle');
+  const lblR = document.getElementById('lblFtRightTitle');
+  const pillL = document.getElementById('pillFtMode');
+  const pillR = document.getElementById('pillFtBullseye');
+
+  // --- LEFT PLOT: Scenario-Specific Flight-Test Phase-Space Corridor ---
+  const leftTraces = [];
+  let xTitleL = 'Speed (m/s)', yTitleL = 'Altitude (km)';
+  let xRangeL = null, yRangeL = null;
+
+  if (sc === 'hypersonic_hgv') {
+    if (lblL) lblL.textContent = 'Hypersonic h–V Re-Entry Corridor (Sutton–Graves Thermal Wall vs. Glide Floor)';
+    if (pillL) { pillL.textContent = 'H–V ENTRY CORRIDOR'; pillL.className = 'pill warn'; }
+    // Analytical 1976 exponential-atm Sutton–Graves Thermal Wall (q_dot = 150 W/cm², R_n = 0.08 m)
+    const vWall = [], hTherm = [], hGlide = [];
+    for (let v = 300; v <= 2800; v += 80) {
+      vWall.push(v);
+      // rho_max = R_n * (q_dot_W_m2 / (k_SG * V^3))^2 -> h = -H * ln(rho / rho0)
+      const qLim = 150e4;
+      const rhoMax = 0.08 * Math.pow(qLim / (1.7415e-4 * Math.pow(v, 3)), 2);
+      const hT = Math.max(0, Math.min(82, -7.2 * Math.log(Math.max(rhoMax / 1.225, 1e-9))));
+      hTherm.push(hT);
+      // Equilibrium glide floor (L/D=2.2, W/S=3800 Pa): rho_eq = 2*(W/S)/(CL*V^2)
+      const rhoEq = (2.0 * 3800.0) / (0.65 * v * v);
+      hGlide.push(Math.max(4, Math.min(82, -7.2 * Math.log(Math.max(rhoEq / 1.225, 1e-9)))));
+    }
+    leftTraces.push(
+      { x: vWall, y: hTherm, mode: 'lines', name: 'Thermal Wall (150 W/cm²)', fill: 'tozeroy', fillcolor: 'rgba(240,106,80,0.14)', line: { color: C.coral, width: 2.0, dash: 'dash' } },
+      { x: vWall, y: hGlide, mode: 'lines', name: 'Equilibrium-Glide Floor', line: { color: C.amber, width: 1.8, dash: 'dot' } },
+      { x: ft.map(p => p.speed_mps), y: ft.map(p => p.alt_m / 1000.0), mode: 'lines', name: 'Live Mach-8.6 Glide', line: { color: C.blue, width: 3.0 } },
+      { x: [last.speed_mps], y: [last.alt_m / 1000.0], mode: 'markers', name: 'HGV Now', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Velocity V (m/s)'; yTitleL = 'Altitude h (km)';
+    xRangeL = [0, 2850]; yRangeL = [0, 80];
+  } else if (sc === 'booster_rtls' || sc === 'lunar_lander') {
+    const isLunar = (sc === 'lunar_lander');
+    if (lblL) lblL.textContent = isLunar ? 'Lunar Powered Descent Envelope (Descent Rate vs. AGL)' : 'Booster Hover-Slam Envelope (Descent Rate vs. AGL)';
+    if (pillL) { pillL.textContent = isLunar ? '1/6 g PDI ENVELOPE' : 'HOVER-SLAM ENVELOPE'; pillL.className = 'pill live'; }
+    const aNet = isLunar ? 2.4 : 18.0;
+    const maxAgl = isLunar ? 16000 : 85000;
+    const aglCurve = [], vBound = [];
+    for (let i = 0; i <= 60; i++) {
+      const a = Math.pow(i / 60, 2) * maxAgl;
+      aglCurve.push(a / 1000.0);
+      vBound.push(Math.sqrt(2.0 * aNet * a));
+    }
+    leftTraces.push(
+      { x: vBound, y: aglCurve, mode: 'lines', name: 'Suicide-Burn Boundary (a_net=' + aNet + ' m/s²)', line: { color: C.coral, width: 2.0, dash: 'dash' } },
+      { x: ft.map(p => Math.max(0, -p.vz_mps)), y: ft.map(p => p.agl_m / 1000.0), mode: 'lines', name: activeTrackLbl, line: { color: C.blue, width: 3.0 } },
+      { x: [Math.max(0, -last.vz_mps)], y: [last.agl_m / 1000.0], mode: 'markers', name: 'Vehicle Now', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Descent Rate -Vz (m/s)'; yTitleL = 'Altitude AGL (km)';
+  } else if (sc === 't38' || sc === 'bqm' || sc === 'flight737' || sc === 'wingsuit' || sc === 'satellite') {
+    if (lblL) lblL.textContent = 'V–n Structural Load-Factor Envelope (G-Load vs. Speed)';
+    if (pillL) { pillL.textContent = 'V–N FLIGHT ENVELOPE'; pillL.className = 'pill blue'; }
+    const maxV = sc === 'satellite' ? 8200 : (sc === 't38' ? 380 : (sc === 'bqm' ? 320 : (sc === 'flight737' ? 280 : 90)));
+    const gPos = sc === 't38' ? 7.5 : (sc === 'bqm' ? 9.0 : (sc === 'wingsuit' ? 4.5 : 3.5));
+    leftTraces.push(
+      { x: [0, maxV], y: [gPos, gPos], mode: 'lines', name: 'Max Structural +' + gPos.toFixed(1) + 'g', line: { color: C.coral, width: 1.8, dash: 'dash' } },
+      { x: [0, maxV], y: [1.0, 1.0], mode: 'lines', name: '1g Level Flight', line: { color: C.zero, width: 1.2, dash: 'dot' } },
+      { x: ft.map(p => p.speed_mps), y: ft.map(p => p.g_load), mode: 'lines', name: 'Live Maneuver Trail', line: { color: C.blue, width: 2.6 } },
+      { x: [last.speed_mps], y: [last.g_load], mode: 'markers', name: 'Now (' + last.g_load.toFixed(2) + 'g)', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Airspeed / Speed (m/s)'; yTitleL = 'Load Factor (g)';
+  } else {
+    if (lblL) lblL.textContent = 'Kinematic Turn Phase Portrait (Yaw Rate vs. Forward Speed)';
+    if (pillL) { pillL.textContent = 'KINEMATIC PHASE'; pillL.className = 'pill live'; }
+    leftTraces.push(
+      { x: ft.map(p => p.speed_mps), y: ft.map(p => p.yaw_rate_dps), mode: 'lines', name: 'Maneuver Phase Trail', line: { color: C.blue, width: 2.4 } },
+      { x: [last.speed_mps], y: [last.yaw_rate_dps], mode: 'markers', name: 'Now', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Speed (m/s)'; yTitleL = 'Yaw Rate ωz (dps)';
+  }
+
+  Plotly.react('plotFtLeft', leftTraces, {
+    uirevision: subUiRev + ':ftl',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+    margin: { l: 56, r: 16, t: 36, b: 42 },
+    xaxis: Object.assign({ title: xTitleL, gridcolor: C.grid, zerolinecolor: C.zero }, xRangeL ? { range: xRangeL } : {}),
+    yaxis: Object.assign({ title: yTitleL, gridcolor: C.grid, zerolinecolor: C.zero }, yRangeL ? { range: yRangeL } : {}),
+    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 10.2 } }
+  }, plotCfg);
+
+  // --- RIGHT PLOT: Auto-Zooming Terminal Pad / Navigation Error Bullseye ---
+  const rightTraces = [];
+  const isPadMode = (sc === 'booster_rtls' || sc === 'lunar_lander');
+  const cxB = isPadMode ? last.pad_e_m : last.err_e_m;
+  const cyB = isPadMode ? last.pad_n_m : last.err_n_m;
+  const gxB = isPadMode ? last.g_pad_e_m : last.g_err_e_m;
+  const gyB = isPadMode ? last.g_pad_n_m : last.g_err_n_m;
+  const r3 = Math.max(Number(last.sig3_h_m || 2.0), 0.5);
+
+  // Compute crisp auto-zoom span (tightens smoothly onto the pad as AGL drops!)
+  let spanM = Math.max(r3 * 2.4, Math.hypot(cxB, cyB) * 1.6, 15.0);
+  if (sc === 'booster_rtls') {
+    spanM = last.agl_m < 400 ? Math.max(40.0, Math.min(250.0, spanM)) : Math.max(60.0, Math.min(2500.0, spanM));
+  } else if (sc === 'lunar_lander') {
+    spanM = Math.max(120.0, Math.min(1800.0, spanM));
+  } else if (sc === 'hypersonic_hgv') {
+    spanM = Math.max(650.0, Math.min(25000.0, spanM));
+  } else {
+    spanM = Math.min(spanM, 4000.0);
+  }
+
+  const mkCircle = (x0, y0, rad) => {
+    const xs = [], ys = [];
+    for (let a = 0; a <= 48; a++) {
+      const th = (2 * Math.PI * a) / 48;
+      xs.push(x0 + rad * Math.cos(th));
+      ys.push(y0 + rad * Math.sin(th));
+    }
+    return { x: xs, y: ys };
+  };
+
+  if (sc === 'booster_rtls') {
+    if (lblR) lblR.textContent = 'LZ-1 Terminal Landing Bullseye (25 m Pad + Live 3σ Ellipse)';
+    if (pillR) { pillR.textContent = 'ZOOM ±' + Math.round(spanM) + ' m'; pillR.className = 'pill live'; }
+    const padC = mkCircle(0, 0, 25.0);
+    rightTraces.push({ x: padC.x, y: padC.y, mode: 'lines', name: 'LZ-1 Pad (25 m)', fill: 'toself', fillcolor: 'rgba(46,196,146,0.12)', line: { color: C.green, width: 2.2 } });
+  } else if (sc === 'lunar_lander') {
+    if (lblR) lblR.textContent = 'Shackleton Rim HDA Bullseye (19.4° Hazard vs. Safe Bench)';
+    if (pillR) { pillR.textContent = 'ZOOM ±' + Math.round(spanM) + ' m'; pillR.className = 'pill live'; }
+    const hazC = mkCircle(0, 0, 30.0);
+    const safeC = mkCircle(63.0, 35.0, 22.0);
+    rightTraces.push(
+      { x: hazC.x, y: hazC.y, mode: 'lines', name: 'Nominal Pad (19.4° Hazard)', fill: 'toself', fillcolor: 'rgba(240,106,80,0.16)', line: { color: C.coral, width: 2.2 } },
+      { x: safeC.x, y: safeC.y, mode: 'lines', name: 'Safe HDA Bench [63, 35] m', fill: 'toself', fillcolor: 'rgba(46,196,146,0.16)', line: { color: C.green, width: 2.2 } }
+    );
+  } else if (sc === 'hypersonic_hgv') {
+    if (lblR) lblR.textContent = 'Edwards AFB RWY 22L TAEM Gate Bullseye (500 m Gate)';
+    if (pillR) { pillR.textContent = 'TAEM ±' + Math.round(spanM) + ' m'; pillR.className = 'pill live'; }
+    const gateC = mkCircle(0, 0, 500.0);
+    rightTraces.push({ x: gateC.x, y: gateC.y, mode: 'lines', name: 'Edwards TAEM Gate (500 m)', fill: 'toself', fillcolor: 'rgba(46,196,146,0.10)', line: { color: C.green, width: 2.2 } });
+  } else {
+    if (lblR) lblR.textContent = 'Horizontal Estimation Error Bullseye (ΔEast vs. ΔNorth · 3σ)';
+    if (pillR) { pillR.textContent = '3σ ' + r3.toFixed(1) + ' m'; pillR.className = 'pill mock'; }
+    const refC = mkCircle(0, 0, Math.max(spanM * 0.5, 5.0));
+    rightTraces.push({ x: refC.x, y: refC.y, mode: 'lines', name: 'Reference Ring', line: { color: C.zero, width: 1.2, dash: 'dot' }, showlegend: false });
+  }
+
+  // Live 3σ ESKF uncertainty circle around Active estimate
+  const sigC = mkCircle(cxB, cyB, r3);
+  rightTraces.push(
+    { x: sigC.x, y: sigC.y, mode: 'lines', name: '3σ ESKF (' + r3.toFixed(1) + ' m)', line: { color: C.blue, width: 1.8, dash: 'dash' } },
+    { x: ft.slice(-60).map(p => (isPadMode ? p.pad_e_m : p.err_e_m)), y: ft.slice(-60).map(p => (isPadMode ? p.pad_n_m : p.err_n_m)), mode: 'lines', name: 'Active Trail', line: { color: C.blue, width: 2.2 }, showlegend: false },
+    { x: [cxB], y: [cyB], mode: 'markers', name: activeTrackLbl, marker: { color: C.blue, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+  );
+
+  if (showBaseline) {
+    const gDist = Math.hypot(gxB, gyB);
+    let gxPlot = gxB, gyPlot = gyB;
+    const gClamped = (Math.abs(gxB) > spanM * 0.94 || Math.abs(gyB) > spanM * 0.94);
+    if (gClamped) {
+      const sG = Math.max(Math.abs(gxB), Math.abs(gyB), 1e-6) / (spanM * 0.90);
+      gxPlot = gxB / sG; gyPlot = gyB / sG;
+    }
+    rightTraces.push({
+      x: [gxPlot], y: [gyPlot], mode: 'markers',
+      name: gClamped ? ('Ghost (' + (gDist >= 1000 ? (gDist / 1000).toFixed(1) + ' km' : gDist.toFixed(0) + ' m') + ' →)') : baselineLbl,
+      marker: { color: C.coral, size: 10, symbol: gClamped ? 'triangle-up' : 'x' }
+    });
+  }
+
+  Plotly.react('plotFtRight', rightTraces, {
+    uirevision: subUiRev + ':ftr',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+    margin: { l: 56, r: 16, t: 36, b: 42 },
+    xaxis: { title: isPadMode ? 'East from Pad (m)' : 'East Error ΔE (m)', range: [-spanM, spanM], gridcolor: C.grid, zerolinecolor: C.zero },
+    yaxis: { title: isPadMode ? 'North from Pad (m)' : 'North Error ΔN (m)', range: [-spanM, spanM], scaleanchor: 'x', scaleratio: 1, gridcolor: C.grid, zerolinecolor: C.zero },
+    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 10.2 } }
+  }, plotCfg);
 }
 
 async function poll() {
