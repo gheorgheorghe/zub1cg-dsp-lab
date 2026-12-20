@@ -1490,7 +1490,7 @@ def main() -> None:
     ap.add_argument("--tiers", default="all", help="Comma-separated subset of tiers: consumer_mems,tactical_uncal_130,stage1_v4_selfcal")
     ap.add_argument("--fs-hw-min", type=float, default=800.0, help="Minimum hardware Triad readout rate (Hz); use 100 with --boxcar-log2 13 for ~8-10x lower UDP")
     ap.add_argument("--boxcar-log2", type=int, default=0, help="Zero-DSP REG_DECIM[23:20] pre-decimation boxcar log2(N) (e.g. 13 for N=8192 @ 100 Hz)")
-    ap.add_argument("--fs-hil-hz", type=float, default=250_000.0, help="Simulated PL physics tick rate (Hz): 1000000=6.25x, 500000=12.5x, 250000=25x, 200000=31.25x RT")
+    ap.add_argument("--fs-hil-hz", type=float, default=250_000.0, help="Simulated PL physics tick rate (Hz): 1000000=10.9x, 500000=21.8x, 250000=43.6x, 200000=54.5x, 125000=87.3x RT")
     args = ap.parse_args()
 
     out_dir = Path(__file__).resolve().parent.parent / "studies" / "hil_datasets"

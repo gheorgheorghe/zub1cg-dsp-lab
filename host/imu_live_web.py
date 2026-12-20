@@ -297,10 +297,10 @@ def parse_args() -> argparse.Namespace:
         "--fs-hil-hz",
         type=float,
         default=250_000.0,
-        choices=[200_000.0, 250_000.0, 500_000.0, 1_000_000.0],
-        help="Simulated PL physics tick rate (Hz): 250000 = 25x RT, 200000 = 31.25x RT, 1000000 = 6.25x RT",
+        choices=[125_000.0, 200_000.0, 250_000.0, 500_000.0, 1_000_000.0],
+        help="Simulated PL physics tick rate (Hz): 125000 = 87.3x, 200000 = 54.5x, 250000 = 43.6x, 1000000 = 10.9x RT",
     )
-    ap.add_argument("--pl-clk-mhz", type=float, default=200.0, help="ZUBoard PL fabric clock (MHz): 200 (Tier 1) or 250 (Tier 2)")
+    ap.add_argument("--pl-clk-mhz", type=float, default=200.0, help="ZUBoard PL fabric clock (MHz): 200 (Tier 1) or 240 (Tier 2)")
     ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab")
     return ap.parse_args()
 

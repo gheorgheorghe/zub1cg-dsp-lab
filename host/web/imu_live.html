@@ -98,13 +98,22 @@
         </select>
       </div>
       <div class="mission-cmd-group">
-        <select id="selWarp" aria-label="Time Warp" title="Hardware TICK_DIV time-warp scaling">
+        <select id="selFsHil" aria-label="PL Physics Tick Rate" title="FPGA Strang-split CVG physics tick rate (lower = higher continuous-silicon FTRT ceiling)">
+          <option value="1000000">1 MHz PL (10.9× Max)</option>
+          <option value="500000">500 kHz PL (21.8× Max)</option>
+          <option value="250000">250 kHz PL (43.6× Max)</option>
+          <option value="200000">200 kHz PL (54.5× Max)</option>
+          <option value="125000">125 kHz PL (87.3× Max)</option>
+        </select>
+        <select id="selWarp" aria-label="Time Warp" title="Hardware FTRT time-warp scaling">
           <option value="1">1× Real-Time (1:1 PL)</option>
           <option value="3">3× Turbo (1:1 PL)</option>
-          <option value="6">6× PL Turbo (1:1 Max)</option>
-          <option value="15">15× Fast-Forward</option>
-          <option value="30">30× Fast-Forward</option>
-          <option value="60">60× Hyper Fast-Forward</option>
+          <option value="6">6× PL Turbo (1:1 PL)</option>
+          <option value="15">15× PL Turbo (1:1 PL)</option>
+          <option value="30">30× PL Turbo (1:1 PL)</option>
+          <option value="45">45× PL Turbo (250k 1:1)</option>
+          <option value="60">60× PL Turbo (125k 1:1)</option>
+          <option value="85">85× PL Turbo (125k Max)</option>
         </select>
         <select id="selEndurance" aria-label="Mission Duration" title="Switch between Standard preview length and Extended Endurance (full 92-min ISS orbit, 60-min Mars MOI, 3-hr Submarine, 10-lap Monaco)">
           <option value="false">Standard Duration</option>

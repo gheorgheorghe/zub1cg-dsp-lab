@@ -143,7 +143,7 @@ REG_TCN_BIAS_MDPH = 0xF0
 REG_TCN_STATUS = 0xF4
 REG_TCN_TEMP_Q8 = 0xF8
 REG_TCN_BIAS_RAW_MDPH = 0xFC
-VALID_FS_HIL_HZ = (200_000.0, 250_000.0, 500_000.0, 1_000_000.0)
+VALID_FS_HIL_HZ = (125_000.0, 200_000.0, 250_000.0, 500_000.0, 1_000_000.0)
 
 
 def _s32_from_u32(val: int) -> int:
@@ -683,8 +683,11 @@ class LiveIMUServerState:
             notch_2f0_en=notch_2f0_en, boxcar_log2=eff_box,
         )
 
-        need_tcn_ovr = self.has_pl_tcn and (tcn_sh is None) and abs(self._fs_hil_hz - HIL_FS_HZ) >= 1.0
-        tcn_ovr_bit = CTRL_PL_TCN_TEMP_OVR if need_tcn_ovr else 0
+        # Drive PL INT8 TCN via Q8.8 dT from live PLL self-thermometry (avoids 40-bit vs 32-bit NCO saturation)
+        tcn_ovr_bit = CTRL_PL_TCN_TEMP_OVR if self.has_pl_tcn else 0
+        if self.has_pl_tcn:
+            dT0_q8 = max(-32768, min(32767, int(round((self.thermal_temp_c - 25.0) * 256.0))))
+            c.reg_write(REG_CLQ_DECOUPLE_K, ((dT0_q8 & 0xFFFF) << 16))
         c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
         ctrl_triad_base = (
             CTRL_TRIAD_EN
@@ -770,8 +773,10 @@ class LiveIMUServerState:
                 pairs.append((0x94, lo_c))
                 pairs.append((0x98, hi_c))
 
-        need_tcn_ovr = self.has_pl_tcn and (tcn_sh is None) and abs(fs_hil - HIL_FS_HZ) >= 1.0
-        tcn_ovr_bit = CTRL_PL_TCN_TEMP_OVR if need_tcn_ovr else 0
+        tcn_ovr_bit = CTRL_PL_TCN_TEMP_OVR if self.has_pl_tcn else 0
+        if self.has_pl_tcn:
+            dT_q8 = max(-32768, min(32767, int(round((self.thermal_temp_c - 25.0) * 256.0))))
+            pairs.append((REG_CLQ_DECOUPLE_K, ((dT_q8 & 0xFFFF) << 16)))
         ctrl_triad_base = (
             CTRL_TRIAD_EN
             | CTRL_RUN
@@ -1776,7 +1781,7 @@ class LiveIMUServerState:
                         reset_needed = True
             if "time_warp" in updates:
                 tw = int(updates["time_warp"])
-                if tw in (1, 3, 6, 15, 30, 60):
+                if tw in (1, 3, 6, 15, 30, 45, 50, 60, 85) or (1 <= tw <= 100):
                     self.cfg["time_warp"] = tw
             if updates.get("action") == "reset":
                 if self._demo_active and self._stop_guided_demo_locked(completed=False):
@@ -1931,11 +1936,12 @@ class LiveIMUServerState:
         baseline_mode = cfg.get("baseline_mode", "consumer_openloop")
         ghost_cfg = tier_cfg if baseline_mode == "active_openloop" else TIERS["consumer_mems"]
 
-        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x / 3x / 6x / 15x / 30x / 60x)
+        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x..85x)
         warp = int(cfg["time_warp"])
         if warp > 6:
             base_chunk_s = 0.11 * warp
-            chunk_n = max(4, min(260, int(round(base_chunk_s * fs_hz))))
+            max_chunk_n = 330 if warp > 60 else 260
+            chunk_n = max(4, min(max_chunk_n, int(round(base_chunk_s * fs_hz))))
         else:
             base_chunk_s = 0.12 * warp
             if sc == "auto" and warp >= 3:
@@ -2101,7 +2107,7 @@ class LiveIMUServerState:
                 phi_base_lsb = int(tier_cfg.get("drive_phi_base_lsb", 0))
                 phi_t_lsb = int(round((-k_deg_per_hz * df_t_hz * DEG2RAD) * (1 << 22)))
                 c.reg_write(REG_DRIVE_PHI_BASE, (phi_base_lsb + phi_t_lsb) & 0xFFFFFF)
-                if self.has_pl_tcn and abs(self._fs_hil_hz - HIL_FS_HZ) >= 1.0:
+                if self.has_pl_tcn:
                     dT_q8 = max(-32768, min(32767, int(round((self.thermal_temp_c - 25.0) * 256.0))))
                     c.reg_write(REG_CLQ_DECOUPLE_K, ((dT_q8 & 0xFFFF) << 16))
                 self._last_df_hw = df_tot_hz

@@ -33,7 +33,7 @@ from model.mems_gyro_model import (
 )
 
 
-HIL_FS_HZ = 1_000_000.0  # Nominal 1 MHz physics tick (also supports FTRT 500/250/200 kHz)
+HIL_FS_HZ = 1_000_000.0  # Nominal 1 MHz physics tick (supports FTRT 500/250/200/125 kHz)
 PRNG_FORCE_LSB_PER_AMP = 9.2376     # sigma(fn_q22) = 9.2376 * force_noise_amp
 PRNG_ADC_LSB_PER_AMP = 9.2376       # sigma(an_q22) = 9.2376 * adc_noise_amp (Stage 1 v2 Q2.22)
 SMALL_COEFF_FRAC = 42               # Stage 1 v2 Q-6.42 high-Q kick coefficients (256x finer)
@@ -72,19 +72,37 @@ def scale_tier_noise_for_fs(
 
 
 def notch_taps_for_fs(fs_hil_hz: float = HIL_FS_HZ, f0_hz: float = 11_000.0) -> tuple[int, int]:
-    """Return dynamic SRLC32E 2*f0 comb-notch tap indices (d1, d2) for `0xAC[29:20]`.
+    """Return optimal dynamic SRLC32E 2*f0 comb-notch tap indices (d1, d2) for `0xAC[29:20]`.
 
-    H(z) = 1/4 * (1 + z^-(d1+1)) * (1 + z^-(d2+1)) places two adjacent nulls bracketing
-    `half_period = fs_hil_hz / (4*f0_hz)` with exact 1.0 DC gain and 0 extra LUTs:
+    H(z) = 1/4 * (1 + z^-(d1+1)) * (1 + z^-(d2+1)) chooses (d1, d2) around
+    `half_period = fs_hil_hz / (4*f0_hz)` to minimize worst-case gain across +-150 Hz
+    thermal drift with exact 1.0 DC gain and 0 extra LUTs:
       - 1000 kHz -> (22, 21) (-60.5 dB @ 22 kHz)
       -  500 kHz -> (11, 10) (-48.0 dB @ 22 kHz)
-      -  250 kHz -> ( 5,  4) (-35.7 dB @ 22 kHz)
+      -  250 kHz -> ( 5,  5) (-42.3 dB @ 22 kHz)
       -  200 kHz -> ( 4,  3) (-30.7 dB @ 22 kHz)
+      -  125 kHz -> ( 2,  2) (-42.3 dB @ 22 kHz, >36 dB across +-150 Hz drift)
     """
-    half_p = float(fs_hil_hz) / max(4.0 * float(f0_hz), 1.0)
-    d1 = max(1, min(22, int(math.ceil(half_p)) - 1))
-    d2 = max(1, min(21, int(math.floor(half_p)) - 1))
-    return d1, d2
+    fs = max(float(fs_hil_hz), 1.0)
+    f0 = max(float(f0_hz), 1.0)
+    half_p = fs / (4.0 * f0)
+    c_hi = max(1, min(22, int(math.ceil(half_p)) - 1))
+    c_lo = max(1, min(21, int(math.floor(half_p)) - 1))
+    cands = sorted({(c_hi, c_lo), (c_hi, min(21, c_hi)), (max(1, c_lo), c_lo)}, reverse=True)
+    best_pair = (c_hi, c_lo)
+    best_worst_gain = float("inf")
+    for d1, d2 in cands:
+        worst = max(
+            abs(
+                math.cos(math.pi * (d1 + 1) * (2.0 * (f0 + df)) / fs)
+                * math.cos(math.pi * (d2 + 1) * (2.0 * (f0 + df)) / fs)
+            )
+            for df in (-150.0, 0.0, 150.0)
+        )
+        if worst < best_worst_gain - 1e-9:
+            best_worst_gain = worst
+            best_pair = (d1, d2)
+    return best_pair
 
 
 def pack_rrw_notch_reg(
