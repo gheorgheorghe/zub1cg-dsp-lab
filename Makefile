@@ -10,7 +10,7 @@ BOARD_REPO ?=
 PROJECT ?= stage1_mems
 JOBS ?= 8
 
-.PHONY: help venv board-files lint lint-py lint-regmap check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-postsynth-tcn sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-stage1-host test-stage1-silicon test-stage2-host test-sonar-model plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
+.PHONY: help venv board-files lint lint-py lint-regmap verify-formal cov-reset cov-report check sim sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-postsynth-tcn sim-radar sim-radar-echo sim-radar-axis sim-wire-link sim-sonar-hil sim-sonar-dfe test-model test-radar-model test-r5f-aie test-stage1-host test-stage1-silicon test-stage2-host test-sonar-model test-browser-e2e plot-drg plot-hrg plot-space-hrg bd bit sw boot mock-host status watch-status clean
 
 help:
 	@echo "Targets:"
@@ -123,7 +123,13 @@ lint-regmap:
 verify-formal:
 	$(PY) tools/verify_split_reg_z3.py
 
-check: lint lint-py lint-regmap verify-formal test-model test-radar-model test-stage1-host test-stage2-host mock-host
+cov-reset:
+	rm -f .coverage .coverage.*
+
+cov-report:
+	$(VENV)/bin/coverage report --skip-empty
+
+check: lint lint-py lint-regmap verify-formal cov-reset test-model test-radar-model test-r5f-aie test-sonar-model test-stage1-host test-stage2-host cov-report mock-host
 
 sim: sim-nco sim-slot sim-lockin sim-plant sim-closed-loop sim-stage1-axis sim-radar sim-radar-echo sim-radar-axis sim-wire-link
 
@@ -181,20 +187,24 @@ sim-sonar-dfe:
 
 test-sonar-model:
 	@echo "=== Running Stage 4 kHz Sonar Multipath & ULA Beamformer pytest suite ==="
-	PYTHONPATH=. $(PY) -m pytest -v model/test_sonar_model.py
+	PYTHONPATH=. $(PY) -m pytest -v --cov=model --cov-append --cov-report= model/test_sonar_model.py
 
 test-model:
 	@echo "=== Running Stage 1 DRG/HRG golden model & bit-width study ==="
 	PYTHONPATH=. $(PY) model/fixed_point.py
-	PYTHONPATH=. $(PY) -m pytest -v model/test_mems_model.py model/test_fixed_point_properties.py
+	PYTHONPATH=. $(PY) -m pytest -v --cov=model --cov-append --cov-report= model/test_mems_model.py model/test_fixed_point_properties.py
 
 test-radar-model:
-	@echo "=== Running Stage 2 Radar fixed-point golden model pytest suite ==="
-	PYTHONPATH=. $(PY) -m pytest -v model/test_radar_model.py
+	@echo "=== Running Stage 2 Radar, Clutter Mitigation & RF Hardware Budget pytest suite ==="
+	PYTHONPATH=. $(PY) -m pytest -v --cov=model --cov-append --cov-report= model/test_radar_model.py model/test_clutter_mitigation.py model/test_rf_hardware_budget.py
+
+test-r5f-aie:
+	@echo "=== Running Cortex-R5F C99 (IMU Nav, SelfCal GN, TCN) & Versal AIE-ML Emulator pytest suite ==="
+	PYTHONPATH=. $(PY) -m pytest -v --cov=model --cov=aie_ve2302 --cov-append --cov-report= model/test_r5f_imu_nav.py model/test_r5f_selfcal_gn.py model/test_r5f_tcn_integration.py aie_ve2302/test_ve2302_aie_emu.py
 
 test-stage1-host:
 	@echo "=== Running Stage 1 decoder, GNC/Celestial/TCN, Booster RTLS, v6 4-Pillar & Falsification + live IMU cockpit QA pytest suite ==="
-	PYTHONPATH=. $(PY) -m pytest -v host/test_decode_hw_frames.py host/test_imu_live_web.py host/test_stage1_v5_gnc_tcn.py host/test_booster_gnc_mc.py host/test_r5f_gnc_parity.py host/test_lunar_lidar_hda.py host/test_tetrad_fdi.py host/test_hypersonic_hgv.py host/test_stage1_v6_falsification.py
+	PYTHONPATH=. $(PY) -m pytest -v --cov=host --cov-append --cov-report= host/test_decode_hw_frames.py host/test_imu_live_web.py host/test_stage1_v5_gnc_tcn.py host/test_booster_gnc_mc.py host/test_r5f_gnc_parity.py host/test_lunar_lidar_hda.py host/test_tetrad_fdi.py host/test_hypersonic_hgv.py host/test_stage1_v6_falsification.py
 
 test-stage1-silicon:
 	@echo "=== Running Stage 1 live-silicon HIL smoke gate (ZUBoard 1CG 0-LSB TCN + 100 Hz DMA) ==="
@@ -202,7 +212,11 @@ test-stage1-silicon:
 
 test-stage2-host:
 	@echo "=== Running Stage 2 C99 R5F Split-KalmanNet E2E + step-latency gate ==="
-	PYTHONPATH=. $(PY) -m pytest -v host/test_stage2_host.py
+	PYTHONPATH=. $(PY) -m pytest -v --cov=host --cov-append --cov-report= host/test_stage2_host.py
+
+test-browser-e2e:
+	@echo "=== Running headless Playwright browser E2E smoke tests (IMU + Radar live web) ==="
+	PYTHONPATH=. $(PY) -m pytest -v host/test_browser_e2e.py
 
 plot-drg:
 	PYTHONPATH=. $(PY) model/mems_gyro_model.py --preset drg_11khz_q100k

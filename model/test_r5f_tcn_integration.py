@@ -28,6 +28,7 @@ import numpy as np
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SW_COMMON = REPO_ROOT / "sw" / "common"
 R5F_DIR = REPO_ROOT / "sw" / "r5f_realtime"
 R5F_SRC = R5F_DIR / "src"
 BUILD_VITIS = REPO_ROOT / "sw" / "build_vitis.py"
@@ -83,8 +84,8 @@ def _write_xilinx_bsp_stubs(stub_dir: Path) -> None:
         "#ifndef XIL_IO_H\n"
         "#define XIL_IO_H\n"
         "#include <stdint.h>\n"
-        "uint32_t Xil_In32(uint32_t addr);\n"
-        "void Xil_Out32(uint32_t addr, uint32_t val);\n"
+        "uint32_t Xil_In32(uintptr_t addr);\n"
+        "void Xil_Out32(uintptr_t addr, uint32_t val);\n"
         "#endif\n",
         encoding="utf-8",
     )
@@ -114,8 +115,8 @@ def _write_xilinx_bsp_stubs(stub_dir: Path) -> None:
         "#include \"xiltimer.h\"\n"
         "extern int r5f_firmware_main(void);\n"
         "static uint64_t g_fake_time = 0ULL;\n"
-        "uint32_t Xil_In32(uint32_t addr) { (void)addr; return 0U; }\n"
-        "void Xil_Out32(uint32_t addr, uint32_t val) { (void)addr; (void)val; }\n"
+        "uint32_t Xil_In32(uintptr_t addr) { (void)addr; return 0U; }\n"
+        "void Xil_Out32(uintptr_t addr, uint32_t val) { (void)addr; (void)val; }\n"
         "void xil_printf(const char *fmt, ...) { (void)fmt; }\n"
         "void XTime_GetTime(XTime *t) { g_fake_time += 100000ULL; *t = g_fake_time; }\n"
         "int main(void) {\n"
@@ -142,7 +143,7 @@ def test_r5f_stubbed_firmware_compiles_and_links_zero_libm(tmp_path: Path) -> No
         [
             "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2",
             "-Dmain=r5f_firmware_main",
-            f"-I{stub_dir}", f"-I{R5F_SRC}",
+            f"-I{stub_dir}", f"-I{SW_COMMON}", f"-I{R5F_SRC}",
             "-c", str(R5F_SRC / "main.c"), "-o", str(main_obj),
         ],
         capture_output=True, text=True, check=False,
@@ -154,11 +155,14 @@ def test_r5f_stubbed_firmware_compiles_and_links_zero_libm(tmp_path: Path) -> No
     res_link = subprocess.run(
         [
             "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2",
-            f"-I{stub_dir}", f"-I{R5F_SRC}",
+            f"-I{stub_dir}", f"-I{SW_COMMON}", f"-I{R5F_SRC}",
             str(main_obj),
             str(R5F_SRC / "drg_selfcal_gn.c"),
             str(R5F_SRC / "zu1cg_gyro_tcn.c"),
             str(R5F_SRC / "drg_tcn_comp.c"),
+            str(R5F_SRC / "so3_eskf.c"),
+            str(R5F_SRC / "ai_imu_cnn.c"),
+            str(R5F_SRC / "imu_nav_runner.c"),
             str(stub_dir / "bsp_stub.c"),
             "-o", str(fw_bin),
         ],
@@ -326,7 +330,7 @@ def test_r5f_bss_footprint_and_repo_invariants(r5f_tcn_bench: dict) -> None:
         assert (R5F_SRC / fname).is_file(), f"Missing R5F source file {R5F_SRC / fname}"
 
     assert "psu_ddr_0 : ORIGIN = 0x0, LENGTH = 0x30000000" in vitis_py
-    assert "psu_ddr_0 : ORIGIN = 0x30000000, LENGTH = 0x0ff00000" in vitis_py
+    assert "psu_ddr_0 : ORIGIN = 0x30000000, LENGTH = 0x0fe00000" in vitis_py
 
     # 3. Zero heap allocation in TCN engine and adapter
     for src_name in ["zu1cg_gyro_tcn.c", "drg_tcn_comp.c"]:
@@ -335,8 +339,10 @@ def test_r5f_bss_footprint_and_repo_invariants(r5f_tcn_bench: dict) -> None:
             assert banned not in code, f"Forbidden token {banned!r} found in {src_name}"
 
     # 4. main.c preserves DSP_SLOT_BASEADDR, CTRL_RAW_HOST passivity, static .bss, and Hybrid Fix 4A-4C + TCN
+    ipc_hdr = (SW_COMMON / "ipc_seqlock.h").read_text()
     main_c = (R5F_SRC / "main.c").read_text()
-    assert "0x80010000U" in main_c
+    assert re.search(r"#define\s+ZUB1CG_SLOT_DSP_BASE\s+0x80010000U", ipc_hdr)
+    assert re.search(r"#define\s+DSP_SLOT_BASEADDR\s+ZUB1CG_SLOT_DSP_BASE", main_c)
     assert "static drg_tcn_comp_ctx_t g_tcn_ctx;" in main_c
     assert "ctrl & CTRL_RAW_HOST" in main_c
     assert (

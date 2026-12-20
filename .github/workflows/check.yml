@@ -22,6 +22,43 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -r requirements.txt ruff mypy hypothesis z3-solver
-      - name: Run fast verification gate (Verilator + Ruff + Regmap + Z3 + Models + Mock Host)
+          .venv/bin/pip install -r requirements.txt ruff mypy hypothesis z3-solver pytest-cov
+      - name: Run fast verification gate (Verilator + Ruff + Regmap + Z3 + Models + R5F/AIE + Coverage + Mock Host)
         run: make check
+
+  rtl-sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Verilator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Python environment
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+      - name: Run cocotb + Verilator RTL simulation regression suite
+        run: make -j"$(nproc)" sim
+
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Python & Playwright Chromium
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt playwright
+          .venv/bin/playwright install --with-deps chromium
+      - name: Run headless Playwright browser E2E smoke tests
+        run: make test-browser-e2e
