@@ -128,7 +128,7 @@ def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
     assert "accNavFusion" in html
     assert '<details class="rail-acc" id="accPlRegs">' in html
     assert '<details class="rail-acc" id="accNavFusion">' in html
-    assert html.index('id="missionRail"') < html.index("1 · Live Mission Controls, Trajectory")
+    assert html.index('id="missionRail"') < html.index('id="heroGrid"')
     assert "quickTryRow" in html
     assert "phaseBadgeBar" in html
     assert "180° FLIP" in html
@@ -967,6 +967,11 @@ def test_3d_pov_dual_horizon_and_flight_test_corridor(mock_cockpit_server) -> No
 
     html_txt = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
     for token in (
+        "plotPov",
+        "povCard",
+        "btnTogglePovPane",
+        "btnPovExpand",
+        "missionStrip",
         "pov_chase",
         "pov_cockpit",
         "btnPovChase",
