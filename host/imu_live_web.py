@@ -2019,6 +2019,7 @@ class LiveIMUServerState:
         self.hist_track: deque[dict[str, Any]] = deque(maxlen=420)
         self.hist_err: deque[dict[str, Any]] = deque(maxlen=320)
         self.hist_pl: deque[dict[str, Any]] = deque(maxlen=240)
+        self.hist_ft: deque[dict[str, Any]] = deque(maxlen=260)
         self.star_att_hist: deque[tuple[float, float]] = deque(maxlen=64)
         self.star_ghost_hist: deque[tuple[float, float]] = deque(maxlen=64)
 
@@ -2530,6 +2531,7 @@ class LiveIMUServerState:
         self.hist_track.clear()
         self.hist_err.clear()
         self.hist_pl.clear()
+        self.hist_ft.clear()
         self.star_att_hist.clear()
         self.star_ghost_hist.clear()
         self._rewind_snaps.clear()
@@ -2703,6 +2705,8 @@ class LiveIMUServerState:
             self.hist_err.pop()
         while self.hist_pl and self.hist_pl[-1]["t"] > t_cut:
             self.hist_pl.pop()
+        while self.hist_ft and self.hist_ft[-1]["t"] > t_cut:
+            self.hist_ft.pop()
 
         self._need_r5f_reset = (self.cfg["filter_mode"] == "r5f_eskf_ai")
         self._hw_dirty = True
@@ -2756,6 +2760,7 @@ class LiveIMUServerState:
         self.hist_track.clear()
         self.hist_err.clear()
         self.hist_pl.clear()
+        self.hist_ft.clear()
         self.star_att_hist.clear()
         self.star_ghost_hist.clear()
         self._rewind_snaps.clear()
@@ -3925,6 +3930,8 @@ class LiveIMUServerState:
             "g_lon": g_lon,
             "gnss_lat": gn_lat,
             "gnss_lon": gn_lon,
+            "sig3_h_m": round(float(3.0 * math.hypot(float(last_nav["p_std"][0]), float(last_nav["p_std"][1]))), 2),
+            "sig3_v_m": round(float(3.0 * float(last_nav["p_std"][2])), 2),
         })
         self.hist_err.append({
             "t": round(t_cur, 2),
@@ -3995,17 +4002,49 @@ class LiveIMUServerState:
         else:
             pl_regs_now = dict(self.pl_reg_readback)
 
+        def _rot_to_rph(R_m: np.ndarray) -> tuple[float, float, float]:
+            r_d = math.atan2(float(R_m[2, 1]), float(R_m[2, 2])) * RAD2DEG
+            p_d = math.asin(float(np.clip(R_m[2, 0], -1.0, 1.0))) * RAD2DEG
+            h_d = (90.0 - math.atan2(float(R_m[1, 0]), float(R_m[0, 0])) * RAD2DEG) % 360.0
+            return r_d, p_d, h_d
+
         R_hud = R_true_end
-        roll_hud_deg = math.atan2(float(R_hud[2, 1]), float(R_hud[2, 2])) * RAD2DEG
-        pitch_hud_deg = math.asin(float(np.clip(R_hud[2, 0], -1.0, 1.0))) * RAD2DEG
-        hdg_hud_deg = (90.0 - math.atan2(float(R_hud[1, 0]), float(R_hud[0, 0])) * RAD2DEG) % 360.0
+        roll_hud_deg, pitch_hud_deg, hdg_hud_deg = _rot_to_rph(R_hud)
+        est_roll_deg, est_pitch_deg, est_hdg_deg = _rot_to_rph(last_nav["R"])
+        ghost_roll_deg, ghost_pitch_deg, ghost_hdg_deg = _rot_to_rph(self.ghost_R)
         inverted_hud = bool(R_hud[2, 2] < 0.0)
+        v_true_end = self.gnc_plant.v if (gnc_active and self.gnc_plant is not None) else tr["vel_w"][k_end]
         g_load_hud = float(
             np.linalg.norm(self.gnc_plant.f_b if (gnc_active and self.gnc_plant is not None) else f_true_chunk[-1]) / G0
         )
-        speed_hud_mps = float(
-            np.linalg.norm(self.gnc_plant.v if (gnc_active and self.gnc_plant is not None) else tr["vel_w"][k_end])
-        )
+        speed_hud_mps = float(np.linalg.norm(v_true_end))
+        vz_hud_mps = float(v_true_end[2])
+        pad_ref = tr["pos_w"][-1]
+        if sc in ("bqm", "t38", "flight737", "satellite"):
+            alt_m_now = float(tr["alt_msl"][k_end]) if "alt_msl" in tr else float(np.linalg.norm(p_true_end - center_earth) - R_EARTH)
+            agl_m_now = max(0.0, alt_m_now)
+        else:
+            alt_m_now = float(p_true_end[2])
+            agl_m_now = max(0.0, float(p_true_end[2] - pad_ref[2])) if sc in ("booster_rtls", "lunar_lander") else max(0.0, alt_m_now)
+        sig3_h_now = float(3.0 * math.hypot(float(last_nav["p_std"][0]), float(last_nav["p_std"][1])))
+        self.hist_ft.append({
+            "t": round(t_cur, 2),
+            "alt_m": round(alt_m_now, 2),
+            "agl_m": round(agl_m_now, 2),
+            "speed_mps": round(speed_hud_mps, 2),
+            "vz_mps": round(vz_hud_mps, 2),
+            "g_load": round(g_load_hud, 2),
+            "yaw_rate_dps": round(float(w_cmd_dps[-1, 2]), 2),
+            "err_e_m": round(float(last_nav["p"][0] - p_true_end[0]), 2),
+            "err_n_m": round(float(last_nav["p"][1] - p_true_end[1]), 2),
+            "g_err_e_m": round(float(self.ghost_p[0] - p_true_end[0]), 2),
+            "g_err_n_m": round(float(self.ghost_p[1] - p_true_end[1]), 2),
+            "pad_e_m": round(float(last_nav["p"][0] - pad_ref[0]), 2),
+            "pad_n_m": round(float(last_nav["p"][1] - pad_ref[1]), 2),
+            "g_pad_e_m": round(float(self.ghost_p[0] - pad_ref[0]), 2),
+            "g_pad_n_m": round(float(self.ghost_p[1] - pad_ref[1]), 2),
+            "sig3_h_m": round(sig3_h_now, 2),
+        })
 
         lunar_ellipse: dict[str, Any] | None = None
         if sc == "lunar_lander" and last_lunar_trn is not None and last_lunar_shadow is not None:
@@ -4124,15 +4163,20 @@ class LiveIMUServerState:
                 "tvc_chatter_raw_deg_s": round(chatter_raw, 1),
             }
 
-        # Live 4-gyro skewed tetrad parity-space FDI check (supports live kill_gyro_axis injection)
-        kill_axis = int(cfg.get("kill_gyro_axis", -1))
-        w_rad_last = np.asarray(tr["w_b"][k_end], dtype=np.float64)
-        y4_live = self._tetrad_geom.project(w_rad_last)
-        if 0 <= kill_axis <= 3:
-            y4_live = y4_live.copy()
-            y4_live[kill_axis] += 40.0 * DEG2RAD
-        f_live = np.asarray(tr["f_b"][k_end], dtype=np.float64)
-        fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
+        # Live 4-gyro skewed tetrad parity-space FDI check at true scenario rate (immune to time-warp dt distortion & restore race)
+        kill_axis = int(self.cfg.get("kill_gyro_axis", -1))
+        if kill_axis < 0 and (self._tetrad_fdi.fault_detected or self._tetrad_fdi.fault_isolated):
+            self._tetrad_fdi.clear_fault_latch()
+        fdi_out = None
+        for kk_fdi in range(max(0, k_end - cnt + 1), k_end + 1):
+            w_rad_k = np.asarray(tr["w_b"][kk_fdi], dtype=np.float64)
+            y4_live = self._tetrad_geom.project(w_rad_k)
+            if 0 <= kill_axis <= 3:
+                y4_live = y4_live.copy()
+                y4_live[kill_axis] += 40.0 * DEG2RAD
+            f_live = np.asarray(tr["f_b"][kk_fdi], dtype=np.float64)
+            fdi_out = self._tetrad_fdi.step(y4_live, accel_b=f_live, dt=dt)
+        assert fdi_out is not None
         self._last_tetrad_status = {
             "kill_axis": kill_axis,
             "parity_z": round(float(fdi_out.parity_z), 3),
@@ -4188,6 +4232,93 @@ class LiveIMUServerState:
                 "selected_pad_xy": [63, 35],
                 "divert_cep50_m": 0.88,
             }
+
+        # 3D Chase / First-Person Seeker POV vehicle rig & sensor ray geometry
+        v_nrm = max(speed_hud_mps, 1e-3)
+        v_dir = (v_true_end / v_nrm).tolist()
+        gnc_tlm = self.gnc_plant.telemetry() if (gnc_active and self.gnc_plant is not None) else None
+        if gnc_tlm is not None:
+            pov_thr_pct = float(gnc_tlm.get("throttle_pct", 0.0))
+            pov_gim_deg = float(gnc_tlm.get("tvc_gimbal_deg", 0.0))
+            pov_fin_deg = float(gnc_tlm.get("fin_defl_deg", 0.0))
+        elif sc == "booster_rtls":
+            pov_thr_pct = 82.0 if (10.0 <= t_cur <= 45.0 or t_cur >= 255.0) else (45.0 if 105.0 <= t_cur <= 150.0 else 0.0)
+            pov_gim_deg = 4.5 if pov_thr_pct > 0 else 0.0
+            pov_fin_deg = 14.0 if (150.0 < t_cur < 275.0) else 0.0
+        elif sc == "lunar_lander":
+            pov_thr_pct = 62.0 if agl_m_now > 5.0 else 18.0
+            pov_gim_deg = 2.8
+            pov_fin_deg = 0.0
+        else:
+            pov_thr_pct = 0.0
+            pov_gim_deg = 0.0
+            pov_fin_deg = 0.0
+
+        pad_z_disp = float(pad_ref[2]) / 1000.0 if sc in ("booster_rtls", "lunar_lander", "hypersonic_hgv") else float(pad_ref[2])
+        lidar_rays: list[dict[str, Any]] | None = None
+        if sc == "lunar_lander" and lunar_hda is not None and lunar_hda.get("dark_lidar_on", True):
+            cone_rad = 15.0 * DEG2RAD
+            lidar_rays = []
+            for bi in range(3):
+                az_b = bi * (2.0 * math.pi / 3.0)
+                u_b = np.array([
+                    math.sin(cone_rad) * math.cos(az_b),
+                    math.sin(cone_rad) * math.sin(az_b),
+                    -math.cos(cone_rad),
+                ], dtype=np.float64)
+                d_w = R_true_end @ u_b
+                # Ray-plane intersection with Shackleton rim floor (pad_ref[2]) capped at 2.5 km slant
+                if d_w[2] < -0.08:
+                    s_hit = max(0.0, float(p_true_end[2] - pad_ref[2])) / (-float(d_w[2]))
+                    inc_deg = math.degrees(math.acos(min(1.0, abs(float(d_w[2])))))
+                    valid = bool(s_hit <= 2500.0 and inc_deg <= 45.0)
+                    s_draw = min(s_hit, 2500.0)
+                else:
+                    s_draw = 1200.0
+                    inc_deg = 85.0
+                    valid = False
+                hit_w = p_true_end + s_draw * d_w
+                lidar_rays.append({
+                    "hit_x": round(float(hit_w[0]) / scale, 4),
+                    "hit_y": round(float(hit_w[1]) / scale, 4),
+                    "hit_z": round(float(hit_w[2]) / 1000.0, 3),
+                    "valid": valid,
+                    "inc_deg": round(inc_deg, 1),
+                    "range_m": round(s_draw, 1),
+                })
+
+        f_spec_b = self.gnc_plant.f_b if (gnc_active and self.gnc_plant is not None) else f_true_chunk[-1]
+        f_norm = max(float(np.linalg.norm(f_spec_b)), 1e-3)
+        force_vec_b = (np.asarray(f_spec_b, dtype=np.float64) / f_norm).tolist()
+        grav_vec_b = (R_true_end.T @ np.array([0.0, 0.0, -1.0], dtype=np.float64)).tolist()
+        flex_notch_live = bool(cfg.get("flex_notch", True))
+        if booster_ellipse is not None:
+            flex_amp_deg = float(booster_ellipse.get("flex_rate_rms_dps", 0.5)) * (0.28 if flex_notch_live else 1.45)
+        else:
+            flex_amp_deg = (0.35 if flex_notch_live else 1.2) * (1.0 + 0.6 * max(0.0, g_load_hud - 1.0))
+
+        pov_state = {
+            "R_true": [[round(float(x), 4) for x in row] for row in R_true_end],
+            "R_est": [[round(float(x), 4) for x in row] for row in last_nav["R"]],
+            "R_ghost": [[round(float(x), 4) for x in row] for row in self.ghost_R],
+            "v_dir": [round(float(x), 4) for x in v_dir],
+            "force_vec_b": [round(float(x), 4) for x in force_vec_b],
+            "gravity_vec_b": [round(float(x), 4) for x in grav_vec_b],
+            "flex_amp_deg": round(float(flex_amp_deg), 3),
+            "flex_phase_rad": round(float((t_cur * 11.3) % (2.0 * math.pi)), 3),
+            "flex_notch_on": flex_notch_live,
+            "pad_xyz": [round(float(pad_ref[0]) / scale, 4), round(float(pad_ref[1]) / scale, 4), round(pad_z_disp, 3)],
+            "agl_m": round(agl_m_now, 1),
+            "vz_mps": round(vz_hud_mps, 2),
+            "speed_mps": round(speed_hud_mps, 1),
+            "g_load": round(g_load_hud, 2),
+            "throttle_pct": round(pov_thr_pct, 1),
+            "gimbal_deg": round(pov_gim_deg, 2),
+            "fin_defl_deg": round(pov_fin_deg, 1),
+            "sig3_h_m": round(sig3_h_now, 2),
+            "sig3_v_m": round(float(3.0 * float(last_nav["p_std"][2])), 2),
+            "lidar_rays": lidar_rays,
+        }
 
         frame_ms = (time.perf_counter() - t0) * 1000.0
         return {
@@ -4265,15 +4396,25 @@ class LiveIMUServerState:
                 "roll_deg": round(roll_hud_deg, 1),
                 "pitch_deg": round(pitch_hud_deg, 1),
                 "heading_deg": round(hdg_hud_deg, 1),
+                "est_roll_deg": round(est_roll_deg, 1),
+                "est_pitch_deg": round(est_pitch_deg, 1),
+                "est_heading_deg": round(est_hdg_deg, 1),
+                "ghost_roll_deg": round(ghost_roll_deg, 1),
+                "ghost_pitch_deg": round(ghost_pitch_deg, 1),
+                "ghost_att_err_deg": round(ghost_att_deg, 2),
                 "inverted": inverted_hud,
                 "g_load": round(g_load_hud, 2),
                 "speed_mps": round(speed_hud_mps, 1),
+                "vz_mps": round(vz_hud_mps, 2),
+                "agl_m": round(agl_m_now, 1),
                 "alt_display": round(t_alt_3d, 2),
                 "alt_unit": tr.get("plan_z_unit", "m MSL"),
             },
             "hist_track": list(self.hist_track),
             "hist_err": list(self.hist_err),
             "hist_pl": list(self.hist_pl),
+            "hist_ft": list(self.hist_ft),
+            "pov_state": pov_state,
             "startracker": star_payload,
             "lunar_ellipse": lunar_ellipse,
             "lunar_hda": lunar_hda,
@@ -4281,7 +4422,7 @@ class LiveIMUServerState:
             "hgv_telemetry": hgv_telemetry,
             "tetrad_fdi": self._last_tetrad_status,
             "r5f_fc": self._r5f_fc_summary,
-            "gnc": self.gnc_plant.telemetry() if (gnc_active and self.gnc_plant is not None) else None,
+            "gnc": gnc_tlm,
             "celestial": self._last_celestial,
         }
 

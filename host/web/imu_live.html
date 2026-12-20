@@ -375,8 +375,34 @@
     .hero-grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: 10px;
+      gap: 12px;
       align-items: stretch;
+    }
+    .hero-grid.split-pov {
+      grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    }
+    .hero-grid.pov-only {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .hero-grid.pov-only .card-map { display: none; }
+    @media (max-width: 1120px) {
+      .hero-grid.split-pov { grid-template-columns: 1fr; }
+    }
+    .mission-strip {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .mission-strip:empty { display: none; }
+    .card-pov {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .pov-viewport {
+      position: relative;
+      width: 100%;
     }
     .ctrl-rail {
       display: block;
@@ -585,33 +611,34 @@
     .map-tools { position: absolute; bottom: 10px; right: 12px; z-index: 5; display: flex; gap: 6px; }
     .hud-overlay {
       position: absolute;
-      top: 12px;
-      left: 14px;
+      top: 10px;
+      left: 10px;
       z-index: 8;
       pointer-events: none;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 8px 11px;
-      border-radius: 10px;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 9px;
       background: rgba(15, 18, 24, 0.84);
       border: 1px solid rgba(77, 163, 255, 0.38);
       backdrop-filter: blur(6px);
       color: #ECEEF2;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-      min-width: 242px;
+      min-width: 214px;
     }
-    .hud-overlay.enu-pad { left: 66px; top: 18px; }
+    .hud-overlay.enu-pad { left: 10px; top: 10px; }
     .hud-overlay.inverted {
       border-color: rgba(240, 106, 80, 0.85);
       box-shadow: 0 0 18px rgba(240, 106, 80, 0.32);
     }
     .hud-dial-wrap {
       position: relative;
-      width: 92px;
-      height: 92px;
-      flex: 0 0 92px;
+      width: 78px;
+      height: 78px;
+      flex: 0 0 78px;
     }
+    .hud-dial-wrap svg { width: 78px; height: 78px; }
     .hud-inv-badge {
       position: absolute;
       top: -6px;
@@ -666,6 +693,34 @@
       background: #2EC492;
       transition: width 0.1s linear, background-color 0.15s ease;
     }
+    .hud-dual-leg {
+      grid-column: 1 / -1;
+      display: flex;
+      gap: 7px;
+      align-items: center;
+      margin-top: 2px;
+      padding-top: 3px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+      font-size: 9.2px;
+      color: #BEC4CE;
+      white-space: nowrap;
+    }
+    .hud-dual-leg span { display: inline-flex; align-items: center; gap: 3px; }
+    .hud-sw { display: inline-block; width: 10px; height: 0; border-top: 2px solid #FFFFFF; }
+    .hud-sw.est { border-top: 2px dashed #4DA3FF; }
+    .hud-sw.ghost { border-top: 2px dotted #F06A50; }
+    .grid-ft, .grid-dyn {
+      display: grid;
+      grid-template-columns: 1.12fr 0.88fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .grid-dyn {
+      grid-template-columns: 1fr 1fr;
+    }
+    @media (max-width: 1020px) { .grid-ft, .grid-dyn { grid-template-columns: 1fr; } }
+    .plot-ft { width: 100%; height: 340px; }
+    .plot-dyn { width: 100%; height: 335px; }
     .kpis {
       display: grid;
       grid-template-columns: repeat(6, minmax(135px, 1fr));
@@ -1348,16 +1403,135 @@
     </div>
   </section>
 
-  <!-- BAND 1: LIVE MISSION TRAJECTORY & TELEMETRY -->
+  <!-- BAND 1: DUAL-DISPLAY MISSION MAP & LIVE 3D POV -->
   <div class="band-hdr first">
     <div class="band-hdr-left">
       <span class="band-dot live"></span>
-      <span class="band-title">1 · Live Mission Controls, Trajectory &amp; Telemetry</span>
-      <span class="band-sub">Full-width Lat-Long / 3D DEM / Star-Tracker canvas with live estimation error, PL diagnostics, and measurements vs. truth</span>
+      <span class="band-title">1 · Mission Trajectory Map &amp; Side-by-Side 3D POV Display</span>
+      <span class="band-sub">Unobstructed GeoMap / 3D DEM on the left paired with a live 3D Chase-Cam / 1st-Person Seeker POV &amp; Dual-Horizon HUD on the right</span>
     </div>
   </div>
 
-  <div class="hero-grid" id="heroGrid">
+  <!-- Clean slim mission-status strip above the dual displays (keeps both viewports uncluttered) -->
+  <div class="mission-strip" id="missionStrip">
+    <div id="phaseBadgeBar" class="phase-bar" style="display:none" aria-label="Live Mission Flight Phase"></div>
+    <div id="gncBanner" class="lunar-subpanel" style="display:none;margin-bottom:0" aria-label="Closed-Loop 6-DOF GNC TVC Flight Computer Telemetry">
+      <div class="ir-subpanel-hdr" style="margin-bottom:0">
+        <div class="ir-subpanel-left">
+          <span class="ir-subpanel-title">Closed-Loop 6-DOF GNC Autopilot (Live Silicon → ESKF → TVC Gimbal)</span>
+          <span id="pillGncOutcome" class="pill live">GUIDED DESCENT</span>
+        </div>
+        <div class="card-hdr-actions">
+          <span id="lblGncStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">TVC — · Throttle — · Tilt — · Pad Miss — · Fuel —</span>
+        </div>
+      </div>
+    </div>
+    <div id="lunarEllipsePanel" class="lunar-subpanel" style="display:none;margin-bottom:0" aria-label="Shackleton Rim Touchdown Landing-Ellipse Readout">
+      <div class="ir-subpanel-hdr">
+        <div class="ir-subpanel-left">
+          <span class="ir-subpanel-title">Shackleton Rim Touchdown Landing-Ellipse Readout</span>
+          <span id="pillLunarAgl" class="pill live">AGL —</span>
+          <span id="pillLunarGain" class="pill">TRN Tightening —</span>
+        </div>
+        <div class="card-hdr-actions">
+          <button class="mini" id="btnLunarDarkLidar" type="button" title="Toggle 3-Beam Doppler Flash-LiDAR and autonomous Hazard-Avoidance Divert in Crater Shadow">3-Beam Doppler LiDAR + HDA: ON</button>
+          <button class="mini" id="btnLunarTouchdown" type="button" title="Jump directly to Shackleton Rim Touchdown (t=236 s) with exact 10 Hz accumulated 1/6 g landing ellipses">Jump to Touchdown (t=236s)</button>
+          <button class="mini fault" id="btnLunarShadowQuick" type="button" title="Toggle Optical TRN Failure / Crater Shadow blackout on the live map">Crater Shadow OFF</button>
+        </div>
+      </div>
+      <div class="lunar-grid">
+        <div class="lunar-card" id="lunarCardTrn">
+          <div class="lunar-top">
+            <span class="lunar-lbl">Optical TRN ON (Sunlit Rim)</span>
+            <span class="pill live" id="lunarVerdictTrn">SAFE RIM PAD</span>
+          </div>
+          <div class="lunar-big" id="lunarSig3Trn">—</div>
+          <div class="lunar-meta" id="lunarMetaTrn">50% CEP — · Horiz Err — · Vert Err —</div>
+        </div>
+        <div class="lunar-card" id="lunarCardShadow">
+          <div class="lunar-top">
+            <span class="lunar-lbl">Crater Shadow · Pure 1/6 g INS</span>
+            <span class="pill warn" id="lunarVerdictShadow">CRATER SLOPE HAZARD</span>
+          </div>
+          <div class="lunar-big" id="lunarSig3Shadow">—</div>
+          <div class="lunar-meta" id="lunarMetaShadow">50% CEP — · Horiz Err — · Vert Err —</div>
+        </div>
+        <div class="lunar-card" id="lunarCardBase">
+          <div class="lunar-top">
+            <span class="lunar-lbl">Active Lander vs. Consumer MEMS</span>
+            <span class="pill" id="lunarActiveModePill">ACTIVE: TRN ON</span>
+          </div>
+          <div class="lunar-big" id="lunarActiveErr">—</div>
+          <div class="lunar-meta" id="lunarBaseMeta">Consumer MEMS Base: —</div>
+        </div>
+      </div>
+      <div class="lunar-meta" id="lunarHdaStrip" style="margin-top:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);">
+        3-Beam Doppler LiDAR: <strong id="lblHdaBeams">3/3</strong> · HDA Divert: <strong id="lblHdaDivert">STANDBY</strong> · Nominal Hazard: <strong id="lblHdaHaz">19.4°</strong> · Safe Bench: <strong id="lblHdaPad">[63, 35] m</strong> · Divert CEP50: <strong id="lblHdaCep">0.88 m</strong>
+      </div>
+    </div>
+    <div id="boosterEllipsePanel" class="lunar-subpanel" style="display:none;margin-bottom:0" aria-label="Booster RTLS LZ-1 Landing-Ellipse and VRE Telemetry">
+      <div class="ir-subpanel-hdr">
+        <div class="ir-subpanel-left">
+          <span class="ir-subpanel-title">Booster RTLS LZ-1 Landing-Ellipse &amp; VRE Telemetry</span>
+          <span id="pillBoosterAgl" class="pill live">AGL —</span>
+          <span id="pillBoosterPlasma" class="pill">GNSS —</span>
+        </div>
+        <div class="card-hdr-actions">
+          <button class="mini" id="btnBoosterFlexNotch" type="button" title="Toggle cascaded 14.2 / 23.8 Hz RBJ biquad structural-bending notch filter (100 Hz inner TVC rate loop)">Bending Notch 14.2/23.8 Hz: ON</button>
+          <button class="mini" id="btnBoosterTouchdown" type="button" title="Jump directly to LZ-1 Hover-Slam Touchdown (t=295 s)">Jump to Touchdown (t=295s)</button>
+        </div>
+      </div>
+      <div class="lunar-grid">
+        <div class="lunar-card" id="boosterCardEllipse">
+          <div class="lunar-top">
+            <span class="lunar-lbl">LZ-1 Landing Ellipse (25 m Pad)</span>
+            <span class="pill live" id="boosterVerdict">SAFE LZ-1 PAD</span>
+          </div>
+          <div class="lunar-big" id="boosterSig3">—</div>
+          <div class="lunar-meta" id="boosterMetaEll">50% CEP — · Horiz Err — · Vert Err —</div>
+        </div>
+        <div class="lunar-card" id="boosterCardVre">
+          <div class="lunar-top">
+            <span class="lunar-lbl">High-G Vibration &amp; VRE Bias</span>
+            <span class="pill mock" id="boosterVibPill">0.05 g RMS</span>
+          </div>
+          <div class="lunar-big" id="boosterVreBias">—</div>
+          <div class="lunar-meta" id="boosterMetaVre">k_VRE — dph/g² · Consumer MEMS VRE: —</div>
+        </div>
+        <div class="lunar-card" id="boosterCardFlex">
+          <div class="lunar-top">
+            <span class="lunar-lbl">Bending Notch (14.2/23.8 Hz)</span>
+            <span class="pill live" id="boosterNotchPill">— dB</span>
+          </div>
+          <div class="lunar-big" id="boosterChatterVal">—</div>
+          <div class="lunar-meta" id="boosterFlexMeta">Flex Rate — · Unnotched Ref: —</div>
+        </div>
+        <div class="lunar-card" id="boosterCardGhost">
+          <div class="lunar-top">
+            <span class="lunar-lbl">Active Booster vs. Consumer MEMS</span>
+            <span class="pill" id="boosterSpeedPill">Speed —</span>
+          </div>
+          <div class="lunar-big" id="boosterActiveErr">—</div>
+          <div class="lunar-meta" id="boosterBaseMeta">Consumer MEMS Base: —</div>
+        </div>
+      </div>
+    </div>
+    <div id="hgvTelemetryPanel" class="lunar-subpanel" style="display:none;margin-bottom:0" aria-label="Mach-8 Hypersonic HGV Re-Entry Telemetry">
+      <div class="ir-subpanel-hdr" style="margin-bottom:0">
+        <div class="ir-subpanel-left">
+          <span class="ir-subpanel-title">Hypersonic HGV · Edwards AFB RWY 22L Footprint</span>
+          <span id="pillHgvMach" class="pill mock">Mach —</span>
+          <span id="pillHgvBlackout" class="pill live">GNSS LOCK</span>
+          <span id="pillHgvEdwards" class="pill live">EDWARDS INSIDE</span>
+        </div>
+        <div class="card-hdr-actions">
+          <span id="lblHgvStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">q&#775; — · T_TPS — · T_IMU — · Footprint — km²</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero-grid split-pov" id="heroGrid">
     <div class="card card-map">
       <div class="card-hdr">
         <span class="card-hdr-title" id="lblMapTitle">Trajectory Map</span>
@@ -1389,142 +1563,8 @@
             <option value="gray">IR Grayscale (Raw ADU)</option>
             <option value="dss">Inverted IR Plate</option>
           </select>
-          <button class="mini" id="btnToggleHud" title="Show or hide the Live 3D Attitude Artificial Horizon &amp; G-Meter HUD">Hide HUD</button>
+          <button class="mini primary" id="btnTogglePovPane" title="Show or hide the side-by-side 3D Chase / 1st-Person POV display">3D POV Split: ON</button>
           <button class="mini" id="btnResetZoom" title="Restore full trajectory bounds">Reset Zoom</button>
-        </div>
-      </div>
-      <div id="phaseBadgeBar" class="phase-bar" style="display:none" aria-label="Live Mission Flight Phase"></div>
-      <div id="gncBanner" class="lunar-subpanel" style="display:none" aria-label="Closed-Loop 6-DOF GNC TVC Flight Computer Telemetry">
-        <div class="ir-subpanel-hdr">
-          <div class="ir-subpanel-left">
-            <span class="ir-subpanel-title">Closed-Loop 6-DOF GNC Autopilot (Live Silicon → ESKF → TVC Gimbal)</span>
-            <span id="pillGncOutcome" class="pill live">GUIDED DESCENT</span>
-          </div>
-          <div class="card-hdr-actions">
-            <span id="lblGncStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">TVC — · Throttle — · Tilt — · Pad Miss — · Fuel —</span>
-          </div>
-        </div>
-      </div>
-      <div id="lunarEllipsePanel" class="lunar-subpanel" style="display:none" aria-label="Shackleton Rim Touchdown Landing-Ellipse Readout">
-        <div class="ir-subpanel-hdr">
-          <div class="ir-subpanel-left">
-            <span class="ir-subpanel-title">Shackleton Rim Touchdown Landing-Ellipse Readout</span>
-            <span id="pillLunarAgl" class="pill live">AGL —</span>
-            <span id="pillLunarGain" class="pill">TRN Tightening —</span>
-          </div>
-          <div class="card-hdr-actions">
-            <button class="mini" id="btnLunarDarkLidar" type="button" title="Toggle 3-Beam Doppler Flash-LiDAR and autonomous Hazard-Avoidance Divert in Crater Shadow">3-Beam Doppler LiDAR + HDA: ON</button>
-            <button class="mini" id="btnLunarTouchdown" type="button" title="Jump directly to Shackleton Rim Touchdown (t=236 s) with exact 10 Hz accumulated 1/6 g landing ellipses">Jump to Touchdown (t=236s)</button>
-            <button class="mini fault" id="btnLunarShadowQuick" type="button" title="Toggle Optical TRN Failure / Crater Shadow blackout on the live map">Crater Shadow OFF</button>
-          </div>
-        </div>
-        <div class="lunar-grid">
-          <div class="lunar-card" id="lunarCardTrn">
-            <div class="lunar-top">
-              <span class="lunar-lbl">Optical TRN ON (Sunlit Rim)</span>
-              <span class="pill live" id="lunarVerdictTrn">SAFE RIM PAD</span>
-            </div>
-            <div class="lunar-big" id="lunarSig3Trn">—</div>
-            <div class="lunar-meta" id="lunarMetaTrn">50% CEP — · Horiz Err — · Vert Err —</div>
-          </div>
-          <div class="lunar-card" id="lunarCardShadow">
-            <div class="lunar-top">
-              <span class="lunar-lbl">Crater Shadow · Pure 1/6 g INS</span>
-              <span class="pill warn" id="lunarVerdictShadow">CRATER SLOPE HAZARD</span>
-            </div>
-            <div class="lunar-big" id="lunarSig3Shadow">—</div>
-            <div class="lunar-meta" id="lunarMetaShadow">50% CEP — · Horiz Err — · Vert Err —</div>
-          </div>
-          <div class="lunar-card" id="lunarCardBase">
-            <div class="lunar-top">
-              <span class="lunar-lbl">Active Lander vs. Consumer MEMS</span>
-              <span class="pill" id="lunarActiveModePill">ACTIVE: TRN ON</span>
-            </div>
-            <div class="lunar-big" id="lunarActiveErr">—</div>
-            <div class="lunar-meta" id="lunarBaseMeta">Consumer MEMS Base: —</div>
-          </div>
-        </div>
-        <div class="lunar-meta" id="lunarHdaStrip" style="margin-top:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);">
-          3-Beam Doppler LiDAR: <strong id="lblHdaBeams">3/3</strong> · HDA Divert: <strong id="lblHdaDivert">STANDBY</strong> · Nominal Hazard: <strong id="lblHdaHaz">19.4°</strong> · Safe Bench: <strong id="lblHdaPad">[63, 35] m</strong> · Divert CEP50: <strong id="lblHdaCep">0.88 m</strong>
-        </div>
-      </div>
-      <div id="boosterEllipsePanel" class="lunar-subpanel" style="display:none" aria-label="Booster RTLS LZ-1 Landing-Ellipse and VRE Telemetry">
-        <div class="ir-subpanel-hdr">
-          <div class="ir-subpanel-left">
-            <span class="ir-subpanel-title">Booster RTLS LZ-1 Landing-Ellipse &amp; VRE Telemetry</span>
-            <span id="pillBoosterAgl" class="pill live">AGL —</span>
-            <span id="pillBoosterPlasma" class="pill">GNSS —</span>
-          </div>
-          <div class="card-hdr-actions">
-            <button class="mini" id="btnBoosterFlexNotch" type="button" title="Toggle cascaded 14.2 / 23.8 Hz RBJ biquad structural-bending notch filter (100 Hz inner TVC rate loop)">Bending Notch 14.2/23.8 Hz: ON</button>
-            <button class="mini" id="btnBoosterTouchdown" type="button" title="Jump directly to LZ-1 Hover-Slam Touchdown (t=295 s)">Jump to Touchdown (t=295s)</button>
-          </div>
-        </div>
-        <div class="lunar-grid">
-          <div class="lunar-card" id="boosterCardEllipse">
-            <div class="lunar-top">
-              <span class="lunar-lbl">LZ-1 Landing Ellipse (25 m Pad)</span>
-              <span class="pill live" id="boosterVerdict">SAFE LZ-1 PAD</span>
-            </div>
-            <div class="lunar-big" id="boosterSig3">—</div>
-            <div class="lunar-meta" id="boosterMetaEll">50% CEP — · Horiz Err — · Vert Err —</div>
-          </div>
-          <div class="lunar-card" id="boosterCardVre">
-            <div class="lunar-top">
-              <span class="lunar-lbl">High-G Vibration &amp; VRE Bias</span>
-              <span class="pill mock" id="boosterVibPill">0.05 g RMS</span>
-            </div>
-            <div class="lunar-big" id="boosterVreBias">—</div>
-            <div class="lunar-meta" id="boosterMetaVre">k_VRE — dph/g² · Consumer MEMS VRE: —</div>
-          </div>
-          <div class="lunar-card" id="boosterCardFlex">
-            <div class="lunar-top">
-              <span class="lunar-lbl">Bending Notch (14.2/23.8 Hz)</span>
-              <span class="pill live" id="boosterNotchPill">— dB</span>
-            </div>
-            <div class="lunar-big" id="boosterChatterVal">—</div>
-            <div class="lunar-meta" id="boosterFlexMeta">Flex Rate — · Unnotched Ref: —</div>
-          </div>
-          <div class="lunar-card" id="boosterCardGhost">
-            <div class="lunar-top">
-              <span class="lunar-lbl">Active Booster vs. Consumer MEMS</span>
-              <span class="pill" id="boosterSpeedPill">Speed —</span>
-            </div>
-            <div class="lunar-big" id="boosterActiveErr">—</div>
-            <div class="lunar-meta" id="boosterBaseMeta">Consumer MEMS Base: —</div>
-          </div>
-        </div>
-      </div>
-      <div id="tetradFdiBar" class="lunar-subpanel" style="display:block" aria-label="4-Gyro Skewed Tetrad FDI and Cortex-R5F Flight Computer">
-        <div class="ir-subpanel-hdr">
-          <div class="ir-subpanel-left">
-            <span class="ir-subpanel-title">4-Gyro Skewed Tetrad Parity-Space FDI</span>
-            <span id="pillTetradMode" class="pill live">NOMINAL_4GYRO</span>
-            <span id="pillTetradGdop" class="pill">GDOP 1.50</span>
-            <span id="pillTetradParity" class="pill">|z| 0.00</span>
-            <span id="pillTetradCusum" class="pill">CUSUM 0.00</span>
-            <span id="pillR5fFcBadge" class="pill mock" title="Pillar 1 Bare-Metal Cortex-R5F C99 Flight Computer">R5F FC 0x474E4335 · 23.6 KB · 0 B Heap · 128/256 B</span>
-          </div>
-          <div class="card-hdr-actions">
-            <button class="mini fault" type="button" data-kill-axis="0">Kill Axis 0</button>
-            <button class="mini fault" type="button" data-kill-axis="1">Kill Axis 1</button>
-            <button class="mini fault" type="button" data-kill-axis="2">Kill Axis 2</button>
-            <button class="mini fault" type="button" data-kill-axis="3">Kill Axis 3</button>
-            <button class="mini" type="button" data-kill-axis="-1">Restore All</button>
-          </div>
-        </div>
-      </div>
-      <div id="hgvTelemetryPanel" class="lunar-subpanel" style="display:none" aria-label="Mach-8 Hypersonic HGV Re-Entry Telemetry">
-        <div class="ir-subpanel-hdr">
-          <div class="ir-subpanel-left">
-            <span class="ir-subpanel-title">Hypersonic HGV · Edwards AFB RWY 22L Footprint</span>
-            <span id="pillHgvMach" class="pill mock">Mach —</span>
-            <span id="pillHgvBlackout" class="pill live">GNSS LOCK</span>
-            <span id="pillHgvEdwards" class="pill live">EDWARDS INSIDE</span>
-          </div>
-          <div class="card-hdr-actions">
-            <span id="lblHgvStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">q&#775; — · T_TPS — · T_IMU — · Footprint — km²</span>
-          </div>
         </div>
       </div>
       <div id="irKnobPanel" class="ir-subpanel" style="display:none">
@@ -1580,61 +1620,175 @@
         </div>
       </div>
       <div class="map-viewport">
-      <div id="plotMap" class="plot-main"></div>
-      <div id="hudOverlay" class="hud-overlay" aria-label="Live 3D Attitude Artificial Horizon and G-Meter HUD">
-        <div class="hud-dial-wrap">
-          <span class="hud-inv-badge" id="hudInvBadge">INVERTED</span>
-          <svg viewBox="0 0 92 92" width="92" height="92" role="img" aria-label="Artificial Horizon">
-            <defs>
-              <clipPath id="hudClip"><circle cx="46" cy="46" r="41" /></clipPath>
-            </defs>
-            <g clip-path="url(#hudClip)">
-              <g id="hudHorizon" transform="translate(46,46) rotate(0) translate(0,0)">
-                <rect id="hudSky" x="-110" y="-140" width="220" height="140" fill="#1D63B8" />
-                <rect id="hudGround" x="-110" y="0" width="220" height="140" fill="#6B4226" />
-                <line x1="-110" y1="0" x2="110" y2="0" stroke="#FFFFFF" stroke-width="1.6" />
-                <g stroke="rgba(255,255,255,0.72)" stroke-width="1.0" fill="none">
-                  <line x1="-14" y1="-16" x2="14" y2="-16" />
-                  <line x1="-22" y1="-32" x2="22" y2="-32" />
-                  <line x1="-14" y1="-48" x2="14" y2="-48" />
-                  <line x1="-14" y1="16" x2="14" y2="16" />
-                  <line x1="-22" y1="32" x2="22" y2="32" />
-                  <line x1="-14" y1="48" x2="14" y2="48" />
-                </g>
-              </g>
-            </g>
-            <circle cx="46" cy="46" r="41" fill="none" stroke="rgba(236,238,242,0.55)" stroke-width="1.5" />
-            <g stroke="rgba(236,238,242,0.7)" stroke-width="1.1">
-              <line x1="46" y1="5" x2="46" y2="10" />
-              <line x1="25.5" y1="10.5" x2="28" y2="14.8" />
-              <line x1="66.5" y1="10.5" x2="64" y2="14.8" />
-              <line x1="10.5" y1="25.5" x2="14.8" y2="28" />
-              <line x1="81.5" y1="25.5" x2="77.2" y2="28" />
-            </g>
-            <path d="M24 46 H38 L41 50 L46 46 L51 50 L54 46 H68" fill="none" stroke="#F6C437" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="46" cy="46" r="2" fill="#F6C437" />
-          </svg>
-        </div>
-        <div class="hud-readouts">
-          <span class="hud-k">ROLL</span><span class="hud-v" id="hudRoll">0.0°</span>
-          <span class="hud-k">PITCH</span><span class="hud-v" id="hudPitch">0.0°</span>
-          <span class="hud-k">HDG</span><span class="hud-v" id="hudHdg">000°</span>
-          <span class="hud-k">SPD</span><span class="hud-v" id="hudSpd">0.0 m/s</span>
-          <span class="hud-k">ALT</span><span class="hud-v" id="hudAlt">0 m</span>
-          <div class="hud-g-wrap">
-            <div class="hud-g-head">
-              <span class="hud-k" id="hudGLbl">G-LOAD</span>
-              <span class="hud-v" id="hudGVal" style="color:#2EC492">1.00 g</span>
-            </div>
-            <div class="hud-g-track"><div class="hud-g-fill" id="hudGFill"></div></div>
-          </div>
+        <div id="plotMap" class="plot-main"></div>
+      </div>
+    </div>
+
+    <div class="card card-pov" id="povCard" aria-label="Side-by-Side Live 3D Chase and 1st-Person Cockpit POV Display">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblPovTitle">Live 3D Chase-Cam POV</span>
+        <div class="card-hdr-actions">
+          <button class="mini primary" id="btnPovChase" title="Lock 3D chase camera behind the live vehicle with Consumer MEMS Ghost & 3σ Tube">Chase</button>
+          <button class="mini" id="btnPovCockpit" title="Switch to 1st-person cockpit / nose-seeker POV with velocity-vector FPM & LiDAR beams">1st-Person</button>
+          <button class="mini primary" id="btnCovTube" title="Toggle 3D Breathing 3σ Uncertainty Tube along trajectory">3σ Tube</button>
+          <button class="mini" id="btnHudDual" title="Cycle Dual-Horizon overlay comparing True Sky vs. Active ESKF and Consumer MEMS Ghost Sky">HUD: Both</button>
+          <button class="mini" id="btnToggleHud" title="Show or hide the Live 3D Attitude Artificial Horizon & G-Meter HUD">Hide HUD</button>
+          <button class="mini" id="btnPovExpand" title="Toggle between side-by-side split view and full-width 3D POV">Expand</button>
         </div>
       </div>
+      <div class="pov-viewport">
+        <div id="plotPov" class="plot-main"></div>
+        <div id="hudOverlay" class="hud-overlay" aria-label="Live 3D Attitude Artificial Horizon and G-Meter HUD">
+          <div class="hud-dial-wrap">
+            <span class="hud-inv-badge" id="hudInvBadge">INVERTED</span>
+            <svg viewBox="0 0 92 92" width="78" height="78" role="img" aria-label="Artificial Horizon">
+              <defs>
+                <clipPath id="hudClip"><circle cx="46" cy="46" r="41" /></clipPath>
+              </defs>
+              <g clip-path="url(#hudClip)">
+                <g id="hudHorizon" transform="translate(46,46) rotate(0) translate(0,0)">
+                  <rect id="hudSky" x="-110" y="-140" width="220" height="140" fill="#1D63B8" />
+                  <rect id="hudGround" x="-110" y="0" width="220" height="140" fill="#6B4226" />
+                  <line x1="-110" y1="0" x2="110" y2="0" stroke="#FFFFFF" stroke-width="1.6" />
+                  <g stroke="rgba(255,255,255,0.72)" stroke-width="1.0" fill="none">
+                    <line x1="-14" y1="-16" x2="14" y2="-16" />
+                    <line x1="-22" y1="-32" x2="22" y2="-32" />
+                    <line x1="-14" y1="-48" x2="14" y2="-48" />
+                    <line x1="-14" y1="16" x2="14" y2="16" />
+                    <line x1="-22" y1="32" x2="22" y2="32" />
+                    <line x1="-14" y1="48" x2="14" y2="48" />
+                  </g>
+                </g>
+                <g id="hudGhostHorizon" transform="translate(46,46) rotate(0) translate(0,0)" opacity="0.88">
+                  <line x1="-80" y1="0" x2="80" y2="0" stroke="#F06A50" stroke-width="1.9" stroke-dasharray="2.5 2.5" />
+                  <path d="M-16 -3 L-11 0 L-16 3 M16 -3 L11 0 L16 3" fill="none" stroke="#F06A50" stroke-width="1.4" />
+                </g>
+                <g id="hudEstHorizon" transform="translate(46,46) rotate(0) translate(0,0)" opacity="0.95">
+                  <line x1="-80" y1="0" x2="80" y2="0" stroke="#4DA3FF" stroke-width="2.0" stroke-dasharray="5 3" />
+                  <path d="M-24 0 H-13 L-10 3 M24 0 H13 L10 3" fill="none" stroke="#4DA3FF" stroke-width="1.6" stroke-linecap="round" />
+                </g>
+              </g>
+              <circle cx="46" cy="46" r="41" fill="none" stroke="rgba(236,238,242,0.55)" stroke-width="1.5" />
+              <g stroke="rgba(236,238,242,0.7)" stroke-width="1.1">
+                <line x1="46" y1="5" x2="46" y2="10" />
+                <line x1="25.5" y1="10.5" x2="28" y2="14.8" />
+                <line x1="66.5" y1="10.5" x2="64" y2="14.8" />
+                <line x1="10.5" y1="25.5" x2="14.8" y2="28" />
+                <line x1="81.5" y1="25.5" x2="77.2" y2="28" />
+              </g>
+              <path d="M24 46 H38 L41 50 L46 46 L51 50 L54 46 H68" fill="none" stroke="#F6C437" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="46" cy="46" r="2" fill="#F6C437" />
+            </svg>
+          </div>
+          <div class="hud-readouts">
+            <span class="hud-k">ROLL</span><span class="hud-v" id="hudRoll">0.0°</span>
+            <span class="hud-k">PITCH</span><span class="hud-v" id="hudPitch">0.0°</span>
+            <span class="hud-k">HDG</span><span class="hud-v" id="hudHdg">000°</span>
+            <span class="hud-k">SPD</span><span class="hud-v" id="hudSpd">0.0 m/s</span>
+            <span class="hud-k">ALT</span><span class="hud-v" id="hudAlt">0 m</span>
+            <span class="hud-k" style="color:#4DA3FF">EST Δ</span><span class="hud-v" id="hudEstErr" style="color:#2EC492">0.00°</span>
+            <span class="hud-k" style="color:#F06A50">GH Δ</span><span class="hud-v" id="hudGhostErr" style="color:#F06A50">0.00°</span>
+            <div class="hud-g-wrap">
+              <div class="hud-g-head">
+                <span class="hud-k" id="hudGLbl">G-LOAD</span>
+                <span class="hud-v" id="hudGVal" style="color:#2EC492">1.00 g</span>
+              </div>
+              <div class="hud-g-track"><div class="hud-g-fill" id="hudGFill"></div></div>
+            </div>
+            <div class="hud-dual-leg" id="hudDualLeg">
+              <span><i class="hud-sw"></i>True</span>
+              <span><i class="hud-sw est"></i>ESKF</span>
+              <span><i class="hud-sw ghost"></i>Ghost</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <div class="grid-diag">
+  <!-- BAND 1B: FLIGHT-TEST CORRIDORS, 3D VEHICLE DYNAMICS & TETRAD FDI -->
+  <div class="band-hdr" id="flightTestBand">
+    <div class="band-hdr-left">
+      <span class="band-dot perf"></span>
+      <span class="band-title">Flight-Test Telemetry, 3D Vehicle Flex &amp; Tetrad Parity FDI</span>
+      <span class="band-sub">Phase-space flight envelopes, terminal landing bullseye, structural bending force-vectors, and 4-gyro fault isolation</span>
+    </div>
+  </div>
+
+  <div class="grid-ft" id="flightTestPanel" style="margin-top:0" aria-label="Flight-Test Phase-Space Corridor and Terminal Bullseye">
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblFtLeftTitle">Flight-Test Phase-Space Corridor</span>
+        <span id="pillFtMode" class="pill live">LIVE ENVELOPE</span>
+      </div>
+      <div id="plotFtLeft" class="plot-ft"></div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblFtRightTitle">Terminal Pad / Track Error Bullseye (3σ)</span>
+        <span id="pillFtBullseye" class="pill mock">AUTO-ZOOM</span>
+      </div>
+      <div id="plotFtRight" class="plot-ft"></div>
+    </div>
+  </div>
+
+  <div id="tetradFdiBar" class="lunar-subpanel" style="display:block;margin-top:10px;margin-bottom:0" aria-label="4-Gyro Skewed Tetrad FDI and Cortex-R5F Flight Computer">
+    <div class="ir-subpanel-hdr" style="margin-bottom:0">
+      <div class="ir-subpanel-left">
+        <span class="ir-subpanel-title">4-Gyro Skewed Tetrad Parity-Space FDI</span>
+        <span id="pillTetradMode" class="pill live">NOMINAL_4GYRO</span>
+        <span id="pillTetradGdop" class="pill">GDOP 1.50</span>
+        <span id="pillTetradParity" class="pill">|z| 0.00</span>
+        <span id="pillTetradCusum" class="pill">CUSUM 0.00</span>
+        <span id="pillR5fFcBadge" class="pill mock" title="Pillar 1 Bare-Metal Cortex-R5F C99 Flight Computer">R5F FC 0x474E4335 · 23.6 KB · 0 B Heap · 128/256 B</span>
+      </div>
+      <div class="card-hdr-actions">
+        <button class="mini fault" type="button" data-kill-axis="0">Kill Axis 0</button>
+        <button class="mini fault" type="button" data-kill-axis="1">Kill Axis 1</button>
+        <button class="mini fault" type="button" data-kill-axis="2">Kill Axis 2</button>
+        <button class="mini fault" type="button" data-kill-axis="3">Kill Axis 3</button>
+        <button class="mini" type="button" data-kill-axis="-1">Restore All</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-dyn" id="dynamics3dPanel" aria-label="Live 3D Force-Vector Structural-Flex Model and Skewed-Tetrad Gyro Constellation">
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblFlexTitle">3D Force-Vector &amp; Structural-Flex Mini-Model</span>
+        <div class="card-hdr-actions">
+          <span id="pillFlexState" class="pill live">NOTCH ON · CALM</span>
+          <button class="mini" id="btnFlexNotchQuick" type="button" title="Toggle 14.2 / 23.8 Hz Structural-Bending Notch Filter to calm fuselage flex">Notch: ON</button>
+        </div>
+      </div>
+      <div id="plotFlexModel" class="plot-dyn"></div>
+    </div>
+    <div class="card">
+      <div class="card-hdr">
+        <span class="card-hdr-title" id="lblTetrad3dTitle">3D Skewed-Tetrad Gyro Constellation (Parity FDI)</span>
+        <div class="card-hdr-actions">
+          <span id="pillTetrad3dState" class="pill live">4-GYRO · GDOP 1.50</span>
+          <button class="mini fault" type="button" data-kill-axis="0" title="Inject hard fault on Gyro Axis G0">G0</button>
+          <button class="mini fault" type="button" data-kill-axis="1" title="Inject hard fault on Gyro Axis G1">G1</button>
+          <button class="mini fault" type="button" data-kill-axis="2" title="Inject hard fault on Gyro Axis G2">G2</button>
+          <button class="mini fault" type="button" data-kill-axis="3" title="Inject hard fault on Gyro Axis G3">G3</button>
+          <button class="mini" type="button" data-kill-axis="-1" title="Restore all 4 skewed-tetrad gyro axes">All</button>
+        </div>
+      </div>
+      <div id="plotTetrad3d" class="plot-dyn"></div>
+    </div>
+  </div>
+
+  <!-- BAND 1C: NAVIGATION DIAGNOSTICS & MEASUREMENTS VS TRUTH -->
+  <div class="band-hdr">
+    <div class="band-hdr-left">
+      <span class="band-dot live"></span>
+      <span class="band-title">Navigation Error, PL Bias Diagnostics &amp; Measurements vs. Truth</span>
+      <span class="band-sub">ESKF covariance bounds, thermal hysteresis loop, and raw sensor traces</span>
+    </div>
+  </div>
+
+  <div class="grid-diag" style="margin-top:0">
     <div class="card">
       <div class="card-hdr">
         <span class="card-hdr-title">Navigation Error, 3σ Uncertainty &amp; 3D Attitude Drift</span>
@@ -2066,7 +2220,16 @@ let last2dMapStyle = mapStyle;
 let terrainExag = 3;
 let terrain3dInitKey = null;
 let terrain3dDynIdx = null;
+let povMode = 'pov_chase';
+let showPovPane = true;
+let povExpanded = false;
+let povOrbitOff = { az: 0.0, el: 0.0 };
+let povDragLast = null;
+let hudDualMode = 'both';
+let showCovTube = true;
 let isMapInteracting = false;
+let isFlexInteracting = false;
+let isTetradInteracting = false;
 let mapWheelTimer = null;
 let localGyroParams = null;
 
@@ -2077,18 +2240,94 @@ function exagToAspectZ(exag) {
   return 0.55;
 }
 
-// Guard WebGL 3D orbit/pan/zoom so live 120 ms updates never interrupt active user gestures
+let flexOrbit = { az: 0.68, el: 0.42 };
+let tetradOrbit = { az: 0.72, el: 0.45 };
+let flexDragLast = null;
+let tetradDragLast = null;
+// Guard WebGL 3D orbit/pan/zoom on plotMap + smooth pointer-drag 3D orbit on mini-models
 (() => {
   const el = document.getElementById('plotMap');
-  if (!el) return;
-  el.addEventListener('pointerdown', () => { isMapInteracting = true; }, { passive: true });
-  window.addEventListener('pointerup', () => { isMapInteracting = false; }, { passive: true });
-  window.addEventListener('pointercancel', () => { isMapInteracting = false; }, { passive: true });
-  el.addEventListener('wheel', () => {
-    isMapInteracting = true;
-    if (mapWheelTimer) clearTimeout(mapWheelTimer);
-    mapWheelTimer = setTimeout(() => { isMapInteracting = false; }, 180);
+  if (el) {
+    el.addEventListener('pointerdown', () => {
+      isMapInteracting = true;
+    }, { passive: true });
+    el.addEventListener('wheel', () => {
+      isMapInteracting = true;
+      if (mapWheelTimer) clearTimeout(mapWheelTimer);
+      mapWheelTimer = setTimeout(() => { isMapInteracting = false; }, 180);
+    }, { passive: true });
+  }
+  const povEl = document.getElementById('plotPov');
+  if (povEl) {
+    povEl.style.cursor = 'grab';
+    povEl.addEventListener('pointerdown', e => {
+      povDragLast = [e.clientX, e.clientY];
+      povEl.style.cursor = 'grabbing';
+    }, { passive: true });
+    povEl.addEventListener('dblclick', () => {
+      povOrbitOff = { az: 0.0, el: 0.0 };
+      if (lastState) renderState(lastState);
+    });
+  }
+  const flEl = document.getElementById('plotFlexModel');
+  if (flEl) {
+    flEl.style.cursor = 'grab';
+    flEl.addEventListener('pointerdown', e => {
+      isFlexInteracting = true;
+      flexDragLast = [e.clientX, e.clientY];
+      flEl.style.cursor = 'grabbing';
+    }, { passive: true });
+    flEl.addEventListener('dblclick', () => {
+      flexOrbit = { az: 0.68, el: 0.42 };
+      if (lastState) renderState(lastState);
+    });
+  }
+  const tdEl = document.getElementById('plotTetrad3d');
+  if (tdEl) {
+    tdEl.style.cursor = 'grab';
+    tdEl.addEventListener('pointerdown', e => {
+      isTetradInteracting = true;
+      tetradDragLast = [e.clientX, e.clientY];
+      tdEl.style.cursor = 'grabbing';
+    }, { passive: true });
+    tdEl.addEventListener('dblclick', () => {
+      tetradOrbit = { az: 0.72, el: 0.45 };
+      if (lastState) renderState(lastState);
+    });
+  }
+  window.addEventListener('pointermove', e => {
+    if (povDragLast) {
+      povOrbitOff.az += (e.clientX - povDragLast[0]) * 0.010;
+      povOrbitOff.el = Math.max(-0.55, Math.min(0.85, povOrbitOff.el + (e.clientY - povDragLast[1]) * 0.008));
+      povDragLast = [e.clientX, e.clientY];
+      if (lastState) renderState(lastState);
+    }
+    if (flexDragLast) {
+      flexOrbit.az += (e.clientX - flexDragLast[0]) * 0.012;
+      flexOrbit.el = Math.max(-1.25, Math.min(1.25, flexOrbit.el + (e.clientY - flexDragLast[1]) * 0.010));
+      flexDragLast = [e.clientX, e.clientY];
+      if (lastState) renderDynamics3dPanel(lastState, 'drag', { responsive: true, displaylogo: false });
+    }
+    if (tetradDragLast) {
+      tetradOrbit.az += (e.clientX - tetradDragLast[0]) * 0.012;
+      tetradOrbit.el = Math.max(-1.25, Math.min(1.25, tetradOrbit.el + (e.clientY - tetradDragLast[1]) * 0.010));
+      tetradDragLast = [e.clientX, e.clientY];
+      if (lastState) renderDynamics3dPanel(lastState, 'drag', { responsive: true, displaylogo: false });
+    }
   }, { passive: true });
+  const endDrag = () => {
+    isMapInteracting = false;
+    isFlexInteracting = false;
+    isTetradInteracting = false;
+    povDragLast = null;
+    flexDragLast = null;
+    tetradDragLast = null;
+    if (povEl) povEl.style.cursor = 'grab';
+    if (flEl) flEl.style.cursor = 'grab';
+    if (tdEl) tdEl.style.cursor = 'grab';
+  };
+  window.addEventListener('pointerup', endDrag, { passive: true });
+  window.addEventListener('pointercancel', endDrag, { passive: true });
 })();
 let knobDragging = false;
 let knobPendingTimer = null;
@@ -3556,6 +3795,12 @@ function updateAttitudeHud(d) {
   const roll = Number(d.kpi.roll_deg ?? 0);
   const pitch = Number(d.kpi.pitch_deg ?? 0);
   const hdg = Number(d.kpi.heading_deg ?? 0);
+  const estRoll = Number(d.kpi.est_roll_deg ?? roll);
+  const estPitch = Number(d.kpi.est_pitch_deg ?? pitch);
+  const ghostRoll = Number(d.kpi.ghost_roll_deg ?? roll);
+  const ghostPitch = Number(d.kpi.ghost_pitch_deg ?? pitch);
+  const attErr = Number(d.kpi.att_err_deg ?? 0);
+  const ghostAttErr = Number(d.kpi.ghost_att_err_deg ?? 0);
   const inv = Boolean(d.kpi.inverted);
   const gLoad = Number(d.kpi.g_load ?? 1.0);
   const spd = Number(d.kpi.speed_mps ?? 0);
@@ -3565,9 +3810,38 @@ function updateAttitudeHud(d) {
   box.classList.toggle('inverted', inv);
   const horizon = document.getElementById('hudHorizon');
   if (horizon) {
-    // 1.1 px per degree of pitch, clamped cleanly inside dial; rotate by -roll so horizon tilts authentically
     const pitchPx = Math.max(-52, Math.min(52, pitch * 1.1));
     horizon.setAttribute('transform', 'translate(46,46) rotate(' + (-roll).toFixed(1) + ') translate(0,' + pitchPx.toFixed(1) + ')');
+  }
+  const estHor = document.getElementById('hudEstHorizon');
+  if (estHor) {
+    const showEst = (hudDualMode === 'both' || hudDualMode === 'est');
+    estHor.style.display = showEst ? '' : 'none';
+    if (showEst) {
+      const epPx = Math.max(-52, Math.min(52, estPitch * 1.1));
+      estHor.setAttribute('transform', 'translate(46,46) rotate(' + (-estRoll).toFixed(1) + ') translate(0,' + epPx.toFixed(1) + ')');
+    }
+  }
+  const ghostHor = document.getElementById('hudGhostHorizon');
+  if (ghostHor) {
+    const showGh = (hudDualMode === 'both' || hudDualMode === 'ghost') && (d.cfg.baseline_mode !== 'off');
+    ghostHor.style.display = showGh ? '' : 'none';
+    if (showGh) {
+      const gpPx = Math.max(-52, Math.min(52, ghostPitch * 1.1));
+      ghostHor.setAttribute('transform', 'translate(46,46) rotate(' + (-ghostRoll).toFixed(1) + ') translate(0,' + gpPx.toFixed(1) + ')');
+    }
+  }
+  const legEl = document.getElementById('hudDualLeg');
+  if (legEl) legEl.style.display = hudDualMode === 'off' ? 'none' : 'flex';
+  const estErrEl = document.getElementById('hudEstErr');
+  if (estErrEl) {
+    estErrEl.textContent = attErr.toFixed(2) + '°';
+    estErrEl.style.color = attErr > 2.0 ? '#F06A50' : (attErr > 0.5 ? '#E8B339' : '#2EC492');
+  }
+  const ghErrEl = document.getElementById('hudGhostErr');
+  if (ghErrEl) {
+    ghErrEl.textContent = ghostAttErr.toFixed(1) + '°';
+    ghErrEl.style.color = ghostAttErr > 5.0 ? '#F06A50' : '#E8B339';
   }
   const skyEl = document.getElementById('hudSky');
   const gndEl = document.getElementById('hudGround');
@@ -3606,6 +3880,7 @@ document.getElementById('btnResetZoom').addEventListener('click', () => {
   mapZoomRev += 1;
   terrain3dInitKey = null;
   terrain3dDynIdx = null;
+  povOrbitOff = { az: 0.0, el: 0.0 };
   if (lastState) renderState(lastState);
 });
 document.getElementById('selTerrainExag').addEventListener('change', e => {
@@ -3618,10 +3893,25 @@ document.getElementById('selTerrainExag').addEventListener('change', e => {
 });
 function sync3dToggleBtn() {
   const btn = document.getElementById('btnToggle3d');
-  if (!btn) return;
+  const bChase = document.getElementById('btnPovChase');
+  const bCockpit = document.getElementById('btnPovCockpit');
+  const bSplit = document.getElementById('btnTogglePovPane');
+  const bExp = document.getElementById('btnPovExpand');
   const is3d = (mapStyle === 'terrain3d');
-  btn.textContent = is3d ? '2D Map' : '3D Terrain';
-  btn.classList.toggle('primary', is3d);
+  if (btn) {
+    btn.textContent = is3d ? '2D Map' : '3D Terrain';
+    btn.classList.toggle('primary', is3d);
+  }
+  if (bChase) bChase.classList.toggle('primary', povMode === 'pov_chase');
+  if (bCockpit) bCockpit.classList.toggle('primary', povMode === 'pov_cockpit');
+  if (bSplit) {
+    bSplit.textContent = showPovPane ? '3D POV Split: ON' : '3D POV Split: OFF';
+    bSplit.classList.toggle('primary', showPovPane);
+  }
+  if (bExp) {
+    bExp.textContent = povExpanded ? 'Split View' : 'Expand';
+    bExp.classList.toggle('primary', povExpanded);
+  }
 }
 sync3dToggleBtn();
 
@@ -3644,6 +3934,74 @@ document.getElementById('btnToggle3d').addEventListener('click', () => {
   mapZoomRev += 1;
   if (lastState) renderState(lastState);
 });
+document.getElementById('btnPovChase').addEventListener('click', () => {
+  povMode = 'pov_chase';
+  showPovPane = true;
+  povOrbitOff = { az: 0.0, el: 0.0 };
+  sync3dToggleBtn();
+  if (lastState) renderState(lastState);
+});
+document.getElementById('btnPovCockpit').addEventListener('click', () => {
+  povMode = 'pov_cockpit';
+  showPovPane = true;
+  povOrbitOff = { az: 0.0, el: 0.0 };
+  sync3dToggleBtn();
+  if (lastState) renderState(lastState);
+});
+const btnTogglePovPaneEl = document.getElementById('btnTogglePovPane');
+if (btnTogglePovPaneEl) {
+  btnTogglePovPaneEl.addEventListener('click', () => {
+    showPovPane = !showPovPane;
+    if (!showPovPane) povExpanded = false;
+    sync3dToggleBtn();
+    if (lastState) renderState(lastState);
+    setTimeout(() => {
+      try { Plotly.Plots.resize('plotMap'); } catch (e) {}
+      try { if (showPovPane) Plotly.Plots.resize('plotPov'); } catch (e) {}
+    }, 60);
+  });
+}
+const btnPovExpandEl = document.getElementById('btnPovExpand');
+if (btnPovExpandEl) {
+  btnPovExpandEl.addEventListener('click', () => {
+    povExpanded = !povExpanded;
+    if (povExpanded) showPovPane = true;
+    sync3dToggleBtn();
+    if (lastState) renderState(lastState);
+    setTimeout(() => {
+      try { Plotly.Plots.resize('plotPov'); } catch (e) {}
+      try { if (!povExpanded) Plotly.Plots.resize('plotMap'); } catch (e) {}
+    }, 60);
+  });
+}
+const btnHudDualEl = document.getElementById('btnHudDual');
+if (btnHudDualEl) {
+  const dualCycle = ['both', 'est', 'ghost', 'off'];
+  const dualLabels = { both: 'HUD: Both', est: 'HUD: ESKF', ghost: 'HUD: Ghost', off: 'HUD: Off' };
+  btnHudDualEl.addEventListener('click', () => {
+    const idx = dualCycle.indexOf(hudDualMode);
+    hudDualMode = dualCycle[(idx + 1) % dualCycle.length];
+    btnHudDualEl.textContent = dualLabels[hudDualMode];
+    if (lastState) updateAttitudeHud(lastState);
+  });
+}
+const btnCovTubeEl = document.getElementById('btnCovTube');
+if (btnCovTubeEl) {
+  btnCovTubeEl.addEventListener('click', () => {
+    showCovTube = !showCovTube;
+    btnCovTubeEl.textContent = showCovTube ? '3σ Tube' : '3σ Tube: OFF';
+    btnCovTubeEl.classList.toggle('primary', showCovTube);
+    terrain3dInitKey = null;
+    if (lastState) renderState(lastState);
+  });
+}
+const btnFlexNotchQuickEl = document.getElementById('btnFlexNotchQuick');
+if (btnFlexNotchQuickEl) {
+  btnFlexNotchQuickEl.addEventListener('click', () => {
+    curBoosterFlexNotch = !curBoosterFlexNotch;
+    postCfg({ flex_notch: curBoosterFlexNotch });
+  });
+}
 document.getElementById('selStarView').addEventListener('change', e => {
   starViewMode = e.target.value;
   if (lastState) renderState(lastState);
@@ -4044,6 +4402,17 @@ function renderState(d) {
   const lblMapEl = document.getElementById('lblMapTitle');
   const isStarMode = (d.cfg.scenario === 'startracker');
   const isLunarMode = (d.cfg.scenario === 'lunar_lander');
+  const showPovNow = !isStarMode && showPovPane;
+  const heroGridEl = document.getElementById('heroGrid');
+  const povCardEl = document.getElementById('povCard');
+  if (povCardEl) povCardEl.style.display = showPovNow ? '' : 'none';
+  if (heroGridEl) {
+    heroGridEl.classList.toggle('split-pov', showPovNow && !povExpanded);
+    heroGridEl.classList.toggle('pov-only', showPovNow && povExpanded);
+  }
+  const btnSplitVis = document.getElementById('btnTogglePovPane');
+  if (btnSplitVis) btnSplitVis.style.display = isStarMode ? 'none' : '';
+
   const useTerrain3d = !isStarMode && (mapStyle === 'terrain3d' || (isLunarMode && mapStyle !== 'enu'));
   const useGeoMap = !isStarMode && !useTerrain3d && !!d.plan.has_geo && mapStyle !== 'enu';
   selMapEl.style.display = (isStarMode || !d.plan.has_geo) ? 'none' : '';
@@ -4233,7 +4602,25 @@ function renderState(d) {
       }
     }
 
-    const cur3dKey = [sc, rgen, mapZoomRev, themeMode, showBaseline ? 1 : 0, dem ? 1 : 0, activeTrackLbl, baselineLbl, isLunarEll ? le.active_mode : ''].join('|');
+    // 3D Breathing 3σ Uncertainty Tube (Covariance Ribbon) for 3D Terrain mode
+    const isKmXY = (u === 'km');
+    const isKmZT = (zUnit === 'km' || zUnit === 'km MSL');
+    const spanXY3 = Math.max(xMax - xMin, yMax - yMin, 1.0);
+    const spanZ3 = Math.max(zMaxRef, maxPlanZ, 20.0);
+    const covTube3 = (showCovTube && trk.length >= 2)
+      ? buildCovTube3d(
+          trk,
+          isKmXY ? 1000.0 : 1.0,
+          isKmZT ? 1000.0 : 1.0,
+          zLift,
+          spanXY3 * 0.085,
+          spanZ3 * 0.14,
+          spanXY3 * 0.008,
+          spanZ3 * 0.015
+        )
+      : { x: [], y: [], z: [], color: 'rgba(46,196,146,0.65)', sigNow: 0 };
+
+    const cur3dKey = [sc, rgen, mapZoomRev, themeMode, showBaseline ? 1 : 0, showCovTube ? 1 : 0, dem ? 1 : 0, activeTrackLbl, baselineLbl, isLunarEll ? le.active_mode : ''].join('|');
 
     if (terrain3dInitKey === cur3dKey && terrain3dDynIdx !== null) {
       // Fast WebGL-safe path: update ONLY moving scatter3d tracks; NEVER touch DEM mesh, scene.camera, or orbit dragmode!
@@ -4242,6 +4629,9 @@ function renderState(d) {
         const xs = [], ys = [], zs = [];
         if (terrain3dDynIdx.baseline !== null) {
           idxList.push(terrain3dDynIdx.baseline); xs.push(gx); ys.push(gy); zs.push(gz);
+        }
+        if (terrain3dDynIdx.covTube !== null && terrain3dDynIdx.covTube !== undefined) {
+          idxList.push(terrain3dDynIdx.covTube); xs.push(covTube3.x); ys.push(covTube3.y); zs.push(covTube3.z);
         }
         if (terrain3dDynIdx.ellipse !== null && terrain3dDynIdx.ellipse !== undefined) {
           idxList.push(terrain3dDynIdx.ellipse); xs.push(ellX); ys.push(ellY); zs.push(ellZ);
@@ -4366,6 +4756,17 @@ function renderState(d) {
         x: dropX, y: dropY, z: dropZ,
         line: { color: C.blue, width: 2.0, dash: 'dot' }, showlegend: false, hoverinfo: 'skip'
       });
+      let covTubeIdx = null;
+      if (showCovTube) {
+        covTubeIdx = traces.length;
+        traces.push({
+          type: 'scatter3d', mode: 'lines',
+          name: '3σ Uncertainty Tube (' + covTube3.sigNow.toFixed(1) + ' m)',
+          x: covTube3.x, y: covTube3.y, z: covTube3.z,
+          line: { color: covTube3.color, width: 2.1 },
+          hoverinfo: 'skip'
+        });
+      }
       let ellipseIdx = null;
       if (isLunarEll) {
         ellipseIdx = traces.length;
@@ -4420,7 +4821,7 @@ function renderState(d) {
         legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 10.8, color: C.ink } }
       }, plotCfg);
       terrain3dInitKey = cur3dKey;
-      terrain3dDynIdx = { baseline: baselineIdx, ellipse: ellipseIdx, truth: truthIdx, active: activeIdx, truthNow: truthNowIdx, estNow: estNowIdx, drop: dropIdx };
+      terrain3dDynIdx = { baseline: baselineIdx, covTube: covTubeIdx, ellipse: ellipseIdx, truth: truthIdx, active: activeIdx, truthNow: truthNowIdx, estNow: estNowIdx, drop: dropIdx };
     }
   } else if (useGeoMap) {
     lblMapEl.textContent = d.scenario_meta.label;
@@ -4900,6 +5301,17 @@ function renderState(d) {
     legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, xanchor: 'left', font: { size: 10.5 } }
   }, plotCfg);
 
+  // Row 1b (Side-by-Side Hero Right Pane): Dedicated Live 3D Chase / 1st-Person POV Display (Zero-WebGL True Perspective!)
+  if (showPovNow) {
+    renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, mapUiRev, plotCfg);
+  }
+
+  // Row 2b: Live Flight-Test Phase-Space Corridor & Auto-Zooming Terminal Bullseye
+  renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baselineLbl, plotCfg);
+
+  // Row 2c: Live 3D Force-Vector & Structural-Flex Vehicle Mini-Model + 3D Skewed-Tetrad Gyro Constellation
+  renderDynamics3dPanel(d, subUiRev, plotCfg);
+
   // Row 3: Interactive IEEE Std 952 ADEV Bathtub & Live Spec/Register Readout
   renderAdevAndSpec(d);
   // Row 4: Interactive SWIR IR Camera Performance Curve (NEA vs. Magnitude) & Link Budget
@@ -4914,6 +5326,1055 @@ function renderState(d) {
     ' · CTRL[10] Notch: ' + (d.cfg.notch_2f0 ? 'ON' : 'OFF') +
     ' · Boxcar: ' + (bk > 0 ? ('N=' + (1 << bk)) : 'OFF') +
     ' · TCN: ' + (d.cfg.tcn_comp ? 'ON' : 'OFF');
+}
+
+function _mulR3(R, v) {
+  return [
+    R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2],
+    R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2],
+    R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2]
+  ];
+}
+
+function buildCovTube3d(trk, scaleXY, scaleZ, zLift, maxRadXY, maxRadZ, minRadXY, minRadZ) {
+  const n = trk.length;
+  if (n < 2) return { x: [], y: [], z: [], color: 'rgba(46,196,146,0.65)', sigNow: 0 };
+  const tail = trk.slice(Math.max(0, n - 96));
+  const step = Math.max(1, Math.floor(tail.length / 16));
+  const stations = [];
+  for (let i = 0; i < tail.length; i += step) stations.push(tail[i]);
+  if (stations[stations.length - 1] !== tail[tail.length - 1]) stations.push(tail[tail.length - 1]);
+
+  const tx = [], ty = [], tz = [];
+  const nSeg = 10;
+  const rings = [];
+  for (const p of stations) {
+    const px = Number(p.ex ?? 0), py = Number(p.ey ?? 0), pz = Number(p.ez ?? 0) + zLift;
+    const sH = Number(p.sig3_h_m ?? 2.0);
+    const sV = Number(p.sig3_v_m ?? sH);
+    const rXY = Math.max(minRadXY, Math.min(maxRadXY, sH / scaleXY));
+    const rZ = Math.max(minRadZ, Math.min(maxRadZ, sV / scaleZ));
+    const ring = [];
+    for (let k = 0; k <= nSeg; k++) {
+      const th = (2 * Math.PI * k) / nSeg;
+      const rx = px + rXY * Math.cos(th);
+      const ry = py + rXY * Math.sin(th);
+      tx.push(rx); ty.push(ry); tz.push(pz);
+      if (k < nSeg) ring.push([rx, ry, pz]);
+    }
+    tx.push(null); ty.push(null); tz.push(null);
+    rings.push({ px, py, pz, rXY, rZ, ring });
+  }
+  // Longitudinal wireframe ribs connecting consecutive covariance rings (4 cardinal azimuths + top/bottom)
+  for (const ribIdx of [0, 2, 5, 7]) {
+    for (const st of rings) {
+      const pt = st.ring[ribIdx % nSeg];
+      tx.push(pt[0]); ty.push(pt[1]); tz.push(pt[2]);
+    }
+    tx.push(null); ty.push(null); tz.push(null);
+  }
+  for (const zSign of [1, -1]) {
+    for (const st of rings) {
+      tx.push(st.px); ty.push(st.py); tz.push(st.pz + zSign * st.rZ);
+    }
+    tx.push(null); ty.push(null); tz.push(null);
+  }
+  // 3D breathing ellipsoid wireframe (XZ & YZ meridians) around the live vehicle estimate
+  const last = rings[rings.length - 1];
+  for (let k = 0; k <= 16; k++) {
+    const th = (2 * Math.PI * k) / 16;
+    tx.push(last.px + last.rXY * Math.cos(th));
+    ty.push(last.py);
+    tz.push(last.pz + last.rZ * Math.sin(th));
+  }
+  tx.push(null); ty.push(null); tz.push(null);
+  for (let k = 0; k <= 16; k++) {
+    const th = (2 * Math.PI * k) / 16;
+    tx.push(last.px);
+    ty.push(last.py + last.rXY * Math.cos(th));
+    tz.push(last.pz + last.rZ * Math.sin(th));
+  }
+  tx.push(null); ty.push(null); tz.push(null);
+
+  const sigNow = Number(stations[stations.length - 1].sig3_h_m ?? 2.0);
+  const color = sigNow > 80.0
+    ? 'rgba(240,106,80,0.74)'
+    : (sigNow > 15.0 ? 'rgba(232,179,57,0.72)' : 'rgba(46,196,146,0.68)');
+  return { x: tx, y: ty, z: tz, color, sigNow };
+}
+
+function buildVehicleRig3d(sc, cx, cy, cz, R, Lxy, Lz, thrPct) {
+  const segs = [];
+  const addSeg = (a, b) => {
+    const wa = _mulR3(R, a);
+    const wb = _mulR3(R, b);
+    segs.push([cx + wa[0] * Lxy, cy + wa[1] * Lxy, cz + wa[2] * Lz]);
+    segs.push([cx + wb[0] * Lxy, cy + wb[1] * Lxy, cz + wb[2] * Lz]);
+    segs.push([null, null, null]);
+  };
+  if (sc === 'booster_rtls') {
+    // Tall Falcon-9 first stage along body +Z, 4 landing legs at -Z, 4 grid-fins near +Z
+    addSeg([0, 0, -1.1], [0, 0, 1.3]);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      addSeg([0, 0, -0.95], [0.55 * ca, 0.55 * sa, -1.35]);
+      addSeg([0.12 * ca, 0.12 * sa, 1.05], [0.52 * ca, 0.52 * sa, 1.05]);
+    }
+  } else if (sc === 'lunar_lander') {
+    // Descent stage octagon + 4 wide landing struts
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      addSeg([0, 0, 0.45], [0.55 * ca, 0.55 * sa, 0.1]);
+      addSeg([0.55 * ca, 0.55 * sa, 0.1], [0.85 * ca, 0.85 * sa, -0.75]);
+    }
+    addSeg([-0.42, -0.42, 0.15], [0.42, -0.42, 0.15]);
+    addSeg([0.42, -0.42, 0.15], [0.42, 0.42, 0.15]);
+    addSeg([0.42, 0.42, 0.15], [-0.42, 0.42, 0.15]);
+    addSeg([-0.42, 0.42, 0.15], [-0.42, -0.42, 0.15]);
+  } else if (sc === 'hypersonic_hgv') {
+    // Sharp lifting-body delta wedge along body +X
+    addSeg([1.4, 0, 0], [-0.9, -0.85, -0.05]);
+    addSeg([1.4, 0, 0], [-0.9, 0.85, -0.05]);
+    addSeg([-0.9, -0.85, -0.05], [-0.9, 0.85, -0.05]);
+    addSeg([1.4, 0, 0], [-0.85, 0, 0.32]);
+    addSeg([-0.85, 0, 0.32], [-0.9, -0.85, -0.05]);
+    addSeg([-0.85, 0, 0.32], [-0.9, 0.85, -0.05]);
+  } else if (sc === 't38' || sc === 'bqm' || sc === 'flight737' || sc === 'wingsuit') {
+    // Swept aircraft / wingsuit silhouette along body +X
+    addSeg([1.3, 0, 0], [-1.1, 0, 0]);
+    addSeg([0.25, 0, 0], [-0.45, -1.15, -0.05]);
+    addSeg([0.25, 0, 0], [-0.45, 1.15, -0.05]);
+    addSeg([-0.85, 0, 0], [-1.1, -0.45, 0]);
+    addSeg([-0.85, 0, 0], [-1.1, 0.45, 0]);
+    addSeg([-0.8, 0, 0], [-1.1, 0, 0.52]);
+  } else {
+    // Ground vehicle / submarine / rover arrow along body +X
+    addSeg([1.1, 0, 0], [-0.9, 0, 0]);
+    addSeg([1.1, 0, 0], [0.45, -0.48, 0]);
+    addSeg([1.1, 0, 0], [0.45, 0.48, 0]);
+    addSeg([-0.9, -0.42, 0], [-0.9, 0.42, 0]);
+    addSeg([0, 0, 0], [0, 0, 0.42]);
+  }
+  const rx = segs.map(p => p[0]), ry = segs.map(p => p[1]), rz = segs.map(p => p[2]);
+  // Engine plume segments (when throttle active on booster / lunar lander)
+  const px = [], py = [], pz = [];
+  if ((sc === 'booster_rtls' || sc === 'lunar_lander') && thrPct > 5.0) {
+    const pLen = 0.65 + 1.45 * Math.min(1.0, thrPct / 100.0);
+    const z0 = (sc === 'booster_rtls') ? -1.15 : -0.45;
+    for (const off of [[0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14]]) {
+      const w0 = _mulR3(R, [off[0] * 0.5, off[1] * 0.5, z0]);
+      const w1 = _mulR3(R, [off[0] * 1.4, off[1] * 1.4, z0 - pLen]);
+      px.push(cx + w0[0] * Lxy, cx + w1[0] * Lxy, null);
+      py.push(cy + w0[1] * Lxy, cy + w1[1] * Lxy, null);
+      pz.push(cz + w0[2] * Lz, cz + w1[2] * Lz, null);
+    }
+  }
+  return { rx, ry, rz, px, py, pz };
+}
+
+function _makeCam3d(eye, target, upHint, fovScale = 1.65) {
+  const f = [target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]];
+  const fL = Math.hypot(f[0], f[1], f[2]) || 1e-6;
+  f[0] /= fL; f[1] /= fL; f[2] /= fL;
+  let r = [
+    f[1] * upHint[2] - f[2] * upHint[1],
+    f[2] * upHint[0] - f[0] * upHint[2],
+    f[0] * upHint[1] - f[1] * upHint[0]
+  ];
+  let rL = Math.hypot(r[0], r[1], r[2]);
+  if (rL < 1e-4) {
+    r = [1, 0, 0];
+    rL = 1.0;
+  }
+  r[0] /= rL; r[1] /= rL; r[2] /= rL;
+  const u = [
+    r[1] * f[2] - r[2] * f[1],
+    r[2] * f[0] - r[0] * f[2],
+    r[0] * f[1] - r[1] * f[0]
+  ];
+  return { eye, f, r, u, fov: fovScale, near: 0.08 };
+}
+
+function _projectPolyline3d(xs, ys, zs, cx, cy, cz, halfXY, halfZ, cam) {
+  const outX = [], outY = [];
+  const near = cam.near;
+  const fov = cam.fov;
+  const toCam = (wx, wy, wz) => {
+    const dx = (wx - cx) / halfXY - cam.eye[0];
+    const dy = (wy - cy) / halfXY - cam.eye[1];
+    const dz = (wz - cz) / halfZ - cam.eye[2];
+    return [
+      dx * cam.r[0] + dy * cam.r[1] + dz * cam.r[2],
+      dx * cam.u[0] + dy * cam.u[1] + dz * cam.u[2],
+      dx * cam.f[0] + dy * cam.f[1] + dz * cam.f[2]
+    ];
+  };
+  let prev = null;
+  for (let i = 0; i < xs.length; i++) {
+    const wx = xs[i], wy = ys[i], wz = zs[i];
+    if (wx === null || wy === null || wz === null || !Number.isFinite(wx) || !Number.isFinite(wy) || !Number.isFinite(wz)) {
+      if (outX.length && outX[outX.length - 1] !== null) { outX.push(null); outY.push(null); }
+      prev = null;
+      continue;
+    }
+    const cur = toCam(wx, wy, wz);
+    if (prev !== null) {
+      let a = prev, b = cur;
+      if (a[2] >= near || b[2] >= near) {
+        if (a[2] < near) {
+          const t = (near - a[2]) / Math.max(b[2] - a[2], 1e-6);
+          a = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), near];
+        } else if (b[2] < near) {
+          const t = (near - b[2]) / Math.max(a[2] - b[2], 1e-6);
+          b = [b[0] + t * (a[0] - b[0]), b[1] + t * (a[1] - b[1]), near];
+        }
+        const ax = (fov * a[0]) / a[2], ay = (fov * a[1]) / a[2];
+        const bx = (fov * b[0]) / b[2], by = (fov * b[1]) / b[2];
+        if (Math.abs(ax) < 8 && Math.abs(ay) < 8 && Math.abs(bx) < 8 && Math.abs(by) < 8) {
+          if (outX.length && outX[outX.length - 1] !== null && Math.hypot(outX[outX.length - 1] - ax, outY[outY.length - 1] - ay) < 1e-4) {
+            outX.push(bx); outY.push(by);
+          } else {
+            if (outX.length && outX[outX.length - 1] !== null) { outX.push(null); outY.push(null); }
+            outX.push(ax, bx); outY.push(ay, by);
+          }
+        }
+      }
+    }
+    prev = cur;
+  }
+  return { x: outX, y: outY };
+}
+
+function renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, mapUiRev, plotCfg) {
+  const sc = d.cfg.scenario;
+  const u = d.plan.unit || 'km';
+  const zUnit = d.plan.z_unit || (sc === 'walk' ? 'm' : 'm MSL');
+  const isCockpit = (povMode === 'pov_cockpit');
+  const lblPovEl = document.getElementById('lblPovTitle');
+  if (lblPovEl) {
+    lblPovEl.textContent = isCockpit ? '1st-Person Seeker / Cockpit POV' : 'Live 3D Chase-Cam POV';
+  }
+  const pov = d.pov_state || {};
+  const hasCur = trk.length > 0;
+  const cur = hasCur ? trk[trk.length - 1] : { tx: 0, ty: 0, tz: 0, ex: 0, ey: 0, ez: 0, gx: 0, gy: 0, gz: 0 };
+  const cx = Number(cur.tx ?? 0), cy = Number(cur.ty ?? 0), cz = Number(cur.tz ?? 0);
+  const Rtrue = pov.R_true || [[1,0,0],[0,1,0],[0,0,1]];
+  const Rghost = pov.R_ghost || Rtrue;
+  const aglM = Number(pov.agl_m ?? 0);
+  const thrPct = Number(pov.throttle_pct ?? 0);
+  const isKmZ = (zUnit === 'km' || zUnit === 'km MSL');
+
+  // Local scenario-adaptive 3D camera window centered on the live vehicle (tightens on terminal landing!)
+  let halfXY = 1.6;
+  let halfZ = isKmZ ? 1.2 : 450.0;
+  if (sc === 'walk') { halfXY = 16.0; halfZ = 8.0; }
+  else if (sc === 'monaco_gp') { halfXY = 260.0; halfZ = 140.0; }
+  else if (sc === 'auto' || sc === 'stelvio' || sc === 'pikes_peak' || sc === 'sf_ggb') { halfXY = 0.85; halfZ = 280.0; }
+  else if (sc === 'wingsuit') { halfXY = 0.75; halfZ = 420.0; }
+  else if (sc === 'submarine') { halfXY = 2.0; halfZ = 180.0; }
+  else if (sc === 't38' || sc === 'bqm') { halfXY = 4.5; halfZ = 1800.0; }
+  else if (sc === 'flight737') { halfXY = 18.0; halfZ = 3500.0; }
+  else if (sc === 'satellite') { halfXY = 180.0; halfZ = 120.0; }
+  else if (sc === 'hypersonic_hgv') { halfXY = Math.max(8.0, Math.min(48.0, 6.0 + aglM / 1600.0)); halfZ = Math.max(3.0, Math.min(22.0, 2.5 + aglM / 3200.0)); }
+  else if (sc === 'booster_rtls' || sc === 'lunar_lander') {
+    const aglKm = Math.max(aglM / 1000.0, 0.05);
+    halfXY = Math.max(0.28, Math.min(6.5, 0.22 + aglKm * 0.55));
+    halfZ = Math.max(0.22, Math.min(5.0, 0.18 + aglKm * 0.65));
+  }
+
+  // Build True Pinhole 3D Camera (Chase-Cam behind vehicle OR 1st-Person Cockpit / Belly-Seeker POV)
+  const vd = pov.v_dir || [1, 0, 0];
+  let hNorm = Math.hypot(vd[0], vd[1]);
+  let fx = hNorm > 0.15 ? (vd[0] / hNorm) : Number(Rtrue[0][0] || 1);
+  let fy = hNorm > 0.15 ? (vd[1] / hNorm) : Number(Rtrue[1][0] || 0);
+  const fLen = Math.hypot(fx, fy) || 1.0;
+  fx /= fLen; fy /= fLen;
+  const sx = -fy, sy = fx;
+
+  let cam;
+  if (isCockpit) {
+    const isVertLander = (sc === 'booster_rtls' || sc === 'lunar_lander');
+    const cAz = Math.cos(povOrbitOff.az), sAz = Math.sin(povOrbitOff.az);
+    const fxR = fx * cAz - fy * sAz, fyR = fx * sAz + fy * cAz;
+    cam = isVertLander
+      ? _makeCam3d([-fxR * 0.14, -fyR * 0.14, 0.24], [fxR * 0.32, fyR * 0.32, -1.15 + povOrbitOff.el], [fxR, fyR, 0.25], 1.38)
+      : _makeCam3d([fxR * 0.06, fyR * 0.06, 0.09], [fxR * 1.45, fyR * 1.45, Math.max(-0.55, Math.min(0.45, Number(vd[2] || 0) * 0.75 + povOrbitOff.el))], [0, 0, 1], 1.55);
+  } else {
+    const cAz = Math.cos(povOrbitOff.az), sAz = Math.sin(povOrbitOff.az);
+    const fxR = fx * cAz - fy * sAz, fyR = fx * sAz + fy * cAz;
+    const sxR = -fyR, syR = fxR;
+    cam = _makeCam3d(
+      [-fxR * 2.15 + sxR * 0.56, -fyR * 2.15 + syR * 0.56, 0.82 + povOrbitOff.el * 1.35],
+      [fx * 0.18, fy * 0.18, -0.08],
+      [0, 0, 1],
+      1.68
+    );
+  }
+  const proj = (xs, ys, zs) => _projectPolyline3d(xs, ys, zs, cx, cy, cz, halfXY, halfZ, cam);
+  const traces = [];
+
+  // 1) Synthetic-Vision Real DEM Terrain Wireframe Mesh (crisp, zero WebGL!)
+  const dem = terrainDemData ? terrainDemData[sc] : null;
+  const terrCol = (sc === 'lunar_lander')
+    ? (themeMode === 'dark' ? 'rgba(184,192,204,0.22)' : 'rgba(90,98,112,0.26)')
+    : (themeMode === 'dark' ? 'rgba(46,196,146,0.22)' : 'rgba(21,127,91,0.24)');
+  if (dem && dem.x && dem.y && dem.z) {
+    const ix = [], iy = [];
+    for (let i = 0; i < dem.x.length; i++) {
+      if (dem.x[i] >= cx - halfXY * 2.2 && dem.x[i] <= cx + halfXY * 2.2) ix.push(i);
+    }
+    for (let j = 0; j < dem.y.length; j++) {
+      if (dem.y[j] >= cy - halfXY * 2.2 && dem.y[j] <= cy + halfXY * 2.2) iy.push(j);
+    }
+    const rawX = ix.length >= 2 ? ix : dem.x.map((_, i) => i);
+    const rawY = iy.length >= 2 ? iy : dem.y.map((_, j) => j);
+    const stepX = Math.max(1, Math.floor(rawX.length / 13));
+    const stepY = Math.max(1, Math.floor(rawY.length / 13));
+    const useX = rawX.filter((_, k) => k % stepX === 0);
+    const useY = rawY.filter((_, k) => k % stepY === 0);
+    const mx = [], my = [], mz = [];
+    for (const j of useY) {
+      for (const i of useX) { mx.push(dem.x[i]); my.push(dem.y[j]); mz.push(dem.z[j][i]); }
+      mx.push(null); my.push(null); mz.push(null);
+    }
+    for (const i of useX) {
+      for (const j of useY) { mx.push(dem.x[i]); my.push(dem.y[j]); mz.push(dem.z[j][i]); }
+      mx.push(null); my.push(null); mz.push(null);
+    }
+    const pm = proj(mx, my, mz);
+    traces.push({
+      type: 'scatter', mode: 'lines', name: 'Synthetic-Vision DEM',
+      x: pm.x, y: pm.y,
+      line: { color: terrCol, width: 1.1 },
+      hoverinfo: 'skip'
+    });
+  } else {
+    const gzFloor = (pov.pad_xyz && (sc === 'booster_rtls' || sc === 'lunar_lander' || sc === 'hypersonic_hgv'))
+      ? Number(pov.pad_xyz[2] || 0)
+      : Math.min(0, cz - halfZ * 0.45);
+    const mx = [], my = [], mz = [];
+    for (let k = -5; k <= 5; k++) {
+      const dxy = (k / 5) * halfXY * 1.6;
+      mx.push(cx + dxy, cx + dxy, null); my.push(cy - halfXY * 1.6, cy + halfXY * 1.6, null); mz.push(gzFloor, gzFloor, null);
+      mx.push(cx - halfXY * 1.6, cx + halfXY * 1.6, null); my.push(cy + dxy, cy + dxy, null); mz.push(gzFloor, gzFloor, null);
+    }
+    const pm = proj(mx, my, mz);
+    traces.push({
+      type: 'scatter', mode: 'lines', name: 'Ground Grid',
+      x: pm.x, y: pm.y,
+      line: { color: terrCol, width: 1.0 },
+      hoverinfo: 'skip'
+    });
+  }
+
+  // 2) Planned flight corridor ribbon + live ESKF trail
+  if (d.plan.x && d.plan.y && d.plan.z) {
+    const pp = proj(d.plan.x, d.plan.y, d.plan.z);
+    traces.push({
+      type: 'scatter', mode: 'lines', name: 'Planned Corridor',
+      x: pp.x, y: pp.y,
+      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.34)' : 'rgba(60,68,80,0.34)', width: 1.6, dash: 'dot' },
+      hoverinfo: 'skip'
+    });
+  }
+  const ex3 = trk.map(p => p.ex), ey3 = trk.map(p => p.ey), ez3 = trk.map(p => (p.ez ?? 0));
+  const pe = proj(ex3, ey3, ez3);
+  traces.push({
+    type: 'scatter', mode: 'lines', name: activeTrackLbl,
+    x: pe.x, y: pe.y,
+    line: { color: '#4DA3FF', width: 3.0 }
+  });
+
+  // 2b) 3D Breathing 3σ Uncertainty Tube (Covariance Ribbon) along the live ESKF trajectory
+  if (showCovTube && trk.length >= 2) {
+    const scaleXY = (u === 'km') ? 1000.0 : 1.0;
+    const scaleZ = isKmZ ? 1000.0 : 1.0;
+    const tube = buildCovTube3d(
+      trk, scaleXY, scaleZ, 0.0,
+      halfXY * 0.42, halfZ * 0.42,
+      halfXY * 0.032, halfZ * 0.032
+    );
+    const pt = proj(tube.x, tube.y, tube.z);
+    traces.push({
+      type: 'scatter', mode: 'lines',
+      name: '3σ Tube (' + tube.sigNow.toFixed(1) + ' m)',
+      x: pt.x, y: pt.y,
+      line: { color: tube.color, width: 1.45 },
+      hoverinfo: 'skip'
+    });
+  }
+
+  // 3) Live 3D Vehicle Rig (oriented by real R_true!) + Glowing TVC Plume
+  const rigLxy = halfXY * 0.22;
+  const rigLz = halfZ * 0.22;
+  const rigTrue = buildVehicleRig3d(sc, cx, cy, cz, Rtrue, rigLxy, rigLz, thrPct);
+  const prTrue = proj(rigTrue.rx, rigTrue.ry, rigTrue.rz);
+  if (prTrue.x.length > 0) {
+    traces.push({
+      type: 'scatter', mode: 'lines', name: 'Active Vehicle (6-DOF)',
+      x: prTrue.x, y: prTrue.y,
+      line: { color: '#2EC492', width: isCockpit ? 2.6 : 4.2 }
+    });
+  }
+  if (rigTrue.px.length > 0) {
+    const prPlume = proj(rigTrue.px, rigTrue.py, rigTrue.pz);
+    traces.push({
+      type: 'scatter', mode: 'lines', name: 'TVC Plume (' + thrPct.toFixed(0) + '%)',
+      x: prPlume.x, y: prPlume.y,
+      line: { color: '#F6C437', width: 4.5 }
+    });
+  }
+
+  // 4) Translucent Coral Consumer MEMS Ghost Vehicle Rig (oriented by real R_ghost!) + Drift Tether
+  if (showBaseline && hasCur) {
+    let gx0 = Number(cur.gx ?? cx), gy0 = Number(cur.gy ?? cy), gz0 = Number(cur.gz ?? cz);
+    const dxG = gx0 - cx, dyG = gy0 - cy, dzG = gz0 - cz;
+    const clamped = (Math.abs(dxG) > halfXY * 0.92 || Math.abs(dyG) > halfXY * 0.92 || Math.abs(dzG) > halfZ * 0.92);
+    if (clamped) {
+      const sLim = Math.max(Math.abs(dxG) / (halfXY * 0.88), Math.abs(dyG) / (halfXY * 0.88), Math.abs(dzG) / (halfZ * 0.88), 1.0);
+      gx0 = cx + dxG / sLim;
+      gy0 = cy + dyG / sLim;
+      gz0 = cz + dzG / sLim;
+    }
+    const rigGh = buildVehicleRig3d(sc, gx0, gy0, gz0, Rghost, rigLxy * 0.92, rigLz * 0.92, 0);
+    const prGh = proj(rigGh.rx, rigGh.ry, rigGh.rz);
+    if (prGh.x.length > 0) {
+      traces.push({
+        type: 'scatter', mode: 'lines', name: clamped ? 'Consumer MEMS Ghost (Edge)' : 'Consumer MEMS Ghost',
+        x: prGh.x, y: prGh.y,
+        line: { color: 'rgba(240,106,80,0.88)', width: 3.0 }
+      });
+    }
+    const prTeth = proj([cx, gx0], [cy, gy0], [cz, gz0]);
+    if (prTeth.x.length > 0) {
+      traces.push({
+        type: 'scatter', mode: 'lines', name: 'Ghost Drift Tether',
+        x: prTeth.x, y: prTeth.y,
+        line: { color: 'rgba(240,106,80,0.55)', width: 1.8, dash: 'dot' },
+        showlegend: false, hoverinfo: 'skip'
+      });
+    }
+  }
+
+  // 5) 3-Beam Lunar Doppler Flash-LiDAR Rays + Shackleton HDA / LZ-1 Pad Rings
+  if (sc === 'lunar_lander' && Array.isArray(pov.lidar_rays)) {
+    const lxOk = [], lyOk = [], lzOk = [], lxDrop = [], lyDrop = [], lzDrop = [];
+    for (const ray of pov.lidar_rays) {
+      if (ray.valid) {
+        lxOk.push(cx, ray.hit_x, null); lyOk.push(cy, ray.hit_y, null); lzOk.push(cz, ray.hit_z, null);
+      } else {
+        lxDrop.push(cx, ray.hit_x, null); lyDrop.push(cy, ray.hit_y, null); lzDrop.push(cz, ray.hit_z, null);
+      }
+    }
+    if (lxOk.length) {
+      const pOk = proj(lxOk, lyOk, lzOk);
+      traces.push({
+        type: 'scatter', mode: 'lines+markers', name: '3-Beam LiDAR (Locked)',
+        x: pOk.x, y: pOk.y,
+        line: { color: '#2EC492', width: 2.6 },
+        marker: { size: 5, color: '#2EC492' }
+      });
+    }
+    if (lxDrop.length) {
+      const pDr = proj(lxDrop, lyDrop, lzDrop);
+      traces.push({
+        type: 'scatter', mode: 'lines', name: 'LiDAR Grazing (>45°)',
+        x: pDr.x, y: pDr.y,
+        line: { color: '#F06A50', width: 2.2, dash: 'dash' }
+      });
+    }
+  }
+  if ((sc === 'booster_rtls' || sc === 'lunar_lander') && pov.pad_xyz) {
+    const px0 = Number(pov.pad_xyz[0]), py0 = Number(pov.pad_xyz[1]), pz0 = Number(pov.pad_xyz[2]) + (isKmZ ? 0.015 : 2.0);
+    const rPad = (sc === 'booster_rtls') ? 0.05 : 0.04;
+    const rxP = [], ryP = [], rzP = [];
+    for (let a = 0; a <= 32; a++) {
+      const th = (2 * Math.PI * a) / 32;
+      rxP.push(px0 + rPad * Math.cos(th)); ryP.push(py0 + rPad * Math.sin(th)); rzP.push(pz0);
+    }
+    const pPad = proj(rxP, ryP, rzP);
+    if (pPad.x.length > 0) {
+      traces.push({
+        type: 'scatter', mode: 'lines',
+        name: sc === 'booster_rtls' ? 'LZ-1 Pad' : 'Nominal Pad (19.4° Hazard)',
+        x: pPad.x, y: pPad.y,
+        line: { color: sc === 'booster_rtls' ? '#2EC492' : '#F06A50', width: 3.0 }
+      });
+    }
+    if (sc === 'lunar_lander') {
+      const dxSafe = px0 + 0.063, dySafe = py0 + 0.035;
+      const sxP = [], syP = [], szP = [];
+      for (let a = 0; a <= 32; a++) {
+        const th = (2 * Math.PI * a) / 32;
+        sxP.push(dxSafe + 0.035 * Math.cos(th)); syP.push(dySafe + 0.035 * Math.sin(th)); szP.push(pz0);
+      }
+      const pSafe = proj(sxP, syP, szP);
+      if (pSafe.x.length > 0) {
+        traces.push({
+          type: 'scatter', mode: 'lines', name: 'Safe HDA Bench [63, 35] m',
+          x: pSafe.x, y: pSafe.y,
+          line: { color: '#2EC492', width: 3.0 }
+        });
+      }
+    }
+  }
+
+  // 6) 1st-Person Cyan Velocity-Vector Flight-Path Marker ("HUD Bird")
+  if (isCockpit) {
+    const vbx = cx + Number(vd[0] || fx) * halfXY * 0.72;
+    const vby = cy + Number(vd[1] || fy) * halfXY * 0.72;
+    const vbz = cz + Number(vd[2] || 0) * halfZ * 0.72;
+    const fpmPt = proj([vbx, vbx], [vby, vby], [vbz, vbz]);
+    const bx = fpmPt.x.length ? fpmPt.x[0] : 0.0;
+    const by = fpmPt.y.length ? fpmPt.y[0] : 0.0;
+    const fxArr = [], fyArr = [];
+    for (let k = 0; k <= 16; k++) {
+      const th = (2 * Math.PI * k) / 16;
+      fxArr.push(bx + 0.075 * Math.cos(th));
+      fyArr.push(by + 0.075 * Math.sin(th));
+    }
+    fxArr.push(null, bx - 0.22, bx - 0.08, null, bx + 0.08, bx + 0.22, null, bx, bx);
+    fyArr.push(null, by, by, null, by, by, null, by + 0.08, by + 0.17);
+    traces.push({
+      type: 'scatter', mode: 'lines', name: 'Velocity-Vector Marker (FPM)',
+      x: fxArr, y: fyArr,
+      line: { color: '#38BDF8', width: 2.8 },
+      hoverinfo: 'skip'
+    });
+  }
+
+  Plotly.react('plotPov', traces, {
+    paper_bgcolor: C.paper,
+    plot_bgcolor: themeMode === 'dark' ? '#0C0F14' : '#F4F6FA',
+    font: { color: C.ink },
+    margin: { l: 8, r: 8, t: 8, b: 48 },
+    dragmode: false,
+    xaxis: { range: [-1.85, 1.85], visible: false, fixedrange: true },
+    yaxis: { range: [-1.45, 1.45], visible: false, scaleanchor: 'x', scaleratio: 1, fixedrange: true },
+    annotations: [{
+      xref: 'paper', yref: 'paper', x: 0.99, y: 0.02, xanchor: 'right', yanchor: 'bottom',
+      text: (isCockpit ? '1st-Person Seeker POV' : 'Chase-Cam POV') + ' · Drag to 3D orbit · Dbl-click lock',
+      showarrow: false,
+      font: { size: 9.5, color: C.muted }
+    }],
+    legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 9.8, color: C.ink } }
+  }, { responsive: true, displaylogo: false, displayModeBar: false });
+}
+
+function renderFlightTestPanel(d, subUiRev, showBaseline, activeTrackLbl, baselineLbl, plotCfg) {
+  const panel = document.getElementById('flightTestPanel');
+  if (!panel) return;
+  const sc = d.cfg.scenario;
+  if (sc === 'startracker') {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'grid';
+  const ft = Array.isArray(d.hist_ft) ? d.hist_ft : [];
+  const last = ft.length > 0 ? ft[ft.length - 1] : {
+    alt_m: 0, agl_m: 0, speed_mps: 0, vz_mps: 0, g_load: 1, yaw_rate_dps: 0,
+    err_e_m: 0, err_n_m: 0, g_err_e_m: 0, g_err_n_m: 0, pad_e_m: 0, pad_n_m: 0, g_pad_e_m: 0, g_pad_n_m: 0, sig3_h_m: 5
+  };
+  const lblL = document.getElementById('lblFtLeftTitle');
+  const lblR = document.getElementById('lblFtRightTitle');
+  const pillL = document.getElementById('pillFtMode');
+  const pillR = document.getElementById('pillFtBullseye');
+
+  // --- LEFT PLOT: Scenario-Specific Flight-Test Phase-Space Corridor ---
+  const leftTraces = [];
+  let xTitleL = 'Speed (m/s)', yTitleL = 'Altitude (km)';
+  let xRangeL = null, yRangeL = null;
+
+  if (sc === 'hypersonic_hgv') {
+    if (lblL) lblL.textContent = 'Hypersonic h–V Re-Entry Corridor (Thermal, Max-g & Equilibrium-Glide Walls)';
+    if (pillL) { pillL.textContent = 'H–V ENTRY CORRIDOR'; pillL.className = 'pill warn'; }
+    // Analytical 1976 exponential-atm Sutton–Graves Thermal Wall (150 W/cm²), Max-g Dynamic-Pressure Wall (q̄=65 kPa), & Glide Floor
+    const vWall = [], hTherm = [], hMaxG = [], hGlide = [];
+    for (let v = 300; v <= 2800; v += 80) {
+      vWall.push(v);
+      const qLim = 150e4;
+      const rhoMax = 0.08 * Math.pow(qLim / (1.7415e-4 * Math.pow(v, 3)), 2);
+      hTherm.push(Math.max(0, Math.min(82, -7.2 * Math.log(Math.max(rhoMax / 1.225, 1e-9)))));
+      // Max-g / Dynamic-Pressure Load Wall (q_bar = 65 kPa -> 8 g structural limit)
+      const rhoQ = (2.0 * 65000.0) / (v * v);
+      hMaxG.push(Math.max(0, Math.min(82, -7.2 * Math.log(Math.max(rhoQ / 1.225, 1e-9)))));
+      // Equilibrium glide floor (L/D=2.2, W/S=3800 Pa): rho_eq = 2*(W/S)/(CL*V^2)
+      const rhoEq = (2.0 * 3800.0) / (0.65 * v * v);
+      hGlide.push(Math.max(4, Math.min(82, -7.2 * Math.log(Math.max(rhoEq / 1.225, 1e-9)))));
+    }
+    leftTraces.push(
+      { x: vWall, y: hTherm, mode: 'lines', name: 'Thermal Wall (150 W/cm²)', fill: 'tozeroy', fillcolor: 'rgba(240,106,80,0.14)', line: { color: C.coral, width: 2.0, dash: 'dash' } },
+      { x: vWall, y: hMaxG, mode: 'lines', name: 'Max-g Load Wall (65 kPa)', line: { color: C.amber, width: 2.0, dash: 'dashdot' } },
+      { x: vWall, y: hGlide, mode: 'lines', name: 'Equilibrium-Glide Floor', line: { color: '#38BDF8', width: 1.9, dash: 'dot' } },
+      { x: ft.map(p => p.speed_mps), y: ft.map(p => p.alt_m / 1000.0), mode: 'lines', name: 'Live Mach-8.6 Glide', line: { color: C.blue, width: 3.0 } },
+      { x: [last.speed_mps], y: [last.alt_m / 1000.0], mode: 'markers', name: 'HGV Now', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Velocity V (m/s)'; yTitleL = 'Altitude h (km)';
+    xRangeL = [0, 2850]; yRangeL = [0, 80];
+  } else if (sc === 'booster_rtls' || sc === 'lunar_lander') {
+    const isLunar = (sc === 'lunar_lander');
+    if (lblL) lblL.textContent = isLunar ? 'Lunar Powered Descent Envelope (Descent Rate vs. AGL)' : 'Booster Hover-Slam Envelope (Descent Rate vs. AGL)';
+    if (pillL) { pillL.textContent = isLunar ? '1/6 g PDI ENVELOPE' : 'HOVER-SLAM ENVELOPE'; pillL.className = 'pill live'; }
+    const aNet = isLunar ? 2.4 : 18.0;
+    const maxAgl = isLunar ? 16000 : 85000;
+    const aglCurve = [], vBound = [];
+    for (let i = 0; i <= 60; i++) {
+      const a = Math.pow(i / 60, 2) * maxAgl;
+      aglCurve.push(a / 1000.0);
+      vBound.push(Math.sqrt(2.0 * aNet * a));
+    }
+    leftTraces.push(
+      { x: vBound, y: aglCurve, mode: 'lines', name: 'Suicide-Burn Boundary (a_net=' + aNet + ' m/s²)', line: { color: C.coral, width: 2.0, dash: 'dash' } },
+      { x: ft.map(p => Math.max(0, -p.vz_mps)), y: ft.map(p => p.agl_m / 1000.0), mode: 'lines', name: activeTrackLbl, line: { color: C.blue, width: 3.0 } },
+      { x: [Math.max(0, -last.vz_mps)], y: [last.agl_m / 1000.0], mode: 'markers', name: 'Vehicle Now', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Descent Rate -Vz (m/s)'; yTitleL = 'Altitude AGL (km)';
+  } else if (sc === 't38' || sc === 'bqm' || sc === 'flight737' || sc === 'wingsuit' || sc === 'satellite') {
+    if (lblL) lblL.textContent = 'V–n Structural Load-Factor Envelope (G-Load vs. Speed)';
+    if (pillL) { pillL.textContent = 'V–N FLIGHT ENVELOPE'; pillL.className = 'pill blue'; }
+    const maxV = sc === 'satellite' ? 8200 : (sc === 't38' ? 380 : (sc === 'bqm' ? 320 : (sc === 'flight737' ? 280 : 90)));
+    const gPos = sc === 't38' ? 7.5 : (sc === 'bqm' ? 9.0 : (sc === 'wingsuit' ? 4.5 : 3.5));
+    leftTraces.push(
+      { x: [0, maxV], y: [gPos, gPos], mode: 'lines', name: 'Max Structural +' + gPos.toFixed(1) + 'g', line: { color: C.coral, width: 1.8, dash: 'dash' } },
+      { x: [0, maxV], y: [1.0, 1.0], mode: 'lines', name: '1g Level Flight', line: { color: C.zero, width: 1.2, dash: 'dot' } },
+      { x: ft.map(p => p.speed_mps), y: ft.map(p => p.g_load), mode: 'lines', name: 'Live Maneuver Trail', line: { color: C.blue, width: 2.6 } },
+      { x: [last.speed_mps], y: [last.g_load], mode: 'markers', name: 'Now (' + last.g_load.toFixed(2) + 'g)', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Airspeed / Speed (m/s)'; yTitleL = 'Load Factor (g)';
+  } else {
+    if (lblL) lblL.textContent = 'Kinematic Turn Phase Portrait (Yaw Rate vs. Forward Speed)';
+    if (pillL) { pillL.textContent = 'KINEMATIC PHASE'; pillL.className = 'pill live'; }
+    leftTraces.push(
+      { x: ft.map(p => p.speed_mps), y: ft.map(p => p.yaw_rate_dps), mode: 'lines', name: 'Maneuver Phase Trail', line: { color: C.blue, width: 2.4 } },
+      { x: [last.speed_mps], y: [last.yaw_rate_dps], mode: 'markers', name: 'Now', marker: { color: C.green, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+    );
+    xTitleL = 'Speed (m/s)'; yTitleL = 'Yaw Rate ωz (dps)';
+  }
+
+  Plotly.react('plotFtLeft', leftTraces, {
+    uirevision: subUiRev + ':ftl',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+    margin: { l: 56, r: 16, t: 36, b: 42 },
+    xaxis: Object.assign({ title: xTitleL, gridcolor: C.grid, zerolinecolor: C.zero }, xRangeL ? { range: xRangeL } : {}),
+    yaxis: Object.assign({ title: yTitleL, gridcolor: C.grid, zerolinecolor: C.zero }, yRangeL ? { range: yRangeL } : {}),
+    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 10.2 } }
+  }, plotCfg);
+
+  // --- RIGHT PLOT: Auto-Zooming Terminal Pad / Navigation Error Bullseye ---
+  const rightTraces = [];
+  const isPadMode = (sc === 'booster_rtls' || sc === 'lunar_lander');
+  const cxB = isPadMode ? last.pad_e_m : last.err_e_m;
+  const cyB = isPadMode ? last.pad_n_m : last.err_n_m;
+  const gxB = isPadMode ? last.g_pad_e_m : last.g_err_e_m;
+  const gyB = isPadMode ? last.g_pad_n_m : last.g_err_n_m;
+  const r3 = Math.max(Number(last.sig3_h_m || 2.0), 0.5);
+
+  // Compute crisp auto-zoom span (tightens smoothly onto the pad as AGL drops!)
+  let spanM = Math.max(r3 * 2.4, Math.hypot(cxB, cyB) * 1.6, 15.0);
+  if (sc === 'booster_rtls') {
+    spanM = last.agl_m < 400 ? Math.max(40.0, Math.min(250.0, spanM)) : Math.max(60.0, Math.min(2500.0, spanM));
+  } else if (sc === 'lunar_lander') {
+    spanM = Math.max(120.0, Math.min(1800.0, spanM));
+  } else if (sc === 'hypersonic_hgv') {
+    spanM = Math.max(650.0, Math.min(25000.0, spanM));
+  } else {
+    spanM = Math.min(spanM, 4000.0);
+  }
+
+  const mkCircle = (x0, y0, rad) => {
+    const xs = [], ys = [];
+    for (let a = 0; a <= 48; a++) {
+      const th = (2 * Math.PI * a) / 48;
+      xs.push(x0 + rad * Math.cos(th));
+      ys.push(y0 + rad * Math.sin(th));
+    }
+    return { x: xs, y: ys };
+  };
+
+  if (sc === 'booster_rtls') {
+    if (lblR) lblR.textContent = 'LZ-1 Terminal Landing Bullseye (25 m Pad + Live 3σ Ellipse)';
+    if (pillR) { pillR.textContent = 'ZOOM ±' + Math.round(spanM) + ' m'; pillR.className = 'pill live'; }
+    const padC = mkCircle(0, 0, 25.0);
+    rightTraces.push({ x: padC.x, y: padC.y, mode: 'lines', name: 'LZ-1 Pad (25 m)', fill: 'toself', fillcolor: 'rgba(46,196,146,0.12)', line: { color: C.green, width: 2.2 } });
+  } else if (sc === 'lunar_lander') {
+    if (lblR) lblR.textContent = 'Shackleton Rim HDA Bullseye (19.4° Hazard vs. Safe Bench)';
+    if (pillR) { pillR.textContent = 'ZOOM ±' + Math.round(spanM) + ' m'; pillR.className = 'pill live'; }
+    const hazC = mkCircle(0, 0, 30.0);
+    const safeC = mkCircle(63.0, 35.0, 22.0);
+    rightTraces.push(
+      { x: hazC.x, y: hazC.y, mode: 'lines', name: 'Nominal Pad (19.4° Hazard)', fill: 'toself', fillcolor: 'rgba(240,106,80,0.16)', line: { color: C.coral, width: 2.2 } },
+      { x: safeC.x, y: safeC.y, mode: 'lines', name: 'Safe HDA Bench [63, 35] m', fill: 'toself', fillcolor: 'rgba(46,196,146,0.16)', line: { color: C.green, width: 2.2 } }
+    );
+  } else if (sc === 'hypersonic_hgv') {
+    if (lblR) lblR.textContent = 'Edwards AFB RWY 22L TAEM Gate Bullseye (500 m Gate)';
+    if (pillR) { pillR.textContent = 'TAEM ±' + Math.round(spanM) + ' m'; pillR.className = 'pill live'; }
+    const gateC = mkCircle(0, 0, 500.0);
+    rightTraces.push({ x: gateC.x, y: gateC.y, mode: 'lines', name: 'Edwards TAEM Gate (500 m)', fill: 'toself', fillcolor: 'rgba(46,196,146,0.10)', line: { color: C.green, width: 2.2 } });
+  } else {
+    if (lblR) lblR.textContent = 'Horizontal Estimation Error Bullseye (ΔEast vs. ΔNorth · 3σ)';
+    if (pillR) { pillR.textContent = '3σ ' + r3.toFixed(1) + ' m'; pillR.className = 'pill mock'; }
+    const refC = mkCircle(0, 0, Math.max(spanM * 0.5, 5.0));
+    rightTraces.push({ x: refC.x, y: refC.y, mode: 'lines', name: 'Reference Ring', line: { color: C.zero, width: 1.2, dash: 'dot' }, showlegend: false });
+  }
+
+  // Live 3σ ESKF uncertainty circle around Active estimate
+  const sigC = mkCircle(cxB, cyB, r3);
+  rightTraces.push(
+    { x: sigC.x, y: sigC.y, mode: 'lines', name: '3σ ESKF (' + r3.toFixed(1) + ' m)', line: { color: C.blue, width: 1.8, dash: 'dash' } },
+    { x: ft.slice(-60).map(p => (isPadMode ? p.pad_e_m : p.err_e_m)), y: ft.slice(-60).map(p => (isPadMode ? p.pad_n_m : p.err_n_m)), mode: 'lines', name: 'Active Trail', line: { color: C.blue, width: 2.2 }, showlegend: false },
+    { x: [cxB], y: [cyB], mode: 'markers', name: activeTrackLbl, marker: { color: C.blue, size: 11, line: { color: '#FFFFFF', width: 1.5 } } }
+  );
+
+  if (showBaseline) {
+    const gDist = Math.hypot(gxB, gyB);
+    let gxPlot = gxB, gyPlot = gyB;
+    const gClamped = (Math.abs(gxB) > spanM * 0.94 || Math.abs(gyB) > spanM * 0.94);
+    if (gClamped) {
+      const sG = Math.max(Math.abs(gxB), Math.abs(gyB), 1e-6) / (spanM * 0.90);
+      gxPlot = gxB / sG; gyPlot = gyB / sG;
+    }
+    rightTraces.push({
+      x: [gxPlot], y: [gyPlot], mode: 'markers',
+      name: gClamped ? ('Ghost (' + (gDist >= 1000 ? (gDist / 1000).toFixed(1) + ' km' : gDist.toFixed(0) + ' m') + ' →)') : baselineLbl,
+      marker: { color: C.coral, size: 10, symbol: gClamped ? 'triangle-up' : 'x' }
+    });
+  }
+
+  Plotly.react('plotFtRight', rightTraces, {
+    uirevision: subUiRev + ':ftr',
+    paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+    margin: { l: 56, r: 16, t: 36, b: 42 },
+    xaxis: { title: isPadMode ? 'East from Pad (m)' : 'East Error ΔE (m)', range: [-spanM, spanM], gridcolor: C.grid, zerolinecolor: C.zero },
+    yaxis: { title: isPadMode ? 'North from Pad (m)' : 'North Error ΔN (m)', range: [-spanM, spanM], scaleanchor: 'x', scaleratio: 1, gridcolor: C.grid, zerolinecolor: C.zero },
+    legend: { orientation: 'h', y: 1.03, yanchor: 'bottom', x: 0.0, font: { size: 10.2 } }
+  }, plotCfg);
+}
+
+function _proj3d(p, az, el, dist = 5.4) {
+  const ca = Math.cos(az), sa = Math.sin(az);
+  const ce = Math.cos(el), se = Math.sin(el);
+  const x1 = ca * p[0] - sa * p[1];
+  const y1 = sa * p[0] + ca * p[1];
+  const z1 = p[2];
+  const y2 = ce * y1 - se * z1;
+  const z2 = se * y1 + ce * z1;
+  const k = dist / Math.max(dist - y2, 1.2);
+  return [x1 * k, z2 * k, y2];
+}
+
+function renderDynamics3dPanel(d, subUiRev, plotCfg) {
+  const panel = document.getElementById('dynamics3dPanel');
+  if (!panel || !d || !d.cfg) return;
+  const sc = d.cfg.scenario;
+  const pov = d.pov_state || {};
+  const R = pov.R_true || [[1,0,0],[0,1,0],[0,0,1]];
+  const fdi = d.tetrad_fdi || { mode: 'NOMINAL_4GYRO', gdop_active: 1.5, parity_z: 0, fault_isolated: false, isolated_axis: -1, kill_axis: -1 };
+  const miniPlotCfg = { responsive: true, displaylogo: false, displayModeBar: false, staticPlot: false };
+
+  const buildFloorGrid = (az, el, z0) => {
+    const gx = [], gy = [];
+    for (let g = -1.5; g <= 1.501; g += 0.5) {
+      const a1 = _proj3d([g, -1.5, z0], az, el), b1 = _proj3d([g, 1.5, z0], az, el);
+      gx.push(a1[0], b1[0], null); gy.push(a1[1], b1[1], null);
+      const a2 = _proj3d([-1.5, g, z0], az, el), b2 = _proj3d([1.5, g, z0], az, el);
+      gx.push(a2[0], b2[0], null); gy.push(a2[1], b2[1], null);
+    }
+    return {
+      type: 'scatter', mode: 'lines', name: 'Ref Plane',
+      x: gx, y: gy,
+      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.09)' : 'rgba(22,27,34,0.09)', width: 1.0 },
+      showlegend: false, hoverinfo: 'skip'
+    };
+  };
+
+  // --- LEFT WIDGET (#5): Live 3D Force-Vector & Structural-Flex Vehicle Mini-Model (Zero-WebGL 3D Perspective Plotly) ---
+  const notchOn = pov.flex_notch_on !== false;
+  curBoosterFlexNotch = notchOn;
+  const flexDeg = Number(pov.flex_amp_deg ?? (notchOn ? 0.35 : 1.6));
+  const flexPhase = Number(pov.flex_phase_rad ?? 0);
+  const thrPct = Number(pov.throttle_pct ?? 0);
+  const gimDeg = Number(pov.gimbal_deg ?? 0);
+  const finDeg = Number(pov.fin_defl_deg ?? 0);
+  const gLoad = Number((d.kpi && d.kpi.g_load) ?? 1.0);
+  const fVecB = Array.isArray(pov.force_vec_b) ? pov.force_vec_b : [0, 0, 1];
+  const gVecB = Array.isArray(pov.gravity_vec_b) ? pov.gravity_vec_b : [0, 0, -1];
+
+  const pillFlex = document.getElementById('pillFlexState');
+  if (pillFlex) {
+    pillFlex.textContent = notchOn
+      ? ('NOTCH ON · CALM (' + flexDeg.toFixed(2) + '°)')
+      : ('NOTCH OFF · 14.2/23.8 Hz FLEX (' + flexDeg.toFixed(2) + '°)');
+    pillFlex.className = 'pill ' + (notchOn ? 'live' : 'warn');
+  }
+  const btnQuickN = document.getElementById('btnFlexNotchQuick');
+  if (btnQuickN) {
+    btnQuickN.textContent = notchOn ? 'Notch: ON' : 'Notch: OFF';
+    btnQuickN.className = 'mini ' + (notchOn ? 'primary' : 'fault');
+  }
+
+  {
+    const azF = flexOrbit.az, elF = flexOrbit.el;
+    const pF = v => _proj3d(v, azF, elF);
+    const flexTraces = [buildFloorGrid(azF, elF, -1.45)];
+    const isVert = (sc === 'booster_rtls' || sc === 'lunar_lander');
+    const bendAmp = Math.min(0.58, (notchOn ? 0.04 : 0.24) + flexDeg * (notchOn ? 0.03 : 0.16));
+    const spX = [], spY = [], refX = [], refY = [];
+    const nPts = 17;
+    for (let i = 0; i < nPts; i++) {
+      const s = -1.18 + (2.36 * i) / (nPts - 1);
+      const uNorm = (i / (nPts - 1)) * 2 - 1;
+      const d1 = bendAmp * Math.cos(Math.PI * 0.5 * uNorm) * Math.sin(flexPhase);
+      const d2 = 0.40 * bendAmp * Math.sin(Math.PI * uNorm) * Math.cos(1.68 * flexPhase);
+      const bPt = isVert ? [d1 + d2, 0.35 * d1, s] : [s, 0.35 * d1, d1 + d2];
+      const rPt = isVert ? [0, 0, s] : [s, 0, 0];
+      const qB = pF(_mulR3(R, bPt));
+      const qR = pF(_mulR3(R, rPt));
+      spX.push(qB[0]); spY.push(qB[1]);
+      refX.push(qR[0]); refY.push(qR[1]);
+    }
+    flexTraces.push({
+      type: 'scatter', mode: 'lines', name: 'Rigid Axis',
+      x: refX, y: refY,
+      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.30)' : 'rgba(60,70,84,0.34)', width: 1.8, dash: 'dot' },
+      hoverinfo: 'skip'
+    });
+    flexTraces.push({
+      type: 'scatter', mode: 'lines',
+      name: notchOn ? 'Airframe (Notch Calm)' : 'Airframe (14.2/23.8 Hz Flex!)',
+      x: spX, y: spY,
+      line: { color: notchOn ? '#2EC492' : '#F06A50', width: 6.0 }
+    });
+
+    // Wings / Grid-Fins / Struts with live control-surface deflection
+    const ctrlX = [], ctrlY = [];
+    const addCtrlSeg = (a, b) => {
+      const qa = pF(_mulR3(R, a)), qb = pF(_mulR3(R, b));
+      ctrlX.push(qa[0], qb[0], null); ctrlY.push(qa[1], qb[1], null);
+    };
+    const finRad = (finDeg * Math.PI) / 180.0;
+    const fTilt = Math.sin(finRad) * 0.30;
+    if (sc === 'booster_rtls') {
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        addCtrlSeg([0.08 * ca, 0.08 * sa, 0.96], [0.58 * ca, 0.58 * sa, 0.96 + (i % 2 === 0 ? fTilt : -fTilt)]);
+        addCtrlSeg([0, 0, -0.95], [0.58 * ca, 0.58 * sa, -1.32]);
+      }
+    } else if (sc === 'lunar_lander') {
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        addCtrlSeg([0, 0, 0.32], [0.78 * ca, 0.78 * sa, -0.78]);
+      }
+    } else if (sc === 'hypersonic_hgv') {
+      addCtrlSeg([1.22, 0, 0], [-0.92, -0.82, fTilt]);
+      addCtrlSeg([1.22, 0, 0], [-0.92, 0.82, -fTilt]);
+      addCtrlSeg([-0.92, -0.82, fTilt], [-0.92, 0.82, -fTilt]);
+      addCtrlSeg([1.22, 0, 0], [-0.85, 0, 0.36]);
+    } else {
+      addCtrlSeg([0.28, 0, 0], [-0.45, -1.14, fTilt]);
+      addCtrlSeg([0.28, 0, 0], [-0.45, 1.14, -fTilt]);
+      addCtrlSeg([-0.82, 0, 0], [-1.08, 0, 0.54]);
+    }
+    flexTraces.push({
+      type: 'scatter', mode: 'lines',
+      name: 'Fins / Surfaces (' + finDeg.toFixed(1) + '°)',
+      x: ctrlX, y: ctrlY,
+      line: { color: '#4DA3FF', width: 3.4 }
+    });
+
+    const addProjArrow = (origW, vecW, name, tag, col, width, dash) => {
+      const tipW = [origW[0] + vecW[0], origW[1] + vecW[1], origW[2] + vecW[2]];
+      const q0 = pF(origW), q1 = pF(tipW);
+      const dx = q1[0] - q0[0], dy = q1[1] - q0[1];
+      const L2 = Math.hypot(dx, dy) || 1e-6;
+      const ux = dx / L2, uy = dy / L2;
+      const hL = Math.min(0.20, L2 * 0.28), hW = hL * 0.52;
+      const wLx = q1[0] - ux * hL - uy * hW, wLy = q1[1] - uy * hL + ux * hW;
+      const wRx = q1[0] - ux * hL + uy * hW, wRy = q1[1] - uy * hL - ux * hW;
+      flexTraces.push({
+        type: 'scatter', mode: 'lines', name,
+        x: [q0[0], q1[0], null, wLx, q1[0], wRx],
+        y: [q0[1], q1[1], null, wLy, q1[1], wRy],
+        line: { color: col, width, dash: dash || 'solid' }
+      });
+      flexTraces.push({
+        type: 'scatter', mode: 'text', name: tag,
+        x: [q1[0] + ux * 0.16], y: [q1[1] + uy * 0.16],
+        text: [tag],
+        textfont: { size: 10.5, color: col },
+        showlegend: false, hoverinfo: 'skip'
+      });
+    };
+
+    if (isVert || thrPct > 2.0) {
+      const tScale = 0.58 + 0.92 * Math.min(1.0, Math.max(thrPct, isVert ? 25 : 0) / 100.0);
+      const gRad = (gimDeg * Math.PI) / 180.0;
+      const nozB = isVert ? [0, 0, -1.14] : [-1.1, 0, 0];
+      const thrB = isVert
+        ? [Math.sin(gRad) * tScale, 0.35 * Math.sin(gRad) * tScale, -Math.cos(gRad) * tScale]
+        : [-tScale, Math.sin(gRad) * tScale * 0.5, 0];
+      addProjArrow(_mulR3(R, nozB), _mulR3(R, thrB), 'Thrust Gimbal (' + gimDeg.toFixed(1) + '° · ' + thrPct.toFixed(0) + '%)', 'TVC', '#F6C437', 4.2);
+    }
+    const fMag = Math.max(0.62, Math.min(1.48, 0.58 + 0.20 * gLoad));
+    addProjArrow([0, 0, 0], _mulR3(R, [fVecB[0] * fMag, fVecB[1] * fMag, fVecB[2] * fMag]), 'Aero / Force (' + gLoad.toFixed(2) + ' g)', 'AERO', '#B084F5', 3.8);
+    addProjArrow([0, 0, 0], _mulR3(R, [gVecB[0] * 1.05, gVecB[1] * 1.05, gVecB[2] * 1.05]), 'Gravity (g)', 'g', '#969EA9', 2.4, 'dash');
+
+    Plotly.react('plotFlexModel', flexTraces, {
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+      margin: { l: 8, r: 8, t: 6, b: 42 },
+      dragmode: false,
+      xaxis: { range: [-2.4, 2.4], visible: false, fixedrange: true },
+      yaxis: { range: [-2.1, 2.1], visible: false, scaleanchor: 'x', scaleratio: 1, fixedrange: true },
+      annotations: [{
+        xref: 'paper', yref: 'paper', x: 0.99, y: 0.02, xanchor: 'right', yanchor: 'bottom',
+        text: 'Drag to 3D orbit · Dbl-click reset', showarrow: false,
+        font: { size: 9.5, color: C.muted }
+      }],
+      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 9.8, color: C.ink } }
+    }, miniPlotCfg);
+  }
+
+  // --- RIGHT WIDGET (#6): Live 3D Skewed-Tetrad Gyro Constellation (4-Axis Parity FDI) ---
+  const faultAx = fdi.fault_isolated
+    ? Number(fdi.isolated_axis)
+    : (Number(fdi.kill_axis) >= 0 ? Number(fdi.kill_axis) : -1);
+  const gdopVal = Number(fdi.gdop_active ?? (faultAx >= 0 ? 2.12 : 1.50));
+  const pZ = Math.abs(Number(fdi.parity_z ?? 0));
+  const pillTet = document.getElementById('pillTetrad3dState');
+  if (pillTet) {
+    if (faultAx >= 0) {
+      pillTet.textContent = '3-GYRO TRIAD · G' + faultAx + ' FAULT · GDOP ' + gdopVal.toFixed(2) + ' · |z| ' + pZ.toFixed(1);
+      pillTet.className = 'pill warn';
+    } else {
+      pillTet.textContent = '4-GYRO NOMINAL · GDOP ' + gdopVal.toFixed(2) + ' · |z| ' + pZ.toFixed(2);
+      pillTet.className = 'pill live';
+    }
+  }
+
+  {
+    const azT = tetradOrbit.az, elT = tetradOrbit.el;
+    const pT = v => _proj3d(v, azT, elT);
+    const s3 = 1.0 / Math.sqrt(3.0);
+    const Ltet = 1.38;
+    const hBody = [
+      [ s3 * Ltet,  s3 * Ltet,  s3 * Ltet],
+      [ s3 * Ltet, -s3 * Ltet, -s3 * Ltet],
+      [-s3 * Ltet,  s3 * Ltet, -s3 * Ltet],
+      [-s3 * Ltet, -s3 * Ltet,  s3 * Ltet]
+    ];
+    const vertsW = hBody.map(v => _mulR3(R, v));
+    const vertsP = vertsW.map(pT);
+    const origP = pT([0, 0, 0]);
+    const tetTraces = [buildFloorGrid(azT, elT, -1.45)];
+
+    // 1) Equatorial 3D orientation ring (rotates with body XY plane)
+    const eqX = [], eqY = [];
+    for (let k = 0; k <= 36; k++) {
+      const th = (2 * Math.PI * k) / 36;
+      const qp = pT(_mulR3(R, [1.38 * Math.cos(th), 1.38 * Math.sin(th), 0]));
+      eqX.push(qp[0]); eqY.push(qp[1]);
+    }
+    tetTraces.push({
+      type: 'scatter', mode: 'lines', name: 'Body XY Ring',
+      x: eqX, y: eqY,
+      line: { color: themeMode === 'dark' ? 'rgba(77,163,255,0.22)' : 'rgba(30,77,140,0.22)', width: 1.3, dash: 'dot' },
+      showlegend: false, hoverinfo: 'skip'
+    });
+
+    // 2) Tetrahedron wireframe (6 edges)
+    const ex = [], ey = [];
+    for (let i = 0; i < 4; i++) {
+      for (let j = i + 1; j < 4; j++) {
+        ex.push(vertsP[i][0], vertsP[j][0], null);
+        ey.push(vertsP[i][1], vertsP[j][1], null);
+      }
+    }
+    tetTraces.push({
+      type: 'scatter', mode: 'lines', name: 'Tetrad Frame',
+      x: ex, y: ey,
+      line: { color: themeMode === 'dark' ? 'rgba(236,238,242,0.32)' : 'rgba(60,70,84,0.34)', width: 1.6 },
+      hoverinfo: 'skip'
+    });
+
+    // 3) Active healthy gyro sensing axes (emerald) + shaded active 3-gyro sub-triad plane when faulted
+    const okX = [], okY = [];
+    const okTipX = [], okTipY = [], okLbl = [];
+    const healthyIdx = [];
+    for (let i = 0; i < 4; i++) {
+      if (i === faultAx) continue;
+      healthyIdx.push(i);
+      okX.push(origP[0], vertsP[i][0], null);
+      okY.push(origP[1], vertsP[i][1], null);
+      okTipX.push(vertsP[i][0]); okTipY.push(vertsP[i][1]);
+      okLbl.push('G' + i);
+    }
+    if (faultAx >= 0 && healthyIdx.length === 3) {
+      const a = vertsP[healthyIdx[0]], b = vertsP[healthyIdx[1]], c = vertsP[healthyIdx[2]];
+      tetTraces.push({
+        type: 'scatter', mode: 'lines', name: 'Active 3-Gyro Triad Plane',
+        x: [a[0], b[0], c[0], a[0]],
+        y: [a[1], b[1], c[1], a[1]],
+        fill: 'toself',
+        fillcolor: 'rgba(56,189,248,0.16)',
+        line: { color: '#38BDF8', width: 2.6 }
+      });
+    }
+    tetTraces.push({
+      type: 'scatter', mode: 'lines',
+      name: faultAx >= 0 ? 'Healthy Sub-Triad (GDOP 2.12)' : '4 Skewed Gyros (GDOP 1.50)',
+      x: okX, y: okY,
+      line: { color: '#2EC492', width: 4.5 }
+    });
+    tetTraces.push({
+      type: 'scatter', mode: 'markers+text', name: 'Healthy Axes',
+      x: okTipX, y: okTipY, text: okLbl,
+      textposition: 'top center',
+      textfont: { size: 11.5, color: '#2EC492' },
+      marker: { size: 10, color: '#2EC492', line: { color: C.markerRing, width: 1.8 } },
+      showlegend: false
+    });
+
+    if (faultAx >= 0) {
+      const fv = vertsP[faultAx];
+      tetTraces.push({
+        type: 'scatter', mode: 'lines+markers+text',
+        name: 'Faulted Axis G' + faultAx + ' (Isolated)',
+        x: [origP[0], fv[0]], y: [origP[1], fv[1]],
+        text: ['', 'G' + faultAx + ' FAULT'],
+        textposition: 'top center',
+        textfont: { size: 12, color: '#F06A50' },
+        line: { color: '#F06A50', width: 5.5, dash: 'dash' },
+        marker: { size: [6, 14], color: '#F06A50', symbol: ['circle', 'diamond'], line: { color: '#FFFFFF', width: 1.5 } }
+      });
+    }
+
+    // Center hub + Body +X nose indicator
+    const noseP = pT(_mulR3(R, [0.82, 0, 0]));
+    tetTraces.push({
+      type: 'scatter', mode: 'lines+markers', name: 'Body +X',
+      x: [origP[0], noseP[0]], y: [origP[1], noseP[1]],
+      line: { color: '#4DA3FF', width: 2.6 },
+      marker: { size: [7, 6], color: '#4DA3FF' },
+      showlegend: false
+    });
+
+    Plotly.react('plotTetrad3d', tetTraces, {
+      paper_bgcolor: C.paper, plot_bgcolor: C.plot, font: { color: C.ink },
+      margin: { l: 8, r: 8, t: 6, b: 42 },
+      dragmode: false,
+      xaxis: { range: [-2.4, 2.4], visible: false, fixedrange: true },
+      yaxis: { range: [-2.1, 2.1], visible: false, scaleanchor: 'x', scaleratio: 1, fixedrange: true },
+      annotations: [{
+        xref: 'paper', yref: 'paper', x: 0.99, y: 0.02, xanchor: 'right', yanchor: 'bottom',
+        text: 'Drag to 3D orbit · Click G0–G3 to inject fault', showarrow: false,
+        font: { size: 9.5, color: C.muted }
+      }],
+      legend: { orientation: 'h', y: -0.02, yanchor: 'top', x: 0.0, font: { size: 9.8, color: C.ink } }
+    }, miniPlotCfg);
+  }
 }
 
 async function poll() {
