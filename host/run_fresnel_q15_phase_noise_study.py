@@ -318,6 +318,36 @@ def run_all_benchmarks() -> tuple[dict[str, Any], dict[str, Any]]:
     si_budget = run_float64_vs_zub1cg_q15_rdm(SILICON_GRID, None, "uln_ocxo_100mhz", "thermal_only", 6.0, MASTER_SEED).hardware_budget
     can_budget = run_float64_vs_zub1cg_q15_rdm(CANONICAL_GRID, None, "uln_ocxo_100mhz", "thermal_only", 6.0, MASTER_SEED).hardware_budget
 
+    live_receipt_path = REPO_ROOT / "studies" / "fresnel_q15_live_silicon_receipt.json"
+    live_silicon_raw: dict[str, Any] | None = None
+    live_silicon_metrics: dict[str, Any] = {}
+    if live_receipt_path.is_file():
+        live_silicon_raw = json.loads(live_receipt_path.read_text(encoding="utf-8"))
+        ls_sum = live_silicon_raw["summary"]
+        ls_by_name = {fx["fixture"]: fx for fx in live_silicon_raw["fixtures"]}
+        ocxo_th = ls_by_name["uln_ocxo_100mhz__thermal_only"]
+        ocxo_corr = ls_by_name["uln_ocxo_100mhz__correlated_monostatic"]
+        vib_corr = ls_by_name["doerry_vib_stressed__correlated_monostatic"]
+        vib_unc = ls_by_name["doerry_vib_stressed__uncorrelated_lo"]
+        depletion_db = 10.0 * math.log10(
+            max(float(vib_unc["bright_peak_pow_hw"]), 1.0) / max(float(ocxo_th["bright_peak_pow_hw"]), 1.0)
+        )
+        live_silicon_metrics = {
+            "fixtures_tested": int(ls_sum["fixtures_tested"]),
+            "total_bins_checked": int(ls_sum["total_bins_checked"]),
+            "total_mismatched_bins": int(ls_sum["total_mismatched_bins"]),
+            "max_abs_diff_overall": int(ls_sum["max_abs_diff_overall"]),
+            "cfar_exact_matches": int(sum(1 for fx in live_silicon_raw["fixtures"] if fx["cfar_exact_match"])),
+            "ocxo_corr_skirt_lift_db": round(float(ocxo_corr["skirt_lift_over_off_row_db"]), 2),
+            "ocxo_corr_dim_sinr_db": round(float(ocxo_corr["dim_local_sinr_hw_db"]), 2),
+            "vib_corr_skirt_lift_db": round(float(vib_corr["skirt_lift_over_off_row_db"]), 2),
+            "vib_corr_dim_sinr_db": round(float(vib_corr["dim_local_sinr_hw_db"]), 2),
+            "vib_corr_hw_cfar_count": int(vib_corr["hw_cfar_count"]),
+            "vib_uncorr_skirt_lift_db": round(float(vib_unc["skirt_lift_over_off_row_db"]), 2),
+            "vib_uncorr_dim_sinr_db": round(float(vib_unc["dim_local_sinr_hw_db"]), 2),
+            "vib_uncorr_carrier_depletion_db": round(float(depletion_db), 2),
+        }
+
     metrics_manifest: dict[str, Any] = {
         "receipt": {
             "script": "host/run_fresnel_q15_phase_noise_study.py",
@@ -331,7 +361,8 @@ def run_all_benchmarks() -> tuple[dict[str, Any], dict[str, Any]]:
                 "Fresnel-whitened matched filtering, Doerry SAND2018-3614 multi-zone "
                 "PRF-folded phase noise, and bit-exact ZUBoard 1CG Q1.15 R2SDF FFT + "
                 "integer 2D CA-CFAR RTL golden twins (model/radar_dsp_fixed.py), "
-                "paired with Vivado 2024.2 post-route XCZU1CG utilization signoff."
+                "paired with Vivado 2024.2 post-route XCZU1CG utilization signoff and "
+                "Empirical/Measured live ZUBoard 1CG AXI-DMA MM2S/S2MM 0-LSB silicon captures."
             ),
             "environment": {
                 "python": platform.python_version(),
@@ -405,6 +436,7 @@ def run_all_benchmarks() -> tuple[dict[str, Any], dict[str, Any]]:
                 "xczu1cg_pl_clk_mhz": float(XCZU1CG_VERIFIED_PL_SIGNOFF["pl_clk_mhz"]),
                 "xczu1cg_cpi_latency_us": float(XCZU1CG_VERIFIED_PL_SIGNOFF["cpi_streaming_latency_us"]),
             },
+            "live_silicon": live_silicon_metrics,
         },
         "details": {
             "fresnel": fresnel_summary,
@@ -415,6 +447,7 @@ def run_all_benchmarks() -> tuple[dict[str, Any], dict[str, Any]]:
                 "silicon_256x64": si_budget,
                 "canonical_2048x1024": can_budget,
             },
+            "live_silicon": live_silicon_raw,
         },
     }
 
@@ -485,6 +518,117 @@ def build_html_report(manifest: dict[str, Any], plot_bundle: dict[str, Any]) -> 
             f"<td class='num'>{row['serial_runtime_ms']:.0f} ms</td>"
             f"</tr>"
         )
+
+    # Build Section 6: Live ZUBoard 1CG Silicon 0-LSB Hardware Parity rows
+    live_section_html = ""
+    ls_raw = manifest["details"].get("live_silicon")
+    ls_m = m.get("live_silicon") or {}
+    if ls_raw and ls_m:
+        label_map = {
+            "uln_ocxo_100mhz__thermal_only": ("ULN OCXO · Thermal-Only", None, None),
+            "uln_ocxo_100mhz__correlated_monostatic": (
+                "ULN OCXO · Correlated Monostatic",
+                "live_silicon.ocxo_corr_skirt_lift_db",
+                "live_silicon.ocxo_corr_dim_sinr_db",
+            ),
+            "doerry_vib_stressed__correlated_monostatic": (
+                "Doerry Vib-Stressed · Correlated Monostatic",
+                "live_silicon.vib_corr_skirt_lift_db",
+                "live_silicon.vib_corr_dim_sinr_db",
+            ),
+            "doerry_vib_stressed__uncorrelated_lo": (
+                "Doerry Vib-Stressed · Uncorrelated LO",
+                "live_silicon.vib_uncorr_skirt_lift_db",
+                "live_silicon.vib_uncorr_dim_sinr_db",
+            ),
+        }
+        ls_rows_html = []
+        for fx in ls_raw["fixtures"]:
+            disp, k_lift, k_sinr = label_map.get(fx["fixture"], (fx["fixture"], None, None))
+            parity_badge = (
+                "<span class='badge badge-ok'>0 / 16,384 (0 LSB)</span>"
+                if fx["zero_lsb_parity"]
+                else f"<span class='badge badge-err'>{fx['mismatched_bins']} / 16,384</span>"
+            )
+            cfar_badge = (
+                f"{fx['hw_cfar_count']} <span class='badge badge-ok'>Exact</span>"
+                if fx["cfar_exact_match"]
+                else f"{fx['hw_cfar_count']} <span class='badge badge-err'>Mismatch</span>"
+            )
+            if fx["arm"] == "thermal_only":
+                dim_cell = "<span class='badge badge-info'>Ref</span>"
+            elif fx["dim_detected_hw"]:
+                dim_cell = "<span class='badge badge-ok'>Yes</span>"
+            else:
+                dim_cell = "<span class='badge badge-err'>Missed</span>"
+            lift_val = f"{fx['skirt_lift_over_off_row_db']:+.2f}"
+            sinr_val = f"{fx['dim_local_sinr_hw_db']:+.2f}"
+            lift_html = f"<span data-metric='{k_lift}'>{lift_val}</span> dB" if k_lift else f"{lift_val} dB"
+            sinr_html = f"<span data-metric='{k_sinr}'>{sinr_val}</span> dB" if k_sinr else f"{sinr_val} dB"
+            peak_note = (
+                f"{fx['bright_peak_pow_hw']:,} (<span data-metric='live_silicon.vib_uncorr_carrier_depletion_db'>{ls_m['vib_uncorr_carrier_depletion_db']:+.2f}</span> dB)"
+                if fx["fixture"] == "doerry_vib_stressed__uncorrelated_lo"
+                else f"{fx['bright_peak_pow_hw']:,}"
+            )
+            ls_rows_html.append(
+                f"<tr>"
+                f"<td><strong>{disp}</strong></td>"
+                f"<td>{parity_badge}</td>"
+                f"<td class='num'>{fx['max_abs_diff']}</td>"
+                f"<td>{cfar_badge}</td>"
+                f"<td class='num'>{peak_note}</td>"
+                f"<td class='num'>{lift_html}</td>"
+                f"<td class='num'>{sinr_html}</td>"
+                f"<td>{dim_cell}</td>"
+                f"</tr>"
+            )
+        ls_rec = ls_raw["receipt"]
+        live_section_html = f"""
+    <section id="live-silicon-section">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+        <h2 style="margin:0;">6. Live ZUBoard 1CG Silicon 0-LSB Hardware Parity</h2>
+        <span class="badge badge-ok">Empirical / Measured (Live Silicon)</span>
+      </div>
+      <p>
+        Four pulse-major fixtures backed off six decibels from full scale were streamed through live programmable
+        logic over direct memory access and read back bin for bin. Every output cell and hardware detector entry
+        matched the fixed-point golden model with zero least-significant-bit error.
+      </p>
+      <div class="stat-bar">
+        <div class="stat-chip">RDM Mismatches: <strong><span data-metric="live_silicon.total_mismatched_bins">{ls_m['total_mismatched_bins']}</span> / <span data-metric="live_silicon.total_bins_checked">{ls_m['total_bins_checked']:,}</span></strong></div>
+        <div class="stat-chip">Max Abs Diff: <strong><span data-metric="live_silicon.max_abs_diff_overall">{ls_m['max_abs_diff_overall']}</span> LSB</strong></div>
+        <div class="stat-chip">HW CFAR FIFO Parity: <strong><span data-metric="live_silicon.cfar_exact_matches">{ls_m['cfar_exact_matches']}</span> / <span data-metric="live_silicon.fixtures_tested">{ls_m['fixtures_tested']}</span> Exact</strong></div>
+        <div class="stat-chip">PL Bitstream: <strong>0x5A550201 (256 x 64)</strong></div>
+        <div class="stat-chip">Vib Correlated HW CFAR: <strong><span data-metric="live_silicon.vib_corr_hw_cfar_count">{ls_m['vib_corr_hw_cfar_count']}</span> dets (3 skirt FAs)</strong></div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Live Silicon Fixture (6 dB Backoff)</th>
+            <th>RDM Bin Parity</th>
+            <th class="num">Max Diff</th>
+            <th>HW CFAR FIFO (min_pow=4)</th>
+            <th class="num">Bright Peak (HW Power)</th>
+            <th class="num">Row Skirt Lift</th>
+            <th class="num">Dim SINR (HW)</th>
+            <th>Dim Hit (HW)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {"".join(ls_rows_html)}
+        </tbody>
+      </table>
+      <p style="margin-top:10px;">
+        Under crystal reference operation, the hardware detector resolves the dim mover cleanly above the fixed-point
+        floor. Under vibration stress, the folded phase-noise skirt rises across the target range row, hides the dim
+        mover, and triggers three false alarms inside the hardware detector queue.
+      </p>
+      <div class="receipt-box" style="margin-top:8px;">
+        Live Capture Receipt: {ls_rec['command']} &middot; Hardware: {ls_rec['hardware']}<br/>
+        Transport: {ls_rec['transport']} &middot; Timestamp (UTC): {ls_rec['timestamp']}
+      </div>
+    </section>
+"""
 
     # Embed compact JSON for interactive Plotly widgets
     data_json = json.dumps(plot_bundle, separators=(",", ":"))
@@ -758,6 +902,24 @@ def build_html_report(manifest: dict[str, Any], plot_bundle: dict[str, Any]) -> 
       padding: 12px 14px;
       color: var(--ink-sec);
       overflow-x: auto;
+    }}
+    .stat-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0 14px;
+    }}
+    .stat-chip {{
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.82rem;
+      color: var(--ink-sec);
+    }}
+    .stat-chip strong {{
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
     }}
     .metric-strip {{
       display: flex;
@@ -1080,13 +1242,13 @@ def build_html_report(manifest: dict[str, Any], plot_bundle: dict[str, Any]) -> 
         </tbody>
       </table>
     </section>
-
+{live_section_html}
     <section id="reproducibility">
       <h2>Reproducibility Receipt</h2>
       <div class="receipt-box">
-        Command: {rec['command']}<br/>
+        Command: {rec['command']} &amp;&amp; python host/run_fresnel_q15_live_silicon.py<br/>
         Git Commit: {rec['git_commit']} &middot; Master Seed: {rec['seed']} &middot; Timestamp (UTC): {rec['timestamp']}<br/>
-        Runtime: Python {rec['environment']['python']} &middot; NumPy {rec['environment']['numpy']} &middot; Provenance: Synthetic physics simulation + Vivado 2024.2 post-route XCZU1CG signoff
+        Runtime: Python {rec['environment']['python']} &middot; NumPy {rec['environment']['numpy']} &middot; Provenance: Synthetic physics simulation + Vivado 2024.2 post-route signoff + Live ZUBoard 1CG 0-LSB silicon captures
       </div>
     </section>
   </div>

@@ -2,13 +2,13 @@
   "receipt": {
     "script": "host/run_fresnel_q15_phase_noise_study.py",
     "command": "python host/run_fresnel_q15_phase_noise_study.py",
-    "git_commit": "19040e0",
+    "git_commit": "cdcba8c",
     "seed": 42,
     "seeds": [
       42
     ],
-    "timestamp": "2026-12-19T06:41:41Z",
-    "provenance": "Calibrated synthetic monostatic LFM radar simulation using ported Fresnel-whitened matched filtering, Doerry SAND2018-3614 multi-zone PRF-folded phase noise, and bit-exact ZUBoard 1CG Q1.15 R2SDF FFT + integer 2D CA-CFAR RTL golden twins (model/radar_dsp_fixed.py), paired with Vivado 2024.2 post-route XCZU1CG utilization signoff.",
+    "timestamp": "2026-12-20T11:45:22Z",
+    "provenance": "Calibrated synthetic monostatic LFM radar simulation using ported Fresnel-whitened matched filtering, Doerry SAND2018-3614 multi-zone PRF-folded phase noise, and bit-exact ZUBoard 1CG Q1.15 R2SDF FFT + integer 2D CA-CFAR RTL golden twins (model/radar_dsp_fixed.py), paired with Vivado 2024.2 post-route XCZU1CG utilization signoff and Empirical/Measured live ZUBoard 1CG AXI-DMA MM2S/S2MM 0-LSB silicon captures.",
     "environment": {
       "python": "3.12.3",
       "numpy": "2.5.5",
@@ -47,7 +47,7 @@
       "pll_bright_floor_q15_db": 35.55,
       "pll_pn_above_q15_db": 32.86,
       "pll_dim_sinr_q15_db": -2.66,
-      "mean_serial_runtime_ms": 23.53,
+      "mean_serial_runtime_ms": 22.69,
       "peak_mem_mb": 3.633
     },
     "canonical_2048x1024": {
@@ -57,7 +57,7 @@
       "vib_bright_floor_f64_db": 42.01,
       "vib_bright_floor_q15_db": 42.02,
       "vib_pn_above_q15_db": 30.32,
-      "mean_serial_runtime_ms": 1556.5,
+      "mean_serial_runtime_ms": 1466.0,
       "peak_mem_mb": 460.25
     },
     "agc_sweep": {
@@ -80,6 +80,21 @@
       "xczu1cg_bram36k_avail": 108,
       "xczu1cg_pl_clk_mhz": 200.0,
       "xczu1cg_cpi_latency_us": 81.92
+    },
+    "live_silicon": {
+      "fixtures_tested": 4,
+      "total_bins_checked": 65536,
+      "total_mismatched_bins": 0,
+      "max_abs_diff_overall": 0,
+      "cfar_exact_matches": 4,
+      "ocxo_corr_skirt_lift_db": -0.97,
+      "ocxo_corr_dim_sinr_db": 22.25,
+      "vib_corr_skirt_lift_db": 36.33,
+      "vib_corr_dim_sinr_db": -8.57,
+      "vib_corr_hw_cfar_count": 4,
+      "vib_uncorr_skirt_lift_db": 41.28,
+      "vib_uncorr_dim_sinr_db": -8.34,
+      "vib_uncorr_carrier_depletion_db": -1.53
     }
   },
   "details": {
@@ -233,7 +248,7 @@
           "rdm_sqnr_db": 46.568206377118614,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 0.0,
-          "serial_runtime_ms": 10.65,
+          "serial_runtime_ms": 10.09,
           "peak_mem_mb": 3.629
         },
         "correlated_monostatic": {
@@ -282,7 +297,7 @@
           "rdm_sqnr_db": 46.57645483944052,
           "parseval_rel_err": 2.1496661797441778e-16,
           "phase_rms_mrad": 0.10963350547139913,
-          "serial_runtime_ms": 30.02,
+          "serial_runtime_ms": 28.94,
           "peak_mem_mb": 3.633
         },
         "uncorrelated_lo": {
@@ -331,7 +346,7 @@
           "rdm_sqnr_db": 46.575050827384494,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 0.20911996100012806,
-          "serial_runtime_ms": 30.99,
+          "serial_runtime_ms": 29.67,
           "peak_mem_mb": 3.63
         }
       },
@@ -382,7 +397,7 @@
           "rdm_sqnr_db": 46.568206377118614,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 0.0,
-          "serial_runtime_ms": 9.1,
+          "serial_runtime_ms": 8.44,
           "peak_mem_mb": 3.628
         },
         "correlated_monostatic": {
@@ -431,7 +446,7 @@
           "rdm_sqnr_db": 46.562587863953205,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 5.93898171553084,
-          "serial_runtime_ms": 29.0,
+          "serial_runtime_ms": 28.2,
           "peak_mem_mb": 3.629
         },
         "uncorrelated_lo": {
@@ -480,7 +495,7 @@
           "rdm_sqnr_db": 46.5866224199895,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 11.342313337706557,
-          "serial_runtime_ms": 30.37,
+          "serial_runtime_ms": 30.18,
           "peak_mem_mb": 3.63
         }
       },
@@ -531,7 +546,7 @@
           "rdm_sqnr_db": 46.568206377118614,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 0.0,
-          "serial_runtime_ms": 8.5,
+          "serial_runtime_ms": 7.95,
           "peak_mem_mb": 3.627
         },
         "correlated_monostatic": {
@@ -580,7 +595,7 @@
           "rdm_sqnr_db": 46.57231379945423,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 10.526599040498695,
-          "serial_runtime_ms": 29.02,
+          "serial_runtime_ms": 28.26,
           "peak_mem_mb": 3.628
         },
         "uncorrelated_lo": {
@@ -629,7 +644,7 @@
           "rdm_sqnr_db": 46.624523523819704,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 23.237622344298774,
-          "serial_runtime_ms": 30.89,
+          "serial_runtime_ms": 29.6,
           "peak_mem_mb": 3.63
         }
       },
@@ -680,7 +695,7 @@
           "rdm_sqnr_db": 46.568206377118614,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 0.0,
-          "serial_runtime_ms": 9.02,
+          "serial_runtime_ms": 8.47,
           "peak_mem_mb": 3.626
         },
         "correlated_monostatic": {
@@ -729,7 +744,7 @@
           "rdm_sqnr_db": 46.66159169433571,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 74.06909399039706,
-          "serial_runtime_ms": 32.6,
+          "serial_runtime_ms": 31.37,
           "peak_mem_mb": 3.63
         },
         "uncorrelated_lo": {
@@ -778,7 +793,7 @@
           "rdm_sqnr_db": 47.457278909086725,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 421.30716298977137,
-          "serial_runtime_ms": 34.29,
+          "serial_runtime_ms": 32.45,
           "peak_mem_mb": 3.63
         }
       },
@@ -829,7 +844,7 @@
           "rdm_sqnr_db": 46.568206377118614,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 0.0,
-          "serial_runtime_ms": 9.5,
+          "serial_runtime_ms": 8.32,
           "peak_mem_mb": 3.628
         },
         "correlated_monostatic": {
@@ -878,7 +893,7 @@
           "rdm_sqnr_db": 46.579762946258086,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 41.91546402243189,
-          "serial_runtime_ms": 28.88,
+          "serial_runtime_ms": 28.14,
           "peak_mem_mb": 3.628
         },
         "uncorrelated_lo": {
@@ -927,7 +942,7 @@
           "rdm_sqnr_db": 46.726666664597644,
           "parseval_rel_err": 0.0,
           "phase_rms_mrad": 76.55135705386486,
-          "serial_runtime_ms": 30.08,
+          "serial_runtime_ms": 30.24,
           "peak_mem_mb": 3.63
         }
       }
@@ -979,7 +994,7 @@
         "rdm_sqnr_db": 31.6970749302993,
         "parseval_rel_err": 1.5303932321744921e-16,
         "phase_rms_mrad": 0.09814263742210635,
-        "serial_runtime_ms": 1588.97,
+        "serial_runtime_ms": 1507.18,
         "peak_mem_mb": 460.239
       },
       "tactical_synth_rf": {
@@ -1028,7 +1043,7 @@
         "rdm_sqnr_db": 31.650210059328373,
         "parseval_rel_err": 0.0,
         "phase_rms_mrad": 6.579112573046503,
-        "serial_runtime_ms": 1508.59,
+        "serial_runtime_ms": 1479.23,
         "peak_mem_mb": 460.251
       },
       "doerry_notional_100mhz": {
@@ -1077,7 +1092,7 @@
         "rdm_sqnr_db": 31.643540916138782,
         "parseval_rel_err": 0.0,
         "phase_rms_mrad": 11.492655819911086,
-        "serial_runtime_ms": 1578.15,
+        "serial_runtime_ms": 1465.28,
         "peak_mem_mb": 460.24
       },
       "doerry_vib_stressed": {
@@ -1126,7 +1141,7 @@
         "rdm_sqnr_db": 31.620304860282957,
         "parseval_rel_err": 0.0,
         "phase_rms_mrad": 84.76365963164298,
-        "serial_runtime_ms": 1583.94,
+        "serial_runtime_ms": 1447.97,
         "peak_mem_mb": 460.241
       },
       "degraded_pll_rf": {
@@ -1175,7 +1190,7 @@
         "rdm_sqnr_db": 31.630590978797713,
         "parseval_rel_err": 0.0,
         "phase_rms_mrad": 46.3569934927447,
-        "serial_runtime_ms": 1523.02,
+        "serial_runtime_ms": 1430.43,
         "peak_mem_mb": 460.251
       }
     },
@@ -1900,6 +1915,136 @@
           "clb_luts_avail": 37440
         }
       }
+    },
+    "live_silicon": {
+      "receipt": {
+        "script": "host/run_fresnel_q15_live_silicon.py",
+        "command": "python host/run_fresnel_q15_live_silicon.py",
+        "git_commit": "19040e0",
+        "seed": 20261218,
+        "seeds": [
+          20261218
+        ],
+        "timestamp": "2026-12-19T09:58:57.794328+00:00",
+        "hardware": "Avnet ZUBoard 1CG (AMD Zynq UltraScale+ XCZU1CG, Stage 2 Radar AI PL 0x5A550201)",
+        "transport": "AXI-DMA 0x80000000 MM2S/S2MM (65,536 B pulse-major Q1.15 -> sv_radar_rdm_cfar_top 0x80010000 -> 65,536 B RDM + CFAR FIFO)",
+        "provenance": "Empirical/Measured (Live Silicon)",
+        "wall_s": 14.22
+      },
+      "summary": {
+        "fixtures_tested": 4,
+        "total_bins_checked": 65536,
+        "total_mismatched_bins": 0,
+        "max_abs_diff_overall": 0,
+        "all_zero_lsb_parity": true,
+        "all_cfar_fifo_exact_match": true
+      },
+      "fixtures": [
+        {
+          "fixture": "uln_ocxo_100mhz__thermal_only",
+          "mask_name": "uln_ocxo_100mhz",
+          "arm": "thermal_only",
+          "agc_backoff_db": 6.0,
+          "sqnr_iq_db": 83.32,
+          "clip_count": 0,
+          "hw_version": "0x5A550201",
+          "hw_grid": "0x01000040",
+          "dma_status": "DMA_DONE_0 mm2s_sr=0x00001002 s2mm_sr=0x00001002 s2mm_bytes=65536 cpi=1 status=0x00020200 wall_us=11969",
+          "total_bins": 16384,
+          "mismatched_bins": 0,
+          "max_abs_diff": 0,
+          "zero_lsb_parity": true,
+          "ref_cfar_count": 2,
+          "hw_cfar_count": 2,
+          "cfar_exact_match": true,
+          "bright_peak_pow_hw": 906500,
+          "dim_peak_pow_hw": 4,
+          "bright_row_skirt_mean_hw": 0.02,
+          "off_row_floor_mean_hw": 0.03,
+          "skirt_lift_over_off_row_db": -1.05,
+          "dim_local_sinr_hw_db": 22.25,
+          "bright_detected_hw": true,
+          "dim_detected_hw": false
+        },
+        {
+          "fixture": "uln_ocxo_100mhz__correlated_monostatic",
+          "mask_name": "uln_ocxo_100mhz",
+          "arm": "correlated_monostatic",
+          "agc_backoff_db": 6.0,
+          "sqnr_iq_db": 83.3,
+          "clip_count": 0,
+          "hw_version": "0x5A550201",
+          "hw_grid": "0x01000040",
+          "dma_status": "DMA_DONE_1 mm2s_sr=0x00001002 s2mm_sr=0x00001002 s2mm_bytes=65536 cpi=1 status=0x00020200 wall_us=12503",
+          "total_bins": 16384,
+          "mismatched_bins": 0,
+          "max_abs_diff": 0,
+          "zero_lsb_parity": true,
+          "ref_cfar_count": 2,
+          "hw_cfar_count": 2,
+          "cfar_exact_match": true,
+          "bright_peak_pow_hw": 906500,
+          "dim_peak_pow_hw": 4,
+          "bright_row_skirt_mean_hw": 0.02,
+          "off_row_floor_mean_hw": 0.03,
+          "skirt_lift_over_off_row_db": -0.97,
+          "dim_local_sinr_hw_db": 22.25,
+          "bright_detected_hw": true,
+          "dim_detected_hw": true
+        },
+        {
+          "fixture": "doerry_vib_stressed__correlated_monostatic",
+          "mask_name": "doerry_vib_stressed",
+          "arm": "correlated_monostatic",
+          "agc_backoff_db": 6.0,
+          "sqnr_iq_db": 83.32,
+          "clip_count": 0,
+          "hw_version": "0x5A550201",
+          "hw_grid": "0x01000040",
+          "dma_status": "DMA_DONE_2 mm2s_sr=0x00001002 s2mm_sr=0x00001002 s2mm_bytes=65536 cpi=1 status=0x00040400 wall_us=6684",
+          "total_bins": 16384,
+          "mismatched_bins": 0,
+          "max_abs_diff": 0,
+          "zero_lsb_parity": true,
+          "ref_cfar_count": 4,
+          "hw_cfar_count": 4,
+          "cfar_exact_match": true,
+          "bright_peak_pow_hw": 901316,
+          "dim_peak_pow_hw": 18,
+          "bright_row_skirt_mean_hw": 129.43,
+          "off_row_floor_mean_hw": 0.03,
+          "skirt_lift_over_off_row_db": 36.33,
+          "dim_local_sinr_hw_db": -8.57,
+          "bright_detected_hw": true,
+          "dim_detected_hw": false
+        },
+        {
+          "fixture": "doerry_vib_stressed__uncorrelated_lo",
+          "mask_name": "doerry_vib_stressed",
+          "arm": "uncorrelated_lo",
+          "agc_backoff_db": 6.0,
+          "sqnr_iq_db": 83.1,
+          "clip_count": 0,
+          "hw_version": "0x5A550201",
+          "hw_grid": "0x01000040",
+          "dma_status": "DMA_DONE_3 mm2s_sr=0x00001002 s2mm_sr=0x00001002 s2mm_bytes=65536 cpi=1 status=0x00010100 wall_us=5201",
+          "total_bins": 16384,
+          "mismatched_bins": 0,
+          "max_abs_diff": 0,
+          "zero_lsb_parity": true,
+          "ref_cfar_count": 1,
+          "hw_cfar_count": 1,
+          "cfar_exact_match": true,
+          "bright_peak_pow_hw": 637828,
+          "dim_peak_pow_hw": 61,
+          "bright_row_skirt_mean_hw": 416.62,
+          "off_row_floor_mean_hw": 0.03,
+          "skirt_lift_over_off_row_db": 41.28,
+          "dim_local_sinr_hw_db": -8.34,
+          "bright_detected_hw": true,
+          "dim_detected_hw": false
+        }
+      ]
     }
   }
 }
