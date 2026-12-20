@@ -17,6 +17,7 @@ from host.mars_moi_fleet import (
     bplane_radius_for_periapsis,
     build_mars_moi_cockpit_truth,
     periapsis_from_bplane,
+    run_accel_cutoff_error_budget,
     run_mars_aerobraking_campaign,
     run_mars_fleet_monte_carlo,
     run_moi_burn_6dof,
@@ -26,6 +27,7 @@ from host.mars_moi_fleet import (
     AB_QDOT_LIMIT_W_CM2,
     AB_TARGET_E,
 )
+from host.tetrad_fdi import RedundantGyroGeometry, run_multi_gyro_fdi_benchmark
 
 
 def test_heliocentric_earth_mars_transfer_physics() -> None:
@@ -121,6 +123,8 @@ def test_fleet_monte_carlo_and_cockpit_truth_builder() -> None:
     assert mc["falsification"]["midburn_fault_fdi_pass"] is True
     assert mc["falsification"]["aerobraking_zero_drag_pass"] is True
     assert mc["falsification"]["aerobraking_deep_dip_breaches_wall_pass"] is True
+    assert mc["falsification"]["accel_cutoff_bias_breaks_capture_pass"] is True
+    assert mc["falsification"]["fdi_parity_orthogonality_and_ramp_pass"] is True
 
     assert mc["regimes"]["selfcal_tetrad_fdi"]["capture_rate_pct"] == 100.0
     assert mc["regimes"]["consumer_mems_eclipse"]["capture_rate_pct"] < mc["regimes"]["selfcal_tetrad_fdi"]["capture_rate_pct"]
@@ -160,3 +164,44 @@ def test_closed_loop_mars_aerobraking_zero_drag_and_thermal_wall() -> None:
     assert camp["max_qdot_w_cm2"] < AB_QDOT_LIMIT_W_CM2
     assert camp["dv_prop_used_mps"] < 120.0
     assert camp["dv_all_propulsive_ref_mps"] > 950.0
+
+
+def test_accel_meco_cutoff_error_budget_and_bias_falsification() -> None:
+    nom = run_moi_burn_6dof(
+        regime="selfcal_tetrad_fdi", sat_id=0, seed=0, dt=1.0, inject_fault_axis=-1,
+        dv_cutoff_mode=True, dv_target_mps=1085.0, forced_accel_bias_mg=0.0,
+    )
+    biased = run_moi_burn_6dof(
+        regime="selfcal_tetrad_fdi", sat_id=0, seed=0, dt=1.0, inject_fault_axis=-1,
+        dv_cutoff_mode=True, dv_target_mps=1085.0, forced_accel_bias_mg=75.0,
+    )
+    assert nom.captured is True and abs(nom.dv_cutoff_err_mps) < 6.0
+    assert biased.captured is False and biased.outcome == "ESCAPED"
+    assert biased.dv_cutoff_err_mps < -200.0
+
+    budget = run_accel_cutoff_error_budget(n_seeds=6, dt=1.0, dv_target_mps=1085.0)
+    r_self = budget["regimes"]["selfcal_tetrad_fdi"]
+    r_mem = budget["regimes"]["consumer_mems_eclipse"]
+    assert r_self["dv_rss_analytic_mps"] < 0.6
+    assert r_mem["dv_vre_1sig_mps"] > 35.0
+    assert r_mem["dv_cutoff_rms_emp_mps"] > r_self["dv_cutoff_rms_emp_mps"] * 8.0
+
+
+def test_multi_gyro_fdi_pentad_and_dual_box_vs_tetrad_slow_ramp() -> None:
+    for arch in ("tetrad_4", "pentad_5", "dual_box_6"):
+        g = RedundantGyroGeometry(arch)
+        assert g.orthogonality_err < 1e-12
+    assert RedundantGyroGeometry("tetrad_4").min_parity_angle_deg == pytest.approx(0.0, abs=0.1)
+    assert RedundantGyroGeometry("pentad_5").min_parity_angle_deg == pytest.approx(36.0, abs=0.5)
+
+    bm = run_multi_gyro_fdi_benchmark(n_seeds=20)
+    a = bm["architectures"]
+    assert a["tetrad_4"]["step_iso_pct"] == 100.0
+    assert a["tetrad_4"]["ramp_iso_pct"] < 75.0
+    assert a["pentad_5"]["ramp_iso_pct"] == 100.0
+    assert a["dual_box_6"]["ramp_iso_pct"] == 100.0
+    assert a["pentad_5"]["ramp_mean_peak_att_deg"] < 1.0
+    assert a["dual_box_6"]["dual_fault_survival_pct"] >= 75.0
+    assert a["dual_box_6"]["box_outage_survival_pct"] == 100.0
+    assert a["tetrad_4"]["box_outage_survival_pct"] == 0.0
+

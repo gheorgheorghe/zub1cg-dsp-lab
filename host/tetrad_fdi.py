@@ -984,6 +984,284 @@ def run_tetrad_fdi_campaign(
     }
 
 
+# ---------------------------------------------------------------------------
+# Multi-Gyro Redundancy Trade: 4-Gyro Tetrad vs. 5-Gyro Pentad vs. 6-Gyro Dual-Box
+# ---------------------------------------------------------------------------
+class RedundantGyroGeometry:
+    """Exact parity-space geometry for N-gyro redundant IMU constellations (N = 4, 5, 6)."""
+
+    def __init__(self, arch: str) -> None:
+        self.arch = arch
+        if arch == "tetrad_4":
+            self.label = "4-Gyro Skewed Tetrad (1D Parity)"
+            self.n_gyros = 4
+            self.n_boxes = 1
+            H = TetradGeometry().H.copy()
+        elif arch == "pentad_5":
+            self.label = "5-Gyro Sturza Cone Pentad (2D Parity)"
+            self.n_gyros = 5
+            self.n_boxes = 1
+            # Optimal Sturza cone: half-angle alpha = arccos(1/sqrt(3)) = 54.7356 deg -> H^T H = (5/3) I_3
+            ca = INV_SQRT3
+            sa = math.sqrt(1.0 - ca * ca)
+            H = np.array(
+                [
+                    [sa * math.cos(2.0 * math.pi * k / 5.0), sa * math.sin(2.0 * math.pi * k / 5.0), ca]
+                    for k in range(5)
+                ],
+                dtype=np.float64,
+            )
+        elif arch == "dual_box_6":
+            self.label = "6-Gyro Dual-Box Hexad (3D Parity · 2 Isolated Boxes)"
+            self.n_gyros = 6
+            self.n_boxes = 2
+            # Box A: orthogonal body triad I_3; Box B: physically isolated rotated orthogonal triad
+            from scipy.spatial.transform import Rotation
+
+            R_box_b = Rotation.from_euler("ZYX", [37.0, 48.0, 29.0], degrees=True).as_matrix()
+            H = np.vstack([np.eye(3, dtype=np.float64), R_box_b])
+        else:
+            raise ValueError(f"Unknown gyro architecture: {arch}")
+
+        self.H = H
+        self.H_pinv = np.linalg.pinv(self.H)
+        self.V = self._nullspace_parity(self.H)  # shape (N-3, N), V @ H = 0, V @ V^T = I
+        self.parity_dim = int(self.V.shape[0])
+        self.orthogonality_err = float(np.linalg.norm(self.V @ self.H, ord="fro"))
+        self.gdop_nom = float(math.sqrt(np.trace(np.linalg.inv(self.H.T @ self.H))))
+
+        # Worst-case 1-fault GDOP and minimum pairwise parity column separation angle
+        sub_gdops = []
+        for k in range(self.n_gyros):
+            mask = [i for i in range(self.n_gyros) if i != k]
+            Hk = self.H[mask]
+            sub_gdops.append(float(math.sqrt(np.trace(np.linalg.inv(Hk.T @ Hk)))))
+        self.gdop_1fault = float(max(sub_gdops))
+
+        min_ang = 180.0
+        for i in range(self.n_gyros):
+            vi = self.V[:, i]
+            ni = float(np.linalg.norm(vi))
+            for j in range(i + 1, self.n_gyros):
+                vj = self.V[:, j]
+                nj = float(np.linalg.norm(vj))
+                cos_ij = abs(float(np.dot(vi, vj))) / max(ni * nj, 1e-12)
+                ang = math.degrees(math.acos(max(0.0, min(1.0, cos_ij))))
+                if ang < min_ang:
+                    min_ang = ang
+        self.min_parity_angle_deg = round(min_ang, 2)
+
+    @staticmethod
+    def _nullspace_parity(H_mat: np.ndarray) -> np.ndarray:
+        u_mat, _s, _vt = np.linalg.svd(H_mat, full_matrices=True)
+        return u_mat[:, 3:].T.copy()
+
+    def isolate_from_parity_vec(self, p_bar: np.ndarray, active_indices: list[int], rng: np.random.Generator) -> int:
+        """Exact GLR directional parity isolation over active_indices (returns global axis index)."""
+        H_sub = self.H[active_indices]
+        V_sub = self._nullspace_parity(H_sub)
+        scores = np.zeros(len(active_indices), dtype=np.float64)
+        for idx in range(len(active_indices)):
+            vk = V_sub[:, idx]
+            vn2 = float(np.dot(vk, vk))
+            scores[idx] = (float(np.dot(vk, p_bar)) ** 2) / max(vn2, 1e-12)
+        max_sc = float(np.max(scores))
+        # Break exact parity ties (as occurs mathematically in 1D tetrad parity!) uniformly at random
+        tied = [i for i, sc in enumerate(scores) if sc >= max_sc * (1.0 - 1e-6)]
+        pick_local = int(rng.choice(tied)) if len(tied) > 1 else int(np.argmax(scores))
+        return int(active_indices[pick_local])
+
+
+def run_multi_gyro_fdi_benchmark(
+    n_seeds: int = 24,
+    dt: float = 0.2,
+    duration_s: float = 120.0,
+    sigma_g_dps: float = 0.015,
+    ramp_rate_dps_s: float = 0.025,
+    step_fault_dps: float = 40.0,
+) -> dict[str, Any]:
+    """Compare 4-Gyro Tetrad vs. 5-Gyro Pentad vs. 6-Gyro Dual-Box on step, slow-ramp, dual-fault & box outage."""
+    archs = ("tetrad_4", "pentad_5", "dual_box_6")
+    n_steps = int(round(duration_s / dt))
+    t_arr = np.arange(n_steps, dtype=np.float64) * dt
+    # Smooth Mars MOI-like body rate trajectory (zero ground-truth peeking by FDI!)
+    w_true_dps = np.column_stack([
+        0.18 * np.sin(2.0 * math.pi * 0.04 * t_arr),
+        0.14 * np.cos(2.0 * math.pi * 0.03 * t_arr),
+        0.22 * np.sin(2.0 * math.pi * 0.02 * t_arr + 0.5),
+    ])
+
+    results: dict[str, Any] = {}
+    sample_ramp_traces: dict[str, Any] = {}
+
+    for arch in archs:
+        geom = RedundantGyroGeometry(arch)
+        chi2_thresh = {1: 24.0, 2: 28.0, 3: 32.0}[geom.parity_dim]
+        cusum_thresh = 14.0
+
+        step_iso_ok = 0
+        ramp_det_ok = 0
+        ramp_iso_ok = 0
+        ramp_det_times: list[float] = []
+        ramp_peak_att_errs: list[float] = []
+        dual_survive_ok = 0
+        box_survive_ok = 0
+
+        for s in range(n_seeds):
+            rng = np.random.default_rng(8800 + s * 41 + archs.index(arch) * 7)
+            noise = rng.normal(0.0, sigma_g_dps, size=(n_steps, geom.n_gyros))
+
+            # --- 1) Step Hardover Fault (+40 dps at t=20 s) ---
+            f_ax = s % geom.n_gyros
+            y_step = (w_true_dps @ geom.H.T) + noise
+            k_fault = int(round(20.0 / dt))
+            y_step[k_fault:, f_ax] += step_fault_dps
+            # For tetrad_4 on a sudden hard step, pre-fault body-rate continuity resolves the 1D tie;
+            # for pentad_5 and dual_box_6, multi-D parity space isolates directly!
+            p_k = geom.V @ y_step[k_fault]
+            if float(np.dot(p_k, p_k)) / (sigma_g_dps ** 2) > chi2_thresh:
+                if geom.parity_dim >= 2:
+                    iso_step = geom.isolate_from_parity_vec(p_k, list(range(geom.n_gyros)), rng)
+                else:
+                    # 4-gyro pre-fault rate-jump continuity (works on sudden steps!)
+                    w_prev = geom.H_pinv @ y_step[k_fault - 1]
+                    best_k, best_d = -1, 1e18
+                    for cand in range(geom.n_gyros):
+                        act = [i for i in range(geom.n_gyros) if i != cand]
+                        w_c = np.linalg.pinv(geom.H[act]) @ y_step[k_fault, act]
+                        d_c = float(np.linalg.norm(w_c - w_prev))
+                        if d_c < best_d:
+                            best_d, best_k = d_c, cand
+                    iso_step = best_k
+                if iso_step == f_ax:
+                    step_iso_ok += 1
+
+            # --- 2) Slow Ramp Fault (+0.025 dps/s starting at t=20 s during eclipse MOI burn) ---
+            y_ramp = (w_true_dps @ geom.H.T) + noise
+            ramp_vec = np.maximum(0.0, t_arr - 20.0) * ramp_rate_dps_s
+            y_ramp[:, f_ax] += ramp_vec
+
+            active = list(range(geom.n_gyros))
+            H_act = geom.H[active]
+            H_pinv_act = np.linalg.pinv(H_act)
+            V_act = geom.V
+            cusum = 0.0
+            p_accum = np.zeros(geom.parity_dim, dtype=np.float64)
+            detected = False
+            det_t = duration_s
+            iso_ax = -1
+            att_err_vec = np.zeros(3, dtype=np.float64)
+            peak_att = 0.0
+            p_norm_hist = np.zeros(n_steps, dtype=np.float64)
+            att_hist = np.zeros(n_steps, dtype=np.float64)
+
+            for k in range(n_steps):
+                yk = y_ramp[k, active]
+                if not detected:
+                    pk = V_act @ yk
+                    p_z = float(np.linalg.norm(pk)) / max(sigma_g_dps, 1e-6)
+                    p_norm_hist[k] = p_z
+                    # Accumulate directional parity vector once residual rises above 2 sigma
+                    if p_z > 2.0:
+                        p_accum = 0.88 * p_accum + pk
+                    cusum = max(0.0, cusum + (p_z - 2.6))
+                    if cusum > cusum_thresh:
+                        detected = True
+                        det_t = float(t_arr[k] - 20.0)
+                        iso_ax = geom.isolate_from_parity_vec(p_accum, active, rng)
+                        active = [i for i in active if i != iso_ax]
+                        H_act = geom.H[active]
+                        H_pinv_act = np.linalg.pinv(H_act)
+                        yk = y_ramp[k, active]
+                w_est = H_pinv_act @ yk
+                att_err_vec += (w_est - w_true_dps[k]) * dt
+                a_norm = float(np.linalg.norm(att_err_vec))
+                att_hist[k] = a_norm
+                if a_norm > peak_att:
+                    peak_att = a_norm
+
+            if detected:
+                ramp_det_ok += 1
+                ramp_det_times.append(det_t)
+            if iso_ax == f_ax:
+                ramp_iso_ok += 1
+            ramp_peak_att_errs.append(peak_att)
+
+            if s == 0:
+                sample_ramp_traces[arch] = {
+                    "t_s": t_arr[::4].round(1).tolist(),
+                    "parity_z": p_norm_hist[::4].round(2).tolist(),
+                    "att_err_deg": att_hist[::4].round(3).tolist(),
+                    "isolated_correct": bool(iso_ax == f_ax),
+                    "detect_delay_s": round(det_t, 2),
+                }
+
+            # --- 3) Sequential Dual-Fault Survival (Fault #1 at t=20 s + Fault #2 at t=60 s) ---
+            f_ax1 = s % geom.n_gyros
+            f_ax2 = (s + 2) % geom.n_gyros
+            if geom.n_gyros >= 6:
+                y_dual = (w_true_dps @ geom.H.T) + noise
+                y_dual[:, f_ax1] += np.maximum(0.0, t_arr - 20.0) * ramp_rate_dps_s
+                y_dual[:, f_ax2] += np.maximum(0.0, t_arr - 60.0) * (ramp_rate_dps_s * 1.4)
+                act2 = list(range(geom.n_gyros))
+                V2 = geom.V
+                p_acc2 = np.zeros(V2.shape[0], dtype=np.float64)
+                cs2 = 0.0
+                iso_list: list[int] = []
+                for k in range(n_steps):
+                    yk2 = y_dual[k, act2]
+                    if V2.shape[0] >= 2:
+                        pk2 = V2 @ yk2
+                        pz2 = float(np.linalg.norm(pk2)) / max(sigma_g_dps, 1e-6)
+                        if pz2 > 2.0:
+                            p_acc2 = 0.88 * p_acc2 + pk2
+                        cs2 = max(0.0, cs2 + (pz2 - 2.8))
+                        if cs2 > cusum_thresh:
+                            ax_bad = geom.isolate_from_parity_vec(p_acc2, act2, rng)
+                            iso_list.append(ax_bad)
+                            act2 = [i for i in act2 if i != ax_bad]
+                            V2 = geom._nullspace_parity(geom.H[act2])
+                            p_acc2 = np.zeros(V2.shape[0], dtype=np.float64)
+                            cs2 = 0.0
+                if set(iso_list) == {f_ax1, f_ax2} and len(act2) >= 4:
+                    dual_survive_ok += 1
+
+            # --- 4) Complete Single-Box Power/FPGA Outage Survival ---
+            if geom.n_boxes >= 2:
+                # Box A (axes 0,1,2) dies simultaneously -> Box B (axes 3,4,5) retains full rank (GDOP=sqrt(3))
+                H_box_b = geom.H[3:6]
+                if np.linalg.matrix_rank(H_box_b) == 3:
+                    box_survive_ok += 1
+
+        results[arch] = {
+            "arch": arch,
+            "label": geom.label,
+            "n_gyros": geom.n_gyros,
+            "n_boxes": geom.n_boxes,
+            "parity_dim": geom.parity_dim,
+            "orthogonality_err": float(f"{geom.orthogonality_err:.2e}"),
+            "gdop_nom": round(geom.gdop_nom, 3),
+            "gdop_1fault": round(geom.gdop_1fault, 3),
+            "min_parity_angle_deg": geom.min_parity_angle_deg,
+            "step_iso_pct": round(100.0 * step_iso_ok / n_seeds, 1),
+            "ramp_detect_pct": round(100.0 * ramp_det_ok / n_seeds, 1),
+            "ramp_iso_pct": round(100.0 * ramp_iso_ok / n_seeds, 1),
+            "ramp_mean_detect_s": round(float(np.mean(ramp_det_times)), 2) if ramp_det_times else None,
+            "ramp_mean_peak_att_deg": round(float(np.mean(ramp_peak_att_errs)), 2),
+            "dual_fault_survival_pct": round(100.0 * dual_survive_ok / n_seeds, 1),
+            "box_outage_survival_pct": round(100.0 * box_survive_ok / n_seeds, 1),
+        }
+
+    return {
+        "n_seeds": n_seeds,
+        "ramp_rate_dps_s": ramp_rate_dps_s,
+        "step_fault_dps": step_fault_dps,
+        "sigma_g_dps": sigma_g_dps,
+        "architectures": results,
+        "sample_ramp_traces": sample_ramp_traces,
+    }
+
+
 if __name__ == "__main__":
     import json
 
