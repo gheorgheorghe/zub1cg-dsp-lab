@@ -1170,3 +1170,88 @@ def test_gzip_slim_state_and_endurance_mode(mock_cockpit_server) -> None:
     assert st_ext["duration_s"] > 5000.0
 
 
+def test_live_multi_gyro_fdi_arch_and_slow_ramp(mock_cockpit_server) -> None:
+    """Verify live 4-Tetrad / 5-Pentad / 6-Dual-Box FDI switching, slow-ramp 1D ambiguity vs. 2D/3D isolation, and Box A outage."""
+    base, opener, get_json, post_json = mock_cockpit_server
+
+    # 1. Verify HTML hooks for live multi-gyro FDI controls
+    with opener.open(base + "/", timeout=5.0) as resp:
+        html_txt = resp.read().decode("utf-8")
+    for tok in ("selFdiArch", "btnFdiSlowRamp", "btnFdiBoxOutage", "DETECTED_1D_AMBIGUOUS", "BOX_B_ACTIVE_3GYRO"):
+        assert tok in html_txt, f"Missing multi-gyro FDI HTML hook: {tok}"
+
+    # 2. 4-Gyro Tetrad + Slow Ramp (+0.08 dps/s) on axis 2 -> detects ramp but flags 1D parity ambiguity
+    post_json(
+        "/api/config",
+        {"fdi_arch": "tetrad_4", "fdi_fault_mode": "ramp", "kill_gyro_axis": 2, "time_warp": 6, "paused": False},
+    )
+    deadline = time.perf_counter() + 6.0
+    st4 = get_json("/api/state")
+    while (
+        st4["tetrad_fdi"].get("arch") != "tetrad_4"
+        or st4["tetrad_fdi"].get("mode") != "DETECTED_1D_AMBIGUOUS"
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st4 = get_json("/api/state")
+    fdi4 = st4["tetrad_fdi"]
+    assert fdi4["arch"] == "tetrad_4"
+    assert fdi4["n_gyros"] == 4
+    assert fdi4["parity_dim"] == 1
+    assert fdi4["mode"] == "DETECTED_1D_AMBIGUOUS"
+    assert fdi4["ambiguous"] is True
+    assert fdi4["fault_detected"] is True
+    assert fdi4["fault_isolated"] is False
+    assert len(fdi4["axes_h"]) == 4
+
+    # 3. 5-Gyro Sturza Pentad + Slow Ramp on axis 2 -> 2D parity space isolates exact axis 2!
+    post_json("/api/config", {"fdi_arch": "pentad_5", "fdi_fault_mode": "ramp", "kill_gyro_axis": 2})
+    deadline = time.perf_counter() + 6.0
+    st5 = get_json("/api/state")
+    while (
+        st5["tetrad_fdi"].get("arch") != "pentad_5"
+        or not st5["tetrad_fdi"].get("fault_isolated")
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st5 = get_json("/api/state")
+    fdi5 = st5["tetrad_fdi"]
+    assert fdi5["arch"] == "pentad_5"
+    assert fdi5["n_gyros"] == 5
+    assert fdi5["parity_dim"] == 2
+    assert fdi5["mode"] == "RECONFIGURED_4GYRO"
+    assert fdi5["isolated_axis"] == 2
+    assert fdi5["ambiguous"] is False
+    assert fdi5["faulted_axes"] == [2]
+    assert len(fdi5["axes_h"]) == 5
+
+    # 4. 6-Gyro Dual-Box + Box A (G0-G2) complete outage -> seamless failover to Box B (3-gyro, GDOP=sqrt(3))
+    post_json("/api/config", {"fdi_arch": "dual_box_6", "fdi_fault_mode": "box_a", "kill_gyro_axis": -1})
+    deadline = time.perf_counter() + 4.0
+    st6 = get_json("/api/state")
+    while (
+        st6["tetrad_fdi"].get("arch") != "dual_box_6"
+        or st6["tetrad_fdi"].get("mode") != "BOX_B_ACTIVE_3GYRO"
+    ) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st6 = get_json("/api/state")
+    fdi6 = st6["tetrad_fdi"]
+    assert fdi6["arch"] == "dual_box_6"
+    assert fdi6["n_gyros"] == 6
+    assert fdi6["parity_dim"] == 3
+    assert fdi6["mode"] == "BOX_B_ACTIVE_3GYRO"
+    assert fdi6["faulted_axes"] == [0, 1, 2]
+    assert fdi6["gdop_active"] == pytest.approx(1.7321, abs=1e-3)
+    assert len(fdi6["axes_h"]) == 6
+
+    # 5. Restore All resets cleanly back to nominal
+    post_json("/api/config", {"kill_gyro_axis": -1})
+    deadline = time.perf_counter() + 4.0
+    st_rst = get_json("/api/state")
+    while st_rst["tetrad_fdi"].get("mode") != "NOMINAL_6GYRO" and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_rst = get_json("/api/state")
+    assert st_rst["tetrad_fdi"]["mode"] == "NOMINAL_6GYRO"
+    assert st_rst["tetrad_fdi"]["faulted_axes"] == []
+    post_json("/api/config", {"fdi_arch": "tetrad_4", "fdi_fault_mode": "step", "kill_gyro_axis": -1})
+
+
+
