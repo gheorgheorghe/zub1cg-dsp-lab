@@ -15,6 +15,7 @@ Verifies the real HTTP + background-worker state machine in ``--mock`` mode:
 from __future__ import annotations
 
 import argparse
+import gzip
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -1110,4 +1111,62 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
         st_no_ecl = get_json("/api/state")
     assert st_no_ecl["mars_moi"]["eclipse_blackout"] is False
     assert st_no_ecl["mars_moi"]["star_tracker_active"] is True
+
+
+def test_gzip_slim_state_and_endurance_mode(mock_cockpit_server) -> None:
+    base, opener, get_json, post_json = mock_cockpit_server
+
+    # 1. Verify HTML hooks for Endurance mode & viewport-only rendering
+    req_html = urllib.request.Request(base + "/", headers={"Accept-Encoding": "gzip"})
+    with opener.open(req_html, timeout=5.0) as resp:
+        assert resp.headers.get("Content-Encoding") == "gzip"
+        html_gz = resp.read()
+        html_txt = gzip.decompress(html_gz).decode("utf-8")
+    assert len(html_gz) < len(html_txt.encode("utf-8")) * 0.35
+    for tok in ("selEndurance", "IntersectionObserver", "isPlotVis", "slim=1", "last3dRestyleMs"):
+        assert tok in html_txt, f"Missing perf/endurance hook: {tok}"
+
+    # 2. Verify gzip + slim /api/state omits cached static plan & returns unchanged when paused
+    st_full = get_json("/api/state")
+    rg = st_full["reset_gen"]
+    assert "plan" in st_full
+    req_slim = urllib.request.Request(
+        f"{base}/api/state?slim=1&rgen={rg}&hist_limit=60",
+        headers={"Accept-Encoding": "gzip"},
+    )
+    with opener.open(req_slim, timeout=5.0) as resp:
+        raw_slim = resp.read()
+        if resp.headers.get("Content-Encoding") == "gzip":
+            raw_slim = gzip.decompress(raw_slim)
+        st_slim = json.loads(raw_slim.decode("utf-8"))
+    assert "plan" not in st_slim
+    assert len(st_slim.get("hist_track", [])) <= 60
+
+    post_json("/api/config", {"paused": True})
+    time.sleep(0.15)
+    st_p = get_json("/api/state")
+    st_unch = get_json(f"/api/state?slim=1&rgen={st_p['reset_gen']}&since_seq={st_p['seq']}")
+    assert st_unch.get("unchanged") is True
+    post_json("/api/config", {"paused": False})
+
+    # 3. Verify Extended / Endurance mode lengthens missions (ISS 480 s -> 5560 s full orbit)
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "satellite", "endurance_mode": False})
+    deadline = time.perf_counter() + 8.0
+    st_std = get_json("/api/state")
+    while (st_std["reset_gen"] <= r0 or st_std["cfg"]["scenario"] != "satellite") and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_std = get_json("/api/state")
+    assert st_std["duration_s"] == pytest.approx(480.0, abs=5.0)
+
+    r1 = st_std["reset_gen"]
+    post_json("/api/config", {"endurance_mode": True})
+    deadline = time.perf_counter() + 10.0
+    st_ext = get_json("/api/state")
+    while (st_ext["reset_gen"] <= r1 or not st_ext["cfg"]["endurance_mode"]) and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_ext = get_json("/api/state")
+    assert st_ext["cfg"]["endurance_mode"] is True
+    assert st_ext["duration_s"] > 5000.0
+
 
