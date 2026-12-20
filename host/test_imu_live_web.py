@@ -27,7 +27,21 @@ import pytest
 
 from host.imu_live_web import LiveIMUServerState, make_handler
 
-_HTML_PATH = Path(__file__).resolve().parent / "web" / "imu_live.html"
+_WEB_DIR = Path(__file__).resolve().parent / "web"
+_HTML_PATH = _WEB_DIR / "imu_live.html"
+
+
+def _read_cockpit_web_bundle() -> str:
+    """Read imu_live.html plus its modular CSS and JS static assets for source assertions."""
+    parts = [_HTML_PATH.read_text(encoding="utf-8")]
+    css_p = _WEB_DIR / "imu_live.css"
+    if css_p.exists():
+        parts.append(css_p.read_text(encoding="utf-8"))
+    js_dir = _WEB_DIR / "js"
+    if js_dir.is_dir():
+        for jp in sorted(js_dir.glob("*.js")):
+            parts.append(jp.read_text(encoding="utf-8"))
+    return "\n".join(parts)
 
 
 @pytest.fixture()
@@ -85,7 +99,7 @@ def mock_cockpit_server():
 
 
 def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
-    html = _HTML_PATH.read_text(encoding="utf-8")
+    html = _read_cockpit_web_bundle()
     assert "uirevision: mapUiRev" in html
     assert "uirevision: subUiRev" in html
     assert "scrollZoom: true" in html
@@ -881,7 +895,7 @@ def test_hypersonic_hgv_scenario_and_shrinking_footprint(mock_cockpit_server) ->
         f"Expected hypersonic_hgv alt_display in km (0.5..85), got {st_late['kpi']['alt_display']}"
     )
     # Regression guard: useGeoMap branch must reference d.cfg.scenario (not out-of-scope `sc`)
-    html_txt = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
+    html_txt = _read_cockpit_web_bundle()
     geo_branch = html_txt.split("} else if (useGeoMap) {", 1)[1].split("} else {", 1)[0]
     assert "if (sc ===" not in geo_branch
     assert "d.cfg.scenario === 'hypersonic_hgv'" in geo_branch
@@ -966,7 +980,7 @@ def test_3d_pov_dual_horizon_and_flight_test_corridor(mock_cockpit_server) -> No
     """Verify 3D Chase/Cockpit POV state, 3-beam Lunar LiDAR rays, Dual-Horizon KPIs & Flight-Test corridor hist."""
     _base, _opener, get_json, post_json = mock_cockpit_server
 
-    html_txt = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
+    html_txt = _read_cockpit_web_bundle()
     for token in (
         "plotPov",
         "povCard",
@@ -1037,19 +1051,23 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
 
     with opener.open(base + "/", timeout=5.0) as resp:
         html_txt = resp.read().decode("utf-8")
+    bundle_txt = _read_cockpit_web_bundle()
     for token in (
         'value="mars_moi_fleet"',
         "marsMoiPanel",
         "btnMarsEclipse",
         "btnMarsBurnJump",
         "btnMarsAeroView",
+    ):
+        assert token in html_txt, f"Missing Mars MOI HTML hook: {token}"
+    for token in (
         "Closed-Loop Mars Aerobraking",
         "Mars Capture Dynamics",
         "Mars B-Plane Capture Bullseye",
         "Mars Limb (R=3,389.5 km)",
         "Fleet Plane 1 (Sat 1–4 · i=72°)",
     ):
-        assert token in html_txt, f"Missing Mars MOI UI hook: {token}"
+        assert token in bundle_txt, f"Missing Mars MOI JS hook: {token}"
 
     # Switch to mars_moi_fleet at 1x warp for deterministic seek assertions
     r0 = get_json("/api/state")["reset_gen"]
@@ -1123,8 +1141,28 @@ def test_gzip_slim_state_and_endurance_mode(mock_cockpit_server) -> None:
         html_gz = resp.read()
         html_txt = gzip.decompress(html_gz).decode("utf-8")
     assert len(html_gz) < len(html_txt.encode("utf-8")) * 0.35
+    bundle_txt = _read_cockpit_web_bundle()
     for tok in ("selEndurance", "IntersectionObserver", "isPlotVis", "slim=1", "last3dRestyleMs"):
-        assert tok in html_txt, f"Missing perf/endurance hook: {tok}"
+        assert tok in bundle_txt, f"Missing perf/endurance hook: {tok}"
+    for tab_tok in ("workspaceTabs", "tabBtnFlight", "tabBtnTelemetry", "tabBtnBench", "tabBtnGuide", "btnTabAll", "paneFlight", "paneTelemetry", "paneBench", "paneGuide"):
+        assert tab_tok in html_txt, f"Missing 4-tab workspace hook in HTML: {tab_tok}"
+    for asset_rel in (
+        "/assets/imu_live.css",
+        "/assets/js/bench_and_ir.js",
+        "/assets/js/controls_and_ui.js",
+        "/assets/js/plots_main.js",
+        "/assets/js/plots_3d_flight.js",
+    ):
+        req_a = urllib.request.Request(base + asset_rel, headers={"Accept-Encoding": "gzip"})
+        with opener.open(req_a, timeout=5.0) as ra:
+            assert ra.status == 200
+            assert ra.headers.get("Content-Encoding") == "gzip"
+            raw_a = gzip.decompress(ra.read())
+            assert len(raw_a) > 2000
+    # Path traversal guard on /assets/
+    with pytest.raises(urllib.error.HTTPError) as exc_info:
+        opener.open(base + "/assets/../imu_live_web.py", timeout=5.0)
+    assert exc_info.value.code == 404
 
     # 2. Verify gzip + slim /api/state omits cached static plan & returns unchanged when paused
     st_full = get_json("/api/state")
@@ -1174,11 +1212,14 @@ def test_live_multi_gyro_fdi_arch_and_slow_ramp(mock_cockpit_server) -> None:
     """Verify live 4-Tetrad / 5-Pentad / 6-Dual-Box FDI switching, slow-ramp 1D ambiguity vs. 2D/3D isolation, and Box A outage."""
     base, opener, get_json, post_json = mock_cockpit_server
 
-    # 1. Verify HTML hooks for live multi-gyro FDI controls
+    # 1. Verify HTML + modular JS hooks for live multi-gyro FDI controls
     with opener.open(base + "/", timeout=5.0) as resp:
         html_txt = resp.read().decode("utf-8")
-    for tok in ("selFdiArch", "btnFdiSlowRamp", "btnFdiBoxOutage", "DETECTED_1D_AMBIGUOUS", "BOX_B_ACTIVE_3GYRO"):
+    bundle_txt = _read_cockpit_web_bundle()
+    for tok in ("selFdiArch", "btnFdiSlowRamp", "btnFdiBoxOutage"):
         assert tok in html_txt, f"Missing multi-gyro FDI HTML hook: {tok}"
+    for tok in ("DETECTED_1D_AMBIGUOUS", "BOX_B_ACTIVE_3GYRO"):
+        assert tok in bundle_txt, f"Missing multi-gyro FDI JS hook: {tok}"
 
     # 2. 4-Gyro Tetrad + Slow Ramp (+0.08 dps/s) on axis 2 -> detects ramp but flags 1D parity ambiguity
     post_json(
