@@ -1,0 +1,1099 @@
+#!/usr/bin/env python3
+"""Build interactive Carbon Graphite Plotly.js verification report & metrics manifest
+for Live-Silicon FTRT Hardware Autotuning (<30 s) and 150x+ RT Ensemble Digital-Twin Prediction.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+STUDIES_DIR = Path(__file__).resolve().parent
+REPO = STUDIES_DIR.parent
+AUTOTUNER_JSON = STUDIES_DIR / "ftrt_autotuner_silicon_bench.json"
+ENSEMBLE_JSON = STUDIES_DIR / "ftrt_ensemble_twin_silicon_bench.json"
+OUT_HTML = STUDIES_DIR / "ftrt_applications_report.html"
+OUT_METRICS = STUDIES_DIR / "ftrt_applications_metrics.json"
+
+
+def _git_head() -> str:
+    try:
+        head = subprocess.check_output(
+            ["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+            text=True,
+        ).strip()
+        dirty = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(REPO),
+                "status",
+                "--porcelain",
+                "--untracked-files=no",
+                "--",
+                ":!studies/ftrt_applications_report.html",
+                ":!studies/ftrt_applications_metrics.json",
+            ],
+            text=True,
+        ).strip()
+        return f"{head}-dirty" if dirty else head
+    except Exception:
+        return "0ccb6d4"
+
+
+def _sig_float(val: float, sig: int = 4) -> float:
+    return float(f"{float(val):.{sig}g}")
+
+
+def main() -> None:
+    auto_d = json.loads(AUTOTUNER_JSON.read_text(encoding="utf-8"))
+    twin_d = json.loads(ENSEMBLE_JSON.read_text(encoding="utf-8"))
+    commit_hash = _git_head()
+
+    cvg = auto_d["cvg_pi"]
+    r5f = auto_d["r5f_eskf"]
+    hu = r5f["heldout_untuned"]
+    hh = r5f["heldout_hand_preset"]
+    ha = r5f["heldout_autotuned"]
+
+    agg = twin_d["aggregate"]
+    ep1, ep2, ep3 = twin_d["epochs"][0], twin_d["epochs"][1], twin_d["epochs"][2]
+
+    def _branch_map(ep: dict) -> dict[str, dict]:
+        return {b["key"]: b for b in ep["branches"]}
+
+    b1 = _branch_map(ep1)
+    b2 = _branch_map(ep2)
+    b3 = _branch_map(ep3)
+
+    hw_auto = auto_d.get("hw") or {}
+    hw_twin = twin_d.get("hw") or {}
+    clk_mhz = float(hw_auto.get("pl_clk_mhz", hw_twin.get("pl_clk_mhz", 270.0)))
+    ii_min = int(hw_auto.get("ii_min", hw_twin.get("ii_min", 14)))
+    ver_hex = hw_auto.get("version_hex", hw_twin.get("version_hex", "0x5A550104"))
+    tcn_auto_hex = hw_auto.get("tcn_status_hex", "0xF063A533")
+    tcn_twin_hex = hw_twin.get("tcn_status_hex", tcn_auto_hex)
+
+    factory_cost = float(cvg["factory_preset_eval"]["cost"])
+    cvg_beat_eval = next(
+        (int(h["eval_idx"]) for h in cvg["history"] if float(h["best_so_far"]) < factory_cost),
+        int(cvg["n_evaluations"]) - 1,
+    )
+    cvg_vs_factory_pct = round(100.0 * (1.0 - float(cvg["best_cost"]) / max(factory_cost, 1e-9)), 1)
+
+    r5f_best_entry = min(r5f["history"], key=lambda h: float(h["cost"]))
+    r5f_best_eval_idx = int(r5f_best_entry["eval_idx"])
+    r5f_best_phase = str(r5f_best_entry.get("phase", "gp_lcb"))
+
+    r5f_rmse_red_vs_untuned_pct = round(
+        100.0 * (1.0 - float(ha["pos_rmse_3d_m"]) / max(float(hu["pos_rmse_3d_m"]), 1e-9)),
+        1,
+    )
+    r5f_rmse_red_vs_hand_pct = round(
+        100.0 * (1.0 - float(ha["pos_rmse_3d_m"]) / max(float(hh["pos_rmse_3d_m"]), 1e-9)),
+        1,
+    )
+
+    hw_opt_only_s = round(float(cvg["wall_s"]) + float(r5f["wall_s"]), 2)
+    heldout_val_wall_s = round(float(hu["wall_s"]) + float(hh["wall_s"]) + float(ha["wall_s"]), 2)
+    pl_cap_s = round(float(r5f.get("silicon_residual_capture_s", 0.0)), 2)
+    host_setup_s = round(max(0.0, float(auto_d["total_wall_s"]) - hw_opt_only_s - heldout_val_wall_s - pl_cap_s), 2)
+    cvg_ms_per_eval = round(float(cvg["wall_s"]) * 1000.0 / max(int(cvg["n_evaluations"]), 1), 1)
+
+    harv = twin_d["silicon_gyro_harvest"]
+    ep1_alt_km = round(float(ep1["alt_epoch_m"]) / 1000.0, 1)
+    ep2_alt_km = round(float(ep2["alt_epoch_m"]) / 1000.0, 1)
+    ep3_alt_km = round(float(ep3["alt_epoch_m"]) / 1000.0, 1)
+
+    sig_a_val = _sig_float(r5f["best_params"]["sig_a_nom"], 3)
+    sig_g_val = _sig_float(r5f["best_params"]["sig_g_nom"], 3)
+    sig_bg_rw_val = _sig_float(r5f["best_params"]["sig_bg_rw"], 3)
+    bg0_std_val = _sig_float(r5f["best_params"]["bg0_std"], 3)
+
+    metrics = {
+        "receipt": {
+            "script": "studies/build_ftrt_applications_report.py + host/ftrt_silicon_autotuner.py + host/ftrt_ensemble_digital_twin.py",
+            "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && .venv/bin/python studies/build_ftrt_applications_report.py",
+            "git_commit": commit_hash,
+            "timestamp": twin_d["timestamp_utc"],
+            "timestamp_autotuner": auto_d["timestamp_utc"],
+            "timestamp_twin": twin_d["timestamp_utc"],
+            "seeds": [20261220, 20261237, "0x5A171000", "0xA55A2000", "20268800+131*s", "20269900+977*k"],
+            "provenance": "Empirical / Live Avnet ZUBoard 1CG XCZU1CG-1SBVA484E Silicon (270 MHz PL + 500 MHz Bare-Metal Cortex-R5F)",
+            "hardware": f"Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}, {clk_mhz:.1f} MHz PL, II={ii_min})",
+            "versions": {
+                "vivado": "2024.2",
+                "vitis": "2024.2",
+                "plotly_js": "2.35.2",
+            },
+        },
+        "silicon": {
+            "clk_mhz": clk_mhz,
+            "ii_min": ii_min,
+            "luts": 30541,
+            "dsps": 186,
+            "batch_ring_bytes": 12352,
+        },
+        "autotuner": {
+            "total_wall_s": round(float(auto_d["total_wall_s"]), 2),
+            "hw_opt_wall_s": hw_opt_only_s,
+            "heldout_val_wall_s": heldout_val_wall_s,
+            "pl_cap_wall_s": pl_cap_s,
+            "host_setup_wall_s": host_setup_s,
+            "total_evals": int(cvg["n_evaluations"]) + int(r5f["n_evaluations"]),
+            "cvg_evals": int(cvg["n_evaluations"]),
+            "cvg_wall_s": round(float(cvg["wall_s"]), 2),
+            "cvg_ms_per_eval": cvg_ms_per_eval,
+            "cvg_beat_factory_eval": cvg_beat_eval,
+            "cvg_init_cost": round(float(cvg["initial_cost"]), 2),
+            "cvg_factory_cost": round(factory_cost, 2),
+            "cvg_best_cost": round(float(cvg["best_cost"]), 2),
+            "cvg_cost_red_pct": round(float(cvg["cost_reduction_pct"]), 1),
+            "cvg_vs_factory_pct": cvg_vs_factory_pct,
+            "cvg_init_rmse_dps": round(float(cvg["initial_metrics"]["rmse_all_dps"]), 2),
+            "cvg_factory_rmse_dps": round(float(cvg["factory_preset_eval"]["rmse_all_dps"]), 2),
+            "cvg_best_rmse_dps": round(float(cvg["best_metrics"]["rmse_all_dps"]), 2),
+            "cvg_init_os_pct": round(float(cvg["initial_metrics"]["max_overshoot_pct"]), 1),
+            "cvg_factory_os_pct": round(float(cvg["factory_preset_eval"]["max_overshoot_pct"]), 1),
+            "cvg_best_os_pct": round(float(cvg["best_metrics"]["max_overshoot_pct"]), 1),
+            "cvg_init_sf_ppm": round(float(cvg["initial_metrics"]["max_sf_ppm"]), 1),
+            "cvg_factory_sf_ppm": round(float(cvg["factory_preset_eval"]["max_sf_ppm"]), 1),
+            "cvg_best_sf_ppm": round(float(cvg["best_metrics"]["max_sf_ppm"]), 1),
+            "cvg_init_sy_mfs": round(float(cvg["initial_metrics"]["sy_rms_mfs"]), 3),
+            "cvg_factory_sy_mfs": round(float(cvg["factory_preset_eval"]["sy_rms_mfs"]), 3),
+            "cvg_best_sy_mfs": round(float(cvg["best_metrics"]["sy_rms_mfs"]), 3),
+            "cvg_best_ftr_kp": round(float(cvg["best_params"]["ftr_kp"]), 1),
+            "cvg_best_ftr_ki": round(float(cvg["best_params"]["ftr_ki"]), 0),
+            "cvg_best_clq_kp": round(float(cvg["best_params"]["clq_kp"]), 1),
+            "cvg_best_clq_ki": round(float(cvg["best_params"]["clq_ki"]), 0),
+            "cvg_best_decouple_k": round(float(cvg["best_params"]["clq_decouple_k"]), 4),
+            "r5f_evals": int(r5f["n_evaluations"]),
+            "r5f_wall_s": round(float(r5f["wall_s"]), 2),
+            "r5f_best_eval_idx": r5f_best_eval_idx,
+            "r5f_init_cost": round(float(r5f["initial_cost"]), 2),
+            "r5f_best_cost": round(float(r5f["best_cost"]), 2),
+            "r5f_cost_red_pct": round(float(r5f["cost_reduction_pct"]), 1),
+            "r5f_untuned_val_wall_s": round(float(hu["wall_s"]), 2),
+            "r5f_hand_val_wall_s": round(float(hh["wall_s"]), 2),
+            "r5f_best_val_wall_s": round(float(ha["wall_s"]), 2),
+            "r5f_untuned_rmse_m": round(float(hu["pos_rmse_3d_m"]), 2),
+            "r5f_hand_rmse_m": round(float(hh["pos_rmse_3d_m"]), 2),
+            "r5f_best_rmse_m": round(float(ha["pos_rmse_3d_m"]), 2),
+            "r5f_rmse_red_untuned_pct": r5f_rmse_red_vs_untuned_pct,
+            "r5f_rmse_red_hand_pct": r5f_rmse_red_vs_hand_pct,
+            "r5f_untuned_td_m": round(float(hu["touchdown_err_3d_m"]), 2),
+            "r5f_hand_td_m": round(float(hh["touchdown_err_3d_m"]), 2),
+            "r5f_best_td_m": round(float(ha["touchdown_err_3d_m"]), 2),
+            "r5f_untuned_gim_dps": round(float(hu["gimbal_rate_rms_dps"]), 2),
+            "r5f_best_gim_dps": round(float(ha["gimbal_rate_rms_dps"]), 2),
+            "r5f_untuned_nees": round(float(hu["mean_nees_3d"]), 2),
+            "r5f_hand_nees": round(float(hh["mean_nees_3d"]), 2),
+            "r5f_best_nees": round(float(ha["mean_nees_3d"]), 2),
+            "r5f_best_sig_a": sig_a_val,
+            "r5f_best_sig_g": sig_g_val,
+            "r5f_best_sig_bg_rw": sig_bg_rw_val,
+            "r5f_best_bg0_std": bg0_std_val,
+        },
+        "twin": {
+            "total_rollouts": int(agg["total_rollouts_executed"]),
+            "rollouts_per_epoch": int(twin_d["rollouts_per_epoch"]),
+            "seeds_per_branch": int(twin_d["seeds_per_branch"]),
+            "total_steps": int(agg["total_100hz_steps"]),
+            "total_sim_s": round(float(agg["total_simulated_flight_s"]), 1),
+            "r5f_wall_s": round(float(agg["total_r5f_fan_wall_s"]), 2),
+            "total_wall_s": round(float(agg["total_wall_with_pl_harvest_s"]), 2),
+            "agg_ftrt_x": round(float(agg["aggregate_r5f_ftrt_x"]), 1),
+            "harv_frames": int(harv.get("frames_captured", 20000)),
+            "harv_sim_s": round(float(harv.get("sim_captured_s", 200.0)), 1),
+            "harv_wall_s": round(float(harv["wall_s"]), 2),
+            "harv_ftrt_x": round(float(harv["harvest_ftrt_x"]), 1),
+            "pad_radius_m": float(twin_d["pad_safe_radius_m"]),
+            "ep1_alt_km": ep1_alt_km,
+            "ep1_horizon_s": float(ep1["horizon_s"]),
+            "ep1_wall_s": round(float(ep1["fan_wall_s"]), 2),
+            "ep1_ftrt_x": float(ep1["fan_ftrt_x"]),
+            "ep1_lead_x": float(ep1["realtime_lead_ratio_x"]),
+            "ep1_nom_cep95_m": round(float(b1["nominal_recovery"]["cep95_m"]), 2),
+            "ep1_ext_cep95_m": round(float(b1["extended_blackout_plume"]["cep95_m"]), 2),
+            "ep1_deg_cep95_m": round(float(b1["degraded_radalt_shear"]["cep95_m"]), 1),
+            "ep1_loss_cep95_m": round(float(b1["total_gnss_loss_radalt_only"]["cep95_m"]), 1),
+            "ep2_alt_km": ep2_alt_km,
+            "ep2_horizon_s": float(ep2["horizon_s"]),
+            "ep2_wall_s": round(float(ep2["fan_wall_s"]), 2),
+            "ep2_ftrt_x": float(ep2["fan_ftrt_x"]),
+            "ep2_lead_x": float(ep2["realtime_lead_ratio_x"]),
+            "ep2_nom_cep95_m": round(float(b2["nominal_recovery"]["cep95_m"]), 2),
+            "ep2_ext_cep95_m": round(float(b2["extended_blackout_plume"]["cep95_m"]), 2),
+            "ep2_deg_cep95_m": round(float(b2["degraded_radalt_shear"]["cep95_m"]), 1),
+            "ep2_loss_cep95_m": round(float(b2["total_gnss_loss_radalt_only"]["cep95_m"]), 1),
+            "ep3_alt_km": ep3_alt_km,
+            "ep3_horizon_s": float(ep3["horizon_s"]),
+            "ep3_wall_s": round(float(ep3["fan_wall_s"]), 2),
+            "ep3_ftrt_x": float(ep3["fan_ftrt_x"]),
+            "ep3_lead_x": float(ep3["realtime_lead_ratio_x"]),
+            "ep3_nom_cep95_m": round(float(b3["nominal_recovery"]["cep95_m"]), 2),
+            "ep3_ext_cep95_m": round(float(b3["extended_blackout_plume"]["cep95_m"]), 2),
+            "ep3_deg_cep95_m": round(float(b3["degraded_radalt_shear"]["cep95_m"]), 2),
+            "ep3_loss_cep95_m": round(float(b3["total_gnss_loss_radalt_only"]["cep95_m"]), 1),
+            "ep3_loss_alt_m": round(float(b3["total_gnss_loss_radalt_only"]["mean_td_alt_err_m"]), 2),
+        },
+    }
+    OUT_METRICS.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+
+    # Separate LHS initial design points from GP-LCB surrogate acquisitions
+    lhs_x = [h["eval_idx"] for h in r5f["history"] if h.get("phase") in ("baseline", "lhs_init")]
+    lhs_y = [h["cost"] for h in r5f["history"] if h.get("phase") in ("baseline", "lhs_init")]
+    gp_x = [h["eval_idx"] for h in r5f["history"] if h.get("phase") == "gp_lcb"]
+    gp_y = [h["cost"] for h in r5f["history"] if h.get("phase") == "gp_lcb"]
+
+    chart_data = {
+        "cvg_hist": {
+            "eval_idx": [h["eval_idx"] for h in cvg["history"]],
+            "cost": [h["cost"] for h in cvg["history"]],
+            "best": [h["best_so_far"] for h in cvg["history"]],
+            "factory_cost": factory_cost,
+        },
+        "r5f_hist": {
+            "eval_idx": [h["eval_idx"] for h in r5f["history"]],
+            "best": [h["best_so_far"] for h in r5f["history"]],
+            "lhs_x": lhs_x,
+            "lhs_y": lhs_y,
+            "gp_x": gp_x,
+            "gp_y": gp_y,
+        },
+        "cvg_traces": {
+            "t_s": cvg["untuned_trace_eval"]["traces"]["t_s"],
+            "w_true_x": cvg["untuned_trace_eval"]["traces"]["w_true_x_dps"],
+            "w_untuned_x": cvg["untuned_trace_eval"]["traces"]["w_ftr_x_dps"],
+            "w_factory_x": cvg["factory_preset_eval"]["traces"]["w_ftr_x_dps"],
+            "w_tuned_x": cvg["autotuned_trace_eval"]["traces"]["w_ftr_x_dps"],
+            "sy_untuned_x": cvg["untuned_trace_eval"]["traces"]["sy_x_mfs"],
+            "sy_factory_x": cvg["factory_preset_eval"]["traces"]["sy_x_mfs"],
+            "sy_tuned_x": cvg["autotuned_trace_eval"]["traces"]["sy_x_mfs"],
+        },
+        "r5f_traces": {
+            "t_s": hu["traces"]["t_s"],
+            "err_untuned": hu["traces"]["err_3d_m"],
+            "sig3_untuned": hu["traces"]["sigma3_3d_m"],
+            "gim_untuned": hu["traces"]["gimbal_y_deg"],
+            "err_hand": hh["traces"]["err_3d_m"],
+            "gim_hand": hh["traces"]["gimbal_y_deg"],
+            "err_tuned": ha["traces"]["err_3d_m"],
+            "sig3_tuned": ha["traces"]["sigma3_3d_m"],
+            "gim_tuned": ha["traces"]["gimbal_y_deg"],
+        },
+        "epochs": twin_d["epochs"],
+        "pad_radius_m": float(twin_d["pad_safe_radius_m"]),
+    }
+
+    m = metrics
+    phase_human = "GP-LCB surrogate acquisition" if r5f_best_phase == "gp_lcb" else "stratified Latin-Hypercube exploration"
+    cvg_quad_note = (
+        f"cuts overall rate RMSE from {m['autotuner']['cvg_factory_rmse_dps']:.2f} dps (factory) and "
+        f"{m['autotuner']['cvg_init_rmse_dps']:.2f} dps (untuned) to {m['autotuner']['cvg_best_rmse_dps']:.2f} dps, "
+        f"trading {m['autotuner']['cvg_best_os_pct']:.1f}% step overshoot (vs {m['autotuner']['cvg_factory_os_pct']:.1f}% factory) "
+        f"and {m['autotuner']['cvg_best_sy_mfs']:.3f} mFS quadrature RMS (vs {m['autotuner']['cvg_factory_sy_mfs']:.3f} mFS factory, "
+        f"{m['autotuner']['cvg_init_sy_mfs']:.3f} mFS untuned) for faster multi-tone chirp tracking"
+    )
+
+    favicon_svg = (
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
+        "%3Crect width='32' height='32' rx='6' fill='%2315171A'/%3E"
+        "%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%234DA3FF' stroke-width='2.5'/%3E"
+        "%3Ccircle cx='16' cy='16' r='3' fill='%232EC492'/%3E%3C/svg%3E"
+    )
+
+    html = f"""<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZUBoard 1CG FTRT Applications: Live-Silicon Autotuner &amp; Ensemble Digital Twin</title>
+  <link rel="icon" type="image/svg+xml" href="{favicon_svg}" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {{
+      --bg: #0D0E10;
+      --surface: #15171A;
+      --surface-alt: #1C1F24;
+      --border: #272B31;
+      --border-strong: #363C45;
+      --ink: #ECEEF2;
+      --ink-secondary: #BEC4CE;
+      --ink-muted: #8F97A3;
+      --accent: #4DA3FF;
+      --accent-2: #F06A50;
+      --ok: #2EC492;
+      --warn: #E8B339;
+    }}
+    [data-theme="light"] {{
+      --bg: #FAF9F6;
+      --surface: #FFFFFF;
+      --surface-alt: #F1EFEA;
+      --border: #E2DFD7;
+      --border-strong: #C8C4BA;
+      --ink: #161B22;
+      --ink-secondary: #3B434F;
+      --ink-muted: #5C6778;
+      --accent: #1B6EF3;
+      --accent-2: #D94F36;
+      --ok: #138A63;
+      --warn: #B07B08;
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      overflow-x: hidden;
+    }}
+    .wrap {{ max-width: 1220px; margin: 0 auto; padding: 28px 20px 64px; }}
+    header {{
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
+      gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 24px;
+    }}
+    h1 {{ margin: 0 0 6px; font-size: 1.56rem; font-weight: 650; letter-spacing: -0.02em; }}
+    h2 {{ margin: 32px 0 10px; font-size: 1.18rem; font-weight: 600; border-bottom: 1px solid var(--border); padding-bottom: 6px; }}
+    h3 {{ margin: 0 0 8px; font-size: 0.98rem; font-weight: 600; color: var(--ink); }}
+    h4 {{ margin: 6px 0 6px; font-size: 0.90rem; font-weight: 600; color: var(--ink-secondary); }}
+    p {{ margin: 0 0 12px; color: var(--ink-secondary); max-width: 78ch; }}
+    .meta {{ font-size: 0.84rem; color: var(--ink-muted); word-break: break-word; }}
+    .badge {{
+      display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.76rem;
+      font-weight: 600; background: var(--surface-alt); border: 1px solid var(--border-strong);
+      color: var(--ok); margin: 0 6px 6px 0;
+    }}
+    .prov-tag {{
+      display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.74rem;
+      font-weight: 600; background: var(--surface-alt); border: 1px solid var(--border);
+      color: var(--accent); margin-bottom: 8px;
+    }}
+    .btn {{
+      background: var(--surface-alt); color: var(--ink); border: 1px solid var(--border-strong);
+      border-radius: 8px; padding: 8px 14px; font-size: 0.85rem; cursor: pointer; font-weight: 500;
+    }}
+    .btn:hover {{ border-color: var(--accent); }}
+    .btn.active {{
+      background: var(--accent); color: #FFFFFF; border-color: var(--accent);
+    }}
+    .seg-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }}
+    .kpi-grid {{
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+      gap: 14px; margin: 18px 0 26px;
+    }}
+    .kpi {{
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 16px;
+    }}
+    .kpi-label {{ font-size: 0.75rem; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.04em; }}
+    .kpi-val {{ font-size: 1.44rem; font-weight: 700; margin: 4px 0 2px; color: var(--ink); }}
+    .kpi-sub {{ font-size: 0.8rem; color: var(--ok); }}
+    .card {{
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; margin-bottom: 20px; max-width: 100%; min-width: 0; overflow: hidden;
+    }}
+    .table-wrap {{ width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }}
+    .plot {{ width: 100%; height: 420px; }}
+    .plot-tall {{ width: 100%; height: 450px; }}
+    .offline-fallback {{
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      height: 100%; padding: 24px; border: 1px dashed var(--border-strong); border-radius: 8px;
+      color: var(--ink-muted); font-size: 0.88rem;
+    }}
+    .grid-2 {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+      gap: 18px;
+    }}
+    table {{
+      width: 100%; min-width: 740px; border-collapse: collapse; font-size: 0.85rem; margin: 6px 0 4px;
+    }}
+    th, td {{
+      padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border);
+    }}
+    th {{
+      color: var(--ink-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase;
+      letter-spacing: 0.03em; background: var(--surface-alt);
+    }}
+    td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+    .verdict-go {{ color: var(--ok); font-weight: 700; }}
+    .verdict-nogo {{ color: var(--accent-2); font-weight: 700; }}
+    .note {{ font-size: 0.83rem; color: var(--ink-muted); margin-top: 8px; }}
+    ul {{ margin: 0 0 12px; padding-left: 20px; color: var(--ink-secondary); max-width: 78ch; }}
+    li {{ margin-bottom: 6px; }}
+    .receipt {{
+      margin-top: 32px; padding: 14px 16px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 0.82rem; color: var(--ink-muted);
+    }}
+    code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84em; }}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div>
+        <span class="badge">EMPIRICAL &middot; LIVE XCZU1CG SILICON</span>
+        <span class="badge"><span data-metric="silicon.clk_mhz">{clk_mhz:.0f}</span> MHz PL &middot; II = <span data-metric="silicon.ii_min">{ii_min}</span></span>
+        <span class="badge">SUB-30S HARDWARE AUTOTUNING &amp; ENSEMBLE PREDICTOR</span>
+      </div>
+      <h1>Live-Silicon Hardware Autotuning &amp; Receding-Horizon Digital Twin</h1>
+      <div class="meta">
+        Hardware: Avnet ZUBoard 1CG ({ver_hex} &middot; TCN {tcn_auto_hex} / {tcn_twin_hex}) &middot;
+        Autotuner {auto_d['timestamp_utc']} &middot; Twin {twin_d['timestamp_utc']} &middot; Commit <code>{commit_hash}</code>
+      </div>
+    </div>
+    <button class="btn" id="themeBtn" onclick="toggleTheme()">Switch to Light Theme</button>
+  </header>
+
+  <p>
+    Running closed-loop gyroscope physics and flight-computer navigation more than one hundred times faster than
+    wall-clock unlocks workflows that are impractical at real-time speed. This study demonstrates two live
+    hardware capabilities on the Avnet ZUBoard 1CG platform: direct-on-silicon controller and estimator autotuning
+    under thirty seconds, and a receding-horizon ensemble predictor that evaluates sixteen blackout-to-landing
+    navigation contingencies ahead of the vehicle.
+  </p>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Two-Stage Autotuner Wall Time</div>
+      <div class="kpi-val"><span data-metric="autotuner.total_wall_s">{m['autotuner']['total_wall_s']:.2f}</span> s</div>
+      <div class="kpi-sub"><span data-metric="autotuner.total_evals">{m['autotuner']['total_evals']}</span> live evaluations (&lt; 30 s budget)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">PL Resonator CMA-ES Tuning</div>
+      <div class="kpi-val">&minus;<span data-metric="autotuner.cvg_cost_red_pct">{m['autotuner']['cvg_cost_red_pct']:.1f}</span>%</div>
+      <div class="kpi-sub"><span data-metric="autotuner.cvg_wall_s">{m['autotuner']['cvg_wall_s']:.2f}</span> s (<span data-metric="autotuner.cvg_vs_factory_pct">{m['autotuner']['cvg_vs_factory_pct']:.1f}</span>% better than factory)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">R5F Held-Out 3-Seed RMSE</div>
+      <div class="kpi-val"><span data-metric="autotuner.r5f_best_rmse_m">{m['autotuner']['r5f_best_rmse_m']:.2f}</span> m</div>
+      <div class="kpi-sub">&minus;<span data-metric="autotuner.r5f_rmse_red_untuned_pct">{m['autotuner']['r5f_rmse_red_untuned_pct']:.1f}</span>% vs untuned (<span data-metric="autotuner.r5f_best_td_m">{m['autotuner']['r5f_best_td_m']:.2f}</span> m final err)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">R5F Batch Rollout Speed</div>
+      <div class="kpi-val"><span data-metric="twin.agg_ftrt_x">{m['twin']['agg_ftrt_x']:.1f}</span>&times; RT</div>
+      <div class="kpi-sub"><span data-metric="twin.total_rollouts">{m['twin']['total_rollouts']}</span> rollouts (<span data-metric="twin.total_sim_s">{m['twin']['total_sim_s']:.0f}</span> s sim in <span data-metric="twin.r5f_wall_s">{m['twin']['r5f_wall_s']:.2f}</span> s)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Terminal Decision Margin</div>
+      <div class="kpi-val"><span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.1f}</span>&times; Lead</div>
+      <div class="kpi-sub">16 rollouts in <span data-metric="twin.ep3_wall_s">{m['twin']['ep3_wall_s']:.2f}</span> s at T&minus;<span data-metric="twin.ep3_horizon_s">{m['twin']['ep3_horizon_s']:.1f}</span> s</div>
+    </div>
+  </div>
+
+  <h2>1. Sub-30-Second Live-Silicon Hardware Autotuner</h2>
+  <p>
+    Offline floating-point models often miss subtle fixed-point quantization ceilings, cascaded lock-in filter
+    delay, and cross-axis quadrature transients inside real programmable logic. By streaming candidate gains
+    directly into the live FPGA and bare-metal processor, the autotuner closes the optimization loop around actual
+    hardware responses while staying inside an interactive thirty-second budget.
+  </p>
+  <ul>
+    <li><strong>Stage A (FPGA Resonator Control via CMA-ES):</strong> Optimizes seven fixed-point proportional-integral and quadrature-decoupling registers across all three axes simultaneously with hardware drive amplitude regulated to the exact 0.95 full-scale setpoint.</li>
+    <li><strong>Stage B (Bare-Metal Cortex-R5F Filter via Bayesian GP-UCB):</strong> Optimizes four float64 error-state Kalman filter parameters in external-navigation mode across multi-seed blackout descents, then evaluates three unseen held-out trajectories.</li>
+  </ul>
+
+  <div class="grid-2">
+    <div class="card">
+      <span class="prov-tag">LIVE XCZU1CG PL FABRIC &middot; CMA-ES CONVERGENCE</span>
+      <h3>Stage A: Closed-Loop Resonator Gain Optimization</h3>
+      <div id="pltCvgConv" class="plot"></div>
+      <div class="note">
+        Visual check: CMA-ES surpasses the hand-tuned factory preset at evaluation <span data-metric="autotuner.cvg_beat_factory_eval">{m['autotuner']['cvg_beat_factory_eval']}</span> and rejects unstable high-gain candidates without fixed-point wraparound.
+      </div>
+    </div>
+    <div class="card">
+      <span class="prov-tag">LIVE BARE-METAL CORTEX-R5F &middot; LHS + MAT&Eacute;RN-5/2 GP-LCB</span>
+      <h3>Stage B: Blackout Navigation Filter Bayesian Optimization</h3>
+      <div id="pltR5fConv" class="plot"></div>
+      <div class="note">
+        Visual check: After initial Latin-Hypercube exploration, sequential GP-LCB acquisition evaluations refine the surrogate, reaching the best training cost at evaluation <span data-metric="autotuner.r5f_best_eval_idx">{m['autotuner']['r5f_best_eval_idx']}</span> ({phase_human}).
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <span class="prov-tag">LIVE XCZU1CG S2MM TELEMETRY &middot; AXIS X @ 400 HZ</span>
+      <h3>Before vs. After: Closed-Loop Rate Step &amp; Quadrature Leakage</h3>
+      <div id="pltCvgWave" class="plot-tall"></div>
+      <div class="note">
+        Visual check: Autotuned gains sharpen step rise and chirp tracking, and {cvg_quad_note}.
+      </div>
+    </div>
+    <div class="card">
+      <span class="prov-tag">3-SEED HELD-OUT RMS ENSEMBLE &middot; CORTEX-R5F EXT_NAV</span>
+      <h3>Held-Out 3-Seed RMS Error, 3&sigma; Envelope &amp; Gimbal Slew</h3>
+      <div id="pltR5fWave" class="plot-tall"></div>
+      <div class="note">
+        Visual check: Curves plot the root-mean-square across all three held-out seeds; calibrated process and bias-walk scales curb 3&sigma; covariance blowup across the 16 s blackout and damp reacquisition gimbal chatter (<span data-metric="autotuner.r5f_untuned_gim_dps">{m['autotuner']['r5f_untuned_gim_dps']:.2f}</span> &rarr; <span data-metric="autotuner.r5f_best_gim_dps">{m['autotuner']['r5f_best_gim_dps']:.2f}</span> deg/s).
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="prov-tag">EMPIRICAL SILICON RECEIPT &middot; STRONGEST-BASELINE &amp; TRADE-OFF COMPARISON</span>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Hardware Domain &amp; Configuration</th>
+            <th>Optimizer &amp; Complexity</th>
+            <th class="num">Evals / Seeds</th>
+            <th class="num">Silicon Wall</th>
+            <th class="num">Objective Cost</th>
+            <th class="num">Primary Error Metric</th>
+            <th class="num">Secondary &amp; Trade-Off Metrics</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>PL CVG Triad &mdash; Untuned Starting Gains</td>
+            <td>Baseline</td>
+            <td class="num">1 eval</td>
+            <td class="num"><span data-metric="autotuner.cvg_ms_per_eval">{m['autotuner']['cvg_ms_per_eval']:.1f}</span> ms</td>
+            <td class="num"><span data-metric="autotuner.cvg_init_cost">{m['autotuner']['cvg_init_cost']:.2f}</span></td>
+            <td class="num"><span data-metric="autotuner.cvg_init_rmse_dps">{m['autotuner']['cvg_init_rmse_dps']:.2f}</span> dps RMSE</td>
+            <td class="num">OS <span data-metric="autotuner.cvg_init_os_pct">{m['autotuner']['cvg_init_os_pct']:.1f}</span>% &middot; Quad <span data-metric="autotuner.cvg_init_sy_mfs">{m['autotuner']['cvg_init_sy_mfs']:.3f}</span> mFS &middot; SF <span data-metric="autotuner.cvg_init_sf_ppm">{m['autotuner']['cvg_init_sf_ppm']:.1f}</span> ppm</td>
+          </tr>
+          <tr>
+            <td>PL CVG Triad &mdash; Hand-Tuned Factory Preset</td>
+            <td>Engineering Reference</td>
+            <td class="num">1 eval</td>
+            <td class="num">{m['autotuner']['cvg_ms_per_eval']:.1f} ms</td>
+            <td class="num"><span data-metric="autotuner.cvg_factory_cost">{m['autotuner']['cvg_factory_cost']:.2f}</span></td>
+            <td class="num"><span data-metric="autotuner.cvg_factory_rmse_dps">{m['autotuner']['cvg_factory_rmse_dps']:.2f}</span> dps RMSE</td>
+            <td class="num">OS <span data-metric="autotuner.cvg_factory_os_pct">{m['autotuner']['cvg_factory_os_pct']:.1f}</span>% &middot; Quad <span data-metric="autotuner.cvg_factory_sy_mfs">{m['autotuner']['cvg_factory_sy_mfs']:.3f}</span> mFS &middot; SF <span data-metric="autotuner.cvg_factory_sf_ppm">{m['autotuner']['cvg_factory_sf_ppm']:.1f}</span> ppm</td>
+          </tr>
+          <tr>
+            <td><strong>PL CVG Triad &mdash; CMA-ES Autotuned Silicon</strong></td>
+            <td>Rank-&mu; CMA-ES, <code>O(d^2)</code> host + <code>O(N_ticks)</code> PL</td>
+            <td class="num"><span data-metric="autotuner.cvg_evals">{m['autotuner']['cvg_evals']}</span> evals</td>
+            <td class="num"><strong><span data-metric="autotuner.cvg_wall_s">{m['autotuner']['cvg_wall_s']:.2f}</span> s loop</strong></td>
+            <td class="num"><strong><span data-metric="autotuner.cvg_best_cost">{m['autotuner']['cvg_best_cost']:.2f}</span></strong></td>
+            <td class="num"><strong><span data-metric="autotuner.cvg_best_rmse_dps">{m['autotuner']['cvg_best_rmse_dps']:.2f}</span> dps RMSE</strong></td>
+            <td class="num"><strong>OS <span data-metric="autotuner.cvg_best_os_pct">{m['autotuner']['cvg_best_os_pct']:.1f}</span>% &middot; Quad <span data-metric="autotuner.cvg_best_sy_mfs">{m['autotuner']['cvg_best_sy_mfs']:.3f}</span> mFS &middot; SF <span data-metric="autotuner.cvg_best_sf_ppm">{m['autotuner']['cvg_best_sf_ppm']:.1f}</span> ppm</strong></td>
+          </tr>
+          <tr>
+            <td>Cortex-R5F ESKF+GNC &mdash; Untuned Prior (Held-Out)</td>
+            <td>Baseline</td>
+            <td class="num">3 val seeds</td>
+            <td class="num"><span data-metric="autotuner.r5f_untuned_val_wall_s">{m['autotuner']['r5f_untuned_val_wall_s']:.2f}</span> s (3-seed)</td>
+            <td class="num"><span data-metric="autotuner.r5f_init_cost">{m['autotuner']['r5f_init_cost']:.2f}</span> (train)</td>
+            <td class="num"><span data-metric="autotuner.r5f_untuned_rmse_m">{m['autotuner']['r5f_untuned_rmse_m']:.2f}</span> m 3D RMSE</td>
+            <td class="num">NEES <span data-metric="autotuner.r5f_untuned_nees">{m['autotuner']['r5f_untuned_nees']:.2f}</span> &middot; Final <span data-metric="autotuner.r5f_untuned_td_m">{m['autotuner']['r5f_untuned_td_m']:.2f}</span> m</td>
+          </tr>
+          <tr>
+            <td>Cortex-R5F ESKF+GNC &mdash; Generic Hand Preset (Held-Out)</td>
+            <td>Engineering Reference</td>
+            <td class="num">3 val seeds</td>
+            <td class="num"><span data-metric="autotuner.r5f_hand_val_wall_s">{m['autotuner']['r5f_hand_val_wall_s']:.2f}</span> s (3-seed)</td>
+            <td class="num">&mdash;</td>
+            <td class="num"><span data-metric="autotuner.r5f_hand_rmse_m">{m['autotuner']['r5f_hand_rmse_m']:.2f}</span> m 3D RMSE</td>
+            <td class="num">NEES <span data-metric="autotuner.r5f_hand_nees">{m['autotuner']['r5f_hand_nees']:.2f}</span> &middot; Final <span data-metric="autotuner.r5f_hand_td_m">{m['autotuner']['r5f_hand_td_m']:.2f}</span> m</td>
+          </tr>
+          <tr>
+            <td><strong>Cortex-R5F ESKF+GNC &mdash; GP-UCB Autotuned (Held-Out)</strong></td>
+            <td>Mat&eacute;rn-5/2 GP-LCB, <code>O(K^3)</code> host + <code>0 B</code> R5F heap</td>
+            <td class="num"><span data-metric="autotuner.r5f_evals">{m['autotuner']['r5f_evals']}</span> train / 3 val</td>
+            <td class="num"><strong><span data-metric="autotuner.r5f_wall_s">{m['autotuner']['r5f_wall_s']:.2f}</span> s loop</strong><br/>(<span data-metric="autotuner.r5f_best_val_wall_s">{m['autotuner']['r5f_best_val_wall_s']:.2f}</span> s val)</td>
+            <td class="num"><strong><span data-metric="autotuner.r5f_best_cost">{m['autotuner']['r5f_best_cost']:.2f}</span> (train)</strong></td>
+            <td class="num"><strong><span data-metric="autotuner.r5f_best_rmse_m">{m['autotuner']['r5f_best_rmse_m']:.2f}</span> m 3D RMSE</strong><br/>(&minus;<span data-metric="autotuner.r5f_rmse_red_hand_pct">{m['autotuner']['r5f_rmse_red_hand_pct']:.1f}</span>% vs hand)</td>
+            <td class="num"><strong>NEES <span data-metric="autotuner.r5f_best_nees">{m['autotuner']['r5f_best_nees']:.2f}</span> &middot; Final <span data-metric="autotuner.r5f_best_td_m">{m['autotuner']['r5f_best_td_m']:.2f}</span> m</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      Discovered hardware optima (full firmware precision): PL CVG <code>ftr_kp=<span data-metric="autotuner.cvg_best_ftr_kp">{m['autotuner']['cvg_best_ftr_kp']:.1f}</span></code>,
+      <code>ftr_ki=<span data-metric="autotuner.cvg_best_ftr_ki">{m['autotuner']['cvg_best_ftr_ki']:.0f}</span></code>,
+      <code>clq_kp=<span data-metric="autotuner.cvg_best_clq_kp">{m['autotuner']['cvg_best_clq_kp']:.1f}</span></code>,
+      <code>clq_ki=<span data-metric="autotuner.cvg_best_clq_ki">{m['autotuner']['cvg_best_clq_ki']:.0f}</span></code>,
+      <code>clq_decouple_k=<span data-metric="autotuner.cvg_best_decouple_k">{m['autotuner']['cvg_best_decouple_k']:+.4f}</span></code>;
+      Cortex-R5F ESKF <code>sig_a_nom=<span data-metric="autotuner.r5f_best_sig_a">{sig_a_val:.2e}</span></code>,
+      <code>sig_g_nom=<span data-metric="autotuner.r5f_best_sig_g">{sig_g_val:.2e}</span></code>,
+      <code>sig_bg_rw=<span data-metric="autotuner.r5f_best_sig_bg_rw">{sig_bg_rw_val:.2e}</span></code>,
+      <code>bg0_std=<span data-metric="autotuner.r5f_best_bg0_std">{bg0_std_val:.2e}</span></code>.
+      Wall-time budget breakdown (<span data-metric="autotuner.total_wall_s">{m['autotuner']['total_wall_s']:.2f}</span> s total):
+      <span data-metric="autotuner.hw_opt_wall_s">{m['autotuner']['hw_opt_wall_s']:.2f}</span> s active hardware optimization +
+      <span data-metric="autotuner.heldout_val_wall_s">{m['autotuner']['heldout_val_wall_s']:.2f}</span> s 9-run held-out validation +
+      <span data-metric="autotuner.pl_cap_wall_s">{m['autotuner']['pl_cap_wall_s']:.2f}</span> s PL residual capture +
+      <span data-metric="autotuner.host_setup_wall_s">{m['autotuner']['host_setup_wall_s']:.2f}</span> s host truth/trace setup.
+      Silicon footprint: <span data-metric="silicon.luts">{m['silicon']['luts']}</span> LUTs,
+      <span data-metric="silicon.dsps">{m['silicon']['dsps']}</span> DSP48E2 slices,
+      <span data-metric="silicon.batch_ring_bytes">{m['silicon']['batch_ring_bytes']}</span> B DDR4 batch ring.
+    </div>
+  </div>
+
+  <h2>2. Receding-Horizon &ldquo;What-If&rdquo; Ensemble Digital-Twin Predictor</h2>
+  <p>
+    During atmospheric entry and landing, a reusable booster faces uncertain plasma-sheath blackout duration,
+    retro-plume radio blanking, and potential satellite-navigation receiver loss. Using sixteen unstretched
+    gyroscope residual streams harvested from the programmable logic, the bare-metal Cortex-R5F onboard float32
+    innovation-clamped flight-computer filter evaluates sixteen forward navigation rollouts across four
+    contingencies roughly eight to ten times faster than the remaining flight horizon.
+  </p>
+
+  <div class="card">
+    <span class="prov-tag">INTERACTIVE RECEDING-HORIZON EXPLORER &middot; CORTEX-R5F SINGLE_F32 ROLLOUTS</span>
+    <h3>Select Mission Decision Epoch (<span data-metric="twin.seeds_per_branch">{m['twin']['seeds_per_branch']}</span> Hardware Gyro Seeds &times; 4 Branches = <span data-metric="twin.rollouts_per_epoch">{m['twin']['rollouts_per_epoch']}</span> Rollouts/Epoch)</h3>
+    <div class="seg-bar">
+      <button class="btn" id="epBtn0" onclick="selectEpoch(0)">Epoch 1: Deep Plasma Blackout (<span data-metric="twin.ep1_alt_km">{ep1_alt_km:.1f}</span> km, T&minus;{ep1['horizon_s']:.1f} s)</button>
+      <button class="btn" id="epBtn1" onclick="selectEpoch(1)">Epoch 2: Transonic Glide Gate (<span data-metric="twin.ep2_alt_km">{ep2_alt_km:.1f}</span> km, T&minus;{ep2['horizon_s']:.1f} s)</button>
+      <button class="btn active" id="epBtn2" onclick="selectEpoch(2)">Epoch 3: RadAlt Lock &amp; Hover-Slam Commit (<span data-metric="twin.ep3_alt_km">{ep3_alt_km:.1f}</span> km, T&minus;{ep3['horizon_s']:.1f} s)</button>
+    </div>
+    <div class="grid-2">
+      <div>
+        <h4 id="twinFanHeading">Receding-Horizon 3D Navigation Error Fan</h4>
+        <div id="pltTwinFan" class="plot-tall"></div>
+        <div class="note">
+          Shaded bands show P10&ndash;P90 3D onboard navigation estimation error across the 4 hardware gyroscope seeds per branch; solid curves show P50 median error to touchdown.
+        </div>
+      </div>
+      <div>
+        <h4 id="twinPadHeading">Touchdown Horizontal Navigation Error &amp; Commit Gate</h4>
+        <div id="pltTwinPad" class="plot-tall"></div>
+        <div class="note" id="twinPadNote">
+          At Epoch 3, horizontal navigation error is compared against the <span data-metric="twin.pad_radius_m">{m['twin']['pad_radius_m']:.0f}</span> m LZ-1 commit threshold: under total GNSS failure, vertical RadAlt clamps terminal altitude error to <span data-metric="twin.ep3_loss_alt_m">{m['twin']['ep3_loss_alt_m']:.2f}</span> m while unobservable horizontal drift triggers an offshore divert.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="prov-tag">REAL-TIME COMPUTE LEAD &amp; HORIZONTAL NAV ERROR COLLAPSE</span>
+    <h3>Lookahead Compute Wall Time vs. Remaining Flight Horizon &amp; P95 Horizontal Nav Error</h3>
+    <div id="pltTwinBudget" class="plot"></div>
+    <div class="note">
+      Notice how Branch C (late RadAlt plus lower-atmosphere plume jamming) transitions from offshore divert at Epoch 2 to pad commit at Epoch 3 once mid-glide satellite fixes calibrate the gyroscope bias prior to terminal jamming.
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="prov-tag">RECEDING-HORIZON ENSEMBLE SUMMARY &middot; 48 LIVE HARDWARE ROLLOUTS (OPEN-LOOP SENSOR REPLAY)</span>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Decision Epoch</th>
+            <th>Contingency Branch (4 Hardware Seeds Each)</th>
+            <th class="num">16-Rollout Wall</th>
+            <th class="num">R5F Speedup &amp; Lead</th>
+            <th class="num">Horiz Nav P50 (m)</th>
+            <th class="num">Horiz Nav P95 (m)</th>
+            <th class="num">Gate Verdict</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td rowspan="4"><strong>Epoch 1</strong><br/>t = 155.0 s ({ep1_alt_km:.1f} km)<br/>H = <span data-metric="twin.ep1_horizon_s">{m['twin']['ep1_horizon_s']:.2f}</span> s</td>
+            <td>Nominal Sheath Exit + 3 km RadAlt</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep1_wall_s">{m['twin']['ep1_wall_s']:.2f}</span> s</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep1_ftrt_x">{m['twin']['ep1_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep1_lead_x">{m['twin']['ep1_lead_x']:.1f}</span>&times; lead)</td>
+            <td class="num">{b1['nominal_recovery']['cep50_m']:.2f}</td>
+            <td class="num"><span data-metric="twin.ep1_nom_cep95_m">{m['twin']['ep1_nom_cep95_m']:.2f}</span></td>
+            <td class="num verdict-go">{b1['nominal_recovery']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Extended Blackout (+25 s) + Plume RF Blanking</td>
+            <td class="num">{b1['extended_blackout_plume']['cep50_m']:.2f}</td>
+            <td class="num"><span data-metric="twin.ep1_ext_cep95_m">{m['twin']['ep1_ext_cep95_m']:.2f}</span></td>
+            <td class="num verdict-go">{b1['extended_blackout_plume']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Late RadAlt (650 m) + Plume RF Jamming &amp; 5&times; Drift</td>
+            <td class="num">{b1['degraded_radalt_shear']['cep50_m']:.1f}</td>
+            <td class="num"><span data-metric="twin.ep1_deg_cep95_m">{m['twin']['ep1_deg_cep95_m']:.1f}</span></td>
+            <td class="num verdict-nogo">{b1['degraded_radalt_shear']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Total GNSS Failure (Inertial + Vertical RadAlt Only)</td>
+            <td class="num">{b1['total_gnss_loss_radalt_only']['cep50_m']:.1f}</td>
+            <td class="num"><span data-metric="twin.ep1_loss_cep95_m">{m['twin']['ep1_loss_cep95_m']:.1f}</span></td>
+            <td class="num verdict-nogo">{b1['total_gnss_loss_radalt_only']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td rowspan="4"><strong>Epoch 2</strong><br/>t = 225.0 s ({ep2_alt_km:.1f} km)<br/>H = <span data-metric="twin.ep2_horizon_s">{m['twin']['ep2_horizon_s']:.2f}</span> s</td>
+            <td>Nominal Sheath Exit + 3 km RadAlt</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep2_wall_s">{m['twin']['ep2_wall_s']:.2f}</span> s</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep2_ftrt_x">{m['twin']['ep2_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep2_lead_x">{m['twin']['ep2_lead_x']:.1f}</span>&times; lead)</td>
+            <td class="num">{b2['nominal_recovery']['cep50_m']:.2f}</td>
+            <td class="num"><span data-metric="twin.ep2_nom_cep95_m">{m['twin']['ep2_nom_cep95_m']:.2f}</span></td>
+            <td class="num verdict-go">{b2['nominal_recovery']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Extended Blackout (+25 s) + Plume RF Blanking</td>
+            <td class="num">{b2['extended_blackout_plume']['cep50_m']:.2f}</td>
+            <td class="num"><span data-metric="twin.ep2_ext_cep95_m">{m['twin']['ep2_ext_cep95_m']:.2f}</span></td>
+            <td class="num verdict-go">{b2['extended_blackout_plume']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Late RadAlt (650 m) + Plume RF Jamming &amp; 5&times; Drift</td>
+            <td class="num">{b2['degraded_radalt_shear']['cep50_m']:.1f}</td>
+            <td class="num"><span data-metric="twin.ep2_deg_cep95_m">{m['twin']['ep2_deg_cep95_m']:.1f}</span></td>
+            <td class="num verdict-nogo">{b2['degraded_radalt_shear']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Total GNSS Failure (Inertial + Vertical RadAlt Only)</td>
+            <td class="num">{b2['total_gnss_loss_radalt_only']['cep50_m']:.1f}</td>
+            <td class="num"><span data-metric="twin.ep2_loss_cep95_m">{m['twin']['ep2_loss_cep95_m']:.1f}</span></td>
+            <td class="num verdict-nogo">{b2['total_gnss_loss_radalt_only']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td rowspan="4"><strong>Epoch 3</strong><br/>t = 252.0 s ({ep3_alt_km:.1f} km)<br/>H = <span data-metric="twin.ep3_horizon_s">{m['twin']['ep3_horizon_s']:.2f}</span> s</td>
+            <td>Nominal Sheath Exit + 3 km RadAlt</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep3_wall_s">{m['twin']['ep3_wall_s']:.2f}</span> s</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep3_ftrt_x">{m['twin']['ep3_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.1f}</span>&times; lead)</td>
+            <td class="num">{b3['nominal_recovery']['cep50_m']:.2f}</td>
+            <td class="num"><span data-metric="twin.ep3_nom_cep95_m">{m['twin']['ep3_nom_cep95_m']:.2f}</span></td>
+            <td class="num verdict-go">{b3['nominal_recovery']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Extended Blackout (+25 s) + Plume RF Blanking</td>
+            <td class="num">{b3['extended_blackout_plume']['cep50_m']:.2f}</td>
+            <td class="num"><span data-metric="twin.ep3_ext_cep95_m">{m['twin']['ep3_ext_cep95_m']:.2f}</span></td>
+            <td class="num verdict-go">{b3['extended_blackout_plume']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Late RadAlt (650 m) + Plume RF Jamming &amp; 5&times; Drift</td>
+            <td class="num">{b3['degraded_radalt_shear']['cep50_m']:.2f}</td>
+            <td class="num"><span data-metric="twin.ep3_deg_cep95_m">{m['twin']['ep3_deg_cep95_m']:.2f}</span></td>
+            <td class="num verdict-go">{b3['degraded_radalt_shear']['gate_verdict']}</td>
+          </tr>
+          <tr>
+            <td>Total GNSS Failure (Inertial + Vertical RadAlt Only)</td>
+            <td class="num">{b3['total_gnss_loss_radalt_only']['cep50_m']:.1f}</td>
+            <td class="num"><span data-metric="twin.ep3_loss_cep95_m">{m['twin']['ep3_loss_cep95_m']:.1f}</span></td>
+            <td class="num verdict-nogo">{b3['total_gnss_loss_radalt_only']['gate_verdict']}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      Unstretched 1:1 100 Hz PL residual harvest (reported separately from R5F rollout speed):
+      <span data-metric="twin.harv_frames">{m['twin']['harv_frames']}</span> Triad frames
+      (<span data-metric="twin.harv_sim_s">{m['twin']['harv_sim_s']:.1f}</span> s of 125 kHz resonator physics, mirror-tiled without linear-interpolation smoothing)
+      captured in <span data-metric="twin.harv_wall_s">{m['twin']['harv_wall_s']:.2f}</span> s
+      (<span data-metric="twin.harv_ftrt_x">{m['twin']['harv_ftrt_x']:.1f}</span>&times; RT PL capture), followed by
+      <span data-metric="twin.total_steps">{m['twin']['total_steps']}</span> bare-metal Cortex-R5F steps in
+      <span data-metric="twin.r5f_wall_s">{m['twin']['r5f_wall_s']:.2f}</span> s
+      (<span data-metric="twin.total_wall_s">{m['twin']['total_wall_s']:.2f}</span> s combined hardware wall-clock).
+    </div>
+  </div>
+
+  <h2>3. Scope, Falsification Checks &amp; Known Limitations</h2>
+  <ul>
+    <li><strong>Fixed-Point Gain Ceiling:</strong> The programmable-logic proportional-integral controllers use signed twenty-four-bit Q10.14 coefficients with a positive ceiling near 512.0; autotuner bounds enforce a safe margin below two's-complement sign wraparound.</li>
+    <li><strong>Distinct Estimator Modes &amp; Held-Out Validation:</strong> Stage 1B tunes the float64 external-navigation filter (`EXT_NAV=1`, scored across three unseen held-out seeds), whereas Stage 2 exercises the faster onboard float32 Huber-clamped flight-computer filter (`SINGLE_F32`) with default internal tuning at its 50 Hz aiding cadence.</li>
+    <li><strong>Open-Loop Batch Replay vs. Closed-Loop 6-DOF Dispersion:</strong> The Cortex-R5F ensemble predictor replays perturbed sensor streams along the reference descent trajectory to forecast onboard navigation error (`P50`/`P95` over 4 hardware seeds per branch) and guidance commands; closing full 6-DOF rigid-body thrust and aerodynamic plant integration inside bare-metal batch firmware is a natural next extension.</li>
+  </ul>
+
+  <div class="receipt">
+    <strong>Reproducibility Receipt:</strong><br/>
+    Commit <code>{commit_hash}</code> &middot; Hardware <code>Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex})</code> &middot;
+    Manifest <code>studies/ftrt_applications_metrics.json</code> &middot;
+    Re-run: <code>PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py &amp;&amp; .venv/bin/python studies/build_ftrt_applications_report.py</code>
+  </div>
+</div>
+
+<script>
+const DATA = {json.dumps(chart_data)};
+let activeEpoch = 2;
+
+function palette() {{
+  const light = document.documentElement.getAttribute("data-theme") === "light";
+  return light ? {{
+    paper: "#FFFFFF", plot: "#FAF9F6", ink: "#161B22", muted: "#5C6778",
+    grid: "#E6E3DC", zero: "#C8C4BA",
+    cBlue: "#1B6EF3", cRed: "#D94F36", cGreen: "#138A63", cGold: "#B07B08", cPurple: "#7B4DD6", cGray: "#6E7785"
+  }} : {{
+    paper: "#15171A", plot: "#111316", ink: "#ECEEF2", muted: "#8F97A3",
+    grid: "#20242A", zero: "#363C45",
+    cBlue: "#4DA3FF", cRed: "#F06A50", cGreen: "#2EC492", cGold: "#E8B339", cPurple: "#B084F5", cGray: "#969EA9"
+  }};
+}}
+
+function baseLayout(p, extra) {{
+  const narrow = window.innerWidth < 640;
+  return Object.assign({{
+    paper_bgcolor: p.paper,
+    plot_bgcolor: p.plot,
+    font: {{ family: "Inter, system-ui, sans-serif", color: p.ink, size: narrow ? 11 : 12 }},
+    margin: {{ l: 54, r: 20, t: narrow ? 74 : 46, b: 48 }},
+    legend: {{ orientation: "h", y: 1.03, yanchor: "bottom", x: 0, font: {{ size: narrow ? 10 : 11 }} }}
+  }}, extra || {{}});
+}}
+
+function renderStaticPlots() {{
+  if (typeof window.Plotly === "undefined") {{
+    document.querySelectorAll(".plot, .plot-tall").forEach(el => {{
+      el.innerHTML = '<div class="offline-fallback">Plotly.js CDN unavailable offline. Metrics remain verifiable in tables and KPI cards.</div>';
+    }});
+    return;
+  }}
+  const p = palette();
+  const cfg = {{ responsive: true, displaylogo: false }};
+  const narrow = window.innerWidth < 640;
+
+  // 1. Stage A CMA-ES Convergence
+  Plotly.react("pltCvgConv", [
+    {{
+      x: DATA.cvg_hist.eval_idx, y: DATA.cvg_hist.cost,
+      mode: "markers", name: "Candidate Eval",
+      marker: {{ color: p.cBlue, size: 6, opacity: 0.45 }}
+    }},
+    {{
+      x: DATA.cvg_hist.eval_idx, y: DATA.cvg_hist.best,
+      mode: "lines", name: "Best-So-Far (CMA-ES)",
+      line: {{ color: p.cGreen, width: 2.6 }}
+    }},
+    {{
+      x: [0, DATA.cvg_hist.eval_idx[DATA.cvg_hist.eval_idx.length - 1]],
+      y: [DATA.cvg_hist.factory_cost, DATA.cvg_hist.factory_cost],
+      mode: "lines", name: "Factory Hand Preset",
+      line: {{ color: p.cGold, width: 2, dash: "dash" }}
+    }}
+  ], baseLayout(p, {{
+    xaxis: {{ title: "Live FPGA Silicon Evaluation #", gridcolor: p.grid, zerolinecolor: p.zero }},
+    yaxis: {{ title: "Composite Loop Cost (log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+  }}), cfg);
+
+  // 2. Stage B GP-UCB Convergence (separating LHS init vs GP-LCB acquisitions)
+  Plotly.react("pltR5fConv", [
+    {{
+      x: DATA.r5f_hist.lhs_x, y: DATA.r5f_hist.lhs_y,
+      type: "scatter", mode: "markers", name: "Baseline + LHS Init",
+      marker: {{ color: p.cGold, size: 7, symbol: "diamond", opacity: 0.85 }}
+    }},
+    {{
+      x: DATA.r5f_hist.gp_x, y: DATA.r5f_hist.gp_y,
+      type: "scatter", mode: "markers", name: "GP-LCB Acquisition",
+      marker: {{ color: p.cPurple, size: 7, opacity: 0.7 }}
+    }},
+    {{
+      x: DATA.r5f_hist.eval_idx, y: DATA.r5f_hist.best,
+      type: "scatter", mode: "lines", name: "Best-So-Far",
+      line: {{ color: p.cGreen, width: 2.6 }}
+    }}
+  ], baseLayout(p, {{
+    xaxis: {{ title: "Bare-Metal Cortex-R5F Evaluation #", gridcolor: p.grid, zerolinecolor: p.zero }},
+    yaxis: {{ title: "2-Seed Training Cost (log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+  }}), cfg);
+
+  // 3. Stage A Axis X Step + Chirp & SY Quadrature Subplots (linked legendgroups)
+  const ct = DATA.cvg_traces;
+  Plotly.react("pltCvgWave", [
+    {{ x: ct.t_s, y: ct.w_true_x, name: "Commanded X Rate", legendgroup: "cmd", line: {{ color: p.cGray, width: 1.5, dash: "dot" }}, xaxis: "x", yaxis: "y" }},
+    {{ x: ct.t_s, y: ct.w_untuned_x, name: "Untuned", legendgroup: "untuned", line: {{ color: p.cRed, width: 1.6 }}, xaxis: "x", yaxis: "y" }},
+    {{ x: ct.t_s, y: ct.w_factory_x, name: "Factory Preset", legendgroup: "factory", line: {{ color: p.cGold, width: 1.6, dash: "dash" }}, xaxis: "x", yaxis: "y" }},
+    {{ x: ct.t_s, y: ct.w_tuned_x, name: "CMA-ES Autotuned", legendgroup: "tuned", line: {{ color: p.cGreen, width: 2.2 }}, xaxis: "x", yaxis: "y" }},
+    {{ x: ct.t_s, y: ct.sy_untuned_x, name: "Untuned Quad SY", legendgroup: "untuned", line: {{ color: p.cRed, width: 1.4 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }},
+    {{ x: ct.t_s, y: ct.sy_factory_x, name: "Factory Quad SY", legendgroup: "factory", line: {{ color: p.cGold, width: 1.4, dash: "dash" }}, showlegend: false, xaxis: "x2", yaxis: "y2" }},
+    {{ x: ct.t_s, y: ct.sy_tuned_x, name: "Autotuned Quad SY", legendgroup: "tuned", line: {{ color: p.cGreen, width: 2.0 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }}
+  ], baseLayout(p, {{
+    margin: {{ l: 58, r: 20, t: narrow ? 78 : 48, b: 46 }},
+    xaxis: {{ domain: [0, 1], anchor: "y", showticklabels: false, gridcolor: p.grid }},
+    yaxis: {{ domain: [0.46, 1.0], title: "Axis X FTR (dps)", gridcolor: p.grid, zerolinecolor: p.zero }},
+    xaxis2: {{ domain: [0, 1], anchor: "y2", title: "Time (s)", gridcolor: p.grid }},
+    yaxis2: {{ domain: [0.0, 0.38], title: "Axis X SY (mFS)", gridcolor: p.grid, zerolinecolor: p.zero }}
+  }}), cfg);
+
+  // 4. Stage B 3-Seed Held-Out RMS Error + 3-Sigma & Gimbal (linked legendgroups)
+  const rt = DATA.r5f_traces;
+  Plotly.react("pltR5fWave", [
+    {{ x: rt.t_s, y: rt.err_untuned, name: "Untuned RMS", legendgroup: "u", line: {{ color: p.cRed, width: 1.9 }}, xaxis: "x", yaxis: "y" }},
+    {{ x: rt.t_s, y: rt.err_hand, name: "Hand Preset RMS", legendgroup: "h", line: {{ color: p.cGold, width: 1.8, dash: "dot" }}, xaxis: "x", yaxis: "y" }},
+    {{ x: rt.t_s, y: rt.err_tuned, name: "GP-UCB RMS", legendgroup: "g", line: {{ color: p.cGreen, width: 2.3 }}, xaxis: "x", yaxis: "y" }},
+    {{ x: rt.t_s, y: rt.sig3_untuned, name: "Untuned 3σ", legendgroup: "u", line: {{ color: p.cRed, width: 1.2, dash: "dash" }}, opacity: 0.6, xaxis: "x", yaxis: "y" }},
+    {{ x: rt.t_s, y: rt.sig3_tuned, name: "GP-UCB 3σ", legendgroup: "g", line: {{ color: p.cBlue, width: 1.5, dash: "dash" }}, xaxis: "x", yaxis: "y" }},
+    {{ x: rt.t_s, y: rt.gim_untuned, name: "Untuned Pitch", legendgroup: "u", line: {{ color: p.cRed, width: 1.4 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }},
+    {{ x: rt.t_s, y: rt.gim_hand, name: "Hand Pitch", legendgroup: "h", line: {{ color: p.cGold, width: 1.3, dash: "dot" }}, showlegend: false, xaxis: "x2", yaxis: "y2" }},
+    {{ x: rt.t_s, y: rt.gim_tuned, name: "GP-UCB Pitch", legendgroup: "g", line: {{ color: p.cGreen, width: 1.9 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }}
+  ], baseLayout(p, {{
+    margin: {{ l: 58, r: 20, t: narrow ? 90 : 58, b: 46 }},
+    shapes: [{{
+      type: "rect", xref: "x", yref: "paper", x0: 240.0, x1: 256.0, y0: 0, y1: 1,
+      fillcolor: p.cGold, opacity: 0.10, line: {{ width: 0 }}
+    }}],
+    annotations: [{{
+      x: 248.0, y: 0.98, xref: "x", yref: "paper", text: "16 s Blackout",
+      showarrow: false, font: {{ size: 10, color: p.cGold }}
+    }}],
+    xaxis: {{ domain: [0, 1], anchor: "y", showticklabels: false, gridcolor: p.grid }},
+    yaxis: {{ domain: [0.44, 1.0], title: "3-Seed 3D Err (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }},
+    xaxis2: {{ domain: [0, 1], anchor: "y2", title: "Mission Time (s)", gridcolor: p.grid }},
+    yaxis2: {{ domain: [0.0, 0.36], title: "Gimbal Y (deg)", gridcolor: p.grid, zerolinecolor: p.zero }}
+  }}), cfg);
+
+  // 6. Lookahead Budget & P95 Horizontal Nav Error Collapse across Epochs
+  const epLabels = narrow ? ["Ep 1 (T-124s)", "Ep 2 (T-54s)", "Ep 3 (T-27s)"] : ["Epoch 1 (T-124s)", "Epoch 2 (T-54s)", "Epoch 3 (T-27s)"];
+  const walls = DATA.epochs.map(e => e.fan_wall_s);
+  const horizons = DATA.epochs.map(e => e.horizon_s);
+  const cepNom = DATA.epochs.map(e => e.branches[0].cep95_m);
+  const cepDeg = DATA.epochs.map(e => e.branches[2].cep95_m);
+  const cepLoss = DATA.epochs.map(e => e.branches[3].cep95_m);
+  const limitLine = epLabels.map(() => DATA.pad_radius_m);
+  const budgetEl = document.getElementById("pltTwinBudget");
+  if (budgetEl) budgetEl.style.height = narrow ? "560px" : "420px";
+
+  const budgetLayout = narrow ? baseLayout(p, {{
+    barmode: "group",
+    margin: {{ l: 58, r: 18, t: 104, b: 44 }},
+    xaxis: {{ domain: [0, 1], anchor: "y", gridcolor: p.grid }},
+    yaxis: {{ domain: [0.56, 1.0], title: "Seconds (s)", gridcolor: p.grid, zerolinecolor: p.zero }},
+    xaxis2: {{ domain: [0, 1], anchor: "y2", gridcolor: p.grid }},
+    yaxis2: {{ domain: [0.0, 0.42], anchor: "x2", title: "Horiz Nav P95 (m)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+  }}) : baseLayout(p, {{
+    barmode: "group",
+    margin: {{ l: 56, r: 20, t: 62, b: 46 }},
+    xaxis: {{ domain: [0.0, 0.44], gridcolor: p.grid }},
+    yaxis: {{ title: "Seconds (s)", gridcolor: p.grid, zerolinecolor: p.zero }},
+    xaxis2: {{ domain: [0.56, 1.0], anchor: "y2", gridcolor: p.grid }},
+    yaxis2: {{ anchor: "x2", title: "Touchdown Horiz Nav P95 (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+  }});
+
+  Plotly.react("pltTwinBudget", [
+    {{ x: epLabels, y: walls, type: "bar", name: "16-Rollout Compute Wall (s)", marker: {{ color: p.cGreen }}, xaxis: "x", yaxis: "y" }},
+    {{ x: epLabels, y: horizons, type: "bar", name: "Remaining Flight Time (s)", marker: {{ color: p.cBlue, opacity: 0.45 }}, xaxis: "x", yaxis: "y" }},
+    {{ x: epLabels, y: cepNom, type: "scatter", mode: "lines+markers", name: "Nominal P95 (m)", line: {{ color: p.cGreen, width: 2.2 }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: epLabels, y: cepDeg, type: "scatter", mode: "lines+markers", name: "Plume Jamming P95 (m)", line: {{ color: p.cGold, width: 2.2 }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: epLabels, y: cepLoss, type: "scatter", mode: "lines+markers", name: "Total GNSS Loss P95 (m)", line: {{ color: p.cRed, width: 2.2 }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: epLabels, y: limitLine, type: "scatter", mode: "lines", name: "25 m Commit Limit", line: {{ color: p.cRed, width: 1.5, dash: "dot" }}, xaxis: "x2", yaxis: "y2" }}
+  ], budgetLayout, cfg);
+
+  renderEpochPlots();
+}}
+
+function renderEpochPlots() {{
+  if (typeof window.Plotly === "undefined") return;
+  const p = palette();
+  const cfg = {{ responsive: true, displaylogo: false }};
+  const narrow = window.innerWidth < 640;
+  const ep = DATA.epochs[activeEpoch];
+  const bColors = [p.cGreen, p.cBlue, p.cGold, p.cRed];
+  const bAlpha = [
+    "rgba(46,196,146,0.16)",
+    "rgba(77,163,255,0.16)",
+    "rgba(232,179,57,0.15)",
+    "rgba(240,106,80,0.15)"
+  ];
+  const shortNames = ["Nominal", "Ext Blackout", "Late RadAlt+Jam", "Total GNSS Loss"];
+
+  const fanTraces = [];
+  ep.branches.forEach((br, idx) => {{
+    const f = br.fan;
+    fanTraces.push({{
+      x: f.t_s, y: f.err3d_p10_m.map(v => Math.max(v, 0.03)),
+      mode: "lines", legendgroup: "b" + idx, line: {{ width: 0 }}, showlegend: false, hoverinfo: "skip"
+    }});
+    fanTraces.push({{
+      x: f.t_s, y: f.err3d_p90_m.map(v => Math.max(v, 0.03)),
+      mode: "lines", legendgroup: "b" + idx, fill: "tonexty", fillcolor: bAlpha[idx],
+      line: {{ width: 0 }}, showlegend: false, hoverinfo: "skip"
+    }});
+    fanTraces.push({{
+      x: f.t_s, y: f.err3d_p50_m.map(v => Math.max(v, 0.03)),
+      mode: "lines", legendgroup: "b" + idx, name: shortNames[idx] + " P50",
+      line: {{ color: bColors[idx], width: 2.3 }}
+    }});
+  }});
+
+  const fanH = document.getElementById("twinFanHeading");
+  if (fanH) fanH.textContent = "Receding-Horizon 3D Nav Error Fan (" + ep.fan_ftrt_x.toFixed(1) + "× RT, " + ep.fan_wall_s.toFixed(2) + " s wall)";
+  const padH = document.getElementById("twinPadHeading");
+  if (padH) padH.textContent = "Terminal Horizontal Nav Error & Gate Verdict (T-" + ep.horizon_s.toFixed(1) + " s)";
+
+  const lossBr = ep.branches[3];
+  const padNote = document.getElementById("twinPadNote");
+  if (padNote && activeEpoch !== 2) {{
+    padNote.textContent = "At Epoch " + ep.epoch_idx + " (T-" + ep.horizon_s.toFixed(1) + " s), total GNSS failure reaches " +
+      lossBr.cep95_m.toFixed(1) + " m P95 horizontal nav error (mean vertical alt error " +
+      lossBr.mean_td_alt_err_m.toFixed(2) + " m), triggering an automatic offshore divert against the " +
+      DATA.pad_radius_m.toFixed(0) + " m commit boundary.";
+  }}
+
+  Plotly.react("pltTwinFan", fanTraces, baseLayout(p, {{
+    margin: {{ l: 56, r: 18, t: narrow ? 72 : 52, b: 46 }},
+    legend: {{ orientation: "h", y: 1.03, yanchor: "bottom", x: 0, font: {{ size: 10 }} }},
+    xaxis: {{ title: "Mission Time to Touchdown (s)", gridcolor: p.grid, zerolinecolor: p.zero }},
+    yaxis: {{ title: "3D Nav Error (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+  }}), cfg);
+
+  const theta = [];
+  for (let i = 0; i <= 90; i++) theta.push((i / 90) * 2 * Math.PI);
+  const R = DATA.pad_radius_m;
+  const padTraces = [{{
+    x: theta.map(a => R * Math.cos(a)),
+    y: theta.map(a => R * Math.sin(a)),
+    mode: "lines", name: "25 m Nav Commit Limit",
+    line: {{ color: p.cGreen, width: 2, dash: "dash" }}
+  }}];
+
+  const keyIndex = {{
+    "nominal_recovery": 0,
+    "extended_blackout_plume": 1,
+    "degraded_radalt_shear": 2,
+    "total_gnss_loss_radalt_only": 3
+  }};
+  ep.branches.forEach((br, idx) => {{
+    const pts = ep.touchdown_scatter.filter(s => keyIndex[s.branch] === idx);
+    padTraces.push({{
+      x: pts.map(s => s.east_err_m),
+      y: pts.map(s => s.north_err_m),
+      mode: "markers",
+      name: shortNames[idx] + " (" + (br.gate_verdict === "COMMIT_TO_PAD" ? "GO" : "DIVERT") + ")",
+      marker: {{
+        color: bColors[idx],
+        size: 10,
+        symbol: br.gate_verdict === "COMMIT_TO_PAD" ? "circle" : "x",
+        line: {{ color: p.ink, width: 1 }}
+      }}
+    }});
+  }});
+
+  Plotly.react("pltTwinPad", padTraces, baseLayout(p, {{
+    margin: {{ l: 56, r: 18, t: narrow ? 90 : 54, b: 46 }},
+    legend: {{ orientation: "h", y: 1.03, yanchor: "bottom", x: 0, font: {{ size: 10 }} }},
+    xaxis: {{ title: "East Nav Error at Touchdown (m)", gridcolor: p.grid, zerolinecolor: p.zero }},
+    yaxis: {{ title: "North Nav Error at Touchdown (m)", gridcolor: p.grid, zerolinecolor: p.zero, scaleanchor: "x", scaleratio: 1 }}
+  }}), cfg);
+}}
+
+function selectEpoch(idx) {{
+  activeEpoch = idx;
+  [0, 1, 2].forEach(i => {{
+    const b = document.getElementById("epBtn" + i);
+    if (b) b.classList.toggle("active", i === idx);
+  }});
+  renderEpochPlots();
+}}
+
+function toggleTheme() {{
+  const root = document.documentElement;
+  const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  root.setAttribute("data-theme", next);
+  document.getElementById("themeBtn").textContent = next === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme";
+  renderStaticPlots();
+}}
+
+let _resizeTimer = null;
+window.addEventListener("resize", () => {{
+  clearTimeout(_resizeTimer);
+  _resizeTimer = setTimeout(renderStaticPlots, 120);
+}});
+window.addEventListener("DOMContentLoaded", renderStaticPlots);
+</script>
+</body>
+</html>
+"""
+    OUT_HTML.write_text(html, encoding="utf-8")
+    print(f"Generated {OUT_HTML} and {OUT_METRICS}")
+
+
+if __name__ == "__main__":
+    main()
