@@ -1382,6 +1382,8 @@ document.getElementById('selPlOverlay').addEventListener('change', e => {
 document.getElementById('btnPause').addEventListener('click', () => {
   pausedLocal = !pausedLocal;
   document.getElementById('btnPause').textContent = pausedLocal ? 'Resume' : 'Pause';
+  const kLbl = document.getElementById('kbdSpaceLbl');
+  if (kLbl) kLbl.textContent = pausedLocal ? 'Resume' : 'Pause';
   postCfg({ paused: pausedLocal });
 });
 

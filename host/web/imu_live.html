@@ -272,7 +272,7 @@
     </div>
   </section>
 
-  <!-- 4-TAB WORKSPACE BAR (Keeps Live Flight Deck Above the Fold; Zero Features Removed) -->
+  <!-- 4-TAB WORKSPACE BAR + LIVE KEYBOARD SHORTCUT BAR (Zero Features Removed) -->
   <nav class="ws-tabbar" id="workspaceTabs" aria-label="Cockpit Workspace Views">
     <div class="ws-tabs-left" role="tablist">
       <button type="button" class="ws-tab active" role="tab" aria-selected="true" data-ws-tab="flight" id="tabBtnFlight">1 · Flight Deck<span class="ws-tab-badge">Map + 3D POV</span></button>
@@ -280,7 +280,16 @@
       <button type="button" class="ws-tab" role="tab" aria-selected="false" data-ws-tab="bench" id="tabBtnBench">3 · Sensor Bench<span class="ws-tab-badge">ADEV · IR</span></button>
       <button type="button" class="ws-tab" role="tab" aria-selected="false" data-ws-tab="guide" id="tabBtnGuide">4 · Models &amp; Guide</button>
     </div>
-    <button type="button" class="ws-tab-all" id="btnTabAll" title="Expand all 4 workspace views into one continuous scrollable dashboard">All Panels: OFF</button>
+    <div class="ws-tabs-right">
+      <div class="kbd-bar" id="kbdShortcutBar" aria-label="Live Keyboard Shortcuts">
+        <span class="kbd-hint" id="kbdTabs" title="Press keys 1 through 4 to switch workspace tabs"><kbd>1</kbd>–<kbd>4</kbd> Tabs</span>
+        <button type="button" class="kbd-hint kbd-btn" id="kbdSpace" title="Press Space to Pause or Resume playback"><kbd>Space</kbd> <span id="kbdSpaceLbl">Pause</span></button>
+        <button type="button" class="kbd-hint kbd-btn" id="kbdRewind" title="Press R to step mission playback backward"><kbd>R</kbd> Rewind</button>
+        <button type="button" class="kbd-hint kbd-btn" id="kbdAll" title="Press A to expand or collapse all 4 panels"><kbd>A</kbd> All</button>
+        <button type="button" class="kbd-hint kbd-btn" id="kbdTheme" title="Press D to toggle Dark / Light theme"><kbd>D</kbd> Theme</button>
+      </div>
+      <button type="button" class="ws-tab-all" id="btnTabAll" title="Expand all 4 workspace views into one continuous scrollable dashboard">All Panels: OFF</button>
+    </div>
   </nav>
 
   <!-- TAB 1: FLIGHT DECK (LIVE MAP + 3D POV + SCENARIO TELEMETRY STRIP) -->
