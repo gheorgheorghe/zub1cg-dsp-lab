@@ -1264,6 +1264,8 @@ def _run_opt_loop(
     max_evals: int,
     pop_size: int,
     seed: int,
+    progress_cb: Callable[[str, float], None] | None = None,
+    stage_prefix: str = "",
 ) -> dict[str, Any]:
     u0 = params_to_unit(init_theta, specs)
     if optimizer_name == "cma_es":
@@ -1330,6 +1332,11 @@ def _run_opt_loop(
                     }
                 )
                 n_done += 1
+                if progress_cb is not None:
+                    progress_cb(
+                        f"{stage_prefix}{optimizer_name.upper()} eval {n_done}/{max_evals} · best cost {best_cost:.2f}",
+                        min(99.0, 100.0 * n_done / max(max_evals, 1)),
+                    )
             else:
                 costs[j] = best_cost + 5.0
         if take == len(cands_u):
@@ -1363,9 +1370,12 @@ def run_autotuner_campaign(
     r5f_evals: int = 19,
     fs_hil_hz: float = 125_000.0,
     seed: int = 20261220,
+    shared_client: ZUBoardClient | None = None,
+    progress_cb: Callable[[str, float], None] | None = None,
 ) -> dict[str, Any]:
     """Execute the live-silicon (or --mock) < 30 s hardware autotuning campaign."""
-    if not mock:
+    owns_client = shared_client is None
+    if not mock and owns_client:
         pause_hootl_cockpits((8990, 8991), paused=True)
 
     t_campaign0 = time.perf_counter()
@@ -1384,7 +1394,7 @@ def run_autotuner_campaign(
     client: ZUBoardClient | None = None
     try:
         if not mock:
-            client = ZUBoardClient(host=host, port=port, timeout=1.2, mock=False)
+            client = shared_client if shared_client is not None else ZUBoardClient(host=host, port=port, timeout=1.2, mock=False)
             ver = int(client.reg_read(0xEC))
             st = int(client.reg_read(0xE4))
             tcn_st = int(client.reg_read(0xF4))
@@ -1399,6 +1409,8 @@ def run_autotuner_campaign(
             }
 
         if mode in ("both", "cvg_pi"):
+            if progress_cb is not None:
+                progress_cb("Stage A: Initializing 125 kHz PL CVG Triad...", 2.0)
             cvg_opt = "cma_es" if optimizer == "auto" else optimizer
             cvg_eval = SiliconCVGEvaluator(client, fs_hil_hz=fs_hil_hz)
             res_cvg = _run_opt_loop(
@@ -1409,6 +1421,8 @@ def run_autotuner_campaign(
                 max_evals=int(cvg_evals),
                 pop_size=7,
                 seed=seed,
+                progress_cb=progress_cb,
+                stage_prefix="PL CVG ",
             )
             # Capture rich before/factory/after traces for visual verification
             res_cvg["untuned_trace_eval"] = cvg_eval.evaluate(CVG_UNTUNED_DEFAULT, return_traces=True)
@@ -1417,6 +1431,8 @@ def run_autotuner_campaign(
             receipt["cvg_pi"] = res_cvg
 
         if mode in ("both", "r5f_eskf"):
+            if progress_cb is not None:
+                progress_cb("Stage B: Capturing 125 kHz PL gyro residuals...", 5.0)
             r5f_opt = "gp_ucb" if optimizer == "auto" else optimizer
             r5f_eval = SiliconR5FESKFEvaluator(client, n_train_seeds=2, n_val_seeds=3, fs_hil_hz=fs_hil_hz)
             res_r5f = _run_opt_loop(
@@ -1427,8 +1443,12 @@ def run_autotuner_campaign(
                 max_evals=int(r5f_evals),
                 pop_size=2 if r5f_opt == "gp_ucb" else 4,
                 seed=seed + 17,
+                progress_cb=progress_cb,
+                stage_prefix="R5F ESKF ",
             )
             res_r5f["silicon_residual_capture_s"] = round(r5f_eval.cap_wall_s, 3)
+            if progress_cb is not None:
+                progress_cb("Stage B: Running held-out 3-seed blackout validation...", 95.0)
             # Independent held-out 3-seed validation check + 3-seed RMS trace capture
             res_r5f["heldout_untuned"] = r5f_eval.evaluate(
                 R5F_UNTUNED_DEFAULT, use_validation=True, return_traces=True
@@ -1446,7 +1466,8 @@ def run_autotuner_campaign(
             try:
                 restore_postboot_1mhz_axes(client)
             finally:
-                client.close()
+                if owns_client:
+                    client.close()
 
     total_wall = time.perf_counter() - t_campaign0
     receipt["total_wall_s"] = round(total_wall, 3)

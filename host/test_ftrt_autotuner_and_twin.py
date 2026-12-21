@@ -112,19 +112,112 @@ def test_autotuner_campaign_offline_mock() -> None:
 
 def test_ensemble_digital_twin_offline_mock() -> None:
     epochs = (DEFAULT_DECISION_EPOCHS_S[1], DEFAULT_DECISION_EPOCHS_S[2])
-    res = run_ensemble_digital_twin(mock=True, seeds_per_branch=2, epochs_s=epochs)
+    res = run_ensemble_digital_twin(mock=True, seeds_per_branch=2, epochs_s=epochs, closed_loop_6dof=True)
+    assert res["closed_loop_6dof"] is True
+    assert res["plant_mode"] == "closed_loop_6dof_r5f"
     assert len(res["epochs"]) == 2
     assert res["aggregate"]["total_rollouts_executed"] == 16
 
     for ep in res["epochs"]:
         by_key = {b["key"]: b for b in ep["branches"]}
         nom = by_key["nominal_recovery"]
+        ext = by_key["extended_blackout_plume"]
+        deg = by_key["degraded_radalt_shear"]
         gnss_loss = by_key["total_gnss_loss_radalt_only"]
 
-        assert nom["cep95_m"] < LZ1_PAD_SAFE_RADIUS_M
+        assert nom["landed_fraction"] == 1.0
+        assert nom["cep95_m"] < 2.5
+        assert nom["mean_impact_speed_mps"] < 2.5
         assert nom["gate_verdict"] == "COMMIT_TO_PAD"
 
-        # Total GNSS failure: vertical RadAlt keeps altitude error small, while horizontal drift triggers DIVERT!
-        assert gnss_loss["mean_td_alt_err_m"] < 3.0
+        assert ext["landed_fraction"] == 1.0
+        assert ext["cep95_m"] < LZ1_PAD_SAFE_RADIUS_M
+        assert ext["gate_verdict"] == "COMMIT_TO_PAD"
+
+        # Closed-loop 6-DOF reachability contrast: late T-2.5s GNSS reacquisition leaves insufficient
+        # lateral divert authority so physical rocket misses the 25 m LZ-1 pad -> DIVERT_OFFSHORE!
+        assert deg["cep95_m"] > LZ1_PAD_SAFE_RADIUS_M
+        assert deg["gate_verdict"] == "DIVERT_OFFSHORE"
+
+        # Total GNSS failure: physical 6-DOF vehicle lands at pad elevation (z=0) far off-pad -> DIVERT!
+        assert gnss_loss["landed_fraction"] == 1.0
+        assert gnss_loss["mean_td_alt_err_m"] < 1.0
         assert gnss_loss["cep95_m"] > LZ1_PAD_SAFE_RADIUS_M
         assert gnss_loss["gate_verdict"] == "DIVERT_OFFSHORE"
+
+
+def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
+    import json
+    import time
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from host.imu_live_web import make_handler, parse_args
+    from host.hootl.state import LiveIMUServerState
+
+    args = parse_args(["--mock", "--no-browser", "--scenario", "booster_rtls"])
+    state = LiveIMUServerState(args)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
+    port = srv.server_address[1]
+    import threading
+
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        with urllib.request.urlopen(f"{base}/api/ftrt_status", timeout=3.0) as resp:
+            st0 = json.loads(resp.read().decode("utf-8"))
+        assert st0["ok"] is True
+
+        # Trigger fast mock PL CVG autotune via POST /api/ftrt_action
+        req = urllib.request.Request(
+            f"{base}/api/ftrt_action",
+            data=json.dumps({"action": "autotune_cvg", "cvg_evals": 10}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            ack = json.loads(resp.read().decode("utf-8"))
+        assert ack["ok"] is True
+
+        deadline = time.monotonic() + 15.0
+        done_st = None
+        while time.monotonic() < deadline:
+            with urllib.request.urlopen(f"{base}/api/ftrt_status", timeout=3.0) as resp:
+                cur = json.loads(resp.read().decode("utf-8"))
+            if cur["status"] == "done" and not cur["active"]:
+                done_st = cur
+                break
+            time.sleep(0.1)
+        assert done_st is not None, "Timed out waiting for autotune_cvg completion"
+        assert done_st["autotune"]["cvg_pi"]["best_cost"] < done_st["autotune"]["cvg_pi"]["initial_cost"]
+
+        # Trigger fast mock 6-DOF What-If Fan on Epoch 3 (252 s, 1 seed/branch = 4 rollouts)
+        req2 = urllib.request.Request(
+            f"{base}/api/ftrt_action",
+            data=json.dumps(
+                {"action": "whatif_6dof_fan", "epoch": "252", "seeds_per_branch": 1, "closed_loop_6dof": True}
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req2, timeout=3.0) as resp:
+            ack2 = json.loads(resp.read().decode("utf-8"))
+        assert ack2["ok"] is True
+
+        deadline = time.monotonic() + 25.0
+        done_wi = None
+        while time.monotonic() < deadline:
+            with urllib.request.urlopen(f"{base}/api/ftrt_status", timeout=3.0) as resp:
+                cur = json.loads(resp.read().decode("utf-8"))
+            if cur["status"] == "done" and not cur["active"] and cur["job"] == "whatif_6dof_fan":
+                done_wi = cur
+                break
+            time.sleep(0.1)
+        assert done_wi is not None, "Timed out waiting for whatif_6dof_fan completion"
+        assert done_wi["whatif"]["closed_loop_6dof"] is True
+        assert done_wi["whatif"]["aggregate"]["total_rollouts_executed"] == 4
+    finally:
+        state.stop_event.set()
+        srv.shutdown()
+        srv.server_close()

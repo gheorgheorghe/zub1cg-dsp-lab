@@ -1,0 +1,566 @@
+// IMU HOOTL — Live FTRT Silicon Autotuner & Closed-Loop 6-DOF What-If Fan Panel
+(() => {
+  const BRANCH_COLORS_DARK = {
+    nominal_recovery: '#2EC492',
+    extended_blackout_plume: '#4DA3FF',
+    degraded_radalt_shear: '#E8B339',
+    total_gnss_loss_radalt_only: '#F06A50'
+  };
+  const BRANCH_COLORS_LIGHT = {
+    nominal_recovery: '#157F5B',
+    extended_blackout_plume: '#1E4D8C',
+    degraded_radalt_shear: '#C48A14',
+    total_gnss_loss_radalt_only: '#C84B28'
+  };
+  const BRANCH_SHORT = {
+    nominal_recovery: 'Nominal',
+    extended_blackout_plume: 'Ext-BO + Plume',
+    degraded_radalt_shear: 'Late RadAlt + Shear',
+    total_gnss_loss_radalt_only: 'Total GNSS Loss'
+  };
+
+  let ftrtData = null;
+  let ftrtView = 'whatif'; // 'whatif' | 'autotune'
+  let ftrtPadClip = true;  // true = +-120 m bullseye with perimeter-pinned >112 m outliers
+  let ftrtPollTimer = null;
+  let lastRenderedSig = '';
+
+  function branchPalette() {
+    return (typeof themeMode !== 'undefined' && themeMode === 'light')
+      ? BRANCH_COLORS_LIGHT
+      : BRANCH_COLORS_DARK;
+  }
+
+  function hexToRgba(hex, alpha) {
+    const h = String(hex || '#4DA3FF').replace('#', '');
+    const r = parseInt(h.slice(0, 2), 16) || 77;
+    const g = parseInt(h.slice(2, 4), 16) || 163;
+    const b = parseInt(h.slice(4, 6), 16) || 255;
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  function setButtonsDisabled(busy) {
+    ['btnRunCvgAutotune', 'btnRunEskfAutotune', 'btnRunWhatIfFan'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = Boolean(busy);
+    });
+  }
+
+  function syncViewButtons() {
+    const bWi = document.getElementById('btnFtrtViewWhatIf');
+    const bAt = document.getElementById('btnFtrtViewAutotune');
+    const bZm = document.getElementById('btnFtrtPadZoom');
+    if (bWi) bWi.classList.toggle('primary', ftrtView === 'whatif');
+    if (bAt) bAt.classList.toggle('primary', ftrtView === 'autotune');
+    if (bZm) {
+      bZm.style.display = ftrtView === 'whatif' ? '' : 'none';
+      bZm.textContent = ftrtPadClip ? 'Bullseye ±120 m' : 'Full Scale';
+    }
+  }
+
+  function pickEpochObj(wi) {
+    if (!wi || !Array.isArray(wi.epochs) || wi.epochs.length === 0) return null;
+    const sel = document.getElementById('selWhatIfEpoch');
+    const reqVal = sel ? sel.value : '225';
+    if (reqVal !== 'all') {
+      const tTarget = parseFloat(reqVal);
+      const exact = wi.epochs.find(e => Math.abs(Number(e.t_epoch_s) - tTarget) < 1.5);
+      if (exact) return exact;
+    }
+    return wi.epochs[0];
+  }
+
+  function updateFtrtBannerAndKpis(st) {
+    if (!st) return;
+    const pill = document.getElementById('pillFtrtState');
+    const msgEl = document.getElementById('ftrtMsgText');
+    const fillEl = document.getElementById('ftrtProgFill');
+    const isRunning = (st.status === 'running' || st.active);
+    setButtonsDisabled(isRunning);
+
+    if (pill) {
+      if (isRunning) {
+        pill.textContent = `RUNNING · ${Number(st.progress_pct || 0).toFixed(0)}%`;
+        pill.className = 'rail-acc-pill ftrt-pill-run';
+      } else if (st.status === 'error') {
+        pill.textContent = 'ERROR';
+        pill.className = 'rail-acc-pill ftrt-pill-err';
+      } else if (st.whatif && st.whatif.aggregate) {
+        const fx = Number(st.whatif.aggregate.aggregate_r5f_ftrt_x || 150).toFixed(1);
+        pill.textContent = `${st.whatif.cached_receipt ? 'READY' : 'LIVE'} · ${fx}× RT 6-DOF`;
+        pill.className = 'rail-acc-pill ftrt-pill-ok';
+      } else {
+        pill.textContent = 'READY · 150× RT';
+        pill.className = 'rail-acc-pill';
+      }
+    }
+    if (msgEl) msgEl.textContent = st.message || 'Ready';
+    if (fillEl) {
+      const pct = isRunning ? Math.max(4, Number(st.progress_pct || 4)) : (st.status === 'done' ? 100 : 0);
+      fillEl.style.width = `${Math.min(100, pct).toFixed(1)}%`;
+    }
+
+    const wi = st.whatif;
+    const at = st.autotune;
+    const ep = pickEpochObj(wi);
+    const k1 = document.getElementById('ftrtKpiSpeed');
+    const k1s = document.getElementById('ftrtKpiSpeedSub');
+    const k2 = document.getElementById('ftrtKpiCommit');
+    const k2s = document.getElementById('ftrtKpiCommitSub');
+    const k3 = document.getElementById('ftrtKpiDivert');
+    const k3s = document.getElementById('ftrtKpiDivertSub');
+    const k4 = document.getElementById('ftrtKpiTune');
+    const k4s = document.getElementById('ftrtKpiTuneSub');
+
+    if (ep && wi && wi.aggregate) {
+      if (k1) k1.textContent = `${Number(ep.fan_ftrt_x || wi.aggregate.aggregate_r5f_ftrt_x).toFixed(1)}× RT`;
+      if (k1s) k1s.textContent = `${ep.n_rollouts}× 6-DOF (${Number(ep.total_sim_s).toFixed(0)}s sim in ${Number(ep.fan_wall_s).toFixed(2)}s · ${Number(ep.realtime_lead_ratio_x).toFixed(1)}× lead)`;
+      const bNom = ep.branches.find(b => b.key === 'nominal_recovery') || ep.branches[0];
+      const bExt = ep.branches.find(b => b.key === 'extended_blackout_plume') || bNom;
+      const bDeg = ep.branches.find(b => b.key === 'degraded_radalt_shear');
+      if (bNom && k2) {
+        k2.textContent = `CEP95 ${Number(bNom.cep95_m).toFixed(2)} m · ${bNom.gate_verdict === 'COMMIT_TO_PAD' ? 'COMMIT' : 'DIVERT'}`;
+        if (k2s) {
+          k2s.textContent = `Nominal ${Number(bNom.cep50_m).toFixed(2)}m (${Number(bNom.mean_impact_speed_mps || 1.25).toFixed(2)} m/s) · Ext-BO ${Number(bExt.cep50_m).toFixed(2)}m`;
+        }
+      }
+      if (bDeg && k3) {
+        k3.textContent = `Miss ${Number(bDeg.cep50_m).toFixed(1)} m · ${bDeg.gate_verdict === 'DIVERT_OFFSHORE' ? 'DIVERT' : 'COMMIT'}`;
+        if (k3s) {
+          const navC = Number(bDeg.nav_cep50_m ?? bDeg.cep50_m).toFixed(2);
+          k3s.textContent = `Late RadAlt: True 6-DOF ${Number(bDeg.cep50_m).toFixed(1)}m vs Nav ${navC}m`;
+        }
+      }
+    }
+    if (at) {
+      const c = at.cvg_pi;
+      const r = at.r5f_eskf;
+      if (r && r.heldout_autotuned && r.heldout_untuned) {
+        const uRmse = Number(r.heldout_untuned.pos_rmse_3d_m).toFixed(2);
+        const aRmse = Number(r.heldout_autotuned.pos_rmse_3d_m).toFixed(2);
+        if (k4) k4.textContent = `${uRmse} → ${aRmse} m`;
+        if (k4s) {
+          const cvgTxt = c ? `PL CVG -${Number(c.cost_reduction_pct).toFixed(1)}% (${Number(c.wall_s).toFixed(2)}s) · ` : '';
+          k4s.textContent = `${cvgTxt}R5F GP-UCB (${Number(r.wall_s).toFixed(1)}s)`;
+        }
+      } else if (c) {
+        if (k4) k4.textContent = `-${Number(c.cost_reduction_pct).toFixed(1)}% Cost`;
+        if (k4s) k4s.textContent = `PL CVG ${Number(c.initial_metrics.rmse_all_dps).toFixed(1)} → ${Number(c.best_metrics.rmse_all_dps).toFixed(2)} dps (${Number(c.wall_s).toFixed(2)}s)`;
+      }
+    }
+  }
+
+  function renderFtrtPlots(force = false) {
+    const acc = document.getElementById('accFtrtLab');
+    if (!acc || !acc.open || !ftrtData || typeof Plotly === 'undefined') return;
+
+    const sig = JSON.stringify([
+      ftrtView,
+      ftrtPadClip,
+      typeof themeMode !== 'undefined' ? themeMode : 'dark',
+      document.getElementById('selWhatIfEpoch')?.value || '225',
+      ftrtData.job_seq,
+      ftrtData.status,
+      Boolean(ftrtData.whatif),
+      Boolean(ftrtData.autotune)
+    ]);
+    if (!force && sig === lastRenderedSig) return;
+    lastRenderedSig = sig;
+
+    const pal = C;
+    const bCols = branchPalette();
+    const baseFont = { family: 'Inter, -apple-system, sans-serif', size: 11.5, color: pal.ink };
+    const cfgPlot = { responsive: true, displaylogo: false };
+
+    const lTitle = document.getElementById('lblFtrtLeftTitle');
+    const rTitle = document.getElementById('lblFtrtRightTitle');
+    const lPill = document.getElementById('pillFtrtLeft');
+    const rPill = document.getElementById('pillFtrtRight');
+
+    if (ftrtView === 'whatif' && ftrtData.whatif) {
+      const wi = ftrtData.whatif;
+      const ep = pickEpochObj(wi);
+      if (!ep) return;
+      if (lTitle) lTitle.textContent = `Closed-Loop 6-DOF Vehicle Lateral Dispersion Fan — ${ep.title}`;
+      if (lPill) {
+        lPill.textContent = wi.closed_loop_6dof !== false ? 'TRUE 6-DOF R5F PLANT' : 'OPEN-LOOP REPLAY';
+        lPill.className = 'pill live';
+      }
+      if (rTitle) rTitle.textContent = 'LZ-1 Pad Physical Touchdown Dispersion (25 m Keep-In Bullseye)';
+      const nCommit = ep.branches.filter(b => b.gate_verdict === 'COMMIT_TO_PAD').length;
+      if (rPill) {
+        rPill.textContent = `${nCommit}/${ep.branches.length} COMMIT_TO_PAD`;
+        rPill.className = 'pill ' + (nCommit === ep.branches.length ? 'live' : 'mock');
+      }
+
+      const tracesL = [];
+      ep.branches.forEach(br => {
+        const col = bCols[br.key] || pal.blue;
+        const f = br.fan || {};
+        const ts = f.t_s || [];
+        const p10 = f.horiz_p10_m || f.err3d_p10_m || [];
+        const p50 = f.horiz_p50_m || f.err3d_p50_m || [];
+        const p90 = f.horiz_p90_m || f.err3d_p90_m || [];
+        if (ts.length > 1 && p90.length === ts.length) {
+          tracesL.push({
+            x: ts.concat([...ts].reverse()),
+            y: p90.map(v => Math.max(v, 0.03)).concat([...p10].reverse().map(v => Math.max(v, 0.03))),
+            fill: 'toself',
+            fillcolor: hexToRgba(col, 0.16),
+            line: { color: 'rgba(0,0,0,0)', width: 0 },
+            hoverinfo: 'skip',
+            showlegend: false
+          });
+          tracesL.push({
+            x: ts,
+            y: p50.map(v => Math.max(v, 0.03)),
+            mode: 'lines',
+            name: `${BRANCH_SHORT[br.key] || br.key} (CEP50 ${Number(br.cep50_m).toFixed(1)}m)`,
+            line: { color: col, width: 2.2 }
+          });
+        }
+      });
+      if (ep.branches[0]?.fan?.t_s?.length) {
+        const ts0 = ep.branches[0].fan.t_s;
+        tracesL.push({
+          x: [ts0[0], ts0[ts0.length - 1]],
+          y: [25.0, 25.0],
+          mode: 'lines',
+          name: '25 m LZ-1 Pad Limit',
+          line: { color: pal.green, width: 1.5, dash: 'dash' }
+        });
+      }
+
+      Plotly.react('plotFtrtLeft', tracesL, {
+        paper_bgcolor: pal.paper,
+        plot_bgcolor: pal.plot,
+        font: baseFont,
+        margin: { l: 54, r: 16, t: 48, b: 40 },
+        xaxis: { title: 'Mission Time t (s)', gridcolor: pal.grid, zerolinecolor: pal.zero },
+        yaxis: {
+          title: '6-DOF Lateral Dispersion (m, log)',
+          type: 'log',
+          gridcolor: pal.grid,
+          zerolinecolor: pal.zero
+        },
+        legend: { orientation: 'h', x: 0, y: 1.04, yanchor: 'bottom', font: { size: 10 } }
+      }, cfgPlot);
+
+      // Right plot: LZ-1 Pad Bullseye Touchdown Scatter
+      const theta = Array.from({ length: 73 }, (_, i) => (i * 5 * Math.PI) / 180.0);
+      const tracesR = [
+        {
+          x: theta.map(a => 25.0 * Math.cos(a)),
+          y: theta.map(a => 25.0 * Math.sin(a)),
+          mode: 'lines',
+          fill: 'toself',
+          fillcolor: hexToRgba(pal.green, 0.09),
+          line: { color: pal.green, width: 2.0, dash: 'dash' },
+          name: 'LZ-1 Pad (25 m)',
+          hoverinfo: 'skip'
+        }
+      ];
+      if (ftrtPadClip) {
+        tracesR.push({
+          x: theta.map(a => 112.0 * Math.cos(a)),
+          y: theta.map(a => 112.0 * Math.sin(a)),
+          mode: 'lines',
+          line: { color: pal.zero, width: 1.1, dash: 'dot' },
+          name: '112 m Pinned Ring',
+          showlegend: false,
+          hoverinfo: 'skip'
+        });
+      }
+
+      const clipR = 112.0;
+      const byBranch = {};
+      (ep.touchdown_scatter || []).forEach(pt => {
+        if (!byBranch[pt.branch]) byBranch[pt.branch] = [];
+        byBranch[pt.branch].push(pt);
+      });
+      Object.keys(BRANCH_SHORT).forEach(bKey => {
+        const pts = byBranch[bKey];
+        if (!pts || !pts.length) return;
+        const col = bCols[bKey] || pal.blue;
+        const xs = [];
+        const ys = [];
+        const syms = [];
+        const texts = [];
+        pts.forEach(p => {
+          const de = Number(p.east_err_m || 0);
+          const dn = Number(p.north_err_m || 0);
+          const r = Math.hypot(de, dn);
+          if (ftrtPadClip && r > clipR) {
+            const sc = clipR / r;
+            xs.push(de * sc);
+            ys.push(dn * sc);
+            syms.push('triangle-up-open');
+          } else {
+            xs.push(de);
+            ys.push(dn);
+            syms.push('circle');
+          }
+          const vImp = p.impact_speed_mps != null ? ` · v_imp=${Number(p.impact_speed_mps).toFixed(2)} m/s` : '';
+          const navH = p.nav_horiz_err_m != null ? ` · nav_err=${Number(p.nav_horiz_err_m).toFixed(2)} m` : '';
+          texts.push(
+            `${BRANCH_SHORT[bKey]} (seed ${p.seed})<br>` +
+            `True 6-DOF Miss: ${r.toFixed(2)} m (E ${de.toFixed(1)} m, N ${dn.toFixed(1)} m)` +
+            `${vImp}${navH}`
+          );
+        });
+        tracesR.push({
+          x: xs,
+          y: ys,
+          mode: 'markers',
+          name: BRANCH_SHORT[bKey],
+          text: texts,
+          hovertemplate: '%{text}<extra></extra>',
+          marker: {
+            color: col,
+            size: 9.5,
+            symbol: syms,
+            line: { color: pal.ink, width: 1.0 }
+          }
+        });
+      });
+
+      const axisRange = ftrtPadClip ? [-124, 124] : undefined;
+      Plotly.react('plotFtrtRight', tracesR, {
+        paper_bgcolor: pal.paper,
+        plot_bgcolor: pal.plot,
+        font: baseFont,
+        margin: { l: 54, r: 16, t: 48, b: 40 },
+        xaxis: {
+          title: 'East Pad Offset (m)',
+          range: axisRange,
+          gridcolor: pal.grid,
+          zerolinecolor: pal.zero
+        },
+        yaxis: {
+          title: 'North Pad Offset (m)',
+          range: axisRange,
+          scaleanchor: 'x',
+          scaleratio: 1,
+          gridcolor: pal.grid,
+          zerolinecolor: pal.zero
+        },
+        legend: { orientation: 'h', x: 0, y: 1.04, yanchor: 'bottom', font: { size: 10 } }
+      }, cfgPlot);
+      return;
+    }
+
+    // Autotune View
+    const at = ftrtData.autotune;
+    if (!at) return;
+    const cvg = at.cvg_pi;
+    const r5f = at.r5f_eskf;
+    if (lTitle) lTitle.textContent = 'Live Silicon Autotuner Convergence (Rank-μ CMA-ES & Matérn-5/2 GP-UCB)';
+    if (lPill) {
+      lPill.textContent = at.cached_receipt ? 'SAVED SILICON RECEIPT' : 'LIVE SILICON RUN';
+      lPill.className = 'pill live';
+    }
+
+    const tracesConv = [];
+    if (cvg && Array.isArray(cvg.history)) {
+      tracesConv.push({
+        x: cvg.history.map(h => h.eval_idx),
+        y: cvg.history.map(h => h.best_so_far),
+        mode: 'lines+markers',
+        name: `PL CVG CMA-ES (${Number(cvg.best_cost).toFixed(1)})`,
+        marker: { size: 5, color: pal.blue },
+        line: { color: pal.blue, width: 2.2 }
+      });
+    }
+    if (r5f && Array.isArray(r5f.history)) {
+      tracesConv.push({
+        x: r5f.history.map(h => h.eval_idx),
+        y: r5f.history.map(h => h.best_so_far),
+        yaxis: cvg ? 'y2' : 'y',
+        mode: 'lines+markers',
+        name: `R5F ESKF GP-UCB (${Number(r5f.best_cost).toFixed(2)})`,
+        marker: { size: 6, color: pal.green },
+        line: { color: pal.green, width: 2.2 }
+      });
+    }
+    const layoutConv = {
+      paper_bgcolor: pal.paper,
+      plot_bgcolor: pal.plot,
+      font: baseFont,
+      margin: { l: 54, r: cvg && r5f ? 54 : 16, t: 12, b: 42 },
+      xaxis: { title: 'Hardware Evaluation #', gridcolor: pal.grid, zerolinecolor: pal.zero },
+      yaxis: {
+        title: cvg ? 'PL CVG Cost' : 'R5F ESKF Cost',
+        gridcolor: pal.grid,
+        zerolinecolor: pal.zero
+      },
+      legend: { orientation: 'h', x: 0, y: 1.15, font: { size: 10.5 } }
+    };
+    if (cvg && r5f) {
+      layoutConv.yaxis2 = {
+        title: 'R5F ESKF Cost',
+        overlaying: 'y',
+        side: 'right',
+        showgrid: false
+      };
+    }
+    Plotly.react('plotFtrtLeft', tracesConv, layoutConv, cfgPlot);
+
+    // Right plot in Autotune View: Held-Out Blackout Error (if r5f present) else PL CVG Step/Chirp
+    if (r5f && r5f.heldout_autotuned?.traces && ftrtData.job !== 'autotune_cvg') {
+      if (rTitle) rTitle.textContent = 'Held-Out 3-Seed Booster Terminal Blackout Validation (R5F C99)';
+      if (rPill) {
+        rPill.textContent = `RMSE ${Number(r5f.heldout_untuned.pos_rmse_3d_m).toFixed(2)} → ${Number(r5f.heldout_autotuned.pos_rmse_3d_m).toFixed(2)} m`;
+        rPill.className = 'pill live';
+      }
+      const tu = r5f.heldout_untuned.traces;
+      const th = r5f.heldout_hand_preset?.traces;
+      const ta = r5f.heldout_autotuned.traces;
+      const trVal = [
+        { x: tu.t_s, y: tu.err_3d_m, mode: 'lines', name: 'Untuned Prior', line: { color: pal.coral, width: 2.0, dash: 'dot' } }
+      ];
+      if (th) {
+        trVal.push({ x: th.t_s, y: th.err_3d_m, mode: 'lines', name: 'Hand Preset', line: { color: pal.amber, width: 1.9, dash: 'dash' } });
+      }
+      trVal.push({ x: ta.t_s, y: ta.err_3d_m, mode: 'lines', name: 'GP-UCB Autotuned', line: { color: pal.green, width: 2.5 } });
+      Plotly.react('plotFtrtRight', trVal, {
+        paper_bgcolor: pal.paper,
+        plot_bgcolor: pal.plot,
+        font: baseFont,
+        margin: { l: 54, r: 16, t: 12, b: 42 },
+        xaxis: { title: 'Flight Time t (s) [Blackout 240–256 s]', gridcolor: pal.grid, zerolinecolor: pal.zero },
+        yaxis: { title: '3-Seed RMS 3D Error (m)', gridcolor: pal.grid, zerolinecolor: pal.zero },
+        legend: { orientation: 'h', x: 0, y: 1.15, font: { size: 10.5 } }
+      }, cfgPlot);
+    } else if (cvg && cvg.autotuned_trace_eval?.traces) {
+      if (rTitle) rTitle.textContent = '125 kHz PL CVG Step + Multi-Tone Chirp Tracking (X-Axis)';
+      if (rPill) {
+        rPill.textContent = `RMSE ${Number(cvg.initial_metrics.rmse_all_dps).toFixed(2)} → ${Number(cvg.best_metrics.rmse_all_dps).toFixed(2)} dps`;
+        rPill.className = 'pill live';
+      }
+      const uT = cvg.untuned_trace_eval.traces;
+      const aT = cvg.autotuned_trace_eval.traces;
+      Plotly.react('plotFtrtRight', [
+        { x: aT.t_s, y: aT.w_true_x_dps, mode: 'lines', name: 'Commanded Rate', line: { color: pal.muted, width: 1.6, dash: 'dash' } },
+        { x: uT.t_s, y: uT.w_meas_x_dps, mode: 'lines', name: 'Untuned PL PI', line: { color: pal.coral, width: 1.7 } },
+        { x: aT.t_s, y: aT.w_meas_x_dps, mode: 'lines', name: 'CMA-ES Autotuned PL', line: { color: pal.green, width: 2.2 } }
+      ], {
+        paper_bgcolor: pal.paper,
+        plot_bgcolor: pal.plot,
+        font: baseFont,
+        margin: { l: 54, r: 16, t: 12, b: 42 },
+        xaxis: { title: 'Stimulus Time (s)', gridcolor: pal.grid, zerolinecolor: pal.zero },
+        yaxis: { title: 'Rate ωx (deg/s)', gridcolor: pal.grid, zerolinecolor: pal.zero },
+        legend: { orientation: 'h', x: 0, y: 1.15, font: { size: 10.5 } }
+      }, cfgPlot);
+    }
+  }
+
+  async function fetchFtrtStatus(forceRender = false) {
+    try {
+      const r = await fetch('/api/ftrt_status');
+      if (!r.ok) return;
+      const d = await r.json();
+      ftrtData = d;
+      updateFtrtBannerAndKpis(d);
+      renderFtrtPlots(forceRender);
+      if (d.status === 'running' || d.active) {
+        if (!ftrtPollTimer) {
+          ftrtPollTimer = setInterval(() => fetchFtrtStatus(false), 380);
+        }
+      } else if (ftrtPollTimer) {
+        clearInterval(ftrtPollTimer);
+        ftrtPollTimer = null;
+        renderFtrtPlots(true);
+      }
+    } catch (e) {}
+  }
+
+  async function triggerFtrtAction(payload, targetView) {
+    const acc = document.getElementById('accFtrtLab');
+    if (acc && !acc.open) acc.open = true;
+    ftrtView = targetView;
+    syncViewButtons();
+    setButtonsDisabled(true);
+    const msgEl = document.getElementById('ftrtMsgText');
+    if (msgEl) msgEl.textContent = 'Submitting hardware job to ZUBoard 1CG...';
+    try {
+      const r = await fetch('/api/ftrt_action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const res = await r.json();
+      if (res) updateFtrtBannerAndKpis({ ...(ftrtData || {}), ...res });
+      if (!ftrtPollTimer) {
+        ftrtPollTimer = setInterval(() => fetchFtrtStatus(false), 350);
+      }
+    } catch (e) {
+      setButtonsDisabled(false);
+      if (msgEl) msgEl.textContent = 'Network error starting FTRT job.';
+    }
+  }
+
+  const accEl = document.getElementById('accFtrtLab');
+  if (accEl) {
+    accEl.addEventListener('toggle', () => {
+      if (accEl.open) {
+        syncViewButtons();
+        fetchFtrtStatus(true);
+        setTimeout(() => {
+          try { Plotly.Plots.resize('plotFtrtLeft'); } catch (e) {}
+          try { Plotly.Plots.resize('plotFtrtRight'); } catch (e) {}
+        }, 70);
+      }
+    });
+  }
+
+  document.getElementById('btnFtrtViewWhatIf')?.addEventListener('click', () => {
+    ftrtView = 'whatif';
+    syncViewButtons();
+    renderFtrtPlots(true);
+  });
+  document.getElementById('btnFtrtViewAutotune')?.addEventListener('click', () => {
+    ftrtView = 'autotune';
+    syncViewButtons();
+    renderFtrtPlots(true);
+  });
+  document.getElementById('btnFtrtPadZoom')?.addEventListener('click', () => {
+    ftrtPadClip = !ftrtPadClip;
+    syncViewButtons();
+    renderFtrtPlots(true);
+  });
+  document.getElementById('selWhatIfEpoch')?.addEventListener('change', () => {
+    if (ftrtData) updateFtrtBannerAndKpis(ftrtData);
+    renderFtrtPlots(true);
+  });
+
+  document.getElementById('btnRunCvgAutotune')?.addEventListener('click', () => {
+    triggerFtrtAction({ action: 'autotune_cvg', cvg_evals: 42 }, 'autotune');
+  });
+  document.getElementById('btnRunEskfAutotune')?.addEventListener('click', () => {
+    triggerFtrtAction({ action: 'autotune_eskf', r5f_evals: 15 }, 'autotune');
+  });
+  document.getElementById('btnRunWhatIfFan')?.addEventListener('click', () => {
+    const ep = document.getElementById('selWhatIfEpoch')?.value || '225';
+    triggerFtrtAction({ action: 'whatif_6dof_fan', epoch: ep, seeds_per_branch: 4, closed_loop_6dof: true }, 'whatif');
+  });
+  document.getElementById('btnFtrtAutotuneQuick')?.addEventListener('click', () => {
+    triggerFtrtAction({ action: 'autotune_cvg', cvg_evals: 42 }, 'autotune');
+  });
+  document.getElementById('btnFtrtWhatIfQuick')?.addEventListener('click', () => {
+    const ep = document.getElementById('selWhatIfEpoch')?.value || '225';
+    triggerFtrtAction({ action: 'whatif_6dof_fan', epoch: ep, seeds_per_branch: 4, closed_loop_6dof: true }, 'whatif');
+  });
+
+  window.onFtrtThemeOrState = function onFtrtThemeOrState(st) {
+    if (st && st.ftrt_job && (st.ftrt_job.active || (ftrtData && st.ftrt_job.job_seq !== ftrtData.job_seq))) {
+      if (!ftrtPollTimer) fetchFtrtStatus(false);
+    }
+    if (accEl && accEl.open && ftrtData) {
+      renderFtrtPlots(false);
+    }
+  };
+
+  syncViewButtons();
+  fetchFtrtStatus(false);
+})();

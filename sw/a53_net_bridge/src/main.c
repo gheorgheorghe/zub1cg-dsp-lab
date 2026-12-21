@@ -514,10 +514,9 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
             return;
         }
 
-        Xil_DCacheInvalidateRange((INTPTR)&b->outs[0], total_cmds * (uint32_t)sizeof(imu_nav_mailbox_t));
-        ipc_dsb();
-
         if (bflags & IMU_BATCH_FLAG_LAST_ONLY) {
+            Xil_DCacheInvalidateRange((INTPTR)&b->outs[total_cmds - 1U], (uint32_t)sizeof(imu_nav_mailbox_t));
+            ipc_dsb();
             u16_t nbytes = (u16_t)(8U + sizeof(imu_nav_mailbox_t));
             struct pbuf *rp = pbuf_alloc(PBUF_TRANSPORT, nbytes, PBUF_RAM);
             if (rp) {
@@ -528,6 +527,8 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                 pbuf_free(rp);
             }
         } else {
+            Xil_DCacheInvalidateRange((INTPTR)&b->outs[0], total_cmds * (uint32_t)sizeof(imu_nav_mailbox_t));
+            ipc_dsb();
             /* Stream up to 5 x 256 B = 1,280 B outputs per UDP packet (< 1,472 B MTU) */
             const uint32_t outs_per_pkt = 5U;
             uint32_t seq = 0U;

@@ -47,7 +47,12 @@ IMU_NAV_FLAG_GNC_FC_EN      = 1 << 9
 IMU_NAV_FLAG_FLEX_NOTCH_EN  = 1 << 10
 IMU_NAV_FLAG_GNC_EXT_NAV    = 1 << 11
 IMU_NAV_FLAG_GNC_SINGLE_F32 = 1 << 12
+IMU_NAV_FLAG_GNC_CLOSED_6DOF = 1 << 13
 IMU_GNC_MAGIC               = 0x474E4335
+
+# Packed GNC phase_flags status bits (r5f_gnc_flight_computer.h)
+R5F_GNC_PFLAG_CLOSED_6DOF   = 1 << 13
+R5F_GNC_PFLAG_PLANT_LANDED  = 1 << 14
 
 # Telemetry status flags (imu_nav_mailbox_t.status_flags)
 IMU_STS_ESKF_LOCKED     = 1 << 0
@@ -162,6 +167,30 @@ class ImuNavMailbox:
     @property
     def spi_ts_u64(self) -> int:
         return ((self.spi_ts_hi & 0xFFFFFFFF) << 32) | (self.spi_ts_lo & 0xFFFFFFFF)
+
+    def decode_closed_6dof(self) -> dict[str, float | bool | int]:
+        """Unpack true 6-DOF booster plant position and touchdown flags when `IMU_NAV_FLAG_GNC_CLOSED_6DOF` is active."""
+        pflags = int(self.reserved_tail[9]) & 0xFFFFFFFF
+        active = bool(pflags & R5F_GNC_PFLAG_CLOSED_6DOF)
+        landed = bool(pflags & R5F_GNC_PFLAG_PLANT_LANDED)
+        if active:
+            pe = _F32_TO_U32_STRUCT.unpack(_U32_STRUCT.pack(int(self.reserved_mid[0]) & 0xFFFFFFFF))[0]
+            pn = _F32_TO_U32_STRUCT.unpack(_U32_STRUCT.pack(int(self.reserved_mid[1]) & 0xFFFFFFFF))[0]
+            pu = _F32_TO_U32_STRUCT.unpack(_U32_STRUCT.pack(int(self.reserved_tail[10]) & 0xFFFFFFFF))[0]
+            tilt_deg = ((pflags >> 16) & 0xFF) / 2.5
+            speed_mps = ((pflags >> 24) & 0xFF) / 4.0
+        else:
+            pe, pn, pu = float(self.pos_m[0]), float(self.pos_m[1]), float(self.pos_m[2])
+            tilt_deg = 0.0
+            speed_mps = 0.0
+        return {
+            "active": active,
+            "landed": landed,
+            "phase": int(pflags & 0xFF),
+            "plant_pos_m": (float(pe), float(pn), float(pu)),
+            "tilt_deg": float(tilt_deg),
+            "speed_mps": float(speed_mps),
+        }
 
 
 def pack_imu_nav_cmd(cmd: ImuNavCmd) -> bytes:

@@ -1309,3 +1309,104 @@ button.theme-btn { font-size: 12px; font-weight: 600; padding: 4px 10px; border-
   display: block;
   margin-bottom: 14px;
 }
+.ftrt-acc {
+  margin-top: 2px;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.ftrt-panel-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ftrt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ftrt-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ftrt-btn-group select {
+  font-size: 11.8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ctrl-bg);
+  color: var(--ink);
+  border: 1px solid var(--ctrl-border);
+}
+.ftrt-prog-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ftrt-prog-track {
+  width: 170px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.ftrt-prog-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--green));
+  transition: width 0.22s ease;
+}
+.ftrt-prog-msg {
+  font-size: 11.8px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ftrt-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(170px, 1fr));
+  gap: 8px;
+}
+@media (max-width: 1020px) {
+  .ftrt-kpi-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 600px) {
+  .ftrt-kpi-grid { grid-template-columns: 1fr; }
+}
+.ftrt-kpi-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+.ftrt-plot-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 980px) {
+  .ftrt-plot-grid { grid-template-columns: 1fr; }
+}
+.plot-ftrt {
+  width: 100%;
+  height: 285px;
+}
+.ftrt-pill-run {
+  background: var(--pill-mock-bg) !important;
+  border-color: var(--pill-mock-bd) !important;
+  color: var(--pill-mock-fg) !important;
+}
+.ftrt-pill-ok {
+  background: var(--pill-live-bg) !important;
+  border-color: var(--pill-live-bd) !important;
+  color: var(--pill-live-fg) !important;
+}
+.ftrt-pill-err {
+  background: var(--pill-warn-bg) !important;
+  border-color: var(--pill-warn-bd) !important;
+  color: var(--pill-warn-fg) !important;
+}
