@@ -95,7 +95,7 @@ OMEGA_D_RADS = -OMEGA_EARTH_RADS * math.sin(LATITUDE_RAD)
 R_EARTH_M = 6_371_000.0                 # Mean spherical Earth radius (m)
 G0_MPS2 = 9.80665                       # Standard gravity (m/s^2)
 SCHULER_OMEGA_RADS = math.sqrt(G0_MPS2 / R_EARTH_M)
-SCHULER_PERIOD_S = 2.0 * math.pi * math.sqrt(R_EARTH_M / G0_MPS2)  # ~5063.028 s
+SCHULER_PERIOD_S = 2.0 * math.pi * math.sqrt(R_EARTH_M / G0_MPS2)  # ~5064.3456 s
 
 # Default mission parameters
 DEFAULT_DURATION_S = 3600.0
