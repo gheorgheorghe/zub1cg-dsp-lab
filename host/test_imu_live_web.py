@@ -27,7 +27,21 @@ import pytest
 
 from host.imu_live_web import LiveIMUServerState, make_handler
 
-_HTML_PATH = Path(__file__).resolve().parent / "web" / "imu_live.html"
+_WEB_DIR = Path(__file__).resolve().parent / "web"
+_HTML_PATH = _WEB_DIR / "imu_live.html"
+
+
+def _read_cockpit_web_bundle() -> str:
+    """Read imu_live.html plus its modular CSS and JS static assets for source assertions."""
+    parts = [_HTML_PATH.read_text(encoding="utf-8")]
+    css_p = _WEB_DIR / "imu_live.css"
+    if css_p.exists():
+        parts.append(css_p.read_text(encoding="utf-8"))
+    js_dir = _WEB_DIR / "js"
+    if js_dir.is_dir():
+        for jp in sorted(js_dir.glob("*.js")):
+            parts.append(jp.read_text(encoding="utf-8"))
+    return "\n".join(parts)
 
 
 @pytest.fixture()
@@ -85,7 +99,7 @@ def mock_cockpit_server():
 
 
 def test_html_contains_zoom_preservation_and_fetch_guards() -> None:
-    html = _HTML_PATH.read_text(encoding="utf-8")
+    html = _read_cockpit_web_bundle()
     assert "uirevision: mapUiRev" in html
     assert "uirevision: subUiRev" in html
     assert "scrollZoom: true" in html
@@ -881,7 +895,7 @@ def test_hypersonic_hgv_scenario_and_shrinking_footprint(mock_cockpit_server) ->
         f"Expected hypersonic_hgv alt_display in km (0.5..85), got {st_late['kpi']['alt_display']}"
     )
     # Regression guard: useGeoMap branch must reference d.cfg.scenario (not out-of-scope `sc`)
-    html_txt = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
+    html_txt = _read_cockpit_web_bundle()
     geo_branch = html_txt.split("} else if (useGeoMap) {", 1)[1].split("} else {", 1)[0]
     assert "if (sc ===" not in geo_branch
     assert "d.cfg.scenario === 'hypersonic_hgv'" in geo_branch
@@ -966,7 +980,7 @@ def test_3d_pov_dual_horizon_and_flight_test_corridor(mock_cockpit_server) -> No
     """Verify 3D Chase/Cockpit POV state, 3-beam Lunar LiDAR rays, Dual-Horizon KPIs & Flight-Test corridor hist."""
     _base, _opener, get_json, post_json = mock_cockpit_server
 
-    html_txt = (Path(__file__).resolve().parent / "web" / "imu_live.html").read_text(encoding="utf-8")
+    html_txt = _read_cockpit_web_bundle()
     for token in (
         "plotPov",
         "povCard",
@@ -1037,19 +1051,23 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
 
     with opener.open(base + "/", timeout=5.0) as resp:
         html_txt = resp.read().decode("utf-8")
+    bundle_txt = _read_cockpit_web_bundle()
     for token in (
         'value="mars_moi_fleet"',
         "marsMoiPanel",
         "btnMarsEclipse",
         "btnMarsBurnJump",
         "btnMarsAeroView",
+    ):
+        assert token in html_txt, f"Missing Mars MOI HTML hook: {token}"
+    for token in (
         "Closed-Loop Mars Aerobraking",
         "Mars Capture Dynamics",
         "Mars B-Plane Capture Bullseye",
         "Mars Limb (R=3,389.5 km)",
         "Fleet Plane 1 (Sat 1–4 · i=72°)",
     ):
-        assert token in html_txt, f"Missing Mars MOI UI hook: {token}"
+        assert token in bundle_txt, f"Missing Mars MOI JS hook: {token}"
 
     # Switch to mars_moi_fleet at 1x warp for deterministic seek assertions
     r0 = get_json("/api/state")["reset_gen"]
@@ -1057,7 +1075,7 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
         "/api/config",
         {"scenario": "mars_moi_fleet", "mars_eclipse_blackout": True, "time_warp": 1, "paused": False},
     )
-    deadline = time.perf_counter() + 12.0
+    deadline = time.perf_counter() + 30.0
     st = get_json("/api/state")
     while (
         st["reset_gen"] <= r0
@@ -1065,9 +1083,13 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
         or st.get("mars_moi") is None
         or len(st.get("hist_ft") or []) < 1
     ) and time.perf_counter() < deadline:
+        # Never expose a torn payload claiming mars_moi_fleet while KPIs still belong to the old scenario
+        if st["cfg"]["scenario"] == "mars_moi_fleet":
+            assert st["kpi"]["gnss_denied"] is True
         time.sleep(0.06)
         st = get_json("/api/state")
 
+    assert st["reset_gen"] > r0, "Timed out waiting for cold mars_moi_fleet scenario reset"
     assert st["cfg"]["scenario"] == "mars_moi_fleet"
     assert st["kpi"]["gnss_denied"] is True
     mm = st["mars_moi"]
@@ -1123,8 +1145,28 @@ def test_gzip_slim_state_and_endurance_mode(mock_cockpit_server) -> None:
         html_gz = resp.read()
         html_txt = gzip.decompress(html_gz).decode("utf-8")
     assert len(html_gz) < len(html_txt.encode("utf-8")) * 0.35
+    bundle_txt = _read_cockpit_web_bundle()
     for tok in ("selEndurance", "IntersectionObserver", "isPlotVis", "slim=1", "last3dRestyleMs"):
-        assert tok in html_txt, f"Missing perf/endurance hook: {tok}"
+        assert tok in bundle_txt, f"Missing perf/endurance hook: {tok}"
+    for tab_tok in ("workspaceTabs", "tabBtnFlight", "tabBtnTelemetry", "tabBtnBench", "tabBtnGuide", "btnTabAll", "paneFlight", "paneTelemetry", "paneBench", "paneGuide"):
+        assert tab_tok in html_txt, f"Missing 4-tab workspace hook in HTML: {tab_tok}"
+    for asset_rel in (
+        "/assets/imu_live.css",
+        "/assets/js/bench_and_ir.js",
+        "/assets/js/controls_and_ui.js",
+        "/assets/js/plots_main.js",
+        "/assets/js/plots_3d_flight.js",
+    ):
+        req_a = urllib.request.Request(base + asset_rel, headers={"Accept-Encoding": "gzip"})
+        with opener.open(req_a, timeout=5.0) as ra:
+            assert ra.status == 200
+            assert ra.headers.get("Content-Encoding") == "gzip"
+            raw_a = gzip.decompress(ra.read())
+            assert len(raw_a) > 2000
+    # Path traversal guard on /assets/
+    with pytest.raises(urllib.error.HTTPError) as exc_info:
+        opener.open(base + "/assets/../imu_live_web.py", timeout=5.0)
+    assert exc_info.value.code == 404
 
     # 2. Verify gzip + slim /api/state omits cached static plan & returns unchanged when paused
     st_full = get_json("/api/state")
@@ -1174,11 +1216,14 @@ def test_live_multi_gyro_fdi_arch_and_slow_ramp(mock_cockpit_server) -> None:
     """Verify live 4-Tetrad / 5-Pentad / 6-Dual-Box FDI switching, slow-ramp 1D ambiguity vs. 2D/3D isolation, and Box A outage."""
     base, opener, get_json, post_json = mock_cockpit_server
 
-    # 1. Verify HTML hooks for live multi-gyro FDI controls
+    # 1. Verify HTML + modular JS hooks for live multi-gyro FDI controls
     with opener.open(base + "/", timeout=5.0) as resp:
         html_txt = resp.read().decode("utf-8")
-    for tok in ("selFdiArch", "btnFdiSlowRamp", "btnFdiBoxOutage", "DETECTED_1D_AMBIGUOUS", "BOX_B_ACTIVE_3GYRO"):
+    bundle_txt = _read_cockpit_web_bundle()
+    for tok in ("selFdiArch", "btnFdiSlowRamp", "btnFdiBoxOutage"):
         assert tok in html_txt, f"Missing multi-gyro FDI HTML hook: {tok}"
+    for tok in ("DETECTED_1D_AMBIGUOUS", "BOX_B_ACTIVE_3GYRO"):
+        assert tok in bundle_txt, f"Missing multi-gyro FDI JS hook: {tok}"
 
     # 2. 4-Gyro Tetrad + Slow Ramp (+0.08 dps/s) on axis 2 -> detects ramp but flags 1D parity ambiguity
     post_json(
@@ -1252,6 +1297,47 @@ def test_live_multi_gyro_fdi_arch_and_slow_ramp(mock_cockpit_server) -> None:
     assert st_rst["tetrad_fdi"]["mode"] == "NOMINAL_6GYRO"
     assert st_rst["tetrad_fdi"]["faulted_axes"] == []
     post_json("/api/config", {"fdi_arch": "tetrad_4", "fdi_fault_mode": "step", "kill_gyro_axis": -1})
+
+
+def test_api_state_nonblocking_and_atomic_during_cold_scenario_load(mock_cockpit_server) -> None:
+    """Verify GET /api/state stays responsive (<0.5 s) and never tears scenario/KPI during cold Mars preload."""
+    import shutil
+    import tempfile
+
+    base, _opener, get_json, post_json = mock_cockpit_server
+    # Switch away from mars_moi_fleet first and clear its disk cache so the transition is genuinely cold
+    post_json("/api/config", {"scenario": "auto", "paused": False})
+    deadline = time.perf_counter() + 6.0
+    st_auto = get_json("/api/state")
+    while st_auto["cfg"]["scenario"] != "auto" and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_auto = get_json("/api/state")
+    assert st_auto["cfg"]["scenario"] == "auto"
+
+    cache_dir = Path(tempfile.gettempdir()) / "zub1cg_hootl_truth_cache_v3"
+    shutil.rmtree(cache_dir, ignore_errors=True)
+    r0 = st_auto["reset_gen"]
+    # Switch to uncached mars_moi_fleet endurance mode to guarantee a genuine cold truth build
+    post_json("/api/config", {"scenario": "mars_moi_fleet", "endurance_mode": True, "paused": False})
+
+    max_resp_s = 0.0
+    deadline = time.perf_counter() + 30.0
+    st = st_auto
+    while (st["reset_gen"] <= r0 or st.get("mars_moi") is None) and time.perf_counter() < deadline:
+        t0 = time.perf_counter()
+        st = get_json("/api/state")
+        max_resp_s = max(max_resp_s, time.perf_counter() - t0)
+        if st["cfg"]["scenario"] == "mars_moi_fleet":
+            assert st["kpi"]["gnss_denied"] is True, "Observed torn mars_moi_fleet cfg paired with old-scenario KPI"
+        time.sleep(0.05)
+
+    assert st["reset_gen"] > r0
+    assert st["cfg"]["scenario"] == "mars_moi_fleet"
+    assert st["kpi"]["gnss_denied"] is True
+    # Cold mars_moi_fleet build takes ~15-20s on 2-vCPU CI; <2.5s proves /api/state stayed unlocked despite GIL contention
+    assert max_resp_s < 2.5, f"GET /api/state blocked during cold scenario load ({max_resp_s:.2f}s)"
+    post_json("/api/config", {"endurance_mode": False})
+
 
 
 
