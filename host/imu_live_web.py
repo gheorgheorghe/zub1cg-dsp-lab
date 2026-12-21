@@ -1999,6 +1999,7 @@ class LiveIMUServerState:
         self.last_temp_live = 25.0
 
         self._truth_cache: dict[str, dict[str, Any]] = {}
+        self._truth_cache_lock = threading.Lock()
         self.truth: dict[str, Any] = {}
         self.idx = 0
         self.seq = 0
@@ -2103,8 +2104,10 @@ class LiveIMUServerState:
     def _load_scenario(self, key: str, endurance: bool | None = None) -> dict[str, Any]:
         ext = bool(self.cfg.get("endurance_mode", False)) if endurance is None else bool(endurance)
         cache_key = f"{key}:{'ext' if ext else 'std'}"
-        if cache_key in self._truth_cache:
-            return self._truth_cache[cache_key]
+        with self._truth_cache_lock:
+            cached_tr = self._truth_cache.get(cache_key)
+        if cached_tr is not None:
+            return cached_tr
 
         # Fast versioned disk cache across restarts (makes switching to Mars/HGV/Endurance < 40 ms!)
         cache_dir = Path(tempfile.gettempdir()) / "zub1cg_hootl_truth_cache_v2"
@@ -2113,7 +2116,8 @@ class LiveIMUServerState:
             try:
                 tr_disk = pickle.loads(cache_file.read_bytes())
                 if isinstance(tr_disk, dict) and "t" in tr_disk and "plan_x" in tr_disk:
-                    self._truth_cache[cache_key] = tr_disk
+                    with self._truth_cache_lock:
+                        self._truth_cache[cache_key] = tr_disk
                     return tr_disk
             except Exception:
                 pass
@@ -2237,7 +2241,8 @@ class LiveIMUServerState:
         else:
             tr["geo_anchor"] = None
 
-        self._truth_cache[cache_key] = tr
+        with self._truth_cache_lock:
+            self._truth_cache[cache_key] = tr
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
             tmp_file = cache_file.with_suffix(".pkl.tmp")
@@ -3420,6 +3425,20 @@ class LiveIMUServerState:
         while not self.stop_event.is_set():
             t0 = time.perf_counter()
             try:
+                # Preload any uncached scenario outside self.lock so /api/state never blocks
+                while not self.stop_event.is_set():
+                    with self.lock:
+                        if not self._reset_mission_flag:
+                            break
+                        sc_need = str(self.cfg["scenario"])
+                        ext_need = bool(self.cfg.get("endurance_mode", False))
+                        ckey = f"{sc_need}:{'ext' if ext_need else 'std'}"
+                    with self._truth_cache_lock:
+                        is_cached = ckey in self._truth_cache
+                    if is_cached:
+                        break
+                    self._load_scenario(sc_need, endurance=ext_need)
+
                 with self.lock:
                     if self._reset_mission_flag:
                         self._reset_mission_locked()

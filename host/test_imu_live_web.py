@@ -1254,4 +1254,46 @@ def test_live_multi_gyro_fdi_arch_and_slow_ramp(mock_cockpit_server) -> None:
     post_json("/api/config", {"fdi_arch": "tetrad_4", "fdi_fault_mode": "step", "kill_gyro_axis": -1})
 
 
+def test_api_state_nonblocking_during_cold_scenario_load(mock_cockpit_server, monkeypatch, tmp_path) -> None:
+    """HTTP GET /api/state must not block on self.lock while a cold scenario builds."""
+    import tempfile
+
+    import host.imu_live_web as ilw
+
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    entered = threading.Event()
+    release = threading.Event()
+    orig_builder = ilw.build_mars_moi_cockpit_truth
+
+    def slow_builder(*args, **kwargs):
+        entered.set()
+        release.wait(timeout=2.0)
+        return orig_builder(*args, **kwargs)
+
+    monkeypatch.setattr(ilw, "build_mars_moi_cockpit_truth", slow_builder)
+
+    _, _, get_json, post_json = mock_cockpit_server
+    r0 = get_json("/api/state")["reset_gen"]
+    post_json("/api/config", {"scenario": "mars_moi_fleet", "paused": False})
+    assert entered.wait(timeout=4.0), "Worker did not start cold scenario build"
+
+    try:
+        t0 = time.perf_counter()
+        st = get_json("/api/state")
+        dt = time.perf_counter() - t0
+        assert dt < 0.5, f"GET /api/state blocked during cold scenario load ({dt:.2f}s)"
+        assert st["reset_gen"] == r0
+    finally:
+        release.set()
+
+    deadline = time.perf_counter() + 15.0
+    st = get_json("/api/state")
+    while (st["reset_gen"] <= r0 or st["cfg"]["scenario"] != "mars_moi_fleet") and time.perf_counter() < deadline:
+        time.sleep(0.06)
+        st = get_json("/api/state")
+    assert st["cfg"]["scenario"] == "mars_moi_fleet"
+
+
+
 
