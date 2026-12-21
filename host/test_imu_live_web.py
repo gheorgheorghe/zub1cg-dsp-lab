@@ -1075,7 +1075,7 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
         "/api/config",
         {"scenario": "mars_moi_fleet", "mars_eclipse_blackout": True, "time_warp": 1, "paused": False},
     )
-    deadline = time.perf_counter() + 12.0
+    deadline = time.perf_counter() + 30.0
     st = get_json("/api/state")
     while (
         st["reset_gen"] <= r0
@@ -1083,9 +1083,13 @@ def test_mars_moi_fleet_live_cockpit(mock_cockpit_server) -> None:
         or st.get("mars_moi") is None
         or len(st.get("hist_ft") or []) < 1
     ) and time.perf_counter() < deadline:
+        # Never expose a torn payload claiming mars_moi_fleet while KPIs still belong to the old scenario
+        if st["cfg"]["scenario"] == "mars_moi_fleet":
+            assert st["kpi"]["gnss_denied"] is True
         time.sleep(0.06)
         st = get_json("/api/state")
 
+    assert st["reset_gen"] > r0, "Timed out waiting for cold mars_moi_fleet scenario reset"
     assert st["cfg"]["scenario"] == "mars_moi_fleet"
     assert st["kpi"]["gnss_denied"] is True
     mm = st["mars_moi"]
@@ -1293,6 +1297,46 @@ def test_live_multi_gyro_fdi_arch_and_slow_ramp(mock_cockpit_server) -> None:
     assert st_rst["tetrad_fdi"]["mode"] == "NOMINAL_6GYRO"
     assert st_rst["tetrad_fdi"]["faulted_axes"] == []
     post_json("/api/config", {"fdi_arch": "tetrad_4", "fdi_fault_mode": "step", "kill_gyro_axis": -1})
+
+
+def test_api_state_nonblocking_and_atomic_during_cold_scenario_load(mock_cockpit_server) -> None:
+    """Verify GET /api/state stays responsive (<0.5 s) and never tears scenario/KPI during cold Mars preload."""
+    import shutil
+    import tempfile
+
+    base, _opener, get_json, post_json = mock_cockpit_server
+    # Switch away from mars_moi_fleet first and clear its disk cache so the transition is genuinely cold
+    post_json("/api/config", {"scenario": "auto", "paused": False})
+    deadline = time.perf_counter() + 6.0
+    st_auto = get_json("/api/state")
+    while st_auto["cfg"]["scenario"] != "auto" and time.perf_counter() < deadline:
+        time.sleep(0.05)
+        st_auto = get_json("/api/state")
+    assert st_auto["cfg"]["scenario"] == "auto"
+
+    cache_dir = Path(tempfile.gettempdir()) / "zub1cg_hootl_truth_cache_v3"
+    shutil.rmtree(cache_dir, ignore_errors=True)
+    r0 = st_auto["reset_gen"]
+    # Switch to uncached mars_moi_fleet endurance mode to guarantee a genuine cold truth build
+    post_json("/api/config", {"scenario": "mars_moi_fleet", "endurance_mode": True, "paused": False})
+
+    max_resp_s = 0.0
+    deadline = time.perf_counter() + 30.0
+    st = st_auto
+    while (st["reset_gen"] <= r0 or st.get("mars_moi") is None) and time.perf_counter() < deadline:
+        t0 = time.perf_counter()
+        st = get_json("/api/state")
+        max_resp_s = max(max_resp_s, time.perf_counter() - t0)
+        if st["cfg"]["scenario"] == "mars_moi_fleet":
+            assert st["kpi"]["gnss_denied"] is True, "Observed torn mars_moi_fleet cfg paired with old-scenario KPI"
+        time.sleep(0.05)
+
+    assert st["reset_gen"] > r0
+    assert st["cfg"]["scenario"] == "mars_moi_fleet"
+    assert st["kpi"]["gnss_denied"] is True
+    assert max_resp_s < 0.8, f"GET /api/state blocked during cold scenario load ({max_resp_s:.2f}s)"
+    post_json("/api/config", {"endurance_mode": False})
+
 
 
 

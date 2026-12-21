@@ -185,8 +185,9 @@ def make_handler(state: LiveIMUServerState):
                         payload = dict(state.latest_payload)
                         live_cfg = state._snapshot_cfg_locked()
                         # Keep payload.reset_gen & scenario atomic with the committed chunk so
-                        # callers waiting on reset_gen > prev never observe a torn old-scenario payload.
-                        if payload.get("reset_gen", 0) != state.reset_gen and "cfg" in payload:
+                        # callers waiting on reset_gen > prev never observe a torn old-scenario payload
+                        # (including while _run_loop is preloading an uncached scenario outside self.lock).
+                        if (payload.get("reset_gen", 0) != state.reset_gen or state._reset_mission_flag) and "cfg" in payload:
                             live_cfg["scenario"] = payload["cfg"].get("scenario", live_cfg["scenario"])
                         payload["cfg"] = live_cfg
                         payload["faults"] = {
