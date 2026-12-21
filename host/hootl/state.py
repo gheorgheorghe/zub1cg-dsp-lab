@@ -257,6 +257,7 @@ class LiveIMUServerState:
         self.hyst_state_live = 0.0
         self.last_temp_live = 25.0
 
+        self._truth_cache_lock = threading.Lock()
         self._truth_cache: dict[str, dict[str, Any]] = {}
         self.truth: dict[str, Any] = {}
         self.idx = 0
@@ -364,8 +365,10 @@ class LiveIMUServerState:
     def _load_scenario(self, key: str, endurance: bool | None = None) -> dict[str, Any]:
         ext = bool(self.cfg.get("endurance_mode", False)) if endurance is None else bool(endurance)
         cache_key = f"{key}:{'ext' if ext else 'std'}"
-        if cache_key in self._truth_cache:
-            return self._truth_cache[cache_key]
+        with self._truth_cache_lock:
+            cached = self._truth_cache.get(cache_key)
+        if cached is not None:
+            return cached
 
         # Fast versioned disk cache across restarts (makes switching to Mars/HGV/Endurance < 40 ms!)
         cache_dir = Path(tempfile.gettempdir()) / "zub1cg_hootl_truth_cache_v3"
@@ -374,7 +377,8 @@ class LiveIMUServerState:
             try:
                 tr_disk = pickle.loads(cache_file.read_bytes())
                 if isinstance(tr_disk, dict) and "t" in tr_disk and "plan_x" in tr_disk:
-                    self._truth_cache[cache_key] = tr_disk
+                    with self._truth_cache_lock:
+                        self._truth_cache[cache_key] = tr_disk
                     return tr_disk
             except Exception:
                 pass
@@ -539,7 +543,8 @@ class LiveIMUServerState:
         else:
             tr["geo_anchor"] = None
 
-        self._truth_cache[cache_key] = tr
+        with self._truth_cache_lock:
+            self._truth_cache[cache_key] = tr
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
             tmp_file = cache_file.with_suffix(".pkl.tmp")
@@ -1866,7 +1871,9 @@ class LiveIMUServerState:
                         sc_req = str(self.cfg["scenario"])
                         ext_req = bool(self.cfg.get("endurance_mode", False))
                         ckey = f"{sc_req}:{'ext' if ext_req else 'std'}"
-                        if ckey not in self._truth_cache:
+                        with self._truth_cache_lock:
+                            is_cached = ckey in self._truth_cache
+                        if not is_cached:
                             preload_key = (sc_req, ext_req)
                 if preload_key is not None:
                     preload_tr = self._load_scenario(preload_key[0], endurance=preload_key[1])
