@@ -259,4 +259,5 @@ def test_cli_mock_writes_valid_json(tmp_path: Path) -> None:
     assert payload["parity_check"]["max_lsb_diff"] == 0
     assert payload["causality_check"]["pass"] is True
     assert payload["git_sha"] != ""
-    assert len(payload["methods"]) == 3
+    assert len(payload["methods"]) == 4
+    assert "glrt_4ch_temp_regressed" in payload["methods"]

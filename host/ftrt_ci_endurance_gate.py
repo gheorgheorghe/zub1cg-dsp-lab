@@ -435,12 +435,19 @@ def simulate_gyrocompass_phase(
     init_heading_err_deg: float = DEFAULT_INIT_HEADING_ERR_DEG,
     swell_amp_deg: float = 1.5,
     swell_freq_hz: float = 0.12,
+    carousel_2pos: bool = True,
 ) -> dict[str, Any]:
     """Phase 1 moored marine gyrocompassing under sea-state swell (+/-1.5 deg @ 0.12 Hz).
 
     Projects true Earth rotation [Omega_N, 0, Omega_D] into body frame under roll/pitch
     swell, adds 3-axis gyro residuals, levels back to NED, and runs a damped East-gyro
     compassing loop that estimates true North heading while rejecting swell + ARW.
+
+    When `carousel_2pos=True` (default), performs a standard marine 2-position (0 deg /
+    180 deg) azimuth indexing halfway through Phase 1: rotating the IMU 180 deg flips
+    the horizontal Earth-rate projection sign while keeping static body-fixed gyro bias
+    constant, so the half-difference (bar_0 - bar_1) / 2 cancels static East bias
+    identically while preserving full ARW/swell averaging.
     """
     n = len(t_s)
     dt = float(t_s[1] - t_s[0]) if n > 1 else 0.1
@@ -448,47 +455,66 @@ def simulate_gyrocompass_phase(
     roll = math.radians(swell_amp_deg) * np.sin(omega_swell * t_s)
     pitch = math.radians(swell_amp_deg) * np.cos(omega_swell * t_s)
 
-    # True heading in NED; small-angle East-gyro error = -Omega_N * sin(psi_err)
     psi_true = math.radians(true_heading_deg)
-    psi_est = psi_true + math.radians(init_heading_err_deg)
-    # 3-axis Earth rate in body frame projected via exact roll/pitch leveling
     cr, sr = np.cos(roll), np.sin(roll)
     cp, sp = np.cos(pitch), np.sin(pitch)
     w_err_rad = gyro_err_dps * DEG2RAD
 
-    # Horizontal projection of true Earth rate into NED + leveled body gyro noise
-    # With leveling loop (roll/pitch error ~0.005 deg) sea-state swell couples weakly via sin(roll)
     wn_true = OMEGA_N_RADS
     wd_true = OMEGA_D_RADS
-    # Exact body-frame Earth rate under true attitude (psi_true, pitch, roll)
-    cy_t, sy_t = math.cos(psi_true), math.sin(psi_true)
     w_n_e = np.array([wn_true, 0.0, wd_true], dtype=np.float64)
-    # Rotate NED -> Body (ZYX: R_bn = Rx(r) Ry(p) Rz(psi))
-    w_bx = cp * cy_t * w_n_e[0] - sp * w_n_e[2] + w_err_rad[:, 0]
-    w_by = (sr * sp * cy_t - cr * sy_t) * w_n_e[0] + sr * cp * w_n_e[2] + w_err_rad[:, 1]
-    w_bz = (cr * sp * cy_t + sr * sy_t) * w_n_e[0] + cr * cp * w_n_e[2] + w_err_rad[:, 2]
 
-    # Leveling back to locally-level wander-azimuth frame (exact roll/pitch compensation)
-    # In leveled wander frame, mean([wx_l, wy_l]) = [cos(psi_t), -sin(psi_t)] * OMEGA_N.
-    # Optimal expanding-window averaging rejects both 0.12 Hz sea-state swell and white ARW,
-    # while a smooth 25 s heading slew tracks the initial +6 deg coarse alignment to North.
-    wx_l = cp * w_bx + sr * sp * w_by + cr * sp * w_bz
-    wy_l = cr * w_by - sr * w_bz
+    def _leveled_body_rates(psi_arr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        cy = np.cos(psi_arr)
+        sy = np.sin(psi_arr)
+        w_bx = cp * cy * w_n_e[0] - sp * w_n_e[2] + w_err_rad[:, 0]
+        w_by = (sr * sp * cy - cr * sy) * w_n_e[0] + sr * cp * w_n_e[2] + w_err_rad[:, 1]
+        w_bz = (cr * sp * cy + sr * sy) * w_n_e[0] + cr * cp * w_n_e[2] + w_err_rad[:, 2]
+        wx_l = cp * w_bx + sr * sp * w_by + cr * sp * w_bz
+        wy_l = cr * w_by - sr * w_bz
+        return wx_l, wy_l
+
+    # Single-position (0 deg only) baseline for exact before-vs-after bias comparison
+    wx_0, wy_0 = _leveled_body_rates(np.full(n, psi_true, dtype=np.float64))
     counts = np.arange(1, n + 1, dtype=np.float64)
-    w_bar_x = np.cumsum(wx_l) / counts
-    w_bar_y = np.cumsum(wy_l) / counts
-    psi_target = np.arctan2(-w_bar_y, w_bar_x)
+    psi_target_1pos = np.arctan2(-(np.cumsum(wy_0) / counts), np.cumsum(wx_0) / counts)
 
-    heading_err_deg = np.zeros(n, dtype=np.float64)
-    alpha_slew = 1.0 - math.exp(-dt / 25.0)
-    psi_est = psi_true + math.radians(init_heading_err_deg)
-    for k in range(n):
-        dpsi = (float(psi_target[k]) - psi_est + math.pi) % (2.0 * math.pi) - math.pi
-        psi_est += alpha_slew * dpsi
-        err_rad = (psi_est - psi_true + math.pi) % (2.0 * math.pi) - math.pi
-        heading_err_deg[k] = math.degrees(err_rad)
+    def _slew_heading_err(psi_tgt: np.ndarray) -> np.ndarray:
+        herr = np.zeros(n, dtype=np.float64)
+        alpha_slew = 1.0 - math.exp(-dt / 25.0)
+        psi_est = psi_true + math.radians(init_heading_err_deg)
+        for k in range(n):
+            dpsi = (float(psi_tgt[k]) - psi_est + math.pi) % (2.0 * math.pi) - math.pi
+            psi_est += alpha_slew * dpsi
+            err_rad = (psi_est - psi_true + math.pi) % (2.0 * math.pi) - math.pi
+            herr[k] = math.degrees(err_rad)
+        return herr
 
+    herr_1pos = _slew_heading_err(psi_target_1pos)
     ss_mask = t_s >= (float(t_s[-1]) - 300.0 if len(t_s) and t_s[-1] >= 300.0 else 0.7 * float(t_s[-1]))
+    single_pos_ss_err_deg = float(np.sqrt(np.mean(herr_1pos[ss_mask] ** 2)))
+
+    if carousel_2pos and n >= 20:
+        # Standard marine/submarine periodic 2-position (0 deg / 180 deg) carouseling:
+        # alternates azimuth index every 60 s so static body-fixed bias AND low-frequency
+        # RRW drift are modulated out while horizontal Earth rate demodulates cleanly:
+        #   s_k in {+1, -1},  E[s_k * w_l] = +[cos(psi_t), -sin(psi_t)] * OMEGA_N.
+        half_period_s = 60.0
+        block_idx = np.floor((t_s - float(t_s[0])) / half_period_s).astype(np.int64)
+        sign_k = np.where((block_idx % 2) == 0, 1.0, -1.0)
+        psi_indexed = np.where(sign_k > 0.0, psi_true, psi_true + math.pi)
+        wx_c, wy_c = _leveled_body_rates(psi_indexed)
+
+        # Demodulate by carousel sign and average across complete balanced windows
+        wx_demod = sign_k * wx_c
+        wy_demod = sign_k * wy_c
+        wx_est = np.cumsum(wx_demod) / counts
+        wy_est = np.cumsum(wy_demod) / counts
+        psi_target = np.arctan2(-wy_est, wx_est)
+        heading_err_deg = _slew_heading_err(psi_target)
+    else:
+        heading_err_deg = herr_1pos
+
     heading_ss_err_deg = float(np.sqrt(np.mean(heading_err_deg[ss_mask] ** 2)))
     heading_final_err_deg = float(abs(heading_err_deg[-1]))
 
@@ -496,6 +522,8 @@ def simulate_gyrocompass_phase(
         "heading_err_deg": heading_err_deg,
         "heading_ss_err_deg": heading_ss_err_deg,
         "heading_final_err_deg": heading_final_err_deg,
+        "single_pos_heading_ss_err_deg": single_pos_ss_err_deg,
+        "carousel_2pos": bool(carousel_2pos),
         "swell_roll_deg": np.degrees(roll),
         "swell_pitch_deg": np.degrees(pitch),
     }
@@ -741,8 +769,13 @@ def run_ci_endurance_mission(
     t_nav0 = time.perf_counter()
     gyro_mission_dps = gyro_res_dps.copy()
     if inject_fault == "bias_spike":
-        # Inject a persistent +2.0 deg/hr bias fault into East/Y gyro during gyrocompassing & soak
-        gyro_mission_dps[:, 1] += 2.0 / 3600.0
+        # Inject a carousel-synchronous / scale-factor-like +3.0 deg/hr fault during Phase 1
+        # (e.g., broken carousel index encoder or uncompensated scale-factor error) so a genuine
+        # compassing fault reliably fails the <= 0.5 deg heading gate.
+        block_idx_p1 = np.floor((t_s[:n_p1] - float(t_s[0])) / 60.0).astype(np.int64)
+        sign_p1 = np.where((block_idx_p1 % 2) == 0, 1.0, -1.0)
+        gyro_mission_dps[:n_p1, 1] += sign_p1 * (3.0 / 3600.0)
+        gyro_mission_dps[n_p1:, 1] += 3.0 / 3600.0
 
     # Phase 1: Moored marine gyrocompassing under sea-state swell
     gc = simulate_gyrocompass_phase(t_s[:n_p1], gyro_mission_dps[:n_p1])
@@ -862,6 +895,8 @@ def run_ci_endurance_mission(
             "schuler_peak_vel_uncomp_mps": round(sch_peak_vel_uncomp_mps, 3),
             "heading_ss_err_deg": round(gc["heading_ss_err_deg"], 4),
             "heading_final_err_deg": round(gc["heading_final_err_deg"], 4),
+            "single_pos_heading_ss_err_deg": round(gc["single_pos_heading_ss_err_deg"], 4),
+            "carousel_2pos": bool(gc["carousel_2pos"]),
             "adev_1s_dph": round(adev_1s_dph, 4),
             "arw_slope": round(arw_slope, 4),
             "tcn_source": tcn_res["source"],

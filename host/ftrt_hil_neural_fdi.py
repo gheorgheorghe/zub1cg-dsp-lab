@@ -768,6 +768,50 @@ class SlidingWindowGLRT:
         return scores[0] if squeeze else scores
 
 
+class TempRegressedGLRT:
+    """Baseline A2: Temperature-regressed 4-channel GLRT ([gx, gy, gz, dT] + dT_dot).
+
+    Fits a causal Ridge-regularized linear thermal model
+        g_hat(t) = W_0 + W_1 * dT(t) + W_2 * dT_dot(t)
+    strictly on healthy training sequences, subtracts g_hat(t) from the 3-axis gyro
+    residual, and applies SlidingWindowGLRT to the temperature-regressed residuals.
+    Isolates nonlinear hysteretic memory gains of the Causal TCN from raw dT observability.
+    """
+
+    def __init__(self, window: int = 12, shrinkage: float = 0.05, ridge: float = 1e-4) -> None:
+        self.ridge = float(ridge)
+        self.beta = np.zeros((3, 3), dtype=np.float64)  # [1, dT, dT_dot] -> [gx, gy, gz]
+        self.glrt = SlidingWindowGLRT(window=window, shrinkage=shrinkage)
+
+    @staticmethod
+    def _design_matrix(dT_c: np.ndarray) -> np.ndarray:
+        arr = np.asarray(dT_c, dtype=np.float64)
+        if arr.ndim == 1:
+            arr = arr[None, :]
+        dT_dot = np.diff(arr, axis=1, prepend=arr[:, :1])
+        ones = np.ones_like(arr)
+        return np.stack([ones, arr, dT_dot], axis=-1)  # (B, T, 3)
+
+    def fit(self, gyro_healthy_dps: np.ndarray, dT_healthy_c: np.ndarray) -> "TempRegressedGLRT":
+        x = self._design_matrix(dT_healthy_c).reshape(-1, 3)
+        y = np.asarray(gyro_healthy_dps, dtype=np.float64).reshape(-1, 3)
+        xtx = x.T @ x + self.ridge * np.eye(3, dtype=np.float64)
+        self.beta = np.linalg.solve(xtx, x.T @ y)
+        pred = (self._design_matrix(dT_healthy_c) @ self.beta)
+        resid = np.asarray(gyro_healthy_dps, dtype=np.float64) - pred
+        self.glrt.fit(resid)
+        return self
+
+    def score_batch(self, gyro_dps: np.ndarray, dT_c: np.ndarray) -> np.ndarray:
+        arr = np.asarray(gyro_dps, dtype=np.float64)
+        squeeze = arr.ndim == 2
+        if squeeze:
+            arr = arr[None, :, :]
+        pred = self._design_matrix(dT_c) @ self.beta
+        scores = self.glrt.score_batch(arr - pred)
+        return scores[0] if squeeze else scores
+
+
 # ---------------------------------------------------------------------------
 # Realistic Thermal Cycles, Silicon vs. Idealized Residuals & Fault Injection
 # ---------------------------------------------------------------------------
@@ -1354,6 +1398,22 @@ def run_hil_neural_fdi_campaign(
         s_va_glrt, ds_va_sil, s_te_glrt, ds_te_sil, target_far_pct=target_far_pct, fs_hz=fs_hz
     )
 
+    # 2b. Baseline A2: Temperature-regressed 4-channel GLRT ([gx, gy, gz, dT] + dT_dot)
+    t_g4_0 = time.perf_counter()
+    glrt_4ch = TempRegressedGLRT(window=12, shrinkage=0.05).fit(
+        ds_tr_hil["gyro_dps"][healthy_idx_tr], ds_tr_hil["dT_degC"][healthy_idx_tr]
+    )
+    glrt4_train_s = time.perf_counter() - t_g4_0
+
+    t_g4i0 = time.perf_counter()
+    s_va_glrt4 = glrt_4ch.score_batch(ds_va_sil["gyro_dps"], ds_va_sil["dT_degC"])
+    s_te_glrt4 = glrt_4ch.score_batch(ds_te_sil["gyro_dps"], ds_te_sil["dT_degC"])
+    glrt4_infer_s = time.perf_counter() - t_g4i0
+
+    m_glrt4 = evaluate_detector_scores(
+        s_va_glrt4, ds_va_sil, s_te_glrt4, ds_te_sil, target_far_pct=target_far_pct, fs_hz=fs_hz
+    )
+
     # 3. Train Baseline B (Float64-Trained TCN) and Proposed (Direct Silicon-Trained HIL TCN)
     use_pytorch = torch is not None and (train_gpu or (not mock))
     if use_pytorch:
@@ -1500,7 +1560,7 @@ def run_hil_neural_fdi_campaign(
         },
         "methods": {
             "classical_glrt": _pack_method(
-                "Baseline A: Classical GLRT (Sliding-Window chi^2)",
+                "Baseline A: Classical GLRT (3-ch Sliding-Window chi^2)",
                 m_glrt,
                 max_lsb_diff=None,
                 macs=30,
@@ -1509,6 +1569,18 @@ def run_hil_neural_fdi_campaign(
                 h_wall=harvest_wall_s,
                 t_wall=glrt_train_s,
                 i_wall=glrt_infer_s,
+                n_steps_i=n_infer_steps_val_test,
+            ),
+            "glrt_4ch_temp_regressed": _pack_method(
+                "Baseline A2: Temp-Regressed 4-ch GLRT ([gx,gy,gz,dT] + dT_dot)",
+                m_glrt4,
+                max_lsb_diff=None,
+                macs=42,
+                params=21,
+                w_bytes=168,
+                h_wall=harvest_wall_s,
+                t_wall=glrt4_train_s,
+                i_wall=glrt4_infer_s,
                 n_steps_i=n_infer_steps_val_test,
             ),
             "float64_tcn_int8": _pack_method(
@@ -1604,7 +1676,7 @@ def main() -> None:
         f"INT8 max_lsb_diff={res['parity_check']['max_lsb_diff']} | "
         f"Arch={res['architecture']['macs_per_inference']} MACs, {res['architecture']['weight_rom_bytes']} B"
     )
-    for key in ("classical_glrt", "float64_tcn_int8", "silicon_hil_tcn_int8"):
+    for key in ("classical_glrt", "glrt_4ch_temp_regressed", "float64_tcn_int8", "silicon_hil_tcn_int8"):
         m = res["methods"][key]
         print(
             f"  [{key:20s}] FAR={m['far_pct']:5.2f}% | MDR={m['mdr_pct']:5.2f}% "
