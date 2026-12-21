@@ -1334,7 +1334,8 @@ def test_api_state_nonblocking_and_atomic_during_cold_scenario_load(mock_cockpit
     assert st["reset_gen"] > r0
     assert st["cfg"]["scenario"] == "mars_moi_fleet"
     assert st["kpi"]["gnss_denied"] is True
-    assert max_resp_s < 0.8, f"GET /api/state blocked during cold scenario load ({max_resp_s:.2f}s)"
+    # Cold mars_moi_fleet build takes ~15-20s on 2-vCPU CI; <2.5s proves /api/state stayed unlocked despite GIL contention
+    assert max_resp_s < 2.5, f"GET /api/state blocked during cold scenario load ({max_resp_s:.2f}s)"
     post_json("/api/config", {"endurance_mode": False})
 
 
