@@ -12,6 +12,12 @@ from dataclasses import dataclass
 import struct
 
 from zuboard_transport import (
+    IMU_BATCH_FLAG_COMPACT,
+    IMU_BATCH_FLAG_FLUSH_AI,
+    IMU_BATCH_FLAG_LAST_ONLY,
+    IMU_BATCH_FLAG_STAGE_ONLY,
+    IMU_BATCH_OFFSET_SHIFT,
+    IMU_NAV_BATCH_MAX_CMDS,
     IPC_SLOT_IMU_CMD,
     IPC_SLOT_IMU_NAV,
     PL_SLOT_IMU_SPI,
@@ -35,8 +41,13 @@ IMU_CMD_FLAG_BARO_VALID = 1 << 3
 IMU_CMD_FLAG_ZUPT_HINT  = 1 << 4
 IMU_CMD_FLAG_SPHERICAL  = 1 << 5
 IMU_CMD_FLAG_AI_ADAPT   = 1 << 6
-IMU_CMD_FLAG_STRAPDOWN  = 1 << 7
-IMU_CMD_FLAG_USE_SPI    = 1 << 8
+IMU_CMD_FLAG_STRAPDOWN      = 1 << 7
+IMU_CMD_FLAG_USE_SPI        = 1 << 8
+IMU_NAV_FLAG_GNC_FC_EN      = 1 << 9
+IMU_NAV_FLAG_FLEX_NOTCH_EN  = 1 << 10
+IMU_NAV_FLAG_GNC_EXT_NAV    = 1 << 11
+IMU_NAV_FLAG_GNC_SINGLE_F32 = 1 << 12
+IMU_GNC_MAGIC               = 0x474E4335
 
 # Telemetry status flags (imu_nav_mailbox_t.status_flags)
 IMU_STS_ESKF_LOCKED     = 1 << 0
@@ -61,10 +72,18 @@ REG_IMU_SPI_VERSION = 0x3C
 IMU_SPI_VERSION     = 0x5A550301
 
 _IMU_CMD_FMT = "<5I23f4I"        # 20 + 92 + 16 = 128 bytes
+_IMU_COMPACT_FMT = "<I10f2I"     # 4 + 40 + 8 = 52 bytes (imu_nav_compact_step_t)
 _IMU_NAV_FMT = "<6I27f2i10Ihh2I5hhI12I"  # 256 bytes
 
-assert struct.calcsize(_IMU_CMD_FMT) == IMU_NAV_CMD_BYTES
-assert struct.calcsize(_IMU_NAV_FMT) == IMU_NAV_MAILBOX_BYTES
+_IMU_CMD_STRUCT = struct.Struct(_IMU_CMD_FMT)
+_IMU_COMPACT_STRUCT = struct.Struct(_IMU_COMPACT_FMT)
+_IMU_NAV_STRUCT = struct.Struct(_IMU_NAV_FMT)
+_F32_TO_U32_STRUCT = struct.Struct("<f")
+_U32_STRUCT = struct.Struct("<I")
+
+assert _IMU_CMD_STRUCT.size == IMU_NAV_CMD_BYTES
+assert _IMU_COMPACT_STRUCT.size == 52
+assert _IMU_NAV_STRUCT.size == IMU_NAV_MAILBOX_BYTES
 
 
 def _s16(val: int) -> int:
@@ -173,6 +192,50 @@ def pack_imu_nav_cmd(cmd: ImuNavCmd) -> bytes:
     return blob
 
 
+def pack_imu_compact_step(cmd: ImuNavCmd) -> bytes:
+    """Serialize `ImuNavCmd` into bit-exact 52-byte `imu_nav_compact_step_t` bytes."""
+    fl = cmd.flags & 0xFFFFFFFF
+    if fl & IMU_NAV_FLAG_GNC_FC_EN:
+        aux1_bits = cmd.reserved_cmd[1] & 0xFFFFFFFF
+    else:
+        aux1_bits = _U32_STRUCT.unpack(_F32_TO_U32_STRUCT.pack(cmd.v_odo_mps))[0]
+    w0, w1, w2 = cmd.w_meas_rads
+    f0, f1, f2 = cmd.f_meas_mps2
+    g0, g1, g2 = cmd.gnss_pos_m
+    return _IMU_COMPACT_STRUCT.pack(
+        fl,
+        w0,
+        w1,
+        w2,
+        f0,
+        f1,
+        f2,
+        g0,
+        g1,
+        g2,
+        cmd.alt_baro_m,
+        aux1_bits,
+        cmd.reserved_cmd[2] & 0xFFFFFFFF,
+    )
+
+
+def _can_pack_compact_run(chunk: list[ImuNavCmd]) -> bool:
+    """Return True if `chunk` can be losslessly represented via 52-byte `IMU_BATCH_FLAG_COMPACT`."""
+    if not chunk:
+        return False
+    pack_f32 = _F32_TO_U32_STRUCT.pack
+    dt0_bits = pack_f32(chunk[0].dt_s)
+    base_id = chunk[0].step_id & 0xFFFFFFFF
+    for k, c in enumerate(chunk):
+        if c.flags & IMU_CMD_FLAG_RESET:
+            return False
+        if ((base_id + k) & 0xFFFFFFFF) != (c.step_id & 0xFFFFFFFF):
+            return False
+        if pack_f32(c.dt_s) != dt0_bits:
+            return False
+        if c.reserved_cmd[0] != 0:
+            return False
+    return True
 def parse_imu_nav_cmd(payload: bytes, strict: bool = True) -> ImuNavCmd:
     """Unpack a 128-byte `imu_nav_cmd_t` binary payload."""
     if len(payload) < IMU_NAV_CMD_BYTES:
@@ -263,7 +326,7 @@ def parse_imu_nav_mailbox(payload: bytes, strict: bool = True) -> ImuNavMailbox:
     """Unpack and validate a 256-byte `imu_nav_mailbox_t` binary payload."""
     if len(payload) < IMU_NAV_MAILBOX_BYTES:
         raise ValueError(f"IMU nav payload too short: {len(payload)} < {IMU_NAV_MAILBOX_BYTES}")
-    v = struct.unpack_from(_IMU_NAV_FMT, payload, 0)
+    v = _IMU_NAV_STRUCT.unpack_from(payload, 0)
     magic, version, seq_begin, last_step_id, status_flags, total_steps = v[0:6]
     seq_end = v[67]
     if strict:
@@ -326,6 +389,199 @@ class ImuClient(ZUBoardTransport):
             return ImuNavMailbox(seq_begin=2, seq_end=2)
         raw = self.ipc_read(IPC_SLOT_IMU_NAV, expected_bytes=IMU_NAV_MAILBOX_BYTES, retries=retries)
         return parse_imu_nav_mailbox(raw, strict=strict)
+
+    def batch_imu_steps(
+        self,
+        cmds: list[ImuNavCmd],
+        *,
+        flush_ai: bool = True,
+        last_only: bool = False,
+        sample_each_batch: bool = False,
+        allow_compact: bool = True,
+        ring_batch_size: int = 27,
+        strict: bool = True,
+        retries: int = 3,
+    ) -> list[ImuNavMailbox]:
+        """Run a list of `ImuNavCmd` steps back-to-back on Cortex-R5F via `CMD_IPC_BATCH (0x0C)`.
+
+        Uses 52-byte bit-exact `IMU_BATCH_FLAG_COMPACT` packets (up to 27 steps per single
+        1,424 B Ethernet packet, or up to 32 steps staged into the 32-command DDR4 ring via
+        `IMU_BATCH_FLAG_STAGE_ONLY`) and falls back automatically to full 128-byte commands
+        for `RESET` or non-uniform steps.
+
+        When `sample_each_batch=True`, requests `IMU_BATCH_FLAG_LAST_ONLY` on every batch
+        packet (preserving full 170x+ RT single-packet RX speed) while collecting the
+        256-byte mailbox returned at the tail of every batch chunk (~3.7 Hz @ 100 Hz).
+        """
+        if not cmds:
+            return []
+        if self.mock:
+            out = [ImuNavMailbox(seq_begin=2, seq_end=2, last_step_id=c.step_id) for c in cmds]
+            if last_only:
+                return [out[-1]]
+            if sample_each_batch:
+                ring_m = max(1, min(IMU_NAV_BATCH_MAX_CMDS, int(ring_batch_size)))
+                sampled = [out[min(len(out) - 1, k + ring_m - 1)] for k in range(0, len(out), ring_m)]
+                return sampled
+            return out
+
+        ring_max = max(1, min(IMU_NAV_BATCH_MAX_CMDS, int(ring_batch_size)))
+        base_flags = IMU_BATCH_FLAG_FLUSH_AI if flush_ai else 0
+        results: list[ImuNavMailbox] = []
+        idx = 0
+        n_total = len(cmds)
+        use_tail_rx = bool(last_only or sample_each_batch)
+        while idx < n_total:
+            # Separate any RESET step or build a contiguous batch up to ring_max (<= 32)
+            if cmds[idx].flags & IMU_CMD_FLAG_RESET:
+                # Can bundle RESET + up to 10 following full 128B steps in one 11-cmd packet (or 32 via stage)
+                take = min(min(ring_max, 11), n_total - idx)
+                chunk = cmds[idx : idx + take]
+                use_compact = False
+            else:
+                take = min(ring_max, n_total - idx)
+                chunk = cmds[idx : idx + take]
+                # Stop before any mid-stream RESET if use_compact would be blocked
+                for j in range(1, len(chunk)):
+                    if chunk[j].flags & IMU_CMD_FLAG_RESET:
+                        chunk = chunk[:j]
+                        break
+                use_compact = bool(allow_compact and _can_pack_compact_run(chunk))
+                if not use_compact and len(chunk) > 11 and ring_max <= 27:
+                    chunk = chunk[:11]
+
+            idx += len(chunk)
+            is_last_batch = idx >= n_total
+            max_per_pkt = 27 if use_compact else 11
+
+            # Stage any overflow sub-packets into the 32-cmd ring before the final trigger packet
+            off = 0
+            raw = b""
+            while off < len(chunk):
+                sub = chunk[off : off + max_per_pkt]
+                is_trigger = (off + len(sub)) >= len(chunk)
+                pkt_flags = base_flags | ((off & 0xFF) << IMU_BATCH_OFFSET_SHIFT)
+                if use_compact:
+                    pkt_flags |= IMU_BATCH_FLAG_COMPACT
+                if not is_trigger:
+                    pkt_flags |= IMU_BATCH_FLAG_STAGE_ONLY
+                elif use_tail_rx:
+                    pkt_flags |= IMU_BATCH_FLAG_LAST_ONLY
+
+                blob = (
+                    b"".join(pack_imu_compact_step(c) for c in sub)
+                    if use_compact
+                    else b"".join(pack_imu_nav_cmd(c) for c in sub)
+                )
+                raw = self.ipc_batch_raw(
+                    blob,
+                    len(sub),
+                    flags=pkt_flags,
+                    base_step_id=sub[0].step_id,
+                    dt_s=sub[0].dt_s,
+                    retries=retries,
+                )
+                off += len(sub)
+
+            if last_only:
+                if is_last_batch:
+                    results.append(parse_imu_nav_mailbox(raw[:IMU_NAV_MAILBOX_BYTES], strict=strict))
+            elif sample_each_batch:
+                results.append(parse_imu_nav_mailbox(raw[:IMU_NAV_MAILBOX_BYTES], strict=strict))
+            else:
+                for k in range(len(chunk)):
+                    boff = k * IMU_NAV_MAILBOX_BYTES
+                    results.append(
+                        parse_imu_nav_mailbox(raw[boff : boff + IMU_NAV_MAILBOX_BYTES], strict=strict)
+                    )
+        return results
+
+    def prepare_imu_batch_packets(
+        self,
+        cmds: list[ImuNavCmd],
+        *,
+        flush_ai: bool = True,
+        last_only: bool = False,
+        sample_each_batch: bool = False,
+        allow_compact: bool = True,
+        ring_batch_size: int = 27,
+    ) -> list[tuple[bytes, int, int, int, float, bool, int]]:
+        """Pre-serialize `ImuNavCmd` list into wire-ready `ipc_batch_raw` packet tuples.
+
+        Eliminates host Python struct-packing overhead during timed FTRT ensemble rollouts.
+        Each tuple is `(blob, sub_len, pkt_flags, base_step_id, dt_s, is_trigger_and_emit, chunk_len)`.
+        """
+        if not cmds:
+            return []
+        ring_max = max(1, min(IMU_NAV_BATCH_MAX_CMDS, int(ring_batch_size)))
+        base_flags = IMU_BATCH_FLAG_FLUSH_AI if flush_ai else 0
+        use_tail_rx = bool(last_only or sample_each_batch)
+        pkts: list[tuple[bytes, int, int, int, float, bool, int]] = []
+        idx = 0
+        n_total = len(cmds)
+        while idx < n_total:
+            if cmds[idx].flags & IMU_CMD_FLAG_RESET:
+                take = min(min(ring_max, 11), n_total - idx)
+                chunk = cmds[idx : idx + take]
+                use_compact = False
+            else:
+                take = min(ring_max, n_total - idx)
+                chunk = cmds[idx : idx + take]
+                for j in range(1, len(chunk)):
+                    if chunk[j].flags & IMU_CMD_FLAG_RESET:
+                        chunk = chunk[:j]
+                        break
+                use_compact = bool(allow_compact and _can_pack_compact_run(chunk))
+                if not use_compact and len(chunk) > 11 and ring_max <= 27:
+                    chunk = chunk[:11]
+
+            idx += len(chunk)
+            is_last_batch = idx >= n_total
+            max_per_pkt = 27 if use_compact else 11
+            off = 0
+            while off < len(chunk):
+                sub = chunk[off : off + max_per_pkt]
+                is_trigger = (off + len(sub)) >= len(chunk)
+                pkt_flags = base_flags | ((off & 0xFF) << IMU_BATCH_OFFSET_SHIFT)
+                if use_compact:
+                    pkt_flags |= IMU_BATCH_FLAG_COMPACT
+                if not is_trigger:
+                    pkt_flags |= IMU_BATCH_FLAG_STAGE_ONLY
+                elif use_tail_rx:
+                    pkt_flags |= IMU_BATCH_FLAG_LAST_ONLY
+                blob = (
+                    b"".join(pack_imu_compact_step(c) for c in sub)
+                    if use_compact
+                    else b"".join(pack_imu_nav_cmd(c) for c in sub)
+                )
+                emit = is_trigger and ((not last_only) or is_last_batch)
+                pkts.append((blob, len(sub), pkt_flags, sub[0].step_id, sub[0].dt_s, emit, len(chunk)))
+                off += len(sub)
+        return pkts
+
+    def execute_prepared_imu_batches(
+        self,
+        pkts: list[tuple[bytes, int, int, int, float, bool, int]],
+        *,
+        tail_only: bool = True,
+        strict: bool = True,
+        retries: int = 3,
+    ) -> list[ImuNavMailbox]:
+        """Execute pre-serialized `prepare_imu_batch_packets` over UDP and unpack mailboxes."""
+        results: list[ImuNavMailbox] = []
+        for blob, sub_len, pkt_flags, base_step_id, dt_s, emit, chunk_len in pkts:
+            raw = self.ipc_batch_raw(
+                blob, sub_len, flags=pkt_flags, base_step_id=base_step_id, dt_s=dt_s, retries=retries
+            )
+            if not emit:
+                continue
+            if tail_only:
+                results.append(parse_imu_nav_mailbox(raw[:IMU_NAV_MAILBOX_BYTES], strict=strict))
+            else:
+                for k in range(chunk_len):
+                    boff = k * IMU_NAV_MAILBOX_BYTES
+                    results.append(parse_imu_nav_mailbox(raw[boff : boff + IMU_NAV_MAILBOX_BYTES], strict=strict))
+        return results
 
     def spi_reg_read(self, offset: int, *, slot: int = PL_SLOT_IMU_SPI) -> int:
         """Read a register from `sv_imu_spi_master` at the given PL AXI-Lite slot."""

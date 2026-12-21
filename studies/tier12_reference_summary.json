@@ -1,0 +1,36 @@
+{
+  "provenance": "Empirical live Avnet ZUBoard 1CG XCZU1CG-1SBVA484E silicon measurements from baseline (200 MHz, II=32) and Tier 2 commit 2cf75ed (240 MHz, II=22)",
+  "baseline": {
+    "bitstream": "200.0 MHz, II=32 (6.25 MHz/axis), 30,611 LUTs (81.8%), 176 DSPs (81.5%), WNS +0.014 ns",
+    "triad_1000k_wall_s": 3.518,
+    "triad_1000k_ftrt_x": 5.68,
+    "triad_1000k_max_3ax_err_ppm": 1.4,
+    "triad_1000k_err_x_ppm": -0.4,
+    "triad_1000k_zero_rms_dph": 0.109,
+    "cockpit_1000k_ftrt_x": 5.68,
+    "mc20_1000k_wall_s": 7.936,
+    "mc20_1000k_ftrt_x": 6.05
+  },
+  "tier1": {
+    "bitstream": "200.0 MHz, II=32 (zero bitstream rebuild; host Strang tick scaling + single-burst S2MM)",
+    "triad_200k_wall_s": 0.724,
+    "triad_200k_ftrt_x": 27.62,
+    "triad_200k_zero_rms_dph": 0.084,
+    "cockpit_250k_ftrt_x": 22.82,
+    "mc20_250k_wall_s": 2.059,
+    "mc20_250k_ftrt_x": 23.31
+  },
+  "tier2": {
+    "commit": "2cf75ed",
+    "bitstream": "240.0 MHz, II=22 (10.91 MHz/axis), 30,085 LUTs (80.4%), 24,384 FFs (32.6%), 182 DSPs (84.3%), WNS +0.004 ns",
+    "triad_200k_wall_s": 0.412,
+    "triad_200k_ftrt_x": 48.56,
+    "triad_200k_err_x_ppm": 5.1,
+    "triad_200k_max_3ax_err_ppm": 6.5,
+    "triad_200k_zero_rms_dph": 0.084,
+    "cockpit_200k_ftrt_x": 49.86,
+    "mc20_200k_wall_s": 1.000,
+    "mc20_200k_ftrt_x": 48.00,
+    "r5f_batch_100hz_ftrt_x": 43.9
+  }
+}

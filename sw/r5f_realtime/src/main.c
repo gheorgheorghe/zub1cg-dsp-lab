@@ -208,13 +208,18 @@ int main(void) {
 #else
     const bool enable_click_spi = false;
 #endif
+    /* Initialize shared DDR4 FTRT batch IPC ring header cleanly (0x3FE0_2000) */
+    imu_nav_runner_init_batch((uintptr_t)IMU_NAV_BATCH_ADDR);
+
+    uint32_t pl_tcn_st = reg_rd(0xF4U);
+    double pl_clk_hz = ((((pl_tcn_st >> 4) & 0xFU) >= 2U) ? 240000000.0 : 200000000.0);
     imu_nav_runner_init(
         &g_imu_nav,
         (uintptr_t)IMU_NAV_CMD_ADDR,
         (uintptr_t)IMU_NAV_MAILBOX_ADDR,
         (uintptr_t)ZUB1CG_SLOT_IMU_SPI_BASE,
         enable_click_spi,
-        200000000.0,
+        pl_clk_hz,
         r5f_time_us,
         r5f_mmio_rd_cb,
         r5f_mmio_wr_cb
@@ -245,13 +250,30 @@ int main(void) {
     uint32_t sweep_dwell = 0U;
 
     uint32_t max_exec_us = 0U;
+    uint32_t cached_status = reg_rd(S1_REG_STATUS);
 
     while (1) {
-        /* Deterministic 1 kHz deadline pacing (wrap-safe 32-bit TTC arithmetic) */
+        /* Deterministic 1 kHz deadline pacing with event-driven FTRT batch drain while idle */
         next_deadline += tick_counts;
         uint32_t t_start, t_end;
         do {
+            uint32_t batch_n = imu_nav_runner_service_batch(
+                &g_imu_nav,
+                (uintptr_t)IMU_NAV_BATCH_ADDR,
+                (int32_t)g_tcn_out.bias_comp_mdph,
+                (int32_t)(g_selfcal_out.bias_est_dph * 1000.0),
+                0U,
+                max_exec_us,
+                cached_status,
+                (state == ST_FTR_ACTIVE),
+                g_selfcal_out.slew_blank_active
+            );
             t_start = get_time_u32();
+            if (batch_n > 0U && (int32_t)(t_start - next_deadline) >= 0) {
+                /* Batch exceeded spare slice; re-anchor deadline cleanly without burst catch-up */
+                next_deadline = t_start;
+                break;
+            }
         } while ((int32_t)(t_start - next_deadline) < 0);
 
         tick_ms++;
@@ -259,6 +281,7 @@ int main(void) {
 
         uint32_t ctrl   = reg_rd(S1_REG_CTRL);
         uint32_t status = reg_rd(S1_REG_STATUS);
+        cached_status   = status;
         int32_t  dx     = reg_rd_s32(S1_REG_DX_RO);
         int32_t  dy     = reg_rd_s32(S1_REG_DY_RO);
         int32_t  sx     = reg_rd_s32(S1_REG_SX_RO);

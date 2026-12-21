@@ -293,7 +293,15 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--scenario", default="auto", choices=list(SCENARIO_META.keys()))
     ap.add_argument("--tier", default="stage1_v4_selfcal", choices=list(TIERS.keys()))
     ap.add_argument("--filter-mode", default="eskf_ai", choices=list(FILTER_LABELS.keys()))
-    ap.add_argument("--turbo-div", type=int, default=32, help="PL TICK_DIV (32 = 6.25x RT on 200 MHz Triad)")
+    ap.add_argument("--turbo-div", type=int, default=32, help="PL TICK_DIV (32 = 6.25 MHz @ 200 MHz, 22 = 10.91 MHz @ 240 MHz)")
+    ap.add_argument(
+        "--fs-hil-hz",
+        type=float,
+        default=250_000.0,
+        choices=[125_000.0, 200_000.0, 250_000.0, 500_000.0, 1_000_000.0],
+        help="Simulated PL physics tick rate (Hz): 125000 = 87.3x, 200000 = 54.5x, 250000 = 43.6x, 1000000 = 10.9x RT",
+    )
+    ap.add_argument("--pl-clk-mhz", type=float, default=200.0, help="ZUBoard PL fabric clock (MHz): 200 (Tier 1) or 240 (Tier 2)")
     ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab")
     return ap.parse_args()
 

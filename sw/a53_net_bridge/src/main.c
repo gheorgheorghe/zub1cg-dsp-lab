@@ -47,9 +47,9 @@
 /* Must match hw/scripts/create_bd.tcl & sw/common/ipc_seqlock.h */
 #define DSP_SLOT_BASEADDR   ZUB1CG_SLOT_DSP_BASE
 #define UDP_PORT            5000U
-#define MAX_CAPTURE_SAMPLES 65536U /* 256 KB DDR4: 4x full 256x64 RDM or 2,730 Triad frames */
-#define MAX_TX_WORDS        32768U /* 128 KB DDR4: 2x full 256x64 Q1.15 CPI or 10,922 Triad triples */
-#define SAMPLES_PER_UDP_PKT 256U   /* 1024 bytes payload + 8 byte header (< 1500 MTU) */
+#define MAX_CAPTURE_SAMPLES 262144U /* 1 MB DDR4: 10,922 Triad frames (109 s @ 100 Hz) in ONE DMA burst! */
+#define MAX_TX_WORDS        131072U /* 512 KB DDR4: 43,690 Triad rate triples in ONE upload */
+#define SAMPLES_PER_UDP_PKT 256U    /* 1024 bytes payload + 8 byte header (< 1500 MTU) */
 
 #define CMD_REG_READ        0x01U
 #define CMD_REG_WRITE       0x02U
@@ -61,6 +61,8 @@
 #define CMD_IMM_READ        0x08U
 #define CMD_IPC_READ        0x09U  /* Generic seqlock IPC read:  [0x09, slot_id] -> [0x89, bytes, ...] */
 #define CMD_IPC_WRITE       0x0AU  /* Generic seqlock IPC write: [0x0A, slot_id, bytes, ...] -> [0x8A, bytes] */
+#define CMD_REG_BATCH_WRITE 0x0BU  /* Batched AXI-Lite writes:   [0x0B, n_pairs, off0, val0, ...] -> [0x8B, n_written] */
+#define CMD_IPC_BATCH       0x0CU  /* FTRT batched R5F IPC:      [0x0C, n_cmds, flags, <n_cmds*128B>] -> [0x8C, seq, <outs>] */
 
 static XAxiDma axi_dma;
 static struct netif server_netif;
@@ -117,16 +119,19 @@ static void send_udp_words(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t por
 static void stream_rx_udp_range(struct udp_pcb *pcb, const ip_addr_t *addr, u16_t port,
                                 uint32_t rsp_code, uint32_t n_words,
                                 uint32_t first_seq, uint32_t n_seq) {
-    uint32_t pkt[2 + SAMPLES_PER_UDP_PKT];
     uint32_t seq = first_seq;
     uint32_t sent = first_seq * SAMPLES_PER_UDP_PKT;
     while (sent < n_words && (seq - first_seq) < n_seq) {
         uint32_t chunk = n_words - sent;
         if (chunk > SAMPLES_PER_UDP_PKT) chunk = SAMPLES_PER_UDP_PKT;
-        pkt[0] = rsp_code;
-        pkt[1] = seq++;
-        memcpy(&pkt[2], &dma_rx_buf[sent], chunk * sizeof(uint32_t));
-        send_udp_words(pcb, addr, port, pkt, 2 + chunk);
+        u16_t nbytes = (u16_t)((2U + chunk) * sizeof(uint32_t));
+        struct pbuf *p = pbuf_alloc(PBUF_TRANSPORT, nbytes, PBUF_RAM);
+        if (!p) break;
+        uint32_t hdr[2] = {rsp_code, seq++};
+        memcpy(p->payload, hdr, sizeof(hdr));
+        memcpy((uint8_t *)p->payload + sizeof(hdr), &dma_rx_buf[sent], chunk * sizeof(uint32_t));
+        udp_sendto(pcb, p, addr, port);
+        pbuf_free(p);
         sent += chunk;
     }
 }
@@ -287,6 +292,7 @@ static const ipc_slot_desc_t g_ipc_slots[IPC_SLOT_COUNT] = {
 };
 
 static uint32_t g_ipc_write_seq[IPC_SLOT_COUNT] = {0U};
+static uint32_t g_imu_batch_req_seq = 0U;
 
 /* Resolve legacy 8-bit DSP-slot offset (0x00..0xFC) or multi-slot PL offset (0x00000..0xFFFFC) */
 static inline uintptr_t resolve_pl_reg_addr(uint32_t req_off) {
@@ -353,6 +359,191 @@ static void udp_recv_cb(void *arg, struct udp_pcb *pcb, struct pbuf *p,
         pbuf_free(p);
         uint32_t rsp[2] = {0x84U, word_off + n_words};
         send_udp_words(pcb, addr, port, rsp, 2);
+        return;
+    }
+
+    if (cmd == CMD_REG_BATCH_WRITE && p->tot_len >= 16) {
+        uint32_t n_pairs = req[1];
+        uint32_t max_pairs = (uint32_t)((p->tot_len - 8U) / 8U);
+        if (n_pairs > max_pairs) n_pairs = max_pairs;
+        if (n_pairs > 180U) n_pairs = 180U;
+        uint32_t pairs[360];
+        if (n_pairs > 0U) {
+            pbuf_copy_partial(p, pairs, (u16_t)(n_pairs * 8U), 8U);
+        }
+        pbuf_free(p);
+
+        uint32_t ver_stage = detect_ver_stage();
+        uint32_t rst_mask = (ver_stage == 0x02U) ? 0x10U : 0x20U;
+        for (uint32_t i = 0U; i < n_pairs; ++i) {
+            uintptr_t reg_addr = resolve_pl_reg_addr(pairs[2U * i]);
+            uint32_t val       = pairs[2U * i + 1U];
+            Xil_Out32(reg_addr, val);
+            if (reg_addr == (uintptr_t)DSP_SLOT_BASEADDR && (val & rst_mask)) {
+                reset_dma_s2mm();
+                if (ver_stage == 0x02U) {
+                    reset_tbd_ring();
+                }
+            }
+        }
+        uint32_t rsp[2] = {0x8BU, n_pairs};
+        send_udp_words(pcb, addr, port, rsp, 2U);
+        return;
+    }
+
+    if (cmd == CMD_IPC_BATCH && p->tot_len >= 12) {
+        uint32_t hdr5[5] = {0};
+        u16_t hlen = (p->tot_len < sizeof(hdr5)) ? p->tot_len : sizeof(hdr5);
+        pbuf_copy_partial(p, hdr5, hlen, 0);
+
+        uint32_t n_cmds     = hdr5[1];
+        uint32_t bflags     = hdr5[2];
+        uint32_t cmd_offset = (bflags >> IMU_BATCH_OFFSET_SHIFT) & IMU_BATCH_OFFSET_MASK;
+        int      is_compact = ((bflags & IMU_BATCH_FLAG_COMPACT) != 0U);
+        uint32_t hdr_bytes  = is_compact ? 20U : 12U;
+        uint32_t rec_bytes  = is_compact ? (uint32_t)sizeof(imu_nav_compact_step_t)
+                                         : (uint32_t)sizeof(imu_nav_cmd_t);
+
+        if (p->tot_len < hdr_bytes || cmd_offset >= IMU_NAV_BATCH_MAX_CMDS) {
+            pbuf_free(p);
+            uint32_t err[2] = {0x8CU, 0xFFFFFFFFU};
+            send_udp_words(pcb, addr, port, err, 2U);
+            return;
+        }
+        uint32_t max_pkt_cmds = (uint32_t)((p->tot_len - hdr_bytes) / rec_bytes);
+        if (n_cmds > max_pkt_cmds) n_cmds = max_pkt_cmds;
+        if (cmd_offset + n_cmds > IMU_NAV_BATCH_MAX_CMDS) {
+            n_cmds = IMU_NAV_BATCH_MAX_CMDS - cmd_offset;
+        }
+
+        imu_nav_batch_t *b = (imu_nav_batch_t *)(UINTPTR)IMU_NAV_BATCH_ADDR;
+        if (n_cmds == 0U) {
+            pbuf_free(p);
+            uint32_t err[2] = {0x8CU, 0xFFFFFFFFU};
+            send_udp_words(pcb, addr, port, err, 2U);
+            return;
+        }
+
+        if (is_compact) {
+            imu_nav_compact_step_t csteps[IMU_NAV_BATCH_MAX_CMDS];
+            pbuf_copy_partial(p, csteps, (u16_t)(n_cmds * sizeof(imu_nav_compact_step_t)), 20U);
+            pbuf_free(p);
+            uint32_t base_step_id = hdr5[3];
+            uint32_t dt_bits      = hdr5[4];
+            float dt_val = 0.01f;
+            memcpy(&dt_val, &dt_bits, 4U);
+            for (uint32_t i = 0U; i < n_cmds; ++i) {
+                imu_nav_cmd_t *dst = &b->cmds[cmd_offset + i];
+                const imu_nav_compact_step_t *src = &csteps[i];
+                memset(dst, 0, sizeof(*dst));
+                dst->magic     = IMU_NAV_CMD_MAGIC;
+                dst->version   = IMU_NAV_MAILBOX_VERSION;
+                dst->seq_begin = 2U;
+                dst->step_id   = base_step_id + i;
+                dst->flags     = src->flags;
+                dst->dt_s      = dt_val;
+                for (int k = 0; k < 3; ++k) {
+                    dst->w_meas_rads[k] = src->w_meas_rads[k];
+                    dst->f_meas_mps2[k] = src->f_meas_mps2[k];
+                    dst->gnss_pos_m[k]  = src->gnss_pos_m[k];
+                }
+                dst->alt_baro_m = src->alt_baro_m;
+                if ((src->flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U) {
+                    dst->reserved_cmd[1] = src->aux1_bits;
+                    dst->reserved_cmd[2] = src->aux2_bits;
+                } else {
+                    memcpy(&dst->v_odo_mps, &src->aux1_bits, 4U);
+                    dst->reserved_cmd[2] = src->aux2_bits;
+                }
+                dst->seq_end = 2U;
+            }
+        } else {
+            pbuf_copy_partial(p, &b->cmds[cmd_offset], (u16_t)(n_cmds * sizeof(imu_nav_cmd_t)), 12U);
+            pbuf_free(p);
+        }
+
+        uint32_t total_cmds = cmd_offset + n_cmds;
+        if (bflags & IMU_BATCH_FLAG_STAGE_ONLY) {
+            uint32_t ack_stage[2] = {0x8CU, total_cmds};
+            send_udp_words(pcb, addr, port, ack_stage, 2U);
+            return;
+        }
+
+        /* Flush cmds[0..total_cmds-1] before publishing header req_seq so R5F sees clean inputs */
+        ipc_dsb();
+        Xil_DCacheFlushRange((INTPTR)&b->cmds[0], total_cmds * (uint32_t)sizeof(imu_nav_cmd_t));
+
+        /* Sync req_seq with current ack_seq on first call after reboot */
+        Xil_DCacheInvalidateRange((INTPTR)IMU_NAV_BATCH_ADDR, IPC_CACHE_LINE_BYTES);
+        ipc_dsb();
+        volatile imu_nav_batch_t *bv = (volatile imu_nav_batch_t *)(UINTPTR)IMU_NAV_BATCH_ADDR;
+        if (g_imu_batch_req_seq == 0U && bv->magic == IMU_NAV_BATCH_MAGIC) {
+            g_imu_batch_req_seq = bv->ack_seq;
+        }
+        uint32_t next_seq = g_imu_batch_req_seq + 1U;
+        if (next_seq == 0U) next_seq = 1U;
+        g_imu_batch_req_seq = next_seq;
+
+        bv->magic = IMU_NAV_BATCH_MAGIC;
+        bv->count = total_cmds;
+        bv->flags = bflags & 0xFFFFU;
+        ipc_dsb();
+        bv->req_seq = next_seq;
+        ipc_dsb();
+        Xil_DCacheFlushRange((INTPTR)IMU_NAV_BATCH_ADDR, IPC_CACHE_LINE_BYTES);
+
+        /* Spin-wait for R5F event-driven completion (typically ~0.4-1.5 ms for up to 32 cmds!) */
+        XTime t0, now;
+        XTime_GetTime(&t0);
+        int ok = 0;
+        while (1) {
+            Xil_DCacheInvalidateRange((INTPTR)IMU_NAV_BATCH_ADDR, IPC_CACHE_LINE_BYTES);
+            ipc_dsb();
+            if (bv->ack_seq == next_seq) {
+                ok = 1;
+                break;
+            }
+            XTime_GetTime(&now);
+            if ((now - t0) > (XTime)(2ULL * COUNTS_PER_SECOND)) {
+                break;
+            }
+        }
+        if (!ok) {
+            uint32_t err[2] = {0x8CU, 0xFFFFFFFEU};
+            send_udp_words(pcb, addr, port, err, 2U);
+            return;
+        }
+
+        Xil_DCacheInvalidateRange((INTPTR)&b->outs[0], total_cmds * (uint32_t)sizeof(imu_nav_mailbox_t));
+        ipc_dsb();
+
+        if (bflags & IMU_BATCH_FLAG_LAST_ONLY) {
+            u16_t nbytes = (u16_t)(8U + sizeof(imu_nav_mailbox_t));
+            struct pbuf *rp = pbuf_alloc(PBUF_TRANSPORT, nbytes, PBUF_RAM);
+            if (rp) {
+                uint32_t hdr[2] = {0x8CU, 0U};
+                memcpy(rp->payload, hdr, 8U);
+                memcpy((uint8_t *)rp->payload + 8U, &b->outs[total_cmds - 1U], sizeof(imu_nav_mailbox_t));
+                udp_sendto(pcb, rp, addr, port);
+                pbuf_free(rp);
+            }
+        } else {
+            /* Stream up to 5 x 256 B = 1,280 B outputs per UDP packet (< 1,472 B MTU) */
+            const uint32_t outs_per_pkt = 5U;
+            uint32_t seq = 0U;
+            for (uint32_t sent = 0U; sent < total_cmds; sent += outs_per_pkt) {
+                uint32_t chunk = total_cmds - sent;
+                if (chunk > outs_per_pkt) chunk = outs_per_pkt;
+                u16_t nbytes = (u16_t)(8U + chunk * sizeof(imu_nav_mailbox_t));
+                struct pbuf *rp = pbuf_alloc(PBUF_TRANSPORT, nbytes, PBUF_RAM);
+                if (!rp) break;
+                uint32_t hdr[2] = {0x8CU, seq++};
+                memcpy(rp->payload, hdr, 8U);
+                memcpy((uint8_t *)rp->payload + 8U, &b->outs[sent], chunk * sizeof(imu_nav_mailbox_t));
+                udp_sendto(pcb, rp, addr, port);
+                pbuf_free(rp);
+            }
+        }
         return;
     }
 

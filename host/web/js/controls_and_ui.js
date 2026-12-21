@@ -265,6 +265,8 @@ document.getElementById('selBoxcar').addEventListener('change', e => postCfg({ b
 document.getElementById('selTcn').addEventListener('change', e => postCfg({ tcn_comp: e.target.value === 'true' }));
 document.getElementById('selFilter').addEventListener('change', e => postCfg({ filter_mode: e.target.value }));
 document.getElementById('selBaseline').addEventListener('change', e => postCfg({ baseline_mode: e.target.value }));
+const elFsHil = document.getElementById('selFsHil');
+if (elFsHil) elFsHil.addEventListener('change', e => postCfg({ fs_hil_hz: parseFloat(e.target.value) }));
 document.getElementById('selWarp').addEventListener('change', e => postCfg({ time_warp: parseInt(e.target.value, 10) }));
 document.getElementById('btnToggleKnobs').addEventListener('click', () => {
   const bar = document.getElementById('knobBar');
@@ -1404,6 +1406,7 @@ function syncDropdowns(cfg, force = false) {
   setSelectSafe('selTcn', String(cfg.tcn_comp), force);
   setSelectSafe('selFilter', cfg.filter_mode, force);
   setSelectSafe('selBaseline', cfg.baseline_mode || 'consumer_openloop', force);
+  setSelectSafe('selFsHil', String(Math.round(cfg.fs_hil_hz || 1000000)), force);
   setSelectSafe('selWarp', String(cfg.time_warp), force);
   if (cfg.gyro_params) {
     syncKnobsFromParams(cfg.gyro_params, cfg.tier, force);

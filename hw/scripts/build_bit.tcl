@@ -32,9 +32,17 @@ open_run synth_1
 source "$script_dir/check_synth_invariants.tcl"
 close_design
 
-# Enable pre-route and post-route physical optimization for 200 MHz timing closure
+# Enable pre-route and post-route physical optimization for 200-250 MHz timing closure
 set_property STEPS.PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
 set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
+if {$pl_clk_mhz >= 240} {
+    puts "INFO: Applying high-Fmax (>=240 MHz) Explore / AggressiveExplore impl_1 directives"
+    set_property STEPS.OPT_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
+    set_property STEPS.PLACE_DESIGN.ARGS.DIRECTIVE ExtraPostPlacementOpt [get_runs impl_1]
+    set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
+    set_property STEPS.ROUTE_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
+    set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE Explore [get_runs impl_1]
+}
 
 # Run Implementation & Bitstream
 launch_runs impl_1 -to_step write_bitstream -jobs $jobs

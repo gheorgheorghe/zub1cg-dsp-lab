@@ -409,14 +409,16 @@ static void joseph_update_3dof(
     so3_eskf_t *kf,
     const double y_res[3],
     const double H[3][15],
-    const double R_diag[3]
+    const double R_diag[3],
+    int col_start,
+    int col_end
 ) {
-    /* PHt = P * H^T (15x3) */
+    /* PHt = P * H^T (15x3), exploiting sparse column range [col_start, col_end) of H */
     double PHt[15][3];
     for (int i = 0; i < 15; ++i) {
         for (int m = 0; m < 3; ++m) {
             double s = 0.0;
-            for (int k = 0; k < 15; ++k) s += kf->P[i][k] * H[m][k];
+            for (int k = col_start; k < col_end; ++k) s += kf->P[i][k] * H[m][k];
             PHt[i][m] = s;
         }
     }
@@ -426,7 +428,7 @@ static void joseph_update_3dof(
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
             double s = (r == c) ? R_diag[r] : 0.0;
-            for (int k = 0; k < 15; ++k) s += H[r][k] * PHt[k][c];
+            for (int k = col_start; k < col_end; ++k) s += H[r][k] * PHt[k][c];
             S[r][c] = s;
         }
     }
@@ -447,29 +449,35 @@ static void joseph_update_3dof(
     }
     inject_error(kf, dx);
 
-    /* Joseph form: P = (I - K H) P (I - K H)^T + K R K^T */
-    double IKH[15][15];
-    for (int i = 0; i < 15; ++i) {
-        for (int j = 0; j < 15; ++j) {
-            double kh = K[i][0]*H[0][j] + K[i][1]*H[1][j] + K[i][2]*H[2][j];
-            IKH[i][j] = ((i == j) ? 1.0 : 0.0) - kh;
-        }
-    }
+    /* Exact factored Joseph form:
+     *   T = (I - K H) P = P - K (H P),  where (H P)_{m,j} = PHt_{j,m} since P = P^T
+     *   THt = T H^T (15x3),  P_new = T (I - K H)^T + K R K^T = T - THt K^T + K R K^T
+     * Reduces 15x15x15 dense Joseph multiply (~5,850 FMAs) to ~1,100 FMAs identically. */
     double T[15][15];
     for (int i = 0; i < 15; ++i) {
+        double k0 = K[i][0], k1 = K[i][1], k2 = K[i][2];
         for (int j = 0; j < 15; ++j) {
+            T[i][j] = kf->P[i][j] - (k0 * PHt[j][0] + k1 * PHt[j][1] + k2 * PHt[j][2]);
+        }
+    }
+    double THt[15][3];
+    for (int i = 0; i < 15; ++i) {
+        for (int m = 0; m < 3; ++m) {
             double s = 0.0;
-            for (int k = 0; k < 15; ++k) s += IKH[i][k] * kf->P[k][j];
-            T[i][j] = s;
+            for (int k = col_start; k < col_end; ++k) s += T[i][k] * H[m][k];
+            THt[i][m] = s;
         }
     }
     double Pn[15][15];
     for (int i = 0; i < 15; ++i) {
+        double kr0 = K[i][0] * R_diag[0];
+        double kr1 = K[i][1] * R_diag[1];
+        double kr2 = K[i][2] * R_diag[2];
+        double t0 = THt[i][0], t1 = THt[i][1], t2 = THt[i][2];
         for (int j = i; j < 15; ++j) {
-            double s = K[i][0]*R_diag[0]*K[j][0]
-                     + K[i][1]*R_diag[1]*K[j][1]
-                     + K[i][2]*R_diag[2]*K[j][2];
-            for (int k = 0; k < 15; ++k) s += T[i][k] * IKH[j][k];
+            double s = T[i][j]
+                     - (t0 * K[j][0] + t1 * K[j][1] + t2 * K[j][2])
+                     + (kr0 * K[j][0] + kr1 * K[j][1] + kr2 * K[j][2]);
             Pn[i][j] = s;
             Pn[j][i] = s;
         }
@@ -485,7 +493,7 @@ void so3_eskf_update_gnss(so3_eskf_t *kf, const double p_gnss_m[3], double sigma
     double y[3] = { p_gnss_m[0] - kf->p[0], p_gnss_m[1] - kf->p[1], p_gnss_m[2] - kf->p[2] };
     double r = sigma_pos_m * sigma_pos_m;
     double Rd[3] = { r, r, r };
-    joseph_update_3dof(kf, y, H, Rd);
+    joseph_update_3dof(kf, y, H, Rd, 0, 3);
 }
 
 void so3_eskf_update_zupt(so3_eskf_t *kf, double sigma_vel_mps) {
@@ -496,7 +504,7 @@ void so3_eskf_update_zupt(so3_eskf_t *kf, double sigma_vel_mps) {
     double y[3] = { -kf->v[0], -kf->v[1], -kf->v[2] };
     double r = sigma_vel_mps * sigma_vel_mps;
     double Rd[3] = { r, r, r };
-    joseph_update_3dof(kf, y, H, Rd);
+    joseph_update_3dof(kf, y, H, Rd, 3, 6);
 }
 
 void so3_eskf_update_nhc_odo(
@@ -522,7 +530,7 @@ void so3_eskf_update_nhc_odo(
     }
     double y[3] = { v_odo_mps - vb[0], -vb[1], -vb[2] };
     double Rd[3] = { sig_vx*sig_vx, sig_vy*sig_vy, sig_vz*sig_vz };
-    joseph_update_3dof(kf, y, H, Rd);
+    joseph_update_3dof(kf, y, H, Rd, 3, 9);
 }
 
 void so3_eskf_update_baro(so3_eskf_t *kf, double alt_meas_m, double sigma_alt_m) {
