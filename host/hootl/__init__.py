@@ -1,5 +1,22 @@
 """Modular backend package for IMU HOOTL (ZUBoard 1CG live hardware-in-the-loop cockpit)."""
 
+from host.hootl.ai_imu_adapter import (
+    MODEL_SPEC as AI_IMU_MODEL_SPEC,
+    TrainedAIIMUCovarianceAdapter,
+)
+from host.hootl.engine import LiveIMUServerState
+from host.hootl.hw_driver import (
+    CTRL_PL_TCN_EN,
+    CTRL_PL_TCN_TEMP_OVR,
+    REG_TCN_BIAS_MDPH,
+    REG_TCN_BIAS_RAW_MDPH,
+    REG_TCN_STATUS,
+    REG_TCN_TEMP_Q8,
+    STAGE1_V4_VERSION,
+    VALID_FS_HIL_HZ,
+    HardwareDriverMixin,
+    _s32_from_u32,
+)
 from host.hootl.scenarios import (
     G_MOON,
     PLEIADES_STARS,
@@ -29,22 +46,17 @@ from host.hootl.sensor_models import (
     _load_saved_adev_presets,
     _preset_gyro_params,
 )
-from host.hootl.state import (
-    CTRL_PL_TCN_EN,
-    REG_TCN_BIAS_MDPH,
-    REG_TCN_BIAS_RAW_MDPH,
-    REG_TCN_STATUS,
-    REG_TCN_TEMP_Q8,
-    STAGE1_V4_VERSION,
-    LiveIMUServerState,
-)
+from host.hootl.telemetry import _rot_to_rph, build_chunk_telemetry
 
 __all__ = [
+    "AI_IMU_MODEL_SPEC",
     "BASELINE_MODES",
     "CTRL_PL_TCN_EN",
+    "CTRL_PL_TCN_TEMP_OVR",
     "FILTER_LABELS",
     "FILTER_SHORT_LABELS",
     "G_MOON",
+    "HardwareDriverMixin",
     "LiveIMUServerState",
     "PLEIADES_STARS",
     "REG_TCN_BIAS_MDPH",
@@ -58,10 +70,15 @@ __all__ = [
     "StreamingNavFilter",
     "TIER_LABELS",
     "TIER_SHORT_LABELS",
+    "TrainedAIIMUCovarianceAdapter",
+    "VALID_FS_HIL_HZ",
     "_build_effective_tier_cfg",
     "_load_saved_adev_presets",
     "_preset_gyro_params",
+    "_rot_to_rph",
+    "_s32_from_u32",
     "build_booster_rtls_truth",
+    "build_chunk_telemetry",
     "build_lunar_lander_truth",
     "build_monaco_gp_truth",
     "build_pikes_peak_truth",

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import deque
 import json
 import math
 from typing import Any
@@ -11,6 +10,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from host.generate_hil_imu_csvs import G0, R_EARTH, TIERS
+from host.hootl.ai_imu_adapter import MODEL_SPEC as AI_IMU_MODEL_SPEC, TrainedAIIMUCovarianceAdapter
 from host.hootl.scenarios import G_MOON, MU_EARTH, _REPO_ROOT, _rotvec_to_mat, _skew
 from host.mars_moi_fleet import mars_gravity_accel
 from model.mems_gyro_model import DEG2RAD, PRESETS, RAD2DEG
@@ -497,10 +497,14 @@ class StreamingNavFilter:
         self.step_count = 0
         self.last_q_mult = 1.0
         self.last_r_mult = 1.0
+        self.last_q_acc_mult = 1.0
+        self.last_q_gyr_mult = 1.0
+        self.last_r_nhc_mult = 1.0
+        self.last_r_grav_mult = 1.0
         self.last_p_zupt = 0.0
         self.last_nees = 3.0
-        self.f_win: deque[np.ndarray] = deque(maxlen=32)
-        self.w_win: deque[np.ndarray] = deque(maxlen=32)
+        head_stride = 5 if scenario in ("walk", "startracker") else 1
+        self.ai_adapter = TrainedAIIMUCovarianceAdapter(head_stride=head_stride)
         self.rng_trn = np.random.default_rng(19690720)
         self._init_cov(tier_key)
 
@@ -563,8 +567,6 @@ class StreamingNavFilter:
         star_sig_rad: np.ndarray | None = None,
     ) -> dict[str, Any]:
         self.step_count += 1
-        self.f_win.append(f_meas_mps2.copy())
-        self.w_win.append(w_meas_rads.copy())
 
         wm = w_meas_rads - (np.zeros(3) if filter_mode == "strapdown" else self.bg)
         fm = f_meas_mps2 - (np.zeros(3) if filter_mode == "strapdown" else self.ba)
@@ -582,32 +584,33 @@ class StreamingNavFilter:
         p_next = self.p + 0.5 * (self.v + v_next) * dt
         self.p, self.v, self.R = p_next, v_next, R_next
 
-        # Adaptive AI-IMU regime detector (sliding-window vibration / shock energy -> Q/R multipliers)
-        q_mult = 1.0
-        r_mult = 1.0
+        # Trained strictly-causal AI-IMU 1D-CNN covariance adapter (pure-NumPy mirror of R5F CausalAIIMUAdapterNet)
+        q_acc_mult = 1.0
+        q_gyr_mult = 1.0
+        r_nhc_mult = 1.0
+        r_grav_mult = 1.0
         p_zupt = 1.0 if zupt_hint else 0.0
-        if len(self.f_win) >= 8:
-            f_arr = np.array(self.f_win)
-            w_arr = np.array(self.w_win)
-            f_std = float(np.std(np.linalg.norm(f_arr, axis=1)))
-            w_std = float(np.std(np.linalg.norm(w_arr, axis=1)))
-            g_ref = G_MOON if self.lunar else G0
-            f_pk = float(np.max(np.abs(np.linalg.norm(f_arr, axis=1) - g_ref)))
-            if filter_mode == "eskf_ai":
-                # Smooth log-scale process/measurement inflation under shocks/vib (matches 04_ai_imu_adaptive_eskf)
-                q_mult = float(np.clip(1.0 + 0.85 * max(0.0, f_std - 0.35) + 0.25 * max(0.0, f_pk - 2.5), 1.0, 28.0))
-                r_mult = float(np.clip(1.0 + 1.15 * max(0.0, f_std - 0.40) + 1.4 * max(0.0, w_std - 0.12), 1.0, 35.0))
-                if self.scenario == "walk":
-                    p_zupt = 0.96 if zupt_hint else 0.02
-                elif self.scenario == "auto":
-                    p_zupt = 0.95 if (zupt_hint and f_std < 0.8) else 0.02
+        if filter_mode == "eskf_ai":
+            g_ref = 0.0 if (self.orbital or self.mars) else (G_MOON if self.lunar else G0)
+            ai_out = self.ai_adapter.step_dt(f_meas_mps2, w_meas_rads, dt=dt, g_ref=g_ref)
+            q_acc_mult = float(ai_out["q_acc_mult"])
+            q_gyr_mult = float(ai_out["q_gyr_mult"])
+            r_nhc_mult = float(ai_out["r_nhc_mult"])
+            r_grav_mult = float(ai_out["r_grav_mult"])
+            p_zupt = float(ai_out["p_zupt"])
+        q_mult = 0.5 * (q_acc_mult + q_gyr_mult)
+        r_mult = r_nhc_mult
         self.last_q_mult = q_mult
         self.last_r_mult = r_mult
+        self.last_q_acc_mult = q_acc_mult
+        self.last_q_gyr_mult = q_gyr_mult
+        self.last_r_nhc_mult = r_nhc_mult
+        self.last_r_grav_mult = r_grav_mult
         self.last_p_zupt = p_zupt
 
         if filter_mode != "strapdown":
-            sig_a = max(float(tier_cfg["accel_noise_mps2"]), 0.005) * q_mult
-            sig_g = max(float(tier_cfg["arw_dps_sqrt_hz"]) * DEG2RAD * 3.0, 5e-5) * q_mult
+            sig_a = max(float(tier_cfg["accel_noise_mps2"]), 0.005) * q_acc_mult
+            sig_g = max(float(tier_cfg["arw_dps_sqrt_hz"]) * DEG2RAD * 3.0, 5e-5) * q_gyr_mult
             F = np.eye(15)
             F[0:3, 3:6] = np.eye(3) * dt
             F[3:6, 6:9] = -self.R @ _skew(fm) * dt
@@ -629,37 +632,43 @@ class StreamingNavFilter:
                 R_g = np.eye(3) * (0.45**2)
                 self._eskf_update(gnss_pos - self.p, H_g, R_g)
 
-            # 2) Scenario-specific aiding
+            # 2) Scenario-specific aiding (matching R5F imu_nav_runner.c covariance scaling)
+            r_baro = min(r_grav_mult, 12.0)
             if self.scenario == "walk":
-                if zupt_hint and (filter_mode == "eskf_fixed" or p_zupt > 0.5):
+                if (zupt_hint and filter_mode == "eskf_fixed") or (filter_mode == "eskf_ai" and (zupt_hint or p_zupt >= 0.55)):
+                    sig_z = min(0.25, 0.02 * r_grav_mult)
                     H_z = np.zeros((3, 15))
                     H_z[:, 3:6] = np.eye(3)
-                    R_z = np.eye(3) * ((0.02 * r_mult) ** 2)
+                    R_z = np.eye(3) * (sig_z**2)
                     self._eskf_update(-self.v, H_z, R_z)
             elif self.scenario in ("auto", "pikes_peak", "stelvio", "monaco_gp", "sf_ggb") and (self.step_count % 2 == 0):
-                if zupt_hint:
+                odo_stopped = (v_odo_mps is None) or (abs(float(v_odo_mps)) < 0.35)
+                if zupt_hint or (filter_mode == "eskf_ai" and self.scenario == "auto" and p_zupt >= 0.55 and odo_stopped):
+                    sig_z = min(0.25, 0.025 * r_grav_mult)
                     H_z = np.zeros((3, 15))
                     H_z[:, 3:6] = np.eye(3)
-                    R_z = np.eye(3) * ((0.025 * r_mult) ** 2)
+                    R_z = np.eye(3) * (sig_z**2)
                     self._eskf_update(-self.v, H_z, R_z)
                 elif v_odo_mps is not None:
                     v_b_hat = self.R.T @ self.v
                     H_n = np.zeros((3, 15))
                     H_n[:, 3:6] = self.R.T
                     H_n[:, 6:9] = _skew(v_b_hat)
-                    R_n = np.diag([(0.12 * r_mult) ** 2, (0.25 * r_mult) ** 2, (0.15 * r_mult) ** 2])
+                    # Match R5F imu_nav_runner.c: forward wheel odometer stays tight (0.12 m/s);
+                    # r_nhc_mult relaxes lateral/vertical non-holonomic constraints during slip/shock.
+                    R_n = np.diag([0.12**2, (0.25 * r_nhc_mult) ** 2, (0.15 * r_nhc_mult) ** 2])
                     self._eskf_update(np.array([v_odo_mps, 0.0, 0.0]) - v_b_hat, H_n, R_n)
                 if self.scenario in ("pikes_peak", "stelvio", "sf_ggb") and alt_baro_m is not None:
                     H_alt = np.zeros((1, 15))
                     H_alt[0, 2] = 1.0
-                    R_alt = np.array([[(1.8 * r_mult) ** 2]])
+                    R_alt = np.array([[(1.8 * r_baro) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_alt, R_alt)
             elif self.scenario in ("wingsuit", "booster_rtls", "lunar_lander") and (self.step_count % 2 == 0):
                 if alt_baro_m is not None:
                     H_alt = np.zeros((1, 15))
                     H_alt[0, 2] = 1.0
                     alt_sig = 0.45 if self.scenario == "lunar_lander" else (3.0 if self.scenario == "booster_rtls" else 1.5)
-                    R_alt = np.array([[(alt_sig * r_mult) ** 2]])
+                    R_alt = np.array([[(alt_sig * r_baro) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_alt, R_alt)
                 if self.scenario == "wingsuit" and v_odo_mps is not None:
                     v_b_hat = self.R.T @ self.v
@@ -668,11 +677,11 @@ class StreamingNavFilter:
                     H_n[:, 3:6] = self.R.T
                     H_n[:, 6:9] = _skew(v_b_hat)
                     # Wind-corrupted airspeed + generous AoA/sideslip variance (no unrealistically tight ground NHC)
-                    R_n = np.diag([(3.5 * r_mult) ** 2, (7.5 * r_mult) ** 2, (6.5 * r_mult) ** 2])
+                    R_n = np.diag([(3.5 * r_nhc_mult) ** 2, (7.5 * r_nhc_mult) ** 2, (6.5 * r_nhc_mult) ** 2])
                     self._eskf_update(v_obs - v_b_hat, H_n, R_n)
                 elif self.scenario == "lunar_lander" and v_odo_mps is not None and p_true is not None:
                     # Optical Terrain-Relative Navigation (TRN) 2D crater-rim landmark fix (below 6 km)
-                    sig_trn = 3.2 * r_mult
+                    sig_trn = 3.2 * r_nhc_mult
                     z_xy = p_true[:2] + self.rng_trn.normal(0.0, 3.2, 2)
                     H_trn = np.zeros((2, 15))
                     H_trn[0, 0] = 1.0
@@ -684,7 +693,7 @@ class StreamingNavFilter:
                 if alt_baro_m is not None:
                     H_dep = np.zeros((1, 15))
                     H_dep[0, 2] = 1.0
-                    R_dep = np.array([[(0.45 * r_mult) ** 2]])
+                    R_dep = np.array([[(0.45 * r_baro) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - self.p[2]]), H_dep, R_dep)
                 if v_odo_mps is not None:
                     # True 4-beam Janus DVL measures full 3-axis body velocity bottom-track [vx, vy, vz]
@@ -693,7 +702,7 @@ class StreamingNavFilter:
                     H_dvl = np.zeros((3, 15))
                     H_dvl[:, 3:6] = self.R.T
                     H_dvl[:, 6:9] = _skew(v_b_hat)
-                    R_dvl = np.diag([(0.10 * r_mult) ** 2, (0.14 * r_mult) ** 2, (0.12 * r_mult) ** 2])
+                    R_dvl = np.diag([(0.10 * r_nhc_mult) ** 2, (0.14 * r_nhc_mult) ** 2, (0.12 * r_nhc_mult) ** 2])
                     self._eskf_update(v_dvl - v_b_hat, H_dvl, R_dvl)
             elif self.scenario in ("bqm", "t38", "flight737", "satellite") and (self.step_count % 2 == 0):
                 if alt_baro_m is not None:
@@ -705,7 +714,7 @@ class StreamingNavFilter:
                     H_alt = np.zeros((1, 15))
                     H_alt[0, 0:3] = r_hat
                     alt_sig = 12.0 if self.orbital else 1.8
-                    R_alt = np.array([[(alt_sig * r_mult) ** 2]])
+                    R_alt = np.array([[(alt_sig * r_baro) ** 2]])
                     self._eskf_update(np.array([alt_baro_m - alt_est]), H_alt, R_alt)
                 if v_odo_mps is not None and not self.orbital:
                     # Realistic pitot-static airspeed (corrupted by winds aloft + high-G angle-of-attack/sideslip)
@@ -714,7 +723,7 @@ class StreamingNavFilter:
                     H_n = np.zeros((3, 15))
                     H_n[:, 3:6] = self.R.T
                     H_n[:, 6:9] = _skew(v_b_hat)
-                    R_n = np.diag([(4.5 * r_mult) ** 2, (9.0 * r_mult) ** 2, (7.5 * r_mult) ** 2])
+                    R_n = np.diag([(4.5 * r_nhc_mult) ** 2, (9.0 * r_nhc_mult) ** 2, (7.5 * r_nhc_mult) ** 2])
                     self._eskf_update(v_tas - v_b_hat, H_n, R_n)
 
             # 3) Tightly-coupled Celestial Star-Tracker attitude quaternion update (Goldeye G-034 SWIR)
@@ -722,7 +731,7 @@ class StreamingNavFilter:
                 y_att = Rotation.from_matrix(self.R.T @ star_R_meas).as_rotvec()
                 H_att = np.zeros((3, 15))
                 H_att[:, 6:9] = np.eye(3)
-                R_att = np.diag((star_sig_rad * max(1.0, 0.35 * r_mult)) ** 2)
+                R_att = np.diag((star_sig_rad * max(1.0, 0.35 * r_nhc_mult)) ** 2)
                 self._eskf_update(y_att, H_att, R_att)
 
             # 3D position NEES
@@ -751,7 +760,12 @@ class StreamingNavFilter:
             "p_std": p_std,
             "q_mult": q_mult,
             "r_mult": r_mult,
+            "q_acc_mult": q_acc_mult,
+            "q_gyr_mult": q_gyr_mult,
+            "r_nhc_mult": r_nhc_mult,
+            "r_grav_mult": r_grav_mult,
             "p_zupt": p_zupt,
+            "ai_model": AI_IMU_MODEL_SPEC["name"] if filter_mode == "eskf_ai" else "fixed",
             "nees_3d": self.last_nees,
         }
 

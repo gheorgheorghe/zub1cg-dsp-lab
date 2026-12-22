@@ -31,6 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_04 = Path("/gemini/gpu-dsp-ml-lab/04_ai_imu_adaptive_eskf.py")
 CAUSAL_CKPT = REPO_ROOT / "model" / "ai_imu_causal_r5f.pt"
 OUT_HEADER = REPO_ROOT / "sw" / "r5f_realtime" / "src" / "ai_imu_cnn_weights.h"
+OUT_NPZ = REPO_ROOT / "host" / "hootl" / "ai_imu_causal_weights.npz"
 
 ACT_FRAC = 10
 ACT_SCALE = 1 << ACT_FRAC  # 1024 (Q6.10)
@@ -290,10 +291,44 @@ def export_header(sd: dict[str, torch.Tensor]) -> None:
     print(f"Exported {OUT_HEADER} ({total_w_bytes:,} INT8 weight bytes = {total_w_bytes/1024.0:.2f} KB)")
 
 
+def export_numpy_npz(sd: dict[str, torch.Tensor], out_path: Path = OUT_NPZ) -> None:
+    """Export BN-folded float16 weights + float32 biases for pure-NumPy host inference (zero PyTorch runtime dep)."""
+    arrays: dict[str, np.ndarray] = {}
+    total_params = 0
+    for tag, ck, bk in [
+        ("c1", "c1.conv", "b1"),
+        ("c2", "c2.conv", "b2"),
+        ("c3", "c3.conv", "b3"),
+        ("c4", "c4.conv", "b4"),
+    ]:
+        wf, bf = fold_conv_bn(
+            sd[f"{ck}.weight"].numpy(),
+            sd[f"{ck}.bias"].numpy(),
+            sd[f"{bk}.weight"].numpy(),
+            sd[f"{bk}.bias"].numpy(),
+            sd[f"{bk}.running_mean"].numpy(),
+            sd[f"{bk}.running_var"].numpy(),
+        )
+        wf_okc = np.transpose(wf, (0, 2, 1)).astype(np.float32)  # (Co, K, Ci)
+        arrays[f"{tag}_w"] = wf_okc.astype(np.float16)
+        arrays[f"{tag}_b"] = bf.astype(np.float32)
+        total_params += wf_okc.size + bf.size
+    for tag in ("h1", "h2"):
+        wf = sd[f"{tag}.weight"].numpy().astype(np.float32)
+        bf = sd[f"{tag}.bias"].numpy().astype(np.float32)
+        arrays[f"{tag}_w"] = wf.astype(np.float16)
+        arrays[f"{tag}_b"] = bf.astype(np.float32)
+        total_params += wf.size + bf.size
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out_path, **arrays)
+    print(f"Exported {out_path} ({total_params:,} BN-folded params, {out_path.stat().st_size / 1024.0:.2f} KB)")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrain", action="store_true", help="Force retraining even if causal checkpoint exists")
     ap.add_argument("--epochs", type=int, default=36)
+    ap.add_argument("--npz-only", action="store_true", help="Only export pure-NumPy host/hootl/ai_imu_causal_weights.npz")
     args = ap.parse_args()
 
     if args.retrain or not CAUSAL_CKPT.is_file():
@@ -303,7 +338,9 @@ def main() -> None:
         ckpt = torch.load(CAUSAL_CKPT, map_location="cpu", weights_only=False)
         sd = ckpt["model_state_dict"]
         print(f"Loaded existing causal checkpoint {CAUSAL_CKPT} (val_loss={ckpt['best_val_loss']:.4f})")
-    export_header(sd)
+    if not args.npz_only:
+        export_header(sd)
+    export_numpy_npz(sd)
 
 
 if __name__ == "__main__":
