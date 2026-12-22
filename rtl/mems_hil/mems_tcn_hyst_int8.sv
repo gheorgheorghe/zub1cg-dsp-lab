@@ -23,6 +23,7 @@ module mems_tcn_hyst_int8 (
     input  logic               tcn_en,          // CTRL[15]: live hardware enable
     input  logic               step_valid,      // Decimated frame strobe (100 Hz / 1 kHz)
     input  logic signed [31:0] pll_adj_in,      // Live on-chip PLL NCO delta-f word
+    input  logic [1:0]         fs_shift,        // CTRL[20:19]: 0=1MHz, 1=500kHz, 2=250kHz, 3=125kHz
     input  logic               temp_override_en,// Optional direct Q8.8 degC test input
     input  logic signed [15:0] temp_override_q8,
 
@@ -38,23 +39,27 @@ module mems_tcn_hyst_int8 (
 
     // ------------------------------------------------------------------------
     // 1. On-Chip PLL Self-Thermometry: pll_adj_in -> dT in Q8.8 degC
-    //    1 Hz = 4294.967 counts @ 1 MHz NCO; DRG slope = -0.35 Hz/degC -> -1503.24 counts/degC.
-    //    In Q8.8: dT_q8 = (-pll_adj_in * 256) / 1503.24 ~= (-pll_adj_in * 44643) >>> 18.
+    //    40-bit NCO: (1 Hz >>> 8) = 4294.967 counts @ 1 MHz; DRG slope = -0.35 Hz/degC -> -1503.24 counts/degC.
+    //    In Q8.8: dT_q8 = (-(pll_adj_in >>> 8) * 256) / 1503.24 ~= (-(pll_adj_in >>> 8) * 44643) >>> 18.
+    //    24x18 single-DSP48E2 pipeline (AREG=1, PREG=1) closes >400 MHz on ZU1CG.
     // ------------------------------------------------------------------------
-    logic signed [31:0] pll_adj_neg_r;
-    logic signed [47:0] pll_scale_prod_r;
+    logic signed [23:0] pll_adj_neg_r;
+    logic signed [23:0] pll_adj_dsp_r;
+    (* use_dsp = "yes" *) logic signed [42:0] pll_scale_prod_r;
     logic signed [31:0] pll_dT_shifted;
     logic signed [15:0] pll_dT_q8_r;
     logic signed [15:0] cur_dT_q8;
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            pll_adj_neg_r    <= 32'sd0;
-            pll_scale_prod_r <= 48'sd0;
+            pll_adj_neg_r    <= 24'sd0;
+            pll_adj_dsp_r    <= 24'sd0;
+            pll_scale_prod_r <= 43'sd0;
             pll_dT_q8_r      <= 16'sd0;
         end else begin
-            pll_adj_neg_r    <= -pll_adj_in;
-            pll_scale_prod_r <= $signed({{16{pll_adj_neg_r[31]}}, pll_adj_neg_r}) * 48'sd44643;
+            pll_adj_neg_r    <= -24'((pll_adj_in >>> 8) >>> fs_shift);
+            pll_adj_dsp_r    <= pll_adj_neg_r;
+            pll_scale_prod_r <= $signed(pll_adj_dsp_r) * 19'sd44643;
             if (pll_dT_shifted > 32'sd32767) begin
                 pll_dT_q8_r <= 16'sd32767;
             end else if (pll_dT_shifted < -32'sd32768) begin
@@ -66,7 +71,7 @@ module mems_tcn_hyst_int8 (
     end
 
     always_comb begin
-        pll_dT_shifted = $signed({{2{pll_scale_prod_r[47]}}, pll_scale_prod_r[47:18]});
+        pll_dT_shifted = $signed({{7{pll_scale_prod_r[42]}}, pll_scale_prod_r[42:18]});
         cur_dT_q8      = temp_override_en ? temp_override_q8 : pll_dT_q8_r;
     end
 
@@ -588,11 +593,12 @@ module mems_tcn_hyst_int8 (
     } fsm_t;
 
     fsm_t               st;
-    logic [1:0]         mac_phase; // 0=FETCH, 1=MUL, 2=ACC, 3=WB
+    logic [2:0]         mac_phase; // 0=FETCH, 1=MUL, 2=ACC, 3=WB_LATCH, 4=WB_COMMIT
     logic [2:0]         oc_cnt;
     logic [2:0]         ic_cnt;
     logic [1:0]         tap_cnt;
     logic signed [31:0] acc_reg;
+    (* keep = "true" *) logic signed [31:0] wb_acc_r;
     logic               first_mac;
 
     // Hard-DSP pipeline registers (map cleanly to DSP48E2 AREG/BREG/MREG/PREG @ 200+ MHz)
@@ -638,9 +644,9 @@ module mems_tcn_hyst_int8 (
             end
         endcase
 
-        // Pure registered-input ReLU + shift computed during WB phase from acc_reg
+        // Pure registered-input ReLU + shift computed during WB_COMMIT from wb_acc_r
         // (+32 rounding is already folded once into b_rom so DSP48E2 RND stays 0).
-        shifted_val = acc_reg >>> 6;
+        shifted_val = wb_acc_r >>> 6;
         if (shifted_val <= 32'sd0) begin
             relu_sat_q8 = 16'sd0;
         end else if (shifted_val > 32'sd32767) begin
@@ -653,11 +659,12 @@ module mems_tcn_hyst_int8 (
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             st             <= ST_IDLE;
-            mac_phase      <= 2'd0;
+            mac_phase      <= 3'd0;
             oc_cnt         <= 3'd0;
             ic_cnt         <= 3'd0;
             tap_cnt        <= 2'd0;
             acc_reg        <= 32'sd0;
+            wb_acc_r       <= 32'sd0;
             first_mac      <= 1'b1;
             act_sel_r      <= 16'sd0;
             w_rom_r        <= 8'sd0;
@@ -685,7 +692,7 @@ module mems_tcn_hyst_int8 (
         end else begin
             unique case (st)
                 ST_IDLE: begin
-                    mac_phase <= 2'd0;
+                    mac_phase <= 3'd0;
                     if (step_valid) begin
                         logic signed [16:0] diff_q8;
                         logic signed [15:0] x0_s, x1_s;
@@ -707,7 +714,7 @@ module mems_tcn_hyst_int8 (
                         buf0[0][1] <= x1_s;
 
                         st        <= ST_L1_MAC;
-                        mac_phase <= 2'd0;
+                        mac_phase <= 3'd0;
                         oc_cnt    <= 3'd0;
                         ic_cnt    <= 3'd0;
                         tap_cnt   <= 2'd0;
@@ -716,44 +723,48 @@ module mems_tcn_hyst_int8 (
                 end
 
                 ST_L1_MAC, ST_L2_MAC, ST_L3_MAC, ST_HD_MAC: begin
-                    if (mac_phase == 2'd0) begin
+                    if (mac_phase == 3'd0) begin
                         // Stage 1: Fetch activation, INT8 weight, and bias into registers
                         act_sel_r <= act_sel;
                         w_rom_r   <= w_rom;
                         b_rom_r   <= b_rom;
-                        mac_phase <= 2'd1;
-                    end else if (mac_phase == 2'd1) begin
+                        mac_phase <= 3'd1;
+                    end else if (mac_phase == 3'd1) begin
                         // Stage 2: Pipelined DSP48E2 multiply (MREG)
                         mac_prod_r <= $signed({{8{act_sel_r[15]}}, act_sel_r}) * $signed({{16{w_rom_r[7]}}, w_rom_r});
-                        mac_phase  <= 2'd2;
-                    end else if (mac_phase == 2'd2) begin
-                        // Stage 3: Accumulate (PREG) and advance tap/channel or enter WB
+                        mac_phase  <= 3'd2;
+                    end else if (mac_phase == 3'd2) begin
+                        // Stage 3: Accumulate (PREG) and advance tap/channel or enter WB_LATCH
                         acc_reg   <= (first_mac ? b_rom_r : acc_reg) + $signed({{8{mac_prod_r[23]}}, mac_prod_r});
                         first_mac <= 1'b0;
                         if (st == ST_HD_MAC) begin
                             if (ic_cnt == 3'd7) begin
                                 ic_cnt    <= 3'd0;
-                                mac_phase <= 2'd3;
+                                mac_phase <= 3'd3;
                             end else begin
                                 ic_cnt    <= ic_cnt + 3'd1;
-                                mac_phase <= 2'd0;
+                                mac_phase <= 3'd0;
                             end
                         end else if (tap_cnt == 2'd2) begin
                             tap_cnt <= 2'd0;
                             if ((st == ST_L1_MAC && ic_cnt == 3'd1) || (st != ST_L1_MAC && ic_cnt == 3'd7)) begin
                                 ic_cnt    <= 3'd0;
-                                mac_phase <= 2'd3;
+                                mac_phase <= 3'd3;
                             end else begin
                                 ic_cnt    <= ic_cnt + 3'd1;
-                                mac_phase <= 2'd0;
+                                mac_phase <= 3'd0;
                             end
                         end else begin
                             tap_cnt   <= tap_cnt + 2'd1;
-                            mac_phase <= 2'd0;
+                            mac_phase <= 3'd0;
                         end
+                    end else if (mac_phase == 3'd3) begin
+                        // Stage 4a (WB_LATCH): Isolate DSP48E2 PREG output into local slice register
+                        wb_acc_r  <= acc_reg;
+                        mac_phase <= 3'd4;
                     end else begin
-                        // Stage 4 (WB): Commit shifted ReLU activation / head mdph cleanly from acc_reg
-                        mac_phase <= 2'd0;
+                        // Stage 4b (WB_COMMIT): Commit shifted ReLU activation / head mdph cleanly from wb_acc_r
+                        mac_phase <= 3'd0;
                         first_mac <= 1'b1;
                         if (st == ST_L1_MAC) begin
                             cur_h1[oc_cnt] <= relu_sat_q8;

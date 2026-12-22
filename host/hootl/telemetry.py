@@ -65,6 +65,8 @@ def build_chunk_telemetry(
     n_total: int,
     t0: float,
     hw_ms: float,
+    hw_max_ftrt_x: float,
+    fast_fwd: bool,
     fs_hz: float,
     chunk_dt_s: float,
     status_hex: str,
@@ -632,6 +634,8 @@ def build_chunk_telemetry(
     }
 
     frame_ms = (time.perf_counter() - t0) * 1000.0
+    ftrt_x = chunk_dt_s / max(frame_ms / 1000.0, 1e-6)
+    hw_ftrt_x = chunk_dt_s / max(hw_ms / 1000.0, 1e-6)
     return {
         "seq": state.seq,
         "reset_gen": state.reset_gen,
@@ -649,7 +653,16 @@ def build_chunk_telemetry(
         "progress_pct": round(100.0 * state.idx / max(n_total, 1), 1),
         "frame_ms": round(frame_ms, 1),
         "hw_ms": round(hw_ms, 1),
-        "mode_label": "MOCK (Calibrated 3-Axis DRG Model)" if state.mock else f"LIVE ZUBoard 1CG ({state.host}:{state.port} · 200 MHz Triad)",
+        "ftrt_x": round(ftrt_x, 2),
+        "hw_ftrt_x": round(hw_ftrt_x, 2),
+        "hw_max_ftrt_x": round(hw_max_ftrt_x, 2),
+        "fs_hil_hz": state._fs_hil_hz,
+        "continuous_silicon": bool((not state.mock) and (not fast_fwd)),
+        "mode_label": (
+            "MOCK (Calibrated 3-Axis DRG Model)"
+            if state.mock
+            else f"LIVE ZUBoard 1CG ({state.host}:{state.port} · {state.pl_clk_hz/1e6:.0f} MHz Triad · {state._fs_hil_hz/1e3:.0f} kHz / {hw_max_ftrt_x:.1f}x RT)"
+        ),
         "hw_version": f"0x{state.hw_version:08X}",
         "status_hex": status_hex,
         "cfg": cfg,

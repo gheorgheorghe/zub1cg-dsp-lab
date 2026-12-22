@@ -21,7 +21,8 @@ module sv_nco_cordic #(
     parameter int PHASE_W     = 32,
     parameter int ANGLE_W     = 24,  // Top 24 bits of phase fed to CORDIC
     parameter int N_STAGES    = 18,
-    parameter bit USE_LUT_DSP = 1'b0
+    parameter bit USE_LUT_DSP = 1'b0,
+    parameter bit PIPE_BRAM   = 1'b0 // 1: +3-cyc pre-addr + BRAM DOA_REG + DSP AREG staging (>420 MHz)
 ) (
     input  logic                clk,
     input  logic                rst_n,
@@ -289,14 +290,38 @@ module sv_nco_cordic #(
                 18'sd  1608, 18'sd  1407, 18'sd  1206, 18'sd  1005, 18'sd   804, 18'sd   603, 18'sd   402, 18'sd   201
             };
 
+            logic [PHASE_W-1:0] phase_sum_eff;
+            logic [1:0]         quad_eff;
+            logic               en_eff;
+
+            if (PIPE_BRAM) begin : gen_pre_addr
+                logic [PHASE_W-1:0] phase_sum_p0;
+                logic               v_p0;
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        phase_sum_p0 <= '0;
+                        v_p0         <= 1'b0;
+                    end else if (pipe_en) begin
+                        phase_sum_p0 <= phase_sum;
+                        v_p0         <= enable;
+                    end
+                end
+                assign phase_sum_eff = phase_sum_p0;
+                assign en_eff        = v_p0;
+            end else begin : gen_direct_addr
+                assign phase_sum_eff = phase_sum;
+                assign en_eff        = enable;
+            end
+            assign quad_eff = phase_sum_eff[PHASE_W-1 -: 2];
+
             logic [9:0]  tbl_idx;
             logic [9:0]  sin_addr;
             logic [13:0] frac;
             logic [28:0] dtheta_raw;
             logic [17:0] dtheta_q16_c;
 
-            assign tbl_idx      = phase_sum[PHASE_W-3  -: 10];
-            assign frac         = phase_sum[PHASE_W-13 -: 14];
+            assign tbl_idx      = phase_sum_eff[PHASE_W-3  -: 10];
+            assign frac         = phase_sum_eff[PHASE_W-13 -: 14];
             assign sin_addr     = (tbl_idx == 10'd0) ? 10'd0 : (10'd0 - tbl_idx);
             assign dtheta_raw   = ({15'd0, frac} << 14) + ({15'd0, frac} << 13) +
                                   ({15'd0, frac} << 10) + ({15'd0, frac} << 7)  +
@@ -310,18 +335,71 @@ module sv_nco_cordic #(
             logic               idx_zero_s0;
             logic               v_s0;
 
-            // Dedicated reset-free ROM read for clean RAMB18E2 inference
+            // Dedicated reset-free ROM read (+ optional DOA_REG/DOB_REG) for clean RAMB18E2 inference
+            logic signed [17:0] c0_s0b, s0_raw_s0b;
             always_ff @(posedge clk) begin
                 if (pipe_en) begin
-                    c0_s0     <= QWAVE[tbl_idx];
-                    s0_raw_s0 <= QWAVE[sin_addr];
+                    c0_s0      <= QWAVE[tbl_idx];
+                    s0_raw_s0  <= QWAVE[sin_addr];
+                    c0_s0b     <= c0_s0;
+                    s0_raw_s0b <= s0_raw_s0;
                 end
             end
 
-            logic signed [17:0] s0_eff;
-            assign s0_eff = idx_zero_s0 ? 18'sd0 : s0_raw_s0;
+            logic signed [17:0] c0_in_s1, s0_in_s1, dtheta_in_s1;
+            logic [1:0]         quad_in_s1;
+            logic               v_in_s1;
 
-            // Stage 1: 2x DSP48E2 MREG products (18x18 signed -> 36-bit signed)
+            if (PIPE_BRAM) begin : gen_pipe_bram
+                logic signed [17:0] dtheta_s0b, dtheta_s0c;
+                logic signed [17:0] c0_s0c, s0_s0c;
+                logic [1:0]         quad_s0b, quad_s0c;
+                logic               idx_zero_s0b;
+                logic               v_s0b, v_s0c;
+
+                always_ff @(posedge clk) begin
+                    if (!rst_n) begin
+                        dtheta_s0b   <= '0;
+                        quad_s0b     <= 2'd0;
+                        idx_zero_s0b <= 1'b0;
+                        v_s0b        <= 1'b0;
+                        c0_s0c       <= '0;
+                        s0_s0c       <= '0;
+                        dtheta_s0c   <= '0;
+                        quad_s0c     <= 2'd0;
+                        v_s0c        <= 1'b0;
+                    end else if (pipe_en) begin
+                        // S0B aligns with RAMB18E2 DOA_REG/DOB_REG output
+                        dtheta_s0b   <= dtheta_s0;
+                        quad_s0b     <= quad_s0;
+                        idx_zero_s0b <= idx_zero_s0;
+                        v_s0b        <= v_s0;
+
+                        // S0C packs cleanly into DSP48E2 AREG/BREG + parallel c0/s0 delay
+                        c0_s0c       <= c0_s0b;
+                        s0_s0c       <= idx_zero_s0b ? 18'sd0 : s0_raw_s0b;
+                        dtheta_s0c   <= dtheta_s0b;
+                        quad_s0c     <= quad_s0b;
+                        v_s0c        <= v_s0b;
+                    end
+                end
+
+                assign c0_in_s1     = c0_s0c;
+                assign s0_in_s1     = s0_s0c;
+                assign dtheta_in_s1 = dtheta_s0c;
+                assign quad_in_s1   = quad_s0c;
+                assign v_in_s1      = v_s0c;
+            end else begin : gen_no_pipe_bram
+                logic unused_bram_ok;
+                assign unused_bram_ok = &{1'b0, c0_s0b, s0_raw_s0b};
+                assign c0_in_s1       = c0_s0;
+                assign s0_in_s1       = idx_zero_s0 ? 18'sd0 : s0_raw_s0;
+                assign dtheta_in_s1   = dtheta_s0;
+                assign quad_in_s1     = quad_s0;
+                assign v_in_s1        = v_s0;
+            end
+
+            // Stage 1: 2x DSP48E2 MREG/PREG products (18x18 signed -> 36-bit signed)
             logic signed [17:0] c0_s1, s0_s1;
             logic signed [35:0] corr_c_s1, corr_s_s1;
             logic [1:0]         quad_s1;
@@ -368,17 +446,17 @@ module sv_nco_cordic #(
 
                     // S0
                     dtheta_s0   <= signed'(dtheta_q16_c);
-                    quad_s0     <= quad;
+                    quad_s0     <= quad_eff;
                     idx_zero_s0 <= (tbl_idx == 10'd0);
-                    v_s0        <= enable;
+                    v_s0        <= en_eff;
 
                     // S1 (2x DSP48E2)
-                    c0_s1       <= c0_s0;
-                    s0_s1       <= s0_eff;
-                    corr_c_s1   <= s0_eff * dtheta_s0;
-                    corr_s_s1   <= c0_s0  * dtheta_s0;
-                    quad_s1     <= quad_s0;
-                    v_s1        <= v_s0;
+                    c0_s1       <= c0_in_s1;
+                    s0_s1       <= s0_in_s1;
+                    corr_c_s1   <= s0_in_s1 * dtheta_in_s1;
+                    corr_s_s1   <= c0_in_s1 * dtheta_in_s1;
+                    quad_s1     <= quad_in_s1;
+                    v_s1        <= v_in_s1;
 
                     // S2 (Quadrant output)
                     v_out_r <= v_s1;
@@ -395,7 +473,8 @@ module sv_nco_cordic #(
             assign m_axis_tvalid = v_out_r;
 
             logic unused_ok;
-            assign unused_ok = &{1'b0, phase_sum[PHASE_W-27:0], c_rnd_w[1:0], s_rnd_w[1:0]};
+            assign unused_ok = &{1'b0, quad, phase_sum[PHASE_W-27:0], phase_sum_eff[PHASE_W-27:0],
+                                 c_rnd_w[1:0], s_rnd_w[1:0]};
         end
     endgenerate
 

@@ -18,12 +18,14 @@
 `timescale 1ns / 1ps
 
 module sv_lockin #(
-    parameter int IN_W  = 16,
-    parameter int OUT_W = 24
+    parameter int IN_W     = 16,
+    parameter int OUT_W    = 24,
+    parameter bit SPLIT_S1 = 1'b0  // 1: advance S2/S3 on tick_en and defer AREG-pipelined S1 mix to sample_s1_en (II=14 0-LSB!)
 ) (
     input  logic                    clk,
     input  logic                    rst_n,
     input  logic                    tick_en,
+    input  logic                    sample_s1_en,
 
     input  logic [3:0]              lpf_shift, // 1..12 (fc ~ fs / (2*pi*2^lpf_shift))
     input  logic signed [IN_W-1:0]  sig_in,    // Q2.(IN_W-2) pickoff (16b Q2.14 or 24b Q2.22)
@@ -40,6 +42,11 @@ module sv_lockin #(
     localparam int LPF_W     = 44;
     localparam int MIX_SHIFT = 38 - (IN_W + 13) + 1; // 10 for IN_W=16, 2 for IN_W=24 (includes 2x lock-in factor)
     localparam int OUT_SHIFT = 38 - 22;              // 16: Q6.38 -> Q2.22
+
+    logic signed [IN_W-1:0]  sig_s1_r;
+    logic signed [15:0]      cos_s1_r;
+    logic signed [15:0]      sin_s1_r;
+    logic                    s1_a_valid;
 
     logic signed [MIX_W-1:0] mix_i_reg;
     logic signed [MIX_W-1:0] mix_q_reg;
@@ -63,28 +70,31 @@ module sv_lockin #(
 
     always_ff @(posedge clk) begin
         if (!rst_n) begin
-            mix_i_reg <= '0;
-            mix_q_reg <= '0;
-            mix_valid <= 1'b0;
-            lpf_valid <= 1'b0;
-            i_s1      <= '0;
-            i_s2      <= '0;
-            i_s3      <= '0;
-            q_s1      <= '0;
-            q_s2      <= '0;
-            q_s3      <= '0;
-            out_i     <= '0;
-            out_q     <= '0;
-            out_valid <= 1'b0;
-        end else begin
-            // Stage 0: DSP48E2 mix
+            sig_s1_r   <= '0;
+            cos_s1_r   <= '0;
+            sin_s1_r   <= '0;
+            s1_a_valid <= 1'b0;
+            mix_i_reg  <= '0;
+            mix_q_reg  <= '0;
+            mix_valid  <= 1'b0;
+            lpf_valid  <= 1'b0;
+            i_s1       <= '0;
+            i_s2       <= '0;
+            i_s3       <= '0;
+            q_s1       <= '0;
+            q_s2       <= '0;
+            q_s3       <= '0;
+            out_i      <= '0;
+            out_q      <= '0;
+            out_valid  <= 1'b0;
+        end else if (!SPLIT_S1) begin
+            // Legacy 3-cycle sequential mode (default for standalone sv_lockin testbenches)
             mix_valid <= tick_en;
             if (tick_en) begin
                 mix_i_reg <= MIX_W'(sig_in) * MIX_W'(sin_in);
                 mix_q_reg <= MIX_W'(sig_in) * MIX_W'(cos_in);
             end
 
-            // Stage 1: 3-stage shift-add IIR LPF
             lpf_valid <= mix_valid;
             if (mix_valid) begin
                 i_s1 <= i_s1 + ((mix_i_q38 - i_s1) >>> lpf_shift);
@@ -96,11 +106,45 @@ module sv_lockin #(
                 q_s3 <= q_s3 + ((q_s2      - q_s3) >>> lpf_shift);
             end
 
-            // Stage 2: Registered rounded Q2.22 output (breaks 8 ns Stage 1 critical path!)
             out_valid <= lpf_valid;
             if (lpf_valid) begin
                 out_i <= i_rnd[OUT_SHIFT +: OUT_W];
                 out_q <= q_rnd[OUT_SHIFT +: OUT_W];
+            end
+        end else begin
+            // Tier 3 0-LSB Split-IIR Mode (enables full Ctrl || Plant overlap down to II=14 @ 280+ MHz!):
+            //   - S2 & S3 depend only on previous-tick (S1, S2, S3), advancing immediately on tick_en (2-cyc out_valid!)
+            //   - S1 samples current-tick pickoff on sample_s1_en with full DSP AREG/BREG + MREG pipelining (>380 MHz!)
+            lpf_valid <= tick_en;
+            if (tick_en) begin
+                i_s2 <= i_s2 + ((i_s1 - i_s2) >>> lpf_shift);
+                i_s3 <= i_s3 + ((i_s2 - i_s3) >>> lpf_shift);
+                q_s2 <= q_s2 + ((q_s1 - q_s2) >>> lpf_shift);
+                q_s3 <= q_s3 + ((q_s2 - q_s3) >>> lpf_shift);
+            end
+
+            out_valid <= lpf_valid;
+            if (lpf_valid) begin
+                out_i <= i_rnd[OUT_SHIFT +: OUT_W];
+                out_q <= q_rnd[OUT_SHIFT +: OUT_W];
+            end
+
+            s1_a_valid <= sample_s1_en;
+            if (sample_s1_en) begin
+                sig_s1_r <= sig_in;
+                cos_s1_r <= cos_in;
+                sin_s1_r <= sin_in;
+            end
+
+            mix_valid <= s1_a_valid;
+            if (s1_a_valid) begin
+                mix_i_reg <= MIX_W'(sig_s1_r) * MIX_W'(sin_s1_r);
+                mix_q_reg <= MIX_W'(sig_s1_r) * MIX_W'(cos_s1_r);
+            end
+
+            if (mix_valid) begin
+                i_s1 <= i_s1 + ((mix_i_q38 - i_s1) >>> lpf_shift);
+                q_s1 <= q_s1 + ((mix_q_q38 - q_s1) >>> lpf_shift);
             end
         end
     end

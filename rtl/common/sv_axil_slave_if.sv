@@ -17,8 +17,9 @@
 `timescale 1ns / 1ps
 
 module sv_axil_slave_if #(
-    parameter int ADDR_W  = 8, // Byte address width (e.g., 6=64B, 8=256B)
-    parameter bit PIPE_WR = 1'b0 // 0: single-cycle commit; 1: 1-cycle registered commit
+    parameter int ADDR_W  = 8,   // Byte address width (e.g., 6=64B, 8=256B)
+    parameter bit PIPE_WR = 1'b0, // 0: single-cycle commit; 1: 1-cycle registered commit
+    parameter bit PIPE_RD = 1'b0  // 0: single-cycle read mux; 1: 1-cycle registered araddr -> rdata
 ) (
     input  logic              aclk,
     input  logic              aresetn,
@@ -67,9 +68,9 @@ module sv_axil_slave_if #(
     logic [3:0]        w_strb_reg;
 
     logic              wr_pend;
-    logic [ADDR_W-1:0] wr_pend_addr;
-    logic [31:0]       wr_pend_data;
-    logic [3:0]        wr_pend_strb;
+    (* max_fanout = 32 *) logic [ADDR_W-1:0] wr_pend_addr;
+    (* max_fanout = 32 *) logic [31:0]       wr_pend_data;
+    (* max_fanout = 32 *) logic [3:0]        wr_pend_strb;
 
     logic [ADDR_W-1:0] wr_addr_eff;
     logic [31:0]       wr_data_eff;
@@ -139,22 +140,43 @@ module sv_axil_slave_if #(
     end
 
     // ------------------------------------------------------------------------
-    // Read Channel
+    // Read Channel (Optional 2-Cycle Address + Sub-Mux Staging for 280+ MHz 64:1 Muxes)
     // ------------------------------------------------------------------------
-    assign s_axi_arready = !s_axi_rvalid;
+    logic              rd_pend;
+    logic              rd_pend_d1;
+    logic [ADDR_W-1:0] rd_pend_addr;
+    logic              ar_fire;
+
+    assign s_axi_arready = !s_axi_rvalid && !(PIPE_RD && (rd_pend || rd_pend_d1));
     assign s_axi_rresp   = 2'b00; // OKAY
-    assign rd_en         = s_axi_arvalid && s_axi_arready;
-    assign rd_addr       = s_axi_araddr;
+    assign ar_fire       = s_axi_arvalid && s_axi_arready;
+    assign rd_en         = PIPE_RD ? rd_pend_d1   : ar_fire;
+    assign rd_addr       = PIPE_RD ? rd_pend_addr : s_axi_araddr;
 
     always_ff @(posedge aclk) begin
         if (!aresetn) begin
+            rd_pend      <= 1'b0;
+            rd_pend_d1   <= 1'b0;
+            rd_pend_addr <= '0;
             s_axi_rvalid <= 1'b0;
             s_axi_rdata  <= 32'h0;
         end else begin
             if (s_axi_rvalid && s_axi_rready) begin
                 s_axi_rvalid <= 1'b0;
             end
-            if (rd_en) begin
+            if (PIPE_RD) begin
+                if (rd_pend_d1) begin
+                    rd_pend_d1   <= 1'b0;
+                    s_axi_rvalid <= 1'b1;
+                    s_axi_rdata  <= rd_data;
+                end else if (rd_pend) begin
+                    rd_pend      <= 1'b0;
+                    rd_pend_d1   <= 1'b1;
+                end else if (ar_fire) begin
+                    rd_pend      <= 1'b1;
+                    rd_pend_addr <= s_axi_araddr;
+                end
+            end else if (ar_fire) begin
                 s_axi_rvalid <= 1'b1;
                 s_axi_rdata  <= rd_data;
             end

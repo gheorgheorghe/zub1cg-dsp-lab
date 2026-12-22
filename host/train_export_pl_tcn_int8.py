@@ -428,11 +428,12 @@ module mems_tcn_hyst_int8 (
     }} fsm_t;
 
     fsm_t               st;
-    logic [1:0]         mac_phase;
+    logic [2:0]         mac_phase;
     logic [2:0]         oc_cnt;
     logic [2:0]         ic_cnt;
     logic [1:0]         tap_cnt;
     logic signed [31:0] acc_reg;
+    (* keep = "true" *) logic signed [31:0] wb_acc_r;
     logic               first_mac;
 
     logic signed [15:0] act_sel;
@@ -476,7 +477,7 @@ module mems_tcn_hyst_int8 (
             end
         endcase
 
-        shifted_val = acc_reg >>> 6;
+        shifted_val = wb_acc_r >>> 6;
         if (shifted_val <= 32'sd0) begin
             relu_sat_q8 = 16'sd0;
         end else if (shifted_val > 32'sd32767) begin
@@ -489,11 +490,12 @@ module mems_tcn_hyst_int8 (
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             st             <= ST_IDLE;
-            mac_phase      <= 2'd0;
+            mac_phase      <= 3'd0;
             oc_cnt         <= 3'd0;
             ic_cnt         <= 3'd0;
             tap_cnt        <= 2'd0;
             acc_reg        <= 32'sd0;
+            wb_acc_r       <= 32'sd0;
             first_mac      <= 1'b1;
             act_sel_r      <= 16'sd0;
             w_rom_r        <= 8'sd0;
@@ -521,7 +523,7 @@ module mems_tcn_hyst_int8 (
         end else begin
             unique case (st)
                 ST_IDLE: begin
-                    mac_phase <= 2'd0;
+                    mac_phase <= 3'd0;
                     if (step_valid) begin
                         logic signed [16:0] diff_q8;
                         logic signed [15:0] x0_s, x1_s;
@@ -543,7 +545,7 @@ module mems_tcn_hyst_int8 (
                         buf0[0][1] <= x1_s;
 
                         st        <= ST_L1_MAC;
-                        mac_phase <= 2'd0;
+                        mac_phase <= 3'd0;
                         oc_cnt    <= 3'd0;
                         ic_cnt    <= 3'd0;
                         tap_cnt   <= 2'd0;
@@ -552,40 +554,43 @@ module mems_tcn_hyst_int8 (
                 end
 
                 ST_L1_MAC, ST_L2_MAC, ST_L3_MAC, ST_HD_MAC: begin
-                    if (mac_phase == 2'd0) begin
+                    if (mac_phase == 3'd0) begin
                         act_sel_r <= act_sel;
                         w_rom_r   <= w_rom;
                         b_rom_r   <= b_rom;
-                        mac_phase <= 2'd1;
-                    end else if (mac_phase == 2'd1) begin
+                        mac_phase <= 3'd1;
+                    end else if (mac_phase == 3'd1) begin
                         mac_prod_r <= $signed({{{{8{{act_sel_r[15]}}}}, act_sel_r}}) * $signed({{{{16{{w_rom_r[7]}}}}, w_rom_r}});
-                        mac_phase  <= 2'd2;
-                    end else if (mac_phase == 2'd2) begin
+                        mac_phase  <= 3'd2;
+                    end else if (mac_phase == 3'd2) begin
                         acc_reg   <= (first_mac ? b_rom_r : acc_reg) + $signed({{{{8{{mac_prod_r[23]}}}}, mac_prod_r}});
                         first_mac <= 1'b0;
                         if (st == ST_HD_MAC) begin
                             if (ic_cnt == 3'd7) begin
                                 ic_cnt    <= 3'd0;
-                                mac_phase <= 2'd3;
+                                mac_phase <= 3'd3;
                             end else begin
                                 ic_cnt    <= ic_cnt + 3'd1;
-                                mac_phase <= 2'd0;
+                                mac_phase <= 3'd0;
                             end
                         end else if (tap_cnt == 2'd2) begin
                             tap_cnt <= 2'd0;
                             if ((st == ST_L1_MAC && ic_cnt == 3'd1) || (st != ST_L1_MAC && ic_cnt == 3'd7)) begin
                                 ic_cnt    <= 3'd0;
-                                mac_phase <= 2'd3;
+                                mac_phase <= 3'd3;
                             end else begin
                                 ic_cnt    <= ic_cnt + 3'd1;
-                                mac_phase <= 2'd0;
+                                mac_phase <= 3'd0;
                             end
                         end else begin
                             tap_cnt   <= tap_cnt + 2'd1;
-                            mac_phase <= 2'd0;
+                            mac_phase <= 3'd0;
                         end
+                    end else if (mac_phase == 3'd3) begin
+                        wb_acc_r  <= acc_reg;
+                        mac_phase <= 3'd4;
                     end else begin
-                        mac_phase <= 2'd0;
+                        mac_phase <= 3'd0;
                         first_mac <= 1'b1;
                         if (st == ST_L1_MAC) begin
                             cur_h1[oc_cnt] <= relu_sat_q8;

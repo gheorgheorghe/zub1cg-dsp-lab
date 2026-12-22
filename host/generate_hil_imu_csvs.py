@@ -44,6 +44,13 @@ from host.gyro_dashboard import (
     set_rate_dps,
     capture_telemetry_frames,
     decode_hw_frames,
+    default_lpf_shift_for_fs,
+    detect_ftrt_tier,
+    detect_tier2_ftrt,
+    pack_rrw_notch_reg,
+    scale_tier_noise_for_fs,
+    tcn_fs_shift_for_fs,
+    _to_s24,
     _to_s36,
 )
 from model.mems_gyro_model import PRESETS, DEG2RAD
@@ -103,8 +110,14 @@ def set_turbo_decim(
     client.reg_write(0x04, val)
 
 
-def set_plant_g_shift(client: ZUBoardClient, f0_hz: float, df_hz: float, split_hz: float = 0.0) -> None:
-    dt = 1.0 / HIL_FS_HZ
+def set_plant_g_shift(
+    client: ZUBoardClient,
+    f0_hz: float,
+    df_hz: float,
+    split_hz: float = 0.0,
+    fs_hil_hz: float = HIL_FS_HZ,
+) -> None:
+    dt = 1.0 / fs_hil_hz
     wx = 2.0 * math.pi * (f0_hz + df_hz)
     wy = 2.0 * math.pi * (f0_hz + df_hz + split_hz)
     for addr_lo, val in [
@@ -995,9 +1008,16 @@ TIERS = {
 }
 
 
-def set_rate_dps_atomic(client: ZUBoardClient, p, rate_dps: float, ctrl_val: int, last_hi: int | None) -> int:
+def set_rate_dps_atomic(
+    client: ZUBoardClient,
+    p,
+    rate_dps: float,
+    ctrl_val: int,
+    last_hi: int | None,
+    fs_hil_hz: float = HIL_FS_HZ,
+) -> int:
     """Write 36-bit signed half_cor_dt (0x94/0x98) atomically so sign crossings NEVER tear!"""
-    half_cor_dt = 0.5 * (2.0 * p.angular_gain * rate_dps * DEG2RAD) / HIL_FS_HZ
+    half_cor_dt = 0.5 * (2.0 * p.angular_gain * rate_dps * DEG2RAD) / fs_hil_hz
     lo, hi = _to_s36(half_cor_dt, SMALL_COEFF_FRAC)
     if last_hi is None or hi != last_hi:
         client.reg_write(0x00, ctrl_val & ~CTRL_RUN)
@@ -1009,10 +1029,90 @@ def set_rate_dps_atomic(client: ZUBoardClient, p, rate_dps: float, ctrl_val: int
     return hi
 
 
-def set_plant_g_shift_atomic(client: ZUBoardClient, f0_hz: float, df_hz: float, split_hz: float, ctrl_val: int) -> None:
+def set_plant_g_shift_atomic(
+    client: ZUBoardClient,
+    f0_hz: float,
+    df_hz: float,
+    split_hz: float,
+    ctrl_val: int,
+    fs_hil_hz: float = HIL_FS_HZ,
+) -> None:
     client.reg_write(0x00, ctrl_val & ~CTRL_RUN)
-    set_plant_g_shift(client, f0_hz, df_hz, split_hz=split_hz)
+    set_plant_g_shift(client, f0_hz, df_hz, split_hz=split_hz, fs_hil_hz=fs_hil_hz)
     client.reg_write(0x00, ctrl_val)
+
+
+def program_triad_base_single_pass(
+    client: ZUBoardClient,
+    p,
+    *,
+    decim: int,
+    lpf_shift: int,
+    turbo_div: int,
+    boxcar_log2: int,
+    split_hz: float,
+    ctrl_en: int,
+    pkt_frames: int = 16,
+    fs_hil_hz: float = HIL_FS_HZ,
+    use_batch_write: bool = False,
+) -> None:
+    """Program all shared + broadcast 3-axis Triad registers in ONE clean pass (optionally batched)."""
+    dt = 1.0 / fs_hil_hz
+    w0 = p.w0
+    wy = 2.0 * math.pi * (p.f0_hz + split_hz)
+    k_xy = 2.0 * p.angular_gain * (p.quad_equiv_dps * DEG2RAD)
+    pll_scale = (2**40 / (2.0 * math.pi * fs_hil_hz)) / (2**22)
+    decim_reg = (
+        ((int(turbo_div) & 0xFF) << 24)
+        | ((int(boxcar_log2) & 0xF) << 20)
+        | ((int(lpf_shift) & 0xF) << 16)
+        | (int(decim) & 0xFFFF)
+    )
+    vx_q44 = int(round(0.95 * (1 << 44)))
+    pairs: list[tuple[int, int]] = [
+        (0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST),
+        (0x00, CTRL_AXIS_BCAST | ctrl_en),
+        (0x04, decim_reg),
+        (0x08, int(pkt_frames)),
+        (0x0C, int(round((p.f0_hz / fs_hil_hz) * (2**32))) & 0xFFFFFFFF),
+        (0x10, 1 << 22),
+        (0x14, 0),
+        (0x1C, _to_s24(800.0 * pll_scale, 14)),
+        (0x20, _to_s24(200_000.0 * dt * pll_scale, 14)),
+        (0x24, _to_s24(160.0, 14)),
+        (0x28, _to_s24(5_000.0 * dt, 14)),
+        (0x2C, _to_s24(240.0, 14)),
+        (0x30, _to_s24(12_000.0 * dt, 14)),
+        (0x34, _to_s24(240.0, 14)),
+        (0x38, _to_s24(12_000.0 * dt, 14)),
+        (0x3C, 0),
+        (0x40, int(round((w0 / p.q_x) * (1 << 22))) & 0xFFFFFFFF),
+        (0x44, 0),
+        (0x48, 0),
+        (0x4C, vx_q44 & 0xFFFFFFFF),
+        (0x50, (vx_q44 >> 32) & 0xFFFF),
+    ]
+    for addr_lo, val, frac in [
+        (0x54, math.cos(w0 * dt), 34),
+        (0x5C, math.sin(w0 * dt), 34),
+        (0x64, math.cos(wy * dt), 34),
+        (0x6C, math.sin(wy * dt), 34),
+        (0x74, 0.5 * (w0 / p.q_x) * dt, SMALL_COEFF_FRAC),
+        (0x7C, 0.5 * (wy / p.q_y) * dt, SMALL_COEFF_FRAC),
+        (0x84, 0.5 * k_xy * dt, SMALL_COEFF_FRAC),
+    ]:
+        lo, hi = _to_s36(val, frac)
+        pairs.append((addr_lo, lo))
+        pairs.append((addr_lo + 4, hi))
+    lo_dt, hi_dt = _to_s36(0.5 * dt, 36)
+    pairs.append((0x9C, lo_dt))
+    pairs.append((0xA0, hi_dt))
+
+    if use_batch_write and hasattr(client, "reg_batch_write"):
+        client.reg_batch_write(pairs)
+    else:
+        for off, val in pairs:
+            client.reg_write(off, val)
 
 
 def run_axis_on_fpga(
@@ -1094,10 +1194,13 @@ def run_triad_on_fpga(
     turbo_div: int = 32,
     fs_hw_min: float = 800.0,
     boxcar_log2: int = 0,
+    fs_hil_hz: float = HIL_FS_HZ,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
-    """Stream all 3 IMU axes (X, Y, Z) simultaneously via 200 MHz Triad + MM2S/S2MM DMA!"""
+    """Stream all 3 IMU axes (X, Y, Z) simultaneously via 200+ MHz Triad + MM2S/S2MM DMA!"""
+    t_start = time.perf_counter()
     p = PRESETS["drg_11khz_q100k"]
     n = len(w_true_dps)
+    lpf_shift = default_lpf_shift_for_fs(fs_hil_hz)
     # Carrier-incommensurate oversampling (800 Hz) OR zero-DSP hardware boxcar at 100 Hz:
     # When boxcar_log2 > 0 (REG_DECIM[23:20]), hardware averages 2^K ticks before each frame
     # so fs_hw_min=100 Hz achieves ARW/BI parity with 800-1000 Hz at ~8-10x less UDP traffic.
@@ -1105,7 +1208,7 @@ def run_triad_on_fpga(
     if boxcar_log2 == 0 and osr > 1 and (osr % 2) == 1:
         osr += 1
     fs_hw = fs_out_hz * osr
-    decim = int(round(HIL_FS_HZ / fs_hw))
+    decim = max(1, int(round(fs_hil_hz / fs_hw)))
     eff_boxcar = min(int(boxcar_log2), 14, int(math.floor(math.log2(max(decim, 1))))) if boxcar_log2 > 0 else 0
     n_hw = n * osr
     if osr > 1:
@@ -1117,79 +1220,87 @@ def run_triad_on_fpga(
         w_hw_dps = w_true_dps
         f_hw_g = f_norm_g
 
-    # 1. Program shared PI/init gains via program_cvg_preset, then clean lockstep soft-reset all 3 axes!
-    ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if tier_cfg.get("notch_2f0", False) else 0)
-    program_cvg_preset(client, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
-    # Clean lockstep soft-reset clears Axis 0's phase/LPF/integrator state so all 3 axes start bit-identical
-    client.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
-    client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
-    dt = 1.0 / HIL_FS_HZ
-    w0 = p.w0
-    k_xy = 2.0 * p.angular_gain * (p.quad_equiv_dps * DEG2RAD)
-    for addr_lo, val, frac in [
-        (0x54, math.cos(w0 * dt), 34),
-        (0x5C, math.sin(w0 * dt), 34),
-        (0x64, math.cos(2.0 * math.pi * (p.f0_hz + tier_cfg["split_hz"]) * dt), 34),
-        (0x6C, math.sin(2.0 * math.pi * (p.f0_hz + tier_cfg["split_hz"]) * dt), 34),
-        (0x74, 0.5 * (w0 / p.q_x) * dt, SMALL_COEFF_FRAC),
-        (0x7C, 0.5 * (w0 / p.q_y) * dt, SMALL_COEFF_FRAC),
-        (0x84, 0.5 * k_xy * dt, SMALL_COEFF_FRAC),
-    ]:
-        lo, hi = _to_s36(val, frac)
-        client.reg_write(addr_lo, lo)
-        client.reg_write(addr_lo + 4, hi)
-    client.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
-    set_turbo_decim(client, decim=decim, lpf_shift=8, tick_div=turbo_div, boxcar_log2=eff_boxcar)
+    ftrt_tier, auto_div, auto_clk_hz = detect_ftrt_tier(client)
+    tier2 = ftrt_tier >= 2
+    eff_turbo_div = auto_div if (tier2 and turbo_div == 32) else int(turbo_div)
 
-    client.reg_write(REG_NOISE_AMP, ((tier_cfg["adc_noise"] & 0xFFFF) << 16) | (tier_cfg["force_noise"] & 0xFFFF))
-    client.reg_write(REG_RRW_STEP, tier_cfg["rrw_step"] & 0xFFFF)
+    # 1. Single-pass Triad programming (Tier 2 dynamic SRLC32E notch works at all fs_hil_hz!)
+    use_notch_2f0 = bool(tier_cfg.get("notch_2f0", False)) and (tier2 or abs(fs_hil_hz - HIL_FS_HZ) < 1.0)
+    tcn_sh = tcn_fs_shift_for_fs(fs_hil_hz) if tier2 else None
+    tcn_sh_bits = ((tcn_sh & 0x3) << 19) if tcn_sh is not None else 0
+    ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if use_notch_2f0 else 0) | tcn_sh_bits
+    program_triad_base_single_pass(
+        client,
+        p,
+        decim=decim,
+        lpf_shift=lpf_shift,
+        turbo_div=eff_turbo_div,
+        boxcar_log2=eff_boxcar,
+        split_hz=tier_cfg["split_hz"],
+        ctrl_en=ctrl_en,
+        pkt_frames=16,
+        fs_hil_hz=fs_hil_hz,
+        use_batch_write=tier2,
+    )
+
+    adc_n, frc_n, rrw_n = scale_tier_noise_for_fs(tier_cfg, fs_hil_hz, rrw_max=(0xFFFFF if tier2 else 65535))
+    rrw_reg = pack_rrw_notch_reg(rrw_n, fs_hil_hz, p.f0_hz, tier2=tier2)
     sy_sp = int(round(tier_cfg["sy_setpoint_frac"] * (1 << 22))) & 0xFFFFFF
-    client.reg_write(REG_SY_SETPOINT, sy_sp)
-    client.reg_write(REG_SLEW_SX_THRESH, 8000)
-    client.reg_write(REG_CLQ_DECOUPLE_K, 0)
-    client.reg_write(REG_DRIVE_PHI_BASE, int(tier_cfg.get("drive_phi_base_lsb", 0)) & 0xFFFFFF)
-    client.reg_write(REG_DRIVE_PHI_FREQCO, 0)
-
+    tail_pairs: list[tuple[int, int]] = [
+        (REG_NOISE_AMP, ((adc_n & 0xFFFF) << 16) | (frc_n & 0xFFFF)),
+        (REG_RRW_STEP, rrw_reg),
+        (REG_SY_SETPOINT, sy_sp),
+        (REG_SLEW_SX_THRESH, 8000),
+        (REG_CLQ_DECOUPLE_K, 0),
+        (REG_DRIVE_PHI_BASE, int(tier_cfg.get("drive_phi_base_lsb", 0)) & 0xFFFFFF),
+        (REG_DRIVE_PHI_FREQCO, 0),
+    ]
     # 2. Program per-axis independent bias (half_gxy_dt), PRNG seed, and initial rate
     for ax in range(3):
-        client.reg_write(0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en)
-        client.reg_write(REG_NOISE_SEED, 0xA5A5_1337 + ax * 0x1021 + int(abs(tier_cfg["bias_dph"][ax]) * 17))
+        tail_pairs.append((0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en))
+        tail_pairs.append((REG_NOISE_SEED, 0xA5A5_1337 + ax * 0x1021 + int(abs(tier_cfg["bias_dph"][ax]) * 17)))
         bias_dps = tier_cfg["bias_dph"][ax] / 3600.0
-        lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
-        client.reg_write(0x8C, lo_gxy)
-        client.reg_write(0x90, hi_gxy)
-        lo_c, hi_c = _to_s36(0.5 * (2.0 * p.angular_gain * float(w_true_dps[0, ax]) * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
-        client.reg_write(0x94, lo_c)
-        client.reg_write(0x98, hi_c)
-
+        lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / fs_hil_hz, SMALL_COEFF_FRAC)
+        tail_pairs.append((0x8C, lo_gxy))
+        tail_pairs.append((0x90, hi_gxy))
+        lo_c, hi_c = _to_s36(0.5 * (2.0 * p.angular_gain * float(w_true_dps[0, ax]) * DEG2RAD) / fs_hil_hz, SMALL_COEFF_FRAC)
+        tail_pairs.append((0x94, lo_c))
+        tail_pairs.append((0x98, hi_c))
     # 3. Preload state & PI on all 3 axes, start lockstep Triad and settle
-    client.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
     ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en
     ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | (CTRL_CLQ_SLEW_FREEZE if tier_cfg["slew_freeze"] else 0)
-    client.reg_write(0x00, ctrl_triad_base)
-    time.sleep(0.25)  # ~1.56 s gyro time @ 6.25x RT so CLQ & PLL lock cleanly before slew-freeze/MM2S
+    tail_pairs.append((0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD))
+    tail_pairs.append((0x00, ctrl_triad_base))
+    if tier2 and hasattr(client, "reg_batch_write"):
+        client.reg_batch_write(tail_pairs)
+    else:
+        for off, val in tail_pairs:
+            client.reg_write(off, val)
+    # Settle ~1.5 s simulated gyro time (scales down proportionally with FTRT speedup!)
+    clk_scale = (200_000_000.0 / auto_clk_hz) * (eff_turbo_div / 32.0) if tier2 else 1.0
+    settle_wall_s = max(0.03, 0.25 * (fs_hil_hz / HIL_FS_HZ) * clk_scale)
+    time.sleep(settle_wall_s)
     _ = client.capture_words(16 * 24)
 
-    # 4. Pre-quantize 3-axis MM2S rate stream (signed 32-bit Q-6.42 half_cor_dt, covers +-69,941 dps!)
-    cor_scale = 0.5 * (2.0 * p.angular_gain * DEG2RAD) / HIL_FS_HZ * float(1 << SMALL_COEFF_FRAC)
+    # 4. Pre-quantize 3-axis MM2S rate stream (signed 32-bit Q-6.42 half_cor_dt)
+    cor_scale = 0.5 * (2.0 * p.angular_gain * DEG2RAD) / fs_hil_hz * float(1 << SMALL_COEFF_FRAC)
     tx_all = np.round(w_hw_dps * cor_scale).astype(np.int64).astype(np.int32).astype("<u4")  # shape (n_hw, 3)
 
     # Prime MM2S stream_cor_reg[0..2] with w_hw_dps[0] and settle any 0->w0 step transient
-    # BEFORE recording frame 0 (eliminates startup d(SX)/dt feedforward kick!).
     client.reg_write(0x00, ctrl_triad_stream)
     warm_frames = max(16, min(64, int(round(0.05 * fs_hw))))
     _ = client.dma_stream(np.tile(tx_all[0], warm_frames), warm_frames * 24)
 
     # Use ONE contiguous zero-gap DDR4 burst whenever the full trajectory fits inside
-    # MAX_CAPTURE_SAMPLES/24 (2,730 Triad frames; cap at 2,500) and no mid-run g-shift
-    # register writes are needed — eliminates inter-chunk MM2S free-run phase glitches!
+    # MAX_CAPTURE_SAMPLES/24 (Tier 2: 10,922 Triad frames -> cap 10,000; Tier 1: 2,730 -> cap 2,500)
+    max_burst_frames = 10000 if tier2 else 2500
     has_g_sens = bool(tier_cfg["sy_setpoint_frac"] != 0.0 and float(np.max(np.abs(f_hw_g - 1.0))) > 0.03)
-    max_time_frames = max(32, int(round(20.0 * fs_hw)))
+    max_time_frames = max(32, int(round(20.0 * fs_hw * (HIL_FS_HZ / fs_hil_hz) / max(clk_scale, 0.2))))
     g_chunk = 16 if fs_hw >= 500.0 else 64
-    if (not has_g_sens) and n_hw <= 2500:
+    if (not has_g_sens) and n_hw <= max_burst_frames:
         chunk_frames = n_hw
     else:
-        chunk_frames = min(g_chunk if has_g_sens else 256, max_time_frames)
+        chunk_frames = min(g_chunk if has_g_sens else max_burst_frames, max_time_frames)
 
     rx_frames_list = []
     hold_hw = np.zeros((n_hw, 3), dtype=int)
@@ -1203,6 +1314,7 @@ def run_triad_on_fpga(
                 set_plant_g_shift_atomic(
                     client, p.f0_hz, dg * tier_cfg["g_sens_hz_per_g"],
                     split_hz=tier_cfg["split_hz"], ctrl_val=CTRL_AXIS_BCAST | ctrl_triad_stream,
+                    fs_hil_hz=fs_hil_hz,
                 )
         tx_chunk = tx_all[i0:i1].ravel()
         rx_raw = client.dma_stream(tx_chunk, cnt * 24)
@@ -1212,9 +1324,6 @@ def run_triad_on_fpga(
             hold_hw[i0:i1, :] = 1
 
     rx_all = np.concatenate(rx_frames_list, axis=0)  # shape (n_hw, 3, 8)
-    # Boxcar-average raw hardware telemetry over OSR BEFORE decode_hw_frames so
-    # anti-phase 2*f0 (22 kHz) lock-in ripple on dy cancels (>70 dB) prior to
-    # ftr_aligned = ftr_adj * cd - clq_adj * sd projection and dsx/dt differentiation.
     if osr > 1:
         rx_dec = rx_all.astype(np.float64).reshape(n, osr, 3, 8).mean(axis=1)
         hold_all = hold_hw.reshape(n, osr, 3).max(axis=1)
@@ -1227,17 +1336,22 @@ def run_triad_on_fpga(
     for ax in range(3):
         res_ax = decode_hw_frames(
             rx_dec[:, ax, :], p, decim_hz=fs_out_hz, omega_true=w_true_dps[:, ax],
-            boxcar_log2=eff_boxcar,
+            lpf_shift=lpf_shift, boxcar_log2=eff_boxcar, fs_hil_hz=fs_hil_hz,
         )
         w_out[:, ax] = res_ax.omega_ff_dps if tier_cfg["slew_freeze"] else res_ax.omega_ftr_dps
         clq_out[:, ax] = res_ax.clq_adj
 
+    wall_s = max(time.perf_counter() - t_start, 1e-6)
+    sim_dur_s = n / fs_out_hz
     meta = {
+        "fs_hil_hz": fs_hil_hz,
         "fs_hw_hz": fs_hw,
         "osr": osr,
         "boxcar_log2": eff_boxcar,
         "n_hw_frames": n_hw,
         "udp_mb": round((n_hw * 24 * 4) / 1e6, 3),
+        "wall_s": round(wall_s, 3),
+        "ftrt_x": round(sim_dur_s / wall_s, 2),
     }
     return w_out, clq_out, hold_all, meta
 
@@ -1378,6 +1492,7 @@ def main() -> None:
     ap.add_argument("--tiers", default="all", help="Comma-separated subset of tiers: consumer_mems,tactical_uncal_130,stage1_v4_selfcal")
     ap.add_argument("--fs-hw-min", type=float, default=800.0, help="Minimum hardware Triad readout rate (Hz); use 100 with --boxcar-log2 13 for ~8-10x lower UDP")
     ap.add_argument("--boxcar-log2", type=int, default=0, help="Zero-DSP REG_DECIM[23:20] pre-decimation boxcar log2(N) (e.g. 13 for N=8192 @ 100 Hz)")
+    ap.add_argument("--fs-hil-hz", type=float, default=250_000.0, help="Simulated PL physics tick rate (Hz): 1000000=10.9x, 500000=21.8x, 250000=43.6x, 200000=54.5x, 125000=87.3x RT")
     args = ap.parse_args()
 
     out_dir = Path(__file__).resolve().parent.parent / "studies" / "hil_datasets"
@@ -1463,6 +1578,7 @@ def main() -> None:
                     turbo_div=turbo_div,
                     fs_hw_min=args.fs_hw_min,
                     boxcar_log2=args.boxcar_log2,
+                    fs_hil_hz=args.fs_hil_hz,
                 )
             else:
                 for ax in range(3):

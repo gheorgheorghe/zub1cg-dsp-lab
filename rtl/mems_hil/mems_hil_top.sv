@@ -33,7 +33,7 @@ module mems_hil_top #(
     // Optional PRNG thermal force, pickoff ADC, and RRW bias-walk injection
     input  logic [15:0]        force_noise_amp,
     input  logic [15:0]        adc_noise_amp,
-    input  logic [15:0]        rrw_step_amp,
+    input  logic [19:0]        rrw_step_amp,
     input  logic [31:0]        noise_seed,
 
     // Controller parameters
@@ -54,6 +54,7 @@ module mems_hil_top #(
 
     // Live telemetry outputs (32-bit High-Q PI outputs!)
     output logic               tick_pulse,
+    output logic               ctrl_done,
     output logic               step_done,
     output logic               clq_slew_hold,
     output logic signed [15:0] x_q14, y_q14,
@@ -61,11 +62,12 @@ module mems_hil_top #(
     output logic signed [31:0] pll_adj_out, agc_adj_out, clq_adj_out, ftr_adj_out
 );
 
-    // Runtime-programmable Turbo tick divider (clamped >= 32 so 14-cyc ctrl + 15-cyc 4-lane plant = 29 cyc never overruns!)
+    // Runtime-programmable Turbo tick divider (clamped >= 14 with Tier 3 Split-IIR Ctrl || Plant
+    // full overlap: 14-cyc zero-bubble plant overlapped 100% with 12-cyc AREG-pipelined ctrl, 0-LSB exact!)
     logic [7:0] eff_tick_div;
     logic [7:0] div_cnt;
     assign eff_tick_div = (tick_div_cfg == 8'd0)  ? 8'(TICK_DIV) :
-                          (tick_div_cfg < 8'd32)  ? 8'd32        :
+                          (tick_div_cfg < 8'd14)  ? 8'd14        :
                                                     tick_div_cfg;
 
     always_ff @(posedge clk) begin
@@ -122,6 +124,7 @@ module mems_hil_top #(
         .u_x_k1_out     (u_x_k1_bus),
         .u_y_k1_out     (u_y_k1_bus),
         .plant_start    (plant_start_bus),
+        .ctrl_done      (ctrl_done),
         .dx_out         (dx_out),
         .dy_out         (dy_out),
         .sx_out         (sx_out),
@@ -135,7 +138,7 @@ module mems_hil_top #(
 
     logic signed [47:0] x_state_nc, vx_state_nc, y_state_nc, vy_state_nc;
 
-    mems_plant_2dof u_plant (
+    mems_plant_2dof #(.LATE_UK1(1'b1)) u_plant (
         .clk         (clk),
         .rst_n       (rst_n),
         .tick_en     (plant_start_bus),

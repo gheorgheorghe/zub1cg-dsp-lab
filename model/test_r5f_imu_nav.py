@@ -447,5 +447,172 @@ def test_r5f_imu_nav_suite() -> None:
     run_all_tests(save_json=False)
 
 
+def test_r5f_batch_ipc_interleaved_1khz_parity(tmp_path: Path) -> None:
+    """Verify 6,208-byte batch IPC ABI & 0.0-bit parity even when 1 kHz tick sees a stale single-step mailbox."""
+    harness_c = tmp_path / "batch_parity.c"
+    harness_c.write_text(
+        """
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "ipc_seqlock.h"
+#include "imu_nav_mailbox.h"
+#include "imu_nav_runner.h"
+
+static uint32_t mock_now_us(void) { return 100U; }
+
+int run_batch_interleave_check(double *out_max_pos_diff) {
+    if (sizeof(imu_nav_batch_t) != 12352U) return -1;
+    if (sizeof(imu_nav_compact_step_t) != 52U) return -11;
+
+    static imu_nav_cmd_t     cmd_slot_a, cmd_slot_b;
+    static imu_nav_mailbox_t mb_slot_a,  mb_slot_b;
+    static imu_nav_batch_t   batch_ring;
+    static imu_nav_runner_t  run_leg, run_bat, run_ext, run_f32;
+
+    memset(&cmd_slot_a, 0, sizeof(cmd_slot_a));
+    memset(&cmd_slot_b, 0, sizeof(cmd_slot_b));
+    memset(&mb_slot_a,  0, sizeof(mb_slot_a));
+    memset(&mb_slot_b,  0, sizeof(mb_slot_b));
+    memset(&batch_ring, 0, sizeof(batch_ring));
+
+    imu_nav_runner_init(&run_leg, (uintptr_t)&cmd_slot_a, (uintptr_t)&mb_slot_a, 0U, false, 280e6, mock_now_us, NULL, NULL);
+    imu_nav_runner_init(&run_bat, (uintptr_t)&cmd_slot_b, (uintptr_t)&mb_slot_b, 0U, false, 280e6, mock_now_us, NULL, NULL);
+    imu_nav_runner_init(&run_ext, (uintptr_t)&cmd_slot_a, (uintptr_t)&mb_slot_a, 0U, false, 280e6, mock_now_us, NULL, NULL);
+    imu_nav_runner_init(&run_f32, (uintptr_t)&cmd_slot_a, (uintptr_t)&mb_slot_a, 0U, false, 280e6, mock_now_us, NULL, NULL);
+    imu_nav_runner_init_batch((uintptr_t)&batch_ring);
+
+    /* Leave a stale single-step command (step_id=999) in run_bat's single-step mailbox first! */
+    uint32_t seq_b = 0U;
+    imu_nav_cmd_t stale;
+    memset(&stale, 0, sizeof(stale));
+    stale.magic = IMU_NAV_CMD_MAGIC;
+    stale.version = IMU_NAV_MAILBOX_VERSION;
+    stale.step_id = 999U;
+    stale.flags = IMU_CMD_FLAG_GNSS_VALID;
+    stale.dt_s = 0.1f;
+    stale.gnss_pos_m[0] = 99999.0f;
+    seq_b += 2U;
+    ipc_seqlock_publish((uintptr_t)&cmd_slot_b, &stale, sizeof(stale),
+                        offsetof(imu_nav_cmd_t, seq_begin), offsetof(imu_nav_cmd_t, seq_end), seq_b);
+    (void)imu_nav_runner_tick_1khz(&run_bat, 0, 0, 0U, 0U, 0U, true, false);
+
+    /* Build a full 32-command RESET + 31-step sequence */
+    imu_nav_cmd_t cmds[32];
+    memset(cmds, 0, sizeof(cmds));
+    for (uint32_t k = 0U; k < 32U; ++k) {
+        cmds[k].magic = IMU_NAV_CMD_MAGIC;
+        cmds[k].version = IMU_NAV_MAILBOX_VERSION;
+        cmds[k].step_id = 5000U + k;
+        cmds[k].dt_s = 0.05f;
+        if (k == 0U) {
+            cmds[k].flags = IMU_CMD_FLAG_RESET | IMU_NAV_FLAG_GNC_FC_EN;
+            cmds[k].init_quat[0] = 1.0f;
+            cmds[k].f_meas_mps2[2] = 9.80665f;
+            cmds[k].gnss_pos_m[2] = 500.0f;
+        } else {
+            float t_s = 0.05f * (float)k;
+            uint32_t t_bits = 0U;
+            memcpy(&t_bits, &t_s, sizeof(t_bits));
+            cmds[k].flags = IMU_CMD_FLAG_GNSS_VALID | IMU_CMD_FLAG_BARO_VALID | IMU_NAV_FLAG_GNC_FC_EN;
+            cmds[k].w_meas_rads[2] = 0.05f;
+            cmds[k].f_meas_mps2[0] = 1.5f;
+            cmds[k].f_meas_mps2[2] = 9.80665f;
+            cmds[k].gnss_pos_m[0] = 0.5f * 1.5f * t_s * t_s;
+            cmds[k].gnss_pos_m[2] = 500.0f;
+            cmds[k].alt_baro_m = 500.0f;
+            cmds[k].reserved_cmd[2] = t_bits;
+        }
+    }
+
+    /* Reference: legacy single-step execution across 32 steps */
+    uint32_t seq_a = 0U;
+    static imu_nav_mailbox_t leg_outs[32];
+    for (uint32_t k = 0U; k < 32U; ++k) {
+        seq_a += 2U;
+        ipc_seqlock_publish((uintptr_t)&cmd_slot_a, &cmds[k], sizeof(cmds[k]),
+                            offsetof(imu_nav_cmd_t, seq_begin), offsetof(imu_nav_cmd_t, seq_end), seq_a);
+        (void)imu_nav_runner_tick_1khz(&run_leg, 0, 0, 0U, 0U, 0U, true, false);
+        memcpy(&leg_outs[k], &mb_slot_a, sizeof(imu_nav_mailbox_t));
+    }
+
+    /* Test 1: split into two 16-cmd batches AND one full 32-cmd batch with interleaved 1 kHz ticks! */
+    static imu_nav_mailbox_t bat_outs[32];
+    for (uint32_t b = 0U; b < 2U; ++b) {
+        memcpy(&batch_ring.cmds[0], &cmds[b * 16U], 16U * sizeof(imu_nav_cmd_t));
+        batch_ring.count = 16U;
+        batch_ring.flags = 0U;
+        batch_ring.req_seq = b + 1U;
+        uint32_t n = imu_nav_runner_service_batch(&run_bat, (uintptr_t)&batch_ring, 0, 0, 0U, 0U, 0U, true, false);
+        if (n != 16U) return -2;
+        memcpy(&bat_outs[b * 16U], &batch_ring.outs[0], 16U * sizeof(imu_nav_mailbox_t));
+        (void)imu_nav_runner_tick_1khz(&run_bat, 0, 0, 0U, 0U, 0U, true, false);
+    }
+
+    double max_d = 0.0;
+    for (uint32_t k = 1U; k < 32U; ++k) {
+        for (int a = 0; a < 3; ++a) {
+            double d = fabs((double)leg_outs[k].pos_m[a] - (double)bat_outs[k].pos_m[a]);
+            if (d > max_d) max_d = d;
+        }
+    }
+
+    /* Test 2: Single-nav fusion modes (IMU_NAV_FLAG_GNC_EXT_NAV & IMU_NAV_FLAG_GNC_SINGLE_F32) over full 32-cmd ring */
+    for (uint32_t k = 0U; k < 32U; ++k) {
+        batch_ring.cmds[k] = cmds[k];
+        if (k > 0U) batch_ring.cmds[k].flags |= IMU_NAV_FLAG_GNC_EXT_NAV;
+    }
+    batch_ring.count = 32U;
+    batch_ring.flags = 0U;
+    batch_ring.req_seq = 10U;
+    if (imu_nav_runner_service_batch(&run_ext, (uintptr_t)&batch_ring, 0, 0, 0U, 0U, 0U, true, false) != 32U) return -3;
+    if (batch_ring.outs[31].gnc_magic != IMU_GNC_MAGIC) return -4;
+    if (fabs((double)batch_ring.outs[31].pos_m[0] - (double)leg_outs[31].pos_m[0]) > 1e-6) return -5;
+
+    for (uint32_t k = 0U; k < 32U; ++k) {
+        batch_ring.cmds[k] = cmds[k];
+        if (k > 0U) batch_ring.cmds[k].flags |= IMU_NAV_FLAG_GNC_SINGLE_F32;
+    }
+    batch_ring.count = 32U;
+    batch_ring.flags = 0U;
+    batch_ring.req_seq = 11U;
+    if (imu_nav_runner_service_batch(&run_f32, (uintptr_t)&batch_ring, 0, 0, 0U, 0U, 0U, true, false) != 32U) return -6;
+    if (batch_ring.outs[31].gnc_magic != IMU_GNC_MAGIC) return -7;
+    /* In SINGLE_F32 mode, GNC actuator commands MUST be 0.0-bit identical to default GNC FC, and mirrored pos within 0.25 m! */
+    if (fabs((double)batch_ring.outs[31].gnc_throttle - (double)leg_outs[31].gnc_throttle) > 1e-7) return -8;
+    if (fabs((double)batch_ring.outs[31].gnc_gimbal_y_rad - (double)leg_outs[31].gnc_gimbal_y_rad) > 1e-7) return -9;
+    if (fabs((double)batch_ring.outs[31].pos_m[0] - (double)leg_outs[31].pos_m[0]) > 0.25) return -10;
+    *out_max_pos_diff = max_d;
+    return 0;
+}
+""",
+        encoding="utf-8",
+    )
+    so_p = tmp_path / "libbatch_parity.so"
+    subprocess.run(
+        [
+            "gcc", "-std=c99", "-O2", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
+            f"-I{REPO_ROOT / 'sw' / 'common'}",
+            f"-I{REPO_ROOT / 'sw' / 'r5f_realtime' / 'src'}",
+            str(REPO_ROOT / "sw" / "r5f_realtime" / "src" / "so3_eskf.c"),
+            str(REPO_ROOT / "sw" / "r5f_realtime" / "src" / "ai_imu_cnn.c"),
+            str(REPO_ROOT / "sw" / "r5f_realtime" / "src" / "r5f_gnc_flight_computer.c"),
+            str(REPO_ROOT / "sw" / "r5f_realtime" / "src" / "imu_nav_runner.c"),
+            str(harness_c),
+            "-lm",
+            "-o", str(so_p),
+        ],
+        check=True,
+    )
+    lib = ctypes.CDLL(str(so_p))
+    lib.run_batch_interleave_check.restype = ctypes.c_int
+    lib.run_batch_interleave_check.argtypes = [ctypes.POINTER(ctypes.c_double)]
+    max_diff = ctypes.c_double(999.0)
+    rc = lib.run_batch_interleave_check(ctypes.byref(max_diff))
+    assert rc == 0, f"Batch interleave harness returned rc={rc}"
+    assert max_diff.value == 0.0, f"Expected exact 0.0 m batch/single-step parity, got {max_diff.value}"
+
+
 if __name__ == "__main__":
     run_all_tests(save_json=True)

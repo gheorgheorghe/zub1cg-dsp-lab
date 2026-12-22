@@ -20,7 +20,6 @@ from host.generate_hil_imu_csvs import (
     CTRL_PI_LOAD,
     CTRL_PLL,
     CTRL_RUN,
-    CTRL_SOFT_RST,
     CTRL_STATE_LOAD,
     CTRL_STREAM_RATE,
     CTRL_TRIAD_EN,
@@ -32,6 +31,7 @@ from host.generate_hil_imu_csvs import (
     REG_RRW_STEP,
     REG_SLEW_SX_THRESH,
     REG_SY_SETPOINT,
+    program_triad_base_single_pass,
     set_plant_g_shift_atomic,
     set_turbo_decim,
 )
@@ -40,7 +40,10 @@ from host.gyro_dashboard import (
     SMALL_COEFF_FRAC,
     _to_s36,
     decode_hw_frames,
-    program_cvg_preset,
+    default_lpf_shift_for_fs,
+    pack_rrw_notch_reg,
+    scale_tier_noise_for_fs,
+    tcn_fs_shift_for_fs,
 )
 from host.imu_client import (
     IMU_CMD_FLAG_AI_ADAPT,
@@ -56,10 +59,12 @@ from model.mems_gyro_model import DEG2RAD
 
 STAGE1_V4_VERSION = 0x5A550104
 CTRL_PL_TCN_EN = 1 << 15
+CTRL_PL_TCN_TEMP_OVR = 1 << 16
 REG_TCN_BIAS_MDPH = 0xF0
 REG_TCN_STATUS = 0xF4
 REG_TCN_TEMP_Q8 = 0xF8
 REG_TCN_BIAS_RAW_MDPH = 0xFC
+VALID_FS_HIL_HZ = (125_000.0, 200_000.0, 250_000.0, 500_000.0, 1_000_000.0)
 
 
 def _s32_from_u32(val: int) -> int:
@@ -136,11 +141,14 @@ class HardwareDriverMixin:
             pass
 
     def _compute_mock_pl_regs(self, cfg: dict[str, Any], tier_cfg: dict[str, Any], fs_hz: float) -> dict[str, Any]:
+        fs_hil = float(cfg.get("fs_hil_hz", HIL_FS_HZ))
+        lpf_shift = default_lpf_shift_for_fs(fs_hil)
         osr = max(1, int(round(100.0 / fs_hz))) if fs_hz < 100.0 else 1
         fs_hw = fs_hz * osr
-        decim = int(round(HIL_FS_HZ / fs_hw))
+        decim = max(1, int(round(fs_hil / fs_hw)))
         eff_box = self._clamp_boxcar_log2(cfg["boxcar_log2"], decim)
-        ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if cfg["notch_2f0"] else 0)
+        use_notch = bool(cfg["notch_2f0"]) and abs(fs_hil - HIL_FS_HZ) < 1.0
+        ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if use_notch else 0)
         ctrl_val = (
             CTRL_TRIAD_EN
             | CTRL_RUN
@@ -152,13 +160,14 @@ class HardwareDriverMixin:
         decim_val = (
             ((self.turbo_div & 0xFF) << 24)
             | ((eff_box & 0xF) << 20)
-            | ((8 & 0xF) << 16)
+            | ((lpf_shift & 0xF) << 16)
             | (decim & 0xFFFF)
         )
         k_deg_per_hz = 0.020
-        k_phi_reg = int(round((k_deg_per_hz * DEG2RAD * (1 << 22)) * (1 << 22) / ((2**40) / HIL_FS_HZ)))
+        k_phi_reg = int(round((k_deg_per_hz * DEG2RAD * (1 << 22)) * (1 << 22) / ((2**40) / fs_hil)))
         tempco_val = (k_phi_reg & 0xFFFFFF) if cfg["tempco"] else 0
-        noise_amp_val = ((int(tier_cfg["adc_noise"]) & 0xFFFF) << 16) | (int(tier_cfg["force_noise"]) & 0xFFFF)
+        adc_n, frc_n, _ = scale_tier_noise_for_fs(tier_cfg, fs_hil)
+        noise_amp_val = ((adc_n & 0xFFFF) << 16) | (frc_n & 0xFFFF)
         return self._format_pl_regs(ctrl_val, decim_val, tempco_val, noise_amp_val, source="mock_reg_model")
 
     def _program_live_triad(
@@ -170,53 +179,62 @@ class HardwareDriverMixin:
         fs_out_hz: float,
         notch_2f0_en: bool = True,
         boxcar_log2: int = 13,
+        fs_hil_hz: float = HIL_FS_HZ,
     ) -> None:
-        """Configure live 200 MHz XCZU1CG 3-Axis Lockstep Triad cleanly."""
+        """Configure live 200+ MHz XCZU1CG 3-Axis Lockstep Triad in ONE clean register pass."""
+        self._fs_hil_hz = float(fs_hil_hz)
+        self._lpf_shift = default_lpf_shift_for_fs(self._fs_hil_hz)
+        self._cor_scale = 0.5 * (2.0 * self.p.angular_gain * DEG2RAD) / self._fs_hil_hz * float(1 << SMALL_COEFF_FRAC)
         self._osr = max(1, int(round(100.0 / fs_out_hz))) if fs_out_hz < 100.0 else 1
         self._fs_hw = fs_out_hz * self._osr
         if self.mock or self.client is None:
             return
         c = self.client
         p = self.p
-        decim = int(round(HIL_FS_HZ / self._fs_hw))
+        decim = max(1, int(round(self._fs_hil_hz / self._fs_hw)))
         eff_box = self._clamp_boxcar_log2(boxcar_log2, decim)
-        ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if notch_2f0_en else 0)
+        tier2 = bool(self.has_tier2_ftrt)
+        use_notch = bool(notch_2f0_en) and (tier2 or abs(self._fs_hil_hz - HIL_FS_HZ) < 1.0)
+        tcn_sh = tcn_fs_shift_for_fs(self._fs_hil_hz) if tier2 else None
+        tcn_sh_bits = ((tcn_sh & 0x3) << 19) if tcn_sh is not None else 0
+        ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if use_notch else 0) | tcn_sh_bits
 
-        # Cleanly halt and reset all 3 triad cores + AXI-DMA before reprogramming
-        c.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
-        time.sleep(0.01)
-        program_cvg_preset(c, p, decim=decim, lpf_shift=8, pkt_frames=16, enable_noise=False)
-        c.reg_write(0x00, CTRL_AXIS_BCAST | CTRL_SOFT_RST)
-        c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
-
-        dt = 1.0 / HIL_FS_HZ
-        w0 = p.w0
-        k_xy = 2.0 * p.angular_gain * (p.quad_equiv_dps * DEG2RAD)
-        for addr_lo, val, frac in [
-            (0x54, math.cos(w0 * dt), 34),
-            (0x5C, math.sin(w0 * dt), 34),
-            (0x64, math.cos(2.0 * math.pi * (p.f0_hz + tier_cfg["split_hz"]) * dt), 34),
-            (0x6C, math.sin(2.0 * math.pi * (p.f0_hz + tier_cfg["split_hz"]) * dt), 34),
-            (0x74, 0.5 * (w0 / p.q_x) * dt, SMALL_COEFF_FRAC),
-            (0x7C, 0.5 * (w0 / p.q_y) * dt, SMALL_COEFF_FRAC),
-            (0x84, 0.5 * k_xy * dt, SMALL_COEFF_FRAC),
-        ]:
-            lo, hi = _to_s36(val, frac)
-            c.reg_write(addr_lo, lo)
-            c.reg_write(addr_lo + 4, hi)
-        c.reg_write(0x0C, int(round((p.f0_hz / HIL_FS_HZ) * (2**32))) & 0xFFFFFFFF)
-        set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=self.turbo_div, boxcar_log2=eff_box)
+        program_triad_base_single_pass(
+            c,
+            p,
+            decim=decim,
+            lpf_shift=self._lpf_shift,
+            turbo_div=self.turbo_div,
+            boxcar_log2=eff_box,
+            split_hz=tier_cfg["split_hz"],
+            ctrl_en=ctrl_en,
+            pkt_frames=16,
+            fs_hil_hz=self._fs_hil_hz,
+            use_batch_write=tier2,
+        )
 
         self._write_live_tier_regs(
             tier_cfg, tempco_en, slew_freeze_en, w0_dps=w0_dps, init_mode=True,
             notch_2f0_en=notch_2f0_en, boxcar_log2=eff_box,
         )
 
+        # Drive PL INT8 TCN via Q8.8 dT from live PLL self-thermometry (avoids 40-bit vs 32-bit NCO saturation)
+        tcn_ovr_bit = CTRL_PL_TCN_TEMP_OVR if self.has_pl_tcn else 0
+        if self.has_pl_tcn:
+            dT0_q8 = max(-32768, min(32767, int(round((self.thermal_temp_c - 25.0) * 256.0))))
+            c.reg_write(REG_CLQ_DECOUPLE_K, ((dT0_q8 & 0xFFFF) << 16))
         c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en | CTRL_STATE_LOAD | CTRL_PI_LOAD)
-        ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en | (CTRL_PL_TCN_EN if self.cfg.get("tcn_comp", True) else 0)
+        ctrl_triad_base = (
+            CTRL_TRIAD_EN
+            | CTRL_RUN
+            | ctrl_en
+            | (CTRL_PL_TCN_EN if self.cfg.get("tcn_comp", True) else 0)
+            | tcn_ovr_bit
+        )
         self._ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | (CTRL_CLQ_SLEW_FREEZE if slew_freeze_en else 0)
         c.reg_write(0x00, ctrl_triad_base)
-        time.sleep(0.18)
+        clk_scale = (200e6 / max(self.pl_clk_hz, 1e6)) * (self.turbo_div / 32.0)
+        time.sleep(max(0.03, 0.18 * (self._fs_hil_hz / HIL_FS_HZ) * clk_scale))
         _ = c.capture_words(16 * 24)
 
         c.reg_write(0x00, self._ctrl_triad_stream)
@@ -240,45 +258,77 @@ class HardwareDriverMixin:
             return
         c = self.client
         p = self.p
-        decim = int(round(HIL_FS_HZ / self._fs_hw))
+        fs_hil = self._fs_hil_hz
+        decim = max(1, int(round(fs_hil / self._fs_hw)))
         eff_box = self._clamp_boxcar_log2(boxcar_log2, decim)
-        ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if notch_2f0_en else 0)
+        tier2 = bool(self.has_tier2_ftrt)
+        use_notch = bool(notch_2f0_en) and (tier2 or abs(fs_hil - HIL_FS_HZ) < 1.0)
+        tcn_sh = tcn_fs_shift_for_fs(fs_hil) if tier2 else None
+        tcn_sh_bits = ((tcn_sh & 0x3) << 19) if tcn_sh is not None else 0
+        ctrl_en = CTRL_PLL | CTRL_AGC | CTRL_CLQ | CTRL_FTR | (CTRL_NOTCH_2F0 if use_notch else 0) | tcn_sh_bits
         k_deg_per_hz = 0.020
-        k_phi_reg = int(round((k_deg_per_hz * DEG2RAD * (1 << 22)) * (1 << 22) / ((2**40) / HIL_FS_HZ)))
+        k_phi_reg = int(round((k_deg_per_hz * DEG2RAD * (1 << 22)) * (1 << 22) / ((2**40) / fs_hil)))
 
+        pairs: list[tuple[int, int]] = []
         if not init_mode:
-            c.reg_write(0x00, CTRL_AXIS_BCAST | ctrl_en)
-            set_turbo_decim(c, decim=decim, lpf_shift=8, tick_div=self.turbo_div, boxcar_log2=eff_box)
+            decim_reg = (
+                ((int(self.turbo_div) & 0xFF) << 24)
+                | ((int(eff_box) & 0xF) << 20)
+                | ((int(self._lpf_shift) & 0xF) << 16)
+                | (int(decim) & 0xFFFF)
+            )
+            pairs.append((0x00, CTRL_AXIS_BCAST | ctrl_en))
+            pairs.append((0x04, decim_reg))
 
-        c.reg_write(REG_NOISE_AMP, ((tier_cfg["adc_noise"] & 0xFFFF) << 16) | (tier_cfg["force_noise"] & 0xFFFF))
-        c.reg_write(REG_RRW_STEP, tier_cfg["rrw_step"] & 0xFFFF)
+        adc_n, frc_n, rrw_n = scale_tier_noise_for_fs(tier_cfg, fs_hil, rrw_max=(0xFFFFF if tier2 else 65535))
+        rrw_reg = pack_rrw_notch_reg(rrw_n, fs_hil, p.f0_hz, tier2=tier2)
         sy_sp = int(round(tier_cfg["sy_setpoint_frac"] * (1 << 22))) & 0xFFFFFF
-        c.reg_write(REG_SY_SETPOINT, sy_sp)
-        c.reg_write(REG_SLEW_SX_THRESH, 1200)
-        c.reg_write(REG_CLQ_DECOUPLE_K, 0)
-        c.reg_write(REG_DRIVE_PHI_FREQCO, (k_phi_reg & 0xFFFFFF) if tempco_en else 0)
-
         df_t = p.df_per_c_hz * (self.thermal_temp_c - 25.0)
         phi_base_lsb = int(tier_cfg.get("drive_phi_base_lsb", 0))
         phi_t_lsb = int(round((-k_deg_per_hz * df_t * DEG2RAD) * (1 << 22)))
-        c.reg_write(REG_DRIVE_PHI_BASE, (phi_base_lsb + phi_t_lsb) & 0xFFFFFF)
+        pairs.extend([
+            (REG_NOISE_AMP, ((adc_n & 0xFFFF) << 16) | (frc_n & 0xFFFF)),
+            (REG_RRW_STEP, rrw_reg),
+            (REG_SY_SETPOINT, sy_sp),
+            (REG_SLEW_SX_THRESH, 1200),
+            (REG_CLQ_DECOUPLE_K, 0),
+            (REG_DRIVE_PHI_FREQCO, (k_phi_reg & 0xFFFFFF) if tempco_en else 0),
+            (REG_DRIVE_PHI_BASE, (phi_base_lsb + phi_t_lsb) & 0xFFFFFF),
+        ])
 
         for ax in range(3):
-            c.reg_write(0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en)
-            c.reg_write(REG_NOISE_SEED, 0xA5A5_1337 + ax * 0x1021 + int(abs(tier_cfg["bias_dph"][ax]) * 17))
+            pairs.append((0x00, (ax << CTRL_AXIS_SEL_SHIFT) | ctrl_en))
+            pairs.append((REG_NOISE_SEED, 0xA5A5_1337 + ax * 0x1021 + int(abs(tier_cfg["bias_dph"][ax]) * 17)))
             bias_dps = tier_cfg["bias_dph"][ax] / 3600.0
-            lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
-            c.reg_write(0x8C, lo_gxy)
-            c.reg_write(0x90, hi_gxy)
+            lo_gxy, hi_gxy = _to_s36(0.5 * (2.0 * p.angular_gain * bias_dps * DEG2RAD) / fs_hil, SMALL_COEFF_FRAC)
+            pairs.append((0x8C, lo_gxy))
+            pairs.append((0x90, hi_gxy))
             if w0_dps is not None:
-                lo_c, hi_c = _to_s36(0.5 * (2.0 * p.angular_gain * float(w0_dps[ax]) * DEG2RAD) / HIL_FS_HZ, SMALL_COEFF_FRAC)
-                c.reg_write(0x94, lo_c)
-                c.reg_write(0x98, hi_c)
+                lo_c, hi_c = _to_s36(0.5 * (2.0 * p.angular_gain * float(w0_dps[ax]) * DEG2RAD) / fs_hil, SMALL_COEFF_FRAC)
+                pairs.append((0x94, lo_c))
+                pairs.append((0x98, hi_c))
 
-        ctrl_triad_base = CTRL_TRIAD_EN | CTRL_RUN | ctrl_en | (CTRL_PL_TCN_EN if self.cfg.get("tcn_comp", True) else 0)
+        tcn_ovr_bit = CTRL_PL_TCN_TEMP_OVR if self.has_pl_tcn else 0
+        if self.has_pl_tcn:
+            dT_q8 = max(-32768, min(32767, int(round((self.thermal_temp_c - 25.0) * 256.0))))
+            pairs.append((REG_CLQ_DECOUPLE_K, ((dT_q8 & 0xFFFF) << 16)))
+        ctrl_triad_base = (
+            CTRL_TRIAD_EN
+            | CTRL_RUN
+            | ctrl_en
+            | (CTRL_PL_TCN_EN if self.cfg.get("tcn_comp", True) else 0)
+            | tcn_ovr_bit
+        )
         self._ctrl_triad_stream = ctrl_triad_base | CTRL_STREAM_RATE | (CTRL_CLQ_SLEW_FREEZE if slew_freeze_en else 0)
         if not init_mode:
-            c.reg_write(0x00, self._ctrl_triad_stream)
+            pairs.append((0x00, self._ctrl_triad_stream))
+
+        if tier2 and hasattr(c, "reg_batch_write"):
+            c.reg_batch_write(pairs)
+        else:
+            for off, val in pairs:
+                c.reg_write(off, val)
+        if not init_mode:
             self._readback_live_pl_regs()
 
     def _reset_r5f_ipc_nav(
@@ -400,6 +450,75 @@ class HardwareDriverMixin:
             "nees_3d": nees_3d,
         }
 
+    def _build_r5f_ipc_cmd(
+        self,
+        sc: str,
+        dt: float,
+        w_meas_rads: np.ndarray,
+        f_meas_mps2: np.ndarray,
+        gnss_pos: np.ndarray | None,
+        v_odo_mps: float | None,
+        alt_baro_m: float | None,
+        zupt_hint: bool,
+    ) -> ImuNavCmd:
+        self.r5f_step_id += 1
+        flags = IMU_CMD_FLAG_AI_ADAPT | (IMU_CMD_FLAG_SPHERICAL if sc == "bqm" else 0)
+        if gnss_pos is not None:
+            flags |= IMU_CMD_FLAG_GNSS_VALID
+        if v_odo_mps is not None:
+            flags |= IMU_CMD_FLAG_ODO_VALID
+        if alt_baro_m is not None:
+            flags |= IMU_CMD_FLAG_BARO_VALID
+        if zupt_hint:
+            flags |= IMU_CMD_FLAG_ZUPT_HINT
+        v_odo_scalar = (
+            float(v_odo_mps[0]) if isinstance(v_odo_mps, np.ndarray) else (float(v_odo_mps) if v_odo_mps is not None else 0.0)
+        )
+        return ImuNavCmd(
+            step_id=self.r5f_step_id,
+            flags=flags,
+            dt_s=float(dt),
+            w_meas_rads=(float(w_meas_rads[0]), float(w_meas_rads[1]), float(w_meas_rads[2])),
+            f_meas_mps2=(float(f_meas_mps2[0]), float(f_meas_mps2[1]), float(f_meas_mps2[2])),
+            gnss_pos_m=(
+                (float(gnss_pos[0]), float(gnss_pos[1]), float(gnss_pos[2]))
+                if gnss_pos is not None
+                else (0.0, 0.0, 0.0)
+            ),
+            v_odo_mps=v_odo_scalar,
+            alt_baro_m=float(alt_baro_m) if alt_baro_m is not None else 0.0,
+        )
+
+    def _decode_r5f_mb_nav(self, mb: Any, p_true: np.ndarray) -> dict[str, Any]:
+        p_est = np.array(mb.pos_m, dtype=np.float64)
+        q_wxyz = np.array(mb.quat, dtype=np.float64)
+        qn = float(np.linalg.norm(q_wxyz))
+        if qn < 1e-6:
+            R_est = np.eye(3)
+        else:
+            q_wxyz /= qn
+            R_est = Rotation.from_quat([q_wxyz[1], q_wxyz[2], q_wxyz[3], q_wxyz[0]]).as_matrix()
+        p_std = np.maximum(np.array(mb.pos_std_m, dtype=np.float64), 1e-4)
+        dp = p_est - p_true
+        nees_3d = float(np.sum((dp / p_std) ** 2))
+        self.r5f_last_mb = {
+            "eskf_us": int(mb.eskf_max_us),
+            "ai_us": int(mb.ai_slice_max_us),
+            "wcet_us": int(mb.loop_wcet_us),
+            "p_zupt": round(float(mb.p_zupt), 3),
+            "steps": int(mb.total_steps),
+            "ai_evals": int(mb.ai_eval_count),
+        }
+        return {
+            "p": p_est,
+            "v": np.array(mb.vel_mps, dtype=np.float64),
+            "R": R_est,
+            "p_std": p_std,
+            "q_mult": float(mb.q_acc_mult),
+            "r_mult": float(mb.r_nhc_mult),
+            "nees_3d": nees_3d,
+        }
+
     def _acquire_triad_rates(
         self,
         cfg: dict[str, Any],
@@ -412,6 +531,8 @@ class HardwareDriverMixin:
         """Execute one 3-axis MEMS DRG gyro chunk on live XCZU1CG silicon or calibrated mock."""
         cnt = len(w_cmd_dps)
         t_hw0 = time.perf_counter()
+        hw_max_ftrt_x = (self.pl_clk_hz / max(self.turbo_div, 1)) / max(self._fs_hil_hz, 1.0)
+        fast_fwd = False
         if self.mock or self.client is None:
             hw_res = self.mock_triad.step_chunk(
                 w_cmd_dps,
@@ -439,10 +560,11 @@ class HardwareDriverMixin:
             p = self.p
             osr = self._osr
             fs_hw = self._fs_hw
-            fast_fwd = warp > 6
+            # Run 100% continuous un-subsampled FPGA silicon whenever warp <= hardware FTRT ceiling!
+            fast_fwd = (warp > hw_max_ftrt_x * 1.05) and (cnt * osr > 48)
             if fast_fwd:
-                # Live-silicon fast-forward burst (16-32 real PL frames per tick, ~25-45 ms wall)
-                n_hw = max(16, min(32, cnt))
+                # Live-silicon fast-forward burst only when requested warp exceeds physical FTRT ceiling
+                n_hw = max(16, min(48, cnt))
                 x_out = np.arange(cnt, dtype=np.float64)
                 x_hw = np.linspace(0.0, max(cnt - 1, 0), n_hw, dtype=np.float64)
                 w_hw_cmd = np.column_stack([np.interp(x_hw, x_out, w_cmd_dps[:, ax]) for ax in range(3)])
@@ -462,12 +584,17 @@ class HardwareDriverMixin:
             df_tot_hz = df_t_hz + df_g_hz
             if abs(df_tot_hz - self._last_df_hw) > 0.04:
                 set_plant_g_shift_atomic(
-                    c, p.f0_hz, df_tot_hz, split_hz=tier_cfg["split_hz"], ctrl_val=CTRL_AXIS_BCAST | self._ctrl_triad_stream
+                    c, p.f0_hz, df_tot_hz, split_hz=tier_cfg["split_hz"],
+                    ctrl_val=CTRL_AXIS_BCAST | self._ctrl_triad_stream,
+                    fs_hil_hz=self._fs_hil_hz,
                 )
                 k_deg_per_hz = 0.020
                 phi_base_lsb = int(tier_cfg.get("drive_phi_base_lsb", 0))
                 phi_t_lsb = int(round((-k_deg_per_hz * df_t_hz * DEG2RAD) * (1 << 22)))
                 c.reg_write(REG_DRIVE_PHI_BASE, (phi_base_lsb + phi_t_lsb) & 0xFFFFFF)
+                if self.has_pl_tcn:
+                    dT_q8 = max(-32768, min(32767, int(round((self.thermal_temp_c - 25.0) * 256.0))))
+                    c.reg_write(REG_CLQ_DECOUPLE_K, ((dT_q8 & 0xFFFF) << 16))
                 self._last_df_hw = df_tot_hz
 
             tx_chunk = np.round(w_hw_cmd * self._cor_scale).astype(np.int64).astype(np.int32).astype("<u4").ravel()
@@ -479,12 +606,12 @@ class HardwareDriverMixin:
             clq_hw = np.zeros((n_hw, 3), dtype=np.float64)
             sx_hw = np.zeros((n_hw, 3), dtype=np.float64)
             pll_hw = np.zeros(n_hw, dtype=np.float64)
-            decim_now = int(round(HIL_FS_HZ / fs_hw))
+            decim_now = max(1, int(round(self._fs_hil_hz / fs_hw)))
             eff_box_now = self._clamp_boxcar_log2(cfg["boxcar_log2"], decim_now)
             for ax in range(3):
                 res_ax = decode_hw_frames(
                     rx_raw[:, ax, :], p, decim_hz=fs_hw, omega_true=w_hw_cmd[:, ax],
-                    boxcar_log2=eff_box_now,
+                    lpf_shift=self._lpf_shift, boxcar_log2=eff_box_now, fs_hil_hz=self._fs_hil_hz,
                 )
                 w_hw_out[:, ax] = res_ax.omega_ff_dps if cfg["slew_freeze"] else res_ax.omega_ftr_dps
                 clq_hw[:, ax] = res_ax.clq_adj
@@ -542,4 +669,6 @@ class HardwareDriverMixin:
             "tcn_mdph": tcn_mdph,
             "status_hex": status_hex,
             "hw_ms": hw_ms,
+            "hw_max_ftrt_x": hw_max_ftrt_x,
+            "fast_fwd": fast_fwd,
         }

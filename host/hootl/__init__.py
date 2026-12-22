@@ -7,11 +7,13 @@ from host.hootl.ai_imu_adapter import (
 from host.hootl.engine import LiveIMUServerState
 from host.hootl.hw_driver import (
     CTRL_PL_TCN_EN,
+    CTRL_PL_TCN_TEMP_OVR,
     REG_TCN_BIAS_MDPH,
     REG_TCN_BIAS_RAW_MDPH,
     REG_TCN_STATUS,
     REG_TCN_TEMP_Q8,
     STAGE1_V4_VERSION,
+    VALID_FS_HIL_HZ,
     HardwareDriverMixin,
     _s32_from_u32,
 )
@@ -50,6 +52,7 @@ __all__ = [
     "AI_IMU_MODEL_SPEC",
     "BASELINE_MODES",
     "CTRL_PL_TCN_EN",
+    "CTRL_PL_TCN_TEMP_OVR",
     "FILTER_LABELS",
     "FILTER_SHORT_LABELS",
     "G_MOON",
@@ -68,6 +71,7 @@ __all__ = [
     "TIER_LABELS",
     "TIER_SHORT_LABELS",
     "TrainedAIIMUCovarianceAdapter",
+    "VALID_FS_HIL_HZ",
     "_build_effective_tier_cfg",
     "_load_saved_adev_presets",
     "_preset_gyro_params",

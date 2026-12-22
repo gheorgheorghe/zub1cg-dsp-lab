@@ -47,9 +47,11 @@ extern "C" {
 #define IMU_CMD_FLAG_AI_ADAPT   (1U << 6) /* Use causal INT8 AI-IMU Q/R/ZUPT adapter */
 #define IMU_CMD_FLAG_STRAPDOWN  (1U << 7) /* Pure open-loop strapdown (skip ESKF updates) */
 #define IMU_CMD_FLAG_USE_SPI       (1U << 8)  /* Source IMU directly from PL Level 3 SPI master */
-#define IMU_NAV_FLAG_GNC_FC_EN     (1U << 9)  /* Enable bare-metal R5F GNC flight computer */
-#define IMU_NAV_FLAG_FLEX_NOTCH_EN (1U << 10) /* Enable 14.2/23.8 Hz cascaded bending notch */
-#define IMU_GNC_MAGIC              0x474E4335U /* 'GNC5' when GNC flight computer active */
+#define IMU_NAV_FLAG_GNC_FC_EN      (1U << 9)  /* Enable bare-metal R5F GNC flight computer */
+#define IMU_NAV_FLAG_FLEX_NOTCH_EN  (1U << 10) /* Enable 14.2/23.8 Hz cascaded bending notch */
+#define IMU_NAV_FLAG_GNC_EXT_NAV    (1U << 11) /* Single-nav fusion: feed so3_eskf into GNC FC (use_external_nav=1) */
+#define IMU_NAV_FLAG_GNC_SINGLE_F32 (1U << 12) /* Single-nav FTRT: run only float32 GNC clamped ESKF + mirror pose */
+#define IMU_GNC_MAGIC               0x474E4335U /* 'GNC5' when GNC flight computer active */
 
 /* Telemetry status flags (`imu_nav_mailbox_t.status_flags`) */
 #define IMU_STS_ESKF_LOCKED     (1U << 0)
@@ -153,6 +155,55 @@ typedef struct {
 /* Compile-time ABI size verification (strict cache-line multiples) */
 typedef char imu_nav_cmd_size_check[(sizeof(imu_nav_cmd_t) == 128U) ? 1 : -1];
 typedef char imu_nav_mailbox_size_check[(sizeof(imu_nav_mailbox_t) == 256U) ? 1 : -1];
+
+/*
+ * Faster-Than-Real-Time (FTRT) Event-Driven Batch IPC Ring @ 0x3FE0_2000:
+ *   Allows A53 -> R5F submission of up to 32 IMU/GNC steps in one handshake
+ *   so Cortex-R5F drains steps back-to-back at full 500 MHz speed (~35-55 us/step,
+ *   >180x RT @ 100 Hz) instead of waiting for the 1 kHz real-time wall-clock loop.
+ *   Zero dynamic allocation, strictly 64-byte cache-line aligned (12,352 bytes total).
+ */
+#define IMU_NAV_BATCH_ADDR         IPC_ADDR_IMU_BATCH /* 0x3FE0_2000 */
+#define IMU_NAV_BATCH_MAGIC        0x494D5542U        /* 'IMUB' */
+#define IMU_NAV_BATCH_MAX_CMDS     32U
+#define IMU_BATCH_FLAG_FLUSH_AI    (1U << 0)          /* Run AI-IMU CNN slices synchronously per step */
+#define IMU_BATCH_FLAG_LAST_ONLY   (1U << 1)          /* UDP response returns only final mailbox */
+#define IMU_BATCH_FLAG_STAGE_ONLY  (1U << 2)          /* Stage cmds at offset [23:16] without triggering R5F */
+#define IMU_BATCH_FLAG_COMPACT     (1U << 3)          /* 52-byte bit-exact compact records (up to 27/MTU pkt) */
+#define IMU_BATCH_OFFSET_SHIFT     16U
+#define IMU_BATCH_OFFSET_MASK      0xFFU
+
+/* Bit-exact 52-byte (13 x 32-bit word) compact step payload expanded by A53 into imu_nav_cmd_t */
+typedef struct {
+    uint32_t flags;            /* 0x00: Full 32-bit IMU_CMD_FLAG_* / IMU_NAV_FLAG_* */
+    float    w_meas_rads[3];   /* 0x04..0x0F: Body gyro rate [wx, wy, wz] (rad/s) */
+    float    f_meas_mps2[3];   /* 0x10..0x1B: Body specific force [ax, ay, az] (m/s^2) */
+    float    gnss_pos_m[3];    /* 0x1C..0x27: GNSS position [E, N, U] (m) */
+    float    alt_baro_m;       /* 0x28: Barometer / RadAlt altitude (m) */
+    uint32_t aux1_bits;        /* 0x2C: reserved_cmd[1] (raddop_vz_mps) when GNC_FC_EN, else v_odo_mps bits */
+    uint32_t aux2_bits;        /* 0x30: reserved_cmd[2] (t_cur_s bits) */
+} imu_nav_compact_step_t;
+
+typedef char imu_nav_compact_size_check[(sizeof(imu_nav_compact_step_t) == 52U) ? 1 : -1];
+
+typedef struct {
+    /* Cache line 0 (0x00..0x3F): Handshake header */
+    uint32_t magic;            /* 0x00: IMU_NAV_BATCH_MAGIC */
+    uint32_t req_seq;          /* 0x04: Incremented by A53 after flushing cmds[] */
+    uint32_t ack_seq;          /* 0x08: Set to req_seq by R5F after flushing outs[] */
+    uint32_t count;            /* 0x0C: Commands in batch (1..IMU_NAV_BATCH_MAX_CMDS) */
+    uint32_t flags;            /* 0x10: IMU_BATCH_FLAG_* */
+    uint32_t r5f_batch_us;     /* 0x14: R5F total execution time for this batch (us) */
+    uint32_t reserved_hdr[10]; /* 0x18..0x3F: Pad to 64 bytes */
+
+    /* Cache lines 1..64 (4096 B): A53 -> R5F command array */
+    imu_nav_cmd_t     cmds[IMU_NAV_BATCH_MAX_CMDS];
+
+    /* Cache lines 65..192 (8192 B): R5F -> A53 output telemetry array */
+    imu_nav_mailbox_t outs[IMU_NAV_BATCH_MAX_CMDS];
+} imu_nav_batch_t;
+
+typedef char imu_nav_batch_size_check[(sizeof(imu_nav_batch_t) == 12352U) ? 1 : -1];
 
 #ifdef __cplusplus
 }

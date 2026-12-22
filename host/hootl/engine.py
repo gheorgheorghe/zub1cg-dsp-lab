@@ -35,10 +35,12 @@ from host.gnc_closed_loop import (
 from host.gyro_dashboard import (
     HIL_FS_HZ,
     SMALL_COEFF_FRAC,
+    default_lpf_shift_for_fs,
 )
 from host.hootl.hw_driver import (
     REG_TCN_STATUS,
     STAGE1_V4_VERSION,
+    VALID_FS_HIL_HZ,
     HardwareDriverMixin,
 )
 from host.hootl.scenarios import (
@@ -74,6 +76,7 @@ from host.hootl.sensor_models import (
     _preset_gyro_params,
 )
 from host.hootl.telemetry import build_chunk_telemetry
+from host.imu_client import ImuNavCmd
 from host.mars_moi_fleet import (
     build_mars_moi_cockpit_truth,
     mars_gravity_accel,
@@ -91,6 +94,13 @@ class LiveIMUServerState(HardwareDriverMixin):
         self.port = args.port
         self.mock = bool(args.mock)
         self.turbo_div = int(args.turbo_div)
+        self.pl_clk_hz = float(getattr(args, "pl_clk_mhz", 200.0)) * 1_000_000.0
+        init_fs_hil = float(getattr(args, "fs_hil_hz", HIL_FS_HZ))
+        if init_fs_hil not in VALID_FS_HIL_HZ:
+            init_fs_hil = HIL_FS_HZ
+        self._fs_hil_hz = init_fs_hil
+        self._lpf_shift = default_lpf_shift_for_fs(init_fs_hil)
+        self._hw_full_reinit = True
         self.p = PRESETS["drg_11khz_q100k"]
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
@@ -98,6 +108,7 @@ class LiveIMUServerState(HardwareDriverMixin):
         self.n_cores = 3
         self.use_triad = True
         self.has_pl_tcn = False
+        self.has_tier2_ftrt = False
         self.client: ZUBoardClient | None = None
         self.mock_triad = StreamingMockTriad()
         self.ghost_triad = StreamingMockTriad()
@@ -118,8 +129,24 @@ class LiveIMUServerState(HardwareDriverMixin):
             try:
                 tcn_st = int(self.client.reg_read(REG_TCN_STATUS))
                 self.has_pl_tcn = ((tcn_st >> 8) & 0xFF) == 0xA5
+                tcn_nib = (tcn_st >> 4) & 0xF
+                self.has_tier2_ftrt = self.has_pl_tcn and (tcn_nib >= 2)
+                self.ftrt_tier = tcn_nib if self.has_pl_tcn else 1
+                if self.has_tier2_ftrt:
+                    if tcn_nib >= 3:
+                        if self.turbo_div in (32, 22):
+                            self.turbo_div = 14
+                        if abs(self.pl_clk_hz - 200_000_000.0) < 1e3 or abs(self.pl_clk_hz - 240_000_000.0) < 1e3:
+                            self.pl_clk_hz = 270_000_000.0
+                    else:
+                        if self.turbo_div == 32:
+                            self.turbo_div = 22
+                        if abs(self.pl_clk_hz - 200_000_000.0) < 1e3:
+                            self.pl_clk_hz = 240_000_000.0
             except Exception:
                 self.has_pl_tcn = False
+                self.has_tier2_ftrt = False
+                self.ftrt_tier = 1
 
         self.cfg: dict[str, Any] = {
             "scenario": args.scenario,
@@ -131,6 +158,7 @@ class LiveIMUServerState(HardwareDriverMixin):
             "notch_2f0": True,
             "boxcar_log2": 13,
             "tcn_comp": True,
+            "fs_hil_hz": init_fs_hil,
             "filter_mode": args.filter_mode,
             "time_warp": SCENARIO_META[args.scenario]["default_warp"],
             "gnss_jammed": False,
@@ -248,7 +276,7 @@ class LiveIMUServerState(HardwareDriverMixin):
         self._ctrl_triad_stream = 0
         self._osr = 1
         self._fs_hw = 100.0
-        self._cor_scale = 0.5 * (2.0 * self.p.angular_gain * DEG2RAD) / HIL_FS_HZ * float(1 << SMALL_COEFF_FRAC)
+        self._cor_scale = 0.5 * (2.0 * self.p.angular_gain * DEG2RAD) / self._fs_hil_hz * float(1 << SMALL_COEFF_FRAC)
         self.pl_reg_readback: dict[str, Any] | None = None
 
         # Guided Fault Demos (Thermal+GNSS and Vibration+SlewFreeze CTRL[11])
@@ -1246,6 +1274,12 @@ class LiveIMUServerState(HardwareDriverMixin):
                 if bk_val in (0, 9, 11, 13) and bk_val != self.cfg["boxcar_log2"]:
                     self.cfg["boxcar_log2"] = bk_val
                     hw_needed = True
+            if "fs_hil_hz" in updates:
+                fs_req = float(updates["fs_hil_hz"])
+                if fs_req in VALID_FS_HIL_HZ and abs(fs_req - float(self.cfg["fs_hil_hz"])) > 1.0:
+                    self.cfg["fs_hil_hz"] = fs_req
+                    self._hw_full_reinit = True
+                    hw_needed = True
             if "filter_mode" in updates and updates["filter_mode"] in FILTER_LABELS:
                 if updates["filter_mode"] != self.cfg["filter_mode"]:
                     self.cfg["filter_mode"] = updates["filter_mode"]
@@ -1253,7 +1287,7 @@ class LiveIMUServerState(HardwareDriverMixin):
                         reset_needed = True
             if "time_warp" in updates:
                 tw = int(updates["time_warp"])
-                if tw in (1, 3, 6, 15, 30, 60):
+                if tw in (1, 3, 6, 15, 30, 45, 50, 60, 85, 120, 150, 155, 160) or (1 <= tw <= 200):
                     self.cfg["time_warp"] = tw
             if updates.get("action") == "reset":
                 if self._demo_active and self._stop_guided_demo_locked(completed=False):
@@ -1392,9 +1426,10 @@ class LiveIMUServerState(HardwareDriverMixin):
                 time.sleep(0.4)
                 continue
 
-            # Pace UI updates cleanly (~10-12 Hz)
+            # Pace UI updates cleanly (~10-20 Hz; faster cadence for high FTRT time warps)
             elapsed = time.perf_counter() - t0
-            target_period = 0.095
+            tw_cur = int(cfg.get("time_warp", 1))
+            target_period = 0.045 if tw_cur >= 15 else (0.065 if tw_cur >= 6 else 0.095)
             if elapsed < target_period:
                 time.sleep(target_period - elapsed)
 
@@ -1409,11 +1444,13 @@ class LiveIMUServerState(HardwareDriverMixin):
         baseline_mode = cfg.get("baseline_mode", "consumer_openloop")
         ghost_cfg = tier_cfg if baseline_mode == "active_openloop" else TIERS["consumer_mems"]
 
-        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x / 3x / 6x / 15x / 30x / 60x)
+        # Mission-time chunk per ~100 ms wall refresh scaled by Time Warp (1x..160x)
         warp = int(cfg["time_warp"])
         if warp > 6:
             base_chunk_s = 0.11 * warp
-            chunk_n = max(4, min(260, int(round(base_chunk_s * fs_hz))))
+            dma_cap_n = max(4, 2600 // max(self._osr, 1))  # 2600 * 24 = 62,400 <= 65,536 DMA limit
+            max_chunk_n = min(dma_cap_n, 480 if warp > 100 else (330 if warp > 60 else 260))
+            chunk_n = max(4, min(max_chunk_n, int(round(base_chunk_s * fs_hz))))
         else:
             base_chunk_s = 0.12 * warp
             if sc == "auto" and warp >= 3:
@@ -1500,10 +1537,13 @@ class LiveIMUServerState(HardwareDriverMixin):
             f_norm_g = f_norm_g + 2.8 * np.abs(np.sin(2.0 * math.pi * 3.0 * tt))
 
         if need_hw_reinit:
-            if self.idx == 0:
+            req_fs_hil = float(cfg.get("fs_hil_hz", HIL_FS_HZ))
+            if self.idx == 0 or self._hw_full_reinit or abs(req_fs_hil - self._fs_hil_hz) > 1.0:
+                self._hw_full_reinit = False
                 self._program_live_triad(
                     tier_cfg, w_cmd_dps[0], cfg["tempco"], cfg["slew_freeze"], fs_hz,
                     notch_2f0_en=cfg["notch_2f0"], boxcar_log2=cfg["boxcar_log2"],
+                    fs_hil_hz=req_fs_hil,
                 )
             else:
                 self._write_live_tier_regs(
@@ -1527,6 +1567,8 @@ class LiveIMUServerState(HardwareDriverMixin):
         tcn_mdph = triad_out["tcn_mdph"]
         status_hex = triad_out["status_hex"]
         hw_ms = triad_out["hw_ms"]
+        hw_max_ftrt_x = triad_out["hw_max_ftrt_x"]
+        fast_fwd = triad_out["fast_fwd"]
 
 
         # Parallel uncompensated Consumer MEMS ghost baseline (for unmistakable A/B visual comparison)
@@ -1789,6 +1831,17 @@ class LiveIMUServerState(HardwareDriverMixin):
         t_end_sc = float(tr["t"][-1])
         acc_bias_vec = np.array(tier_cfg["accel_bias_mps2"], dtype=np.float64)
         acc_noise_std = float(tier_cfg["accel_noise_mps2"])
+        r5f_batch_cmds: list[ImuNavCmd] = []
+        r5f_batch_en = bool(
+            self.has_tier2_ftrt
+            and cfg["filter_mode"] == "r5f_eskf_ai"
+            and sc not in ("satellite", "mars_moi_fleet")
+            and not gnc_active
+            and not self.mock
+            and self.client is not None
+            and self.r5f_ready
+            and hasattr(self.client, "batch_imu_steps")
+        )
 
         for j in range(cnt):
             k = i0 + j
@@ -1868,7 +1921,23 @@ class LiveIMUServerState(HardwareDriverMixin):
             elif not celestial_en and not mars_star_ok:
                 self._last_celestial = None
 
-            if cfg["filter_mode"] == "r5f_eskf_ai" and sc not in ("satellite", "mars_moi_fleet") and not gnc_active and not self.mock and self.client is not None and self.r5f_ready:
+            if r5f_batch_en and self.client is not None:
+                r5f_batch_cmds.append(
+                    self._build_r5f_ipc_cmd(
+                        sc=sc,
+                        dt=dt,
+                        w_meas_rads=w_nav_dps * DEG2RAD,
+                        f_meas_mps2=f_nav_j,
+                        gnss_pos=gnss_pos,
+                        v_odo_mps=v_odo,
+                        alt_baro_m=alt_baro,
+                        zupt_hint=zupt_hint,
+                    )
+                )
+                if j == cnt - 1:
+                    mbs = self.client.batch_imu_steps(r5f_batch_cmds, flush_ai=True, last_only=True)
+                    last_nav = self._decode_r5f_mb_nav(mbs[-1], p_true_step)
+            elif cfg["filter_mode"] == "r5f_eskf_ai" and sc not in ("satellite", "mars_moi_fleet") and not gnc_active and not self.mock and self.client is not None and self.r5f_ready:
                 last_nav = self._step_r5f_ipc_nav(
                     sc=sc,
                     dt=dt,
@@ -2006,6 +2075,8 @@ class LiveIMUServerState(HardwareDriverMixin):
             n_total=n_total,
             t0=t0,
             hw_ms=hw_ms,
+            hw_max_ftrt_x=hw_max_ftrt_x,
+            fast_fwd=fast_fwd,
             fs_hz=fs_hz,
             chunk_dt_s=chunk_dt_s,
             status_hex=status_hex,
