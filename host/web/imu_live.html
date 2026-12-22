@@ -308,6 +308,26 @@
             <button type="button" class="mini primary" id="btnRunWhatIfFan" title="Harvest 16 real 125 kHz PL gyro residual streams and execute 16 closed-loop 6-DOF rigid-body booster rollouts on Cortex-R5F">🚀 Run 16× 6-DOF What-If Fan</button>
           </div>
         </div>
+        <div class="ftrt-disp-bar" aria-label="6-DOF Plant Wind-Gust Shear and Thrust-Isp Dispersion Knobs">
+          <div class="ftrt-knob-item">
+            <div class="ftrt-knob-head">
+              <label for="rngWhatIfWind">Wind-Gust Shear (Cortex-R5F Aero)</label>
+              <span class="ftrt-knob-val" id="valWhatIfWind">0 m/s (Calm)</span>
+            </div>
+            <input type="range" id="rngWhatIfWind" min="0" max="45" step="1" value="0" title="Peak horizontal jet-stream + coastal boundary-layer wind-gust shear vector integrated inside bare-metal Cortex-R5F 6-DOF drag &amp; grid-fin AoA" />
+          </div>
+          <div class="ftrt-knob-item">
+            <div class="ftrt-knob-head">
+              <label for="rngWhatIfThrustIsp">Thrust &amp; I<sub>sp</sub> Dispersion (R5F Engine)</label>
+              <span class="ftrt-knob-val" id="valWhatIfThrustIsp">±0% (Nominal)</span>
+            </div>
+            <input type="range" id="rngWhatIfThrustIsp" min="0" max="18" step="1" value="0" title="Stratified main-engine thrust &amp; specific-impulse dispersion integrated inside bare-metal Cortex-R5F 6-DOF hover-slam &amp; propellant depletion" />
+          </div>
+          <div class="ftrt-knob-actions">
+            <button type="button" class="mini" id="btnPresetSquallWhatIf" title="Load 24 m/s coastal wind-gust shear + ±8% engine thrust/Isp dispersion preset">Preset: 24 m/s Squall + ±8% Isp</button>
+            <button type="button" class="mini" id="btnResetWhatIfDisp" title="Reset wind-gust shear and thrust/Isp dispersion back to 0 (nominal baseline)">Reset Knobs</button>
+          </div>
+        </div>
         <div class="ftrt-prog-row">
           <div class="ftrt-prog-track"><div class="ftrt-prog-fill" id="ftrtProgFill"></div></div>
           <div class="ftrt-prog-msg" id="ftrtMsgText">Ready · 125 kHz PL Triad (270 MHz, II=14) + 500 MHz Cortex-R5F 6-DOF Plant</div>

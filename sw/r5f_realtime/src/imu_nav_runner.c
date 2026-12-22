@@ -408,6 +408,9 @@ static void fill_mailbox_stage(
                 tilt_rep = g_plant_6dof.impact_tilt_deg;
                 spd_rep  = g_plant_6dof.impact_speed_mps;
             }
+            if (g_plant_6dof.prop_depleted != 0U) {
+                pflags |= R5F_GNC_PFLAG_PROP_DEPLETED;
+            }
             float tilt_q = tilt_rep * 2.5f + 0.5f; /* 0.4 deg LSB up to 102.0 deg */
             float spd_q  = spd_rep * 4.0f + 0.5f;  /* 0.25 m/s LSB up to 63.75 m/s */
             uint32_t tilt_u8 = (tilt_q <= 0.0f) ? 0U : ((tilt_q >= 255.0f) ? 255U : (uint32_t)tilt_q);
@@ -863,13 +866,35 @@ static void execute_ipc_cmd_step(
     if (flags & IMU_CMD_FLAG_RESET) {
         const bool closed_6dof = ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U) &&
                                  ((flags & IMU_NAV_FLAG_GNC_CLOSED_6DOF) != 0U);
+        const bool packed_disp = closed_6dof && ((flags & IMU_NAV_FLAG_GNC_PLANT_DISP) != 0U);
         double p_true0[3] = {
             (double)cmd->gnss_pos_m[0],
             (double)cmd->gnss_pos_m[1],
             (double)cmd->gnss_pos_m[2]
         };
         double p0[3] = { p_true0[0], p_true0[1], p_true0[2] };
-        if (closed_6dof) {
+        float disp_wind_e_mps = 0.0f;
+        float disp_wind_n_mps = 0.0f;
+        float disp_thr_scale  = 1.0f;
+        float disp_isp_scale  = 1.0f;
+        float disp_prop_res   = 0.0f;
+        if (packed_disp) {
+            int16_t dp_e_cm = (int16_t)(cmd->reserved_cmd[0] & 0xFFFFU);
+            int16_t dp_n_cm = (int16_t)((cmd->reserved_cmd[0] >> 16) & 0xFFFFU);
+            int16_t dp_u_cm = (int16_t)(cmd->reserved_cmd[1] & 0xFFFFU);
+            int16_t w_e_cms = (int16_t)((cmd->reserved_cmd[1] >> 16) & 0xFFFFU);
+            int16_t w_n_cms = (int16_t)(cmd->reserved_cmd[2] & 0xFFFFU);
+            int8_t  d_thr_q = (int8_t)((cmd->reserved_cmd[2] >> 16) & 0xFFU);
+            int8_t  d_isp_q = (int8_t)((cmd->reserved_cmd[2] >> 24) & 0xFFU);
+            p0[0] += 0.01 * (double)dp_e_cm;
+            p0[1] += 0.01 * (double)dp_n_cm;
+            p0[2] += 0.01 * (double)dp_u_cm;
+            disp_wind_e_mps = 0.01f * (float)w_e_cms;
+            disp_wind_n_mps = 0.01f * (float)w_n_cms;
+            disp_thr_scale  = 1.0f + 0.002f * (float)d_thr_q;
+            disp_isp_scale  = 1.0f + 0.002f * (float)d_isp_q;
+            disp_prop_res   = (d_thr_q != 0 || d_isp_q != 0) ? 5820.0f : 0.0f;
+        } else if (closed_6dof) {
             for (int a = 0; a < 3; ++a) {
                 float dp_a = u32_bits_to_f32(cmd->reserved_cmd[a]);
                 if (isfinite(dp_a)) {
@@ -947,6 +972,16 @@ static void execute_ipc_cmd_step(
                     cmd->v_odo_mps,
                     cmd->alt_baro_m
                 );
+                if (packed_disp) {
+                    r5f_booster_plant_6dof_set_dispersions(
+                        &g_plant_6dof,
+                        disp_wind_e_mps,
+                        disp_wind_n_mps,
+                        disp_thr_scale,
+                        disp_isp_scale,
+                        disp_prop_res
+                    );
+                }
             } else {
                 r5f_gnc_fc_init(&g_gnc_fc, NULL, p0_f, v0_f, R0_f);
                 memset(&g_plant_6dof, 0, sizeof(g_plant_6dof));

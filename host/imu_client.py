@@ -48,11 +48,13 @@ IMU_NAV_FLAG_FLEX_NOTCH_EN  = 1 << 10
 IMU_NAV_FLAG_GNC_EXT_NAV    = 1 << 11
 IMU_NAV_FLAG_GNC_SINGLE_F32 = 1 << 12
 IMU_NAV_FLAG_GNC_CLOSED_6DOF = 1 << 13
+IMU_NAV_FLAG_GNC_PLANT_DISP = 1 << 14
 IMU_GNC_MAGIC               = 0x474E4335
 
 # Packed GNC phase_flags status bits (r5f_gnc_flight_computer.h)
 R5F_GNC_PFLAG_CLOSED_6DOF   = 1 << 13
 R5F_GNC_PFLAG_PLANT_LANDED  = 1 << 14
+R5F_GNC_PFLAG_PROP_DEPLETED = 1 << 15
 
 # Telemetry status flags (imu_nav_mailbox_t.status_flags)
 IMU_STS_ESKF_LOCKED     = 1 << 0
@@ -173,6 +175,7 @@ class ImuNavMailbox:
         pflags = int(self.reserved_tail[9]) & 0xFFFFFFFF
         active = bool(pflags & R5F_GNC_PFLAG_CLOSED_6DOF)
         landed = bool(pflags & R5F_GNC_PFLAG_PLANT_LANDED)
+        prop_depleted = bool(pflags & R5F_GNC_PFLAG_PROP_DEPLETED)
         if active:
             pe = _F32_TO_U32_STRUCT.unpack(_U32_STRUCT.pack(int(self.reserved_mid[0]) & 0xFFFFFFFF))[0]
             pn = _F32_TO_U32_STRUCT.unpack(_U32_STRUCT.pack(int(self.reserved_mid[1]) & 0xFFFFFFFF))[0]
@@ -186,11 +189,44 @@ class ImuNavMailbox:
         return {
             "active": active,
             "landed": landed,
+            "prop_depleted": prop_depleted,
             "phase": int(pflags & 0xFF),
             "plant_pos_m": (float(pe), float(pn), float(pu)),
             "tilt_deg": float(tilt_deg),
             "speed_mps": float(speed_mps),
         }
+
+
+def pack_closed_6dof_reset_disp(
+    dp0_m: tuple[float, float, float],
+    wind_east_mps: float = 0.0,
+    wind_north_mps: float = 0.0,
+    thrust_scale: float = 1.0,
+    isp_scale: float = 1.0,
+) -> tuple[int, int, int]:
+    """Pack estimator initial offset `dp0_m` (1 cm LSB), wind-gust shear `(E, N)` (0.01 m/s LSB),
+    and engine thrust/Isp scale deltas (`0.2%` LSB, ±25.4% range) into `reserved_cmd[0..2]`."""
+    def _i16_u16(val: float, scale: float) -> int:
+        q = int(round(float(val) * scale))
+        q = max(-32768, min(32767, q))
+        return q & 0xFFFF
+
+    def _i8_u8(delta_frac: float) -> int:
+        q = int(round(float(delta_frac) / 0.002))
+        q = max(-127, min(127, q))
+        return q & 0xFF
+
+    dp_e = _i16_u16(dp0_m[0], 100.0)
+    dp_n = _i16_u16(dp0_m[1], 100.0)
+    dp_u = _i16_u16(dp0_m[2], 100.0)
+    w_e = _i16_u16(wind_east_mps, 100.0)
+    w_n = _i16_u16(wind_north_mps, 100.0)
+    d_thr = _i8_u8(float(thrust_scale) - 1.0)
+    d_isp = _i8_u8(float(isp_scale) - 1.0)
+    w0 = dp_e | (dp_n << 16)
+    w1 = dp_u | (w_e << 16)
+    w2 = w_n | (d_thr << 16) | (d_isp << 24)
+    return (w0 & 0xFFFFFFFF, w1 & 0xFFFFFFFF, w2 & 0xFFFFFFFF)
 
 
 def pack_imu_nav_cmd(cmd: ImuNavCmd) -> bytes:

@@ -145,6 +145,27 @@ def test_ensemble_digital_twin_offline_mock() -> None:
         assert gnss_loss["cep95_m"] > LZ1_PAD_SAFE_RADIUS_M
         assert gnss_loss["gate_verdict"] == "DIVERT_OFFSHORE"
 
+    # Severe Wind-Gust Shear + Thrust/Isp Dispersion physics sensitivity test on C99 6-DOF plant:
+    res_disp = run_ensemble_digital_twin(
+        mock=True,
+        seeds_per_branch=3,
+        epochs_s=(DEFAULT_DECISION_EPOCHS_S[1],),
+        closed_loop_6dof=True,
+        wind_gust_shear_mps=32.0,
+        thrust_isp_disp_pct=15.0,
+    )
+    assert res_disp["wind_gust_shear_mps"] == 32.0
+    assert res_disp["thrust_isp_disp_pct"] == 15.0
+    ep_d = res_disp["epochs"][0]
+    ep_base = res["epochs"][0]
+    nom_d = next(b for b in ep_d["branches"] if b["key"] == "nominal_recovery")
+    nom_base = next(b for b in ep_base["branches"] if b["key"] == "nominal_recovery")
+    ext_d = next(b for b in ep_d["branches"] if b["key"] == "extended_blackout_plume")
+    ext_base = next(b for b in ep_base["branches"] if b["key"] == "extended_blackout_plume")
+    # Wind shear + engine thrust/Isp dispersion must physically perturb touchdown scatter / impact speed
+    assert (nom_d["cep95_m"] > nom_base["cep95_m"]) or (ext_d["cep95_m"] > ext_base["cep95_m"])
+    assert any(pt["wind_mps"] > 20.0 and abs(pt["thrust_delta_pct"]) > 1.0 for pt in ep_d["touchdown_scatter"])
+
 
 def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
     import json

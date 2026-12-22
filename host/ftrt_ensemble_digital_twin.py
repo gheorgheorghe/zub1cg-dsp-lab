@@ -62,9 +62,11 @@ from host.imu_client import (
     IMU_NAV_FLAG_FLEX_NOTCH_EN,
     IMU_NAV_FLAG_GNC_CLOSED_6DOF,
     IMU_NAV_FLAG_GNC_FC_EN,
+    IMU_NAV_FLAG_GNC_PLANT_DISP,
     IMU_NAV_FLAG_GNC_SINGLE_F32,
     ImuNavCmd,
     ImuNavMailbox,
+    pack_closed_6dof_reset_disp,
 )
 from host.run_lunar_gnc_mc_silicon import capture_live_silicon_gyro_residuals
 from host.zuboard_client import ZUBoardClient
@@ -296,7 +298,11 @@ def build_rollout_commands(
     *,
     closed_loop_6dof: bool = True,
     nav_params_override: dict[str, float] | None = None,
-) -> tuple[list[ImuNavCmd], dict[str, np.ndarray]]:
+    wind_gust_shear_mps: float = 0.0,
+    thrust_isp_disp_pct: float = 0.0,
+    seed_slot: int = 0,
+    seeds_per_branch: int = 4,
+) -> tuple[list[ImuNavCmd], dict[str, Any]]:
     """Construct exact 100 Hz bare-metal Cortex-R5F command stream for one rollout.
 
     When `closed_loop_6dof=True` (default), sets `IMU_NAV_FLAG_GNC_CLOSED_6DOF`:
@@ -354,10 +360,59 @@ def build_rollout_commands(
         q_xyzw = Rotation.from_matrix(truth["R_wb"][i_start]).as_quat()
         q_wxyz = (float(q_xyzw[3]), float(q_xyzw[0]), float(q_xyzw[1]), float(q_xyzw[2]))
         mode_flags = IMU_NAV_FLAG_GNC_FC_EN | IMU_NAV_FLAG_GNC_SINGLE_F32 | IMU_NAV_FLAG_GNC_CLOSED_6DOF
+        use_disp = abs(float(wind_gust_shear_mps)) > 1e-4 or abs(float(thrust_isp_disp_pct)) > 1e-4
+        wind_e_mps = 0.0
+        wind_n_mps = 0.0
+        thrust_scale = 1.0
+        isp_scale = 1.0
+        if use_disp:
+            rng_disp = np.random.default_rng(20268800 + int(i_start) * 31 + seed_idx * 613)
+            br_wind_mult = (
+                1.00
+                if branch.key == "nominal_recovery"
+                else (1.15 if branch.key == "extended_blackout_plume" else 1.30)
+            )
+            if abs(float(wind_gust_shear_mps)) > 1e-4:
+                az_rad = (
+                    1.18 * math.pi
+                    + (float(seed_slot) / max(int(seeds_per_branch), 1)) * 1.45 * math.pi
+                    + float(rng_disp.normal(0.0, 0.16))
+                )
+                amp_mps = (
+                    float(wind_gust_shear_mps)
+                    * br_wind_mult
+                    * float(np.clip(1.0 + 0.16 * rng_disp.normal(), 0.72, 1.32))
+                )
+                wind_e_mps = amp_mps * math.cos(az_rad)
+                wind_n_mps = amp_mps * math.sin(az_rad)
+            if abs(float(thrust_isp_disp_pct)) > 1e-4:
+                frac = float(thrust_isp_disp_pct) / 100.0
+                # Stratified engine dispersion covering nominal-high and critical under-thrust/low-Isp corners
+                strat_weights = (-1.00, -0.60, 0.45, -0.82, 0.75, -0.35, -0.92, 0.20)
+                w_s = strat_weights[int(seed_slot) % len(strat_weights)]
+                d_thr = frac * float(np.clip(w_s + 0.12 * rng_disp.normal(), -1.20, 1.20))
+                d_isp = frac * float(np.clip(0.90 * w_s + 0.15 * rng_disp.normal(), -1.20, 1.20))
+                thrust_scale = float(np.clip(1.0 + d_thr, 0.75, 1.25))
+                isp_scale = float(np.clip(1.0 + d_isp, 0.75, 1.25))
+            reset_flags = IMU_CMD_FLAG_RESET | mode_flags | IMU_NAV_FLAG_GNC_PLANT_DISP
+            reset_res_cmd = pack_closed_6dof_reset_disp(
+                (float(dp0[0]), float(dp0[1]), float(dp0[2])),
+                wind_east_mps=wind_e_mps,
+                wind_north_mps=wind_n_mps,
+                thrust_scale=thrust_scale,
+                isp_scale=isp_scale,
+            )
+        else:
+            reset_flags = IMU_CMD_FLAG_RESET | mode_flags
+            reset_res_cmd = (
+                _f32_to_u32(float(dp0[0])),
+                _f32_to_u32(float(dp0[1])),
+                _f32_to_u32(float(dp0[2])),
+            )
         cmds: list[ImuNavCmd] = [
             ImuNavCmd(
                 step_id=step_base,
-                flags=IMU_CMD_FLAG_RESET | mode_flags,
+                flags=reset_flags,
                 dt_s=dt_s,
                 w_meas_rads=(float(w_true[0, 0]), float(w_true[0, 1]), float(w_true[0, 2])),
                 f_meas_mps2=(float(f_true[0, 0]), float(f_true[0, 1]), float(f_true[0, 2])),
@@ -370,11 +425,7 @@ def build_rollout_commands(
                 sig_g_nom=sig_g_nom,
                 sig_bg_rw=sig_bg_rw,
                 bg0_std=bg0_std,
-                reserved_cmd=(
-                    _f32_to_u32(float(dp0[0])),
-                    _f32_to_u32(float(dp0[1])),
-                    _f32_to_u32(float(dp0[2])),
-                ),
+                reserved_cmd=reset_res_cmd,
             )
         ]
         for k in range(n_steps):
@@ -406,7 +457,15 @@ def build_rollout_commands(
                     ),
                 )
             )
-        return cmds, {"t_arr": t_arr, "pos_true": pos_true, "vel_true": vel_true}
+        return cmds, {
+            "t_arr": t_arr,
+            "pos_true": pos_true,
+            "vel_true": vel_true,
+            "wind_east_mps": wind_e_mps,
+            "wind_north_mps": wind_n_mps,
+            "thrust_scale": thrust_scale,
+            "isp_scale": isp_scale,
+        }
 
     w_meas = w_true + dw_noise
     f_meas = f_true + df_noise
@@ -484,6 +543,8 @@ def run_ensemble_digital_twin(
     epochs_s: tuple[tuple[float, str], ...] = DEFAULT_DECISION_EPOCHS_S,
     closed_loop_6dof: bool = True,
     nav_params_override: dict[str, float] | None = None,
+    wind_gust_shear_mps: float = 0.0,
+    thrust_isp_disp_pct: float = 0.0,
     shared_client: ZUBoardClient | None = None,
     progress_cb: Callable[[str, float], None] | None = None,
 ) -> dict[str, Any]:
@@ -492,7 +553,8 @@ def run_ensemble_digital_twin(
     if not mock and owns_client:
         pause_hootl_cockpits((8990, 8991), paused=True)
 
-    sim_dur_s = 282.5 if closed_loop_6dof else 280.0
+    has_env_disp = abs(float(wind_gust_shear_mps)) > 1e-4 or abs(float(thrust_isp_disp_pct)) > 1e-4
+    sim_dur_s = (286.0 if has_env_disp else 282.5) if closed_loop_6dof else 280.0
     truth = build_booster_rtls_aero_truth(duration_s=sim_dur_s, fs_hz=100.0)
     td_idx = int(np.argmax(truth["pos_w"][1000:, 2] <= 0.05)) + 1000
     i_td = len(truth["t"]) if closed_loop_6dof else (td_idx + 1)
@@ -514,6 +576,8 @@ def run_ensemble_digital_twin(
         "pad_enu_m": [round(float(v), 3) for v in pad_enu],
         "rollouts_per_epoch": k_rollouts,
         "seeds_per_branch": int(seeds_per_branch),
+        "wind_gust_shear_mps": round(float(wind_gust_shear_mps), 2),
+        "thrust_isp_disp_pct": round(float(thrust_isp_disp_pct), 2),
         "hw": {},
         "silicon_gyro_harvest": {},
         "epochs": [],
@@ -582,6 +646,10 @@ def run_ensemble_digital_twin(
                         step_base=step_base,
                         closed_loop_6dof=closed_loop_6dof,
                         nav_params_override=nav_params_override,
+                        wind_gust_shear_mps=wind_gust_shear_mps,
+                        thrust_isp_disp_pct=thrust_isp_disp_pct,
+                        seed_slot=s_idx,
+                        seeds_per_branch=int(seeds_per_branch),
                     )
                     step_base += n_h_steps + 32
                     pkts = (
@@ -637,6 +705,7 @@ def run_ensemble_digital_twin(
                 br_imp_speeds: list[float] = []
                 br_imp_tilts: list[float] = []
                 br_landed_flags: list[bool] = []
+                br_prop_dep_flags: list[bool] = []
                 br_max_gim_deg: list[float] = []
                 br_max_mahal: list[float] = []
                 br_err_curves: list[np.ndarray] = []
@@ -666,6 +735,7 @@ def run_ensemble_digital_twin(
                         p_plant = np.array([d["plant_pos_m"] for d in d6_list], dtype=np.float64)
                         last_d6 = d6_list[-1]
                         landed_ok = bool(last_d6["landed"])
+                        prop_dep = bool(last_d6.get("prop_depleted", False))
                         imp_spd = float(last_d6["speed_mps"])
                         imp_tilt = float(last_d6["tilt_deg"])
                         # True physical 6-DOF vehicle dispersion relative to nominal trajectory / LZ-1 pad
@@ -683,6 +753,7 @@ def run_ensemble_digital_twin(
                     else:
                         p_plant = p_nom
                         landed_ok = True
+                        prop_dep = False
                         imp_spd = 1.15
                         imp_tilt = 1.5
                         disp_vec = p_est - p_nom
@@ -716,6 +787,7 @@ def run_ensemble_digital_twin(
                     br_imp_speeds.append(imp_spd)
                     br_imp_tilts.append(imp_tilt)
                     br_landed_flags.append(landed_ok)
+                    br_prop_dep_flags.append(prop_dep)
                     br_max_gim_deg.append(float(max(gim_deg)))
                     br_max_mahal.append(float(max(mahal)))
                     br_err_curves.append(disp_3d)
@@ -725,6 +797,9 @@ def run_ensemble_digital_twin(
                     if t_grid is None:
                         t_grid = ref["t_arr"][k_idx]
 
+                    w_mag = float(math.hypot(float(ref.get("wind_east_mps", 0.0)), float(ref.get("wind_north_mps", 0.0))))
+                    thr_pct = (float(ref.get("thrust_scale", 1.0)) - 1.0) * 100.0
+                    isp_pct = (float(ref.get("isp_scale", 1.0)) - 1.0) * 100.0
                     all_td_xy.append(
                         {
                             "branch": br.key,
@@ -736,6 +811,10 @@ def run_ensemble_digital_twin(
                             "nav_horiz_err_m": round(td_nav_h, 3),
                             "impact_speed_mps": round(imp_spd, 2),
                             "impact_tilt_deg": round(imp_tilt, 2),
+                            "wind_mps": round(w_mag, 1),
+                            "thrust_delta_pct": round(thr_pct, 1),
+                            "isp_delta_pct": round(isp_pct, 1),
+                            "prop_depleted": prop_dep,
                             "landed": landed_ok,
                             "within_pad": bool(td_h <= LZ1_PAD_SAFE_RADIUS_M),
                         }
@@ -757,8 +836,18 @@ def run_ensemble_digital_twin(
                 cep95 = _cep_percentile(br_horiz_errs, 95.0)
                 nav_cep50 = _cep_percentile(br_nav_horiz_errs, 50.0)
                 nav_cep95 = _cep_percentile(br_nav_horiz_errs, 95.0)
+                p95_imp_spd = _cep_percentile(br_imp_speeds, 95.0)
+                prop_dep_cnt = int(sum(1 for d in br_prop_dep_flags if d))
+                landed_frac = float(np.mean(br_landed_flags))
                 p_violate = float(np.mean([h > LZ1_PAD_SAFE_RADIUS_M for h in br_horiz_errs]))
-                gate_verdict = "DIVERT_OFFSHORE" if (p_violate >= 0.25 or cep95 > LZ1_PAD_SAFE_RADIUS_M) else "COMMIT_TO_PAD"
+                unsafe_td = (
+                    p_violate >= 0.25
+                    or cep95 > LZ1_PAD_SAFE_RADIUS_M
+                    or landed_frac < 0.99
+                    or p95_imp_spd > 4.5
+                    or prop_dep_cnt > 0
+                )
+                gate_verdict = "DIVERT_OFFSHORE" if unsafe_td else "COMMIT_TO_PAD"
 
                 branch_summaries.append(
                     {
@@ -772,9 +861,11 @@ def run_ensemble_digital_twin(
                         "mean_td_nav_3d_err_m": round(float(np.mean(br_nav_3d_errs)), 3),
                         "mean_td_alt_err_m": round(float(np.mean(br_alt_errs)), 3),
                         "mean_impact_speed_mps": round(float(np.mean(br_imp_speeds)), 2),
+                        "p95_impact_speed_mps": round(p95_imp_spd, 2),
                         "max_impact_speed_mps": round(float(np.max(br_imp_speeds)), 2),
                         "mean_impact_tilt_deg": round(float(np.mean(br_imp_tilts)), 2),
-                        "landed_fraction": round(float(np.mean(br_landed_flags)), 3),
+                        "landed_fraction": round(landed_frac, 3),
+                        "prop_depleted_count": prop_dep_cnt,
                         "pad_violation_prob": round(p_violate, 3),
                         "peak_gimbal_deg": round(float(np.max(br_max_gim_deg)), 2),
                         "peak_mahalanobis_d": round(float(np.max(br_max_mahal)), 2),
@@ -843,6 +934,8 @@ def main() -> None:
     ap.add_argument("--mock", action="store_true", help="Run offline using compiled C99 R5F firmware")
     ap.add_argument("--seeds-per-branch", type=int, default=4)
     ap.add_argument("--fs-hil-hz", type=float, default=125_000.0)
+    ap.add_argument("--wind-gust-mps", type=float, default=0.0, help="Peak horizontal wind-gust shear (m/s)")
+    ap.add_argument("--thrust-isp-pct", type=float, default=0.0, help="Engine thrust & Isp dispersion amplitude (%)")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT_JSON)
     args = ap.parse_args()
 
@@ -852,6 +945,8 @@ def main() -> None:
         mock=args.mock,
         seeds_per_branch=args.seeds_per_branch,
         fs_hil_hz=args.fs_hil_hz,
+        wind_gust_shear_mps=args.wind_gust_mps,
+        thrust_isp_disp_pct=args.thrust_isp_pct,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(res, indent=2), encoding="utf-8")

@@ -2043,6 +2043,8 @@ class LiveIMUServerState:
                         seeds_pb = int(np.clip(int(req.get("seeds_per_branch", 4)), 1, 8))
                         use_tuned = bool(req.get("use_autotuned_nav", True))
                         nav_ovr = self._autotuned_r5f_params if use_tuned else None
+                        wind_mps = float(np.clip(float(req.get("wind_gust_shear_mps", 0.0)), 0.0, 60.0))
+                        thr_isp_pct = float(np.clip(float(req.get("thrust_isp_disp_pct", 0.0)), 0.0, 22.0))
                         res_wi = run_ensemble_digital_twin(
                             host=self.host,
                             port=self.port,
@@ -2052,6 +2054,8 @@ class LiveIMUServerState:
                             epochs_s=sel_epochs,
                             closed_loop_6dof=bool(req.get("closed_loop_6dof", True)),
                             nav_params_override=nav_ovr,
+                            wind_gust_shear_mps=wind_mps,
+                            thrust_isp_disp_pct=thr_isp_pct,
                             shared_client=None if self.mock else self.client,
                             progress_cb=_on_progress,
                         )
@@ -2061,13 +2065,16 @@ class LiveIMUServerState:
                         n_commit = sum(1 for b in ep0["branches"] if b["gate_verdict"] == "COMMIT_TO_PAD")
                         n_br = len(ep0["branches"])
                         el = round(time.monotonic() - t_w0, 2)
+                        disp_tag = ""
+                        if wind_mps > 0.05 or thr_isp_pct > 0.05:
+                            disp_tag = f" [Wind {wind_mps:.0f} m/s · Thrust/Isp ±{thr_isp_pct:.0f}%]"
                         with self._ftrt_lock:
                             self._ftrt_last_whatif = res_wi
                             self._ftrt_status_meta = {
                                 "status": "done",
                                 "job": action,
                                 "message": (
-                                    f"6-DOF R5F Fan: {agg['total_rollouts_executed']} rollouts "
+                                    f"6-DOF R5F Fan{disp_tag}: {agg['total_rollouts_executed']} rollouts "
                                     f"({agg['total_simulated_flight_s']:.0f}s sim) in {agg['total_r5f_fan_wall_s']:.2f}s "
                                     f"({agg['aggregate_r5f_ftrt_x']:.1f}× RT) · {n_commit}/{n_br} Branches COMMIT_TO_PAD"
                                 ),

@@ -40,10 +40,38 @@
   }
 
   function setButtonsDisabled(busy) {
-    ['btnRunCvgAutotune', 'btnRunEskfAutotune', 'btnRunWhatIfFan'].forEach(id => {
+    [
+      'btnRunCvgAutotune',
+      'btnRunEskfAutotune',
+      'btnRunWhatIfFan',
+      'btnPresetSquallWhatIf',
+      'btnResetWhatIfDisp'
+    ].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.disabled = Boolean(busy);
     });
+  }
+
+  function readWhatIfDispKnobs() {
+    const wEl = document.getElementById('rngWhatIfWind');
+    const tEl = document.getElementById('rngWhatIfThrustIsp');
+    const windMps = wEl ? Math.max(0, Math.min(45, Number(wEl.value || 0))) : 0;
+    const thrustIspPct = tEl ? Math.max(0, Math.min(18, Number(tEl.value || 0))) : 0;
+    return { windMps, thrustIspPct };
+  }
+
+  function syncWhatIfKnobLabels() {
+    const { windMps, thrustIspPct } = readWhatIfDispKnobs();
+    const wLbl = document.getElementById('valWhatIfWind');
+    const tLbl = document.getElementById('valWhatIfThrustIsp');
+    if (wLbl) {
+      const wDesc = windMps < 0.5 ? 'Calm' : (windMps < 18 ? 'Coastal Breeze' : (windMps < 32 ? 'Squall Shear' : 'Severe Jet/Storm'));
+      wLbl.textContent = `${windMps.toFixed(0)} m/s (${wDesc})`;
+    }
+    if (tLbl) {
+      const tDesc = thrustIspPct < 0.5 ? 'Nominal' : (thrustIspPct <= 8 ? '3σ Engine' : (thrustIspPct <= 13 ? 'High Droop' : 'Reserve Limit'));
+      tLbl.textContent = `±${thrustIspPct.toFixed(0)}% (${tDesc})`;
+    }
   }
 
   function syncViewButtons() {
@@ -121,7 +149,10 @@
       if (bNom && k2) {
         k2.textContent = `CEP95 ${Number(bNom.cep95_m).toFixed(2)} m · ${bNom.gate_verdict === 'COMMIT_TO_PAD' ? 'COMMIT' : 'DIVERT'}`;
         if (k2s) {
-          k2s.textContent = `Nominal ${Number(bNom.cep50_m).toFixed(2)}m (${Number(bNom.mean_impact_speed_mps || 1.25).toFixed(2)} m/s) · Ext-BO ${Number(bExt.cep50_m).toFixed(2)}m`;
+          const wRun = Number(wi.wind_gust_shear_mps || 0);
+          const tRun = Number(wi.thrust_isp_disp_pct || 0);
+          const dispSuffix = (wRun > 0.05 || tRun > 0.05) ? ` · W=${wRun.toFixed(0)}m/s, T/Isp=±${tRun.toFixed(0)}%` : '';
+          k2s.textContent = `Nominal ${Number(bNom.cep50_m).toFixed(2)}m (${Number(bNom.mean_impact_speed_mps || 1.25).toFixed(2)} m/s) · Ext-BO ${Number(bExt.cep50_m).toFixed(2)}m${dispSuffix}`;
         }
       }
       if (bDeg && k3) {
@@ -181,7 +212,12 @@
       const wi = ftrtData.whatif;
       const ep = pickEpochObj(wi);
       if (!ep) return;
-      if (lTitle) lTitle.textContent = `Closed-Loop 6-DOF Vehicle Lateral Dispersion Fan — ${ep.title}`;
+      const wRun = Number(wi.wind_gust_shear_mps || 0);
+      const tRun = Number(wi.thrust_isp_disp_pct || 0);
+      const envTag = (wRun > 0.05 || tRun > 0.05)
+        ? ` [Wind ${wRun.toFixed(0)} m/s · Thrust/Isp ±${tRun.toFixed(0)}%]`
+        : '';
+      if (lTitle) lTitle.textContent = `Closed-Loop 6-DOF Vehicle Lateral Dispersion Fan — ${ep.title}${envTag}`;
       if (lPill) {
         lPill.textContent = wi.closed_loop_6dof !== false ? 'TRUE 6-DOF R5F PLANT' : 'OPEN-LOOP REPLAY';
         lPill.className = 'pill live';
@@ -302,10 +338,15 @@
           }
           const vImp = p.impact_speed_mps != null ? ` · v_imp=${Number(p.impact_speed_mps).toFixed(2)} m/s` : '';
           const navH = p.nav_horiz_err_m != null ? ` · nav_err=${Number(p.nav_horiz_err_m).toFixed(2)} m` : '';
+          const wInfo = (p.wind_mps != null && Number(p.wind_mps) > 0.05) ? `<br>Wind Shear: ${Number(p.wind_mps).toFixed(1)} m/s` : '';
+          const tInfo = (p.thrust_delta_pct != null && (Math.abs(Number(p.thrust_delta_pct)) > 0.05 || Math.abs(Number(p.isp_delta_pct || 0)) > 0.05))
+            ? `${wInfo ? ' · ' : '<br>'}Thrust ${Number(p.thrust_delta_pct) >= 0 ? '+' : ''}${Number(p.thrust_delta_pct).toFixed(1)}% / Isp ${Number(p.isp_delta_pct || 0) >= 0 ? '+' : ''}${Number(p.isp_delta_pct || 0).toFixed(1)}%`
+            : '';
+          const fuelTag = p.prop_depleted ? ' · <b>[PROP DEPLETED]</b>' : '';
           texts.push(
-            `${BRANCH_SHORT[bKey]} (seed ${p.seed})<br>` +
+            `${BRANCH_SHORT[bKey]} (seed ${p.seed})${fuelTag}<br>` +
             `True 6-DOF Miss: ${r.toFixed(2)} m (E ${de.toFixed(1)} m, N ${dn.toFixed(1)} m)` +
-            `${vImp}${navH}`
+            `${vImp}${navH}${wInfo}${tInfo}`
           );
         });
         tracesR.push({
@@ -534,6 +575,37 @@
     renderFtrtPlots(true);
   });
 
+  function buildWhatIfPayload() {
+    const ep = document.getElementById('selWhatIfEpoch')?.value || '225';
+    const { windMps, thrustIspPct } = readWhatIfDispKnobs();
+    return {
+      action: 'whatif_6dof_fan',
+      epoch: ep,
+      seeds_per_branch: 4,
+      closed_loop_6dof: true,
+      wind_gust_shear_mps: windMps,
+      thrust_isp_disp_pct: thrustIspPct
+    };
+  }
+
+  document.getElementById('rngWhatIfWind')?.addEventListener('input', syncWhatIfKnobLabels);
+  document.getElementById('rngWhatIfThrustIsp')?.addEventListener('input', syncWhatIfKnobLabels);
+  document.getElementById('btnResetWhatIfDisp')?.addEventListener('click', () => {
+    const wEl = document.getElementById('rngWhatIfWind');
+    const tEl = document.getElementById('rngWhatIfThrustIsp');
+    if (wEl) wEl.value = '0';
+    if (tEl) tEl.value = '0';
+    syncWhatIfKnobLabels();
+  });
+  document.getElementById('btnPresetSquallWhatIf')?.addEventListener('click', () => {
+    const wEl = document.getElementById('rngWhatIfWind');
+    const tEl = document.getElementById('rngWhatIfThrustIsp');
+    if (wEl) wEl.value = '24';
+    if (tEl) tEl.value = '8';
+    syncWhatIfKnobLabels();
+    triggerFtrtAction(buildWhatIfPayload(), 'whatif');
+  });
+
   document.getElementById('btnRunCvgAutotune')?.addEventListener('click', () => {
     triggerFtrtAction({ action: 'autotune_cvg', cvg_evals: 42 }, 'autotune');
   });
@@ -541,15 +613,13 @@
     triggerFtrtAction({ action: 'autotune_eskf', r5f_evals: 15 }, 'autotune');
   });
   document.getElementById('btnRunWhatIfFan')?.addEventListener('click', () => {
-    const ep = document.getElementById('selWhatIfEpoch')?.value || '225';
-    triggerFtrtAction({ action: 'whatif_6dof_fan', epoch: ep, seeds_per_branch: 4, closed_loop_6dof: true }, 'whatif');
+    triggerFtrtAction(buildWhatIfPayload(), 'whatif');
   });
   document.getElementById('btnFtrtAutotuneQuick')?.addEventListener('click', () => {
     triggerFtrtAction({ action: 'autotune_cvg', cvg_evals: 42 }, 'autotune');
   });
   document.getElementById('btnFtrtWhatIfQuick')?.addEventListener('click', () => {
-    const ep = document.getElementById('selWhatIfEpoch')?.value || '225';
-    triggerFtrtAction({ action: 'whatif_6dof_fan', epoch: ep, seeds_per_branch: 4, closed_loop_6dof: true }, 'whatif');
+    triggerFtrtAction(buildWhatIfPayload(), 'whatif');
   });
 
   window.onFtrtThemeOrState = function onFtrtThemeOrState(st) {
@@ -562,5 +632,6 @@
   };
 
   syncViewButtons();
+  syncWhatIfKnobLabels();
   fetchFtrtStatus(false);
 })();

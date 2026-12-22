@@ -66,6 +66,7 @@ enum {
 #define R5F_GNC_PFLAG_NOTCH_ENABLED  (1U << 12)
 #define R5F_GNC_PFLAG_CLOSED_6DOF    (1U << 13)
 #define R5F_GNC_PFLAG_PLANT_LANDED   (1U << 14)
+#define R5F_GNC_PFLAG_PROP_DEPLETED  (1U << 15)
 
 /* Exact Cape Canaveral LZ-1 ENU landing pad coordinates matching booster_lz1_enu() */
 #define R5F_BOOSTER_LZ1_EAST_M       (-64957.824f)
@@ -338,9 +339,15 @@ typedef struct {
     float    agl_m;             /* True altitude above pad (m) */
     float    impact_speed_mps;  /* Latched 3D touchdown/termination speed (m/s) */
     float    impact_tilt_deg;   /* Latched touchdown/termination tilt (deg) */
+    float    wind_east_mps;     /* Peak horizontal wind-gust shear East component (m/s) */
+    float    wind_north_mps;    /* Peak horizontal wind-gust shear North component (m/s) */
+    float    thrust_scale;      /* Main-engine thrust scale factor (1.0 = nominal) */
+    float    isp_scale;         /* Engine specific-impulse scale factor (1.0 = nominal) */
+    float    prop_reserve_kg;   /* Unusable ullage/pressurant cutoff reserve (kg), 0 when nominal */
     uint8_t  landed;            /* 1 once agl <= 0 (or loss-of-control termination) */
     uint8_t  active;            /* 1 when closed-loop 6-DOF integration enabled */
-    uint8_t  pad_bytes[2];
+    uint8_t  prop_depleted;     /* 1 if usable landing propellant exhausted above pad */
+    uint8_t  pad_bytes[1];
 } r5f_booster_plant_6dof_t;
 
 void r5f_booster_plant_6dof_init(
@@ -353,6 +360,15 @@ void r5f_booster_plant_6dof_init(
     const float f_b0[3],
     float mass_prop0_kg,
     float radalt_lock_m
+);
+
+void r5f_booster_plant_6dof_set_dispersions(
+    r5f_booster_plant_6dof_t *plant,
+    float wind_east_mps,
+    float wind_north_mps,
+    float thrust_scale,
+    float isp_scale,
+    float prop_reserve_kg
 );
 
 void r5f_booster_plant_6dof_step(

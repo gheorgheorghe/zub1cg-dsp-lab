@@ -52,6 +52,7 @@ extern "C" {
 #define IMU_NAV_FLAG_GNC_EXT_NAV    (1U << 11) /* Single-nav fusion: feed so3_eskf into GNC FC (use_external_nav=1) */
 #define IMU_NAV_FLAG_GNC_SINGLE_F32 (1U << 12) /* Single-nav FTRT: run only float32 GNC clamped ESKF + mirror pose */
 #define IMU_NAV_FLAG_GNC_CLOSED_6DOF (1U << 13) /* Closed-loop 6-DOF rigid-body booster plant inside R5F */
+#define IMU_NAV_FLAG_GNC_PLANT_DISP  (1U << 14) /* RESET carries packed int16 wind-gust shear & int8 thrust/Isp dispersion */
 #define IMU_GNC_MAGIC               0x474E4335U /* 'GNC5' when GNC flight computer active */
 
 /* Telemetry status flags (`imu_nav_mailbox_t.status_flags`) */
