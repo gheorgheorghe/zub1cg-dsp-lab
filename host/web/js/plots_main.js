@@ -265,10 +265,23 @@ function renderState(d) {
   document.getElementById('kTempSub').textContent = 'PLL ' + d.kpi.pll_df_hz.toFixed(2) + ' Hz · TCN ' + d.kpi.tcn_mdph.toFixed(0) + ' mdph';
   document.getElementById('kClq').textContent = d.kpi.clq_peak.toFixed(4);
   document.getElementById('kClqSub').textContent = 'STATUS ' + d.status_hex;
-  document.getElementById('kQr').textContent = d.kpi.q_mult.toFixed(1) + '× / ' + d.kpi.r_mult.toFixed(1) + '×';
+  const kQrEl = document.getElementById('kQr');
+  kQrEl.textContent = d.kpi.q_mult.toFixed(1) + '× / ' + d.kpi.r_mult.toFixed(1) + '×';
+  const kbdSpaceLbl = document.getElementById('kbdSpaceLbl');
+  if (kbdSpaceLbl) kbdSpaceLbl.textContent = d.cfg.paused ? 'Resume' : 'Pause';
   if (d.cfg.filter_mode === 'r5f_eskf_ai' && d.kpi.r5f_steps > 0) {
     document.getElementById('kQrSub').textContent =
       'R5F WCET ' + d.kpi.r5f_wcet_us + ' µs · ESKF ' + d.kpi.r5f_eskf_us + ' µs · p_ZUPT ' + d.kpi.r5f_p_zupt.toFixed(2);
+  } else if (d.cfg.filter_mode === 'eskf_ai') {
+    const qa = Number(d.kpi.q_acc_mult ?? d.kpi.q_mult).toFixed(1);
+    const qg = Number(d.kpi.q_gyr_mult ?? d.kpi.q_mult).toFixed(1);
+    const rn = Number(d.kpi.r_nhc_mult ?? d.kpi.r_mult).toFixed(1);
+    const rg = Number(d.kpi.r_grav_mult ?? d.kpi.r_mult).toFixed(1);
+    const pz = Number(d.kpi.ai_p_zupt ?? 0).toFixed(2);
+    kQrEl.title = 'CausalAIIMUAdapterNet (83.4k params · Pure NumPy): q_acc=' + qa + '×, q_gyr=' + qg + '×, r_nhc=' + rn + '×, r_grav=' + rg + '×, p_ZUPT=' + pz;
+    document.getElementById('kQrSub').textContent = d.kpi.vib_active
+      ? ('CNN VIB · qa ' + qa + '× · qg ' + qg + '×')
+      : ('CNN · NEES ' + d.kpi.nees_3d.toFixed(1) + ' · pZ ' + pz);
   } else {
     document.getElementById('kQrSub').textContent = d.kpi.vib_active ? 'VIB/SHOCK ACTIVE!' : ('3D NEES ' + d.kpi.nees_3d.toFixed(1));
   }

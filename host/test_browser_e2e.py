@@ -171,7 +171,24 @@ def test_imu_live_web_playwright_smoke() -> None:
                 page.click("#btnTheme")
                 page.wait_for_timeout(300)
                 page.click("#btnPause")
-                page.wait_for_timeout(500)
+                page.wait_for_timeout(300)
+
+                # Verify live keyboard shortcuts (2 -> Telemetry tab, 1 -> Flight Deck, Space -> Pause/Resume, R -> Rewind)
+                page.locator("body").click(position={"x": 10, "y": 10})
+                page.keyboard.press("2")
+                page.wait_for_timeout(200)
+                assert page.locator("#tabBtnTelemetry").get_attribute("aria-selected") == "true"
+                page.keyboard.press("1")
+                page.wait_for_timeout(200)
+                assert page.locator("#tabBtnFlight").get_attribute("aria-selected") == "true"
+                page.keyboard.press("Space")
+                page.wait_for_timeout(200)
+                assert (page.locator("#btnPause").text_content() or "").strip() == "Resume"
+                page.keyboard.press("Space")
+                page.wait_for_timeout(200)
+                assert (page.locator("#btnPause").text_content() or "").strip() == "Pause"
+                page.keyboard.press("r")
+                page.wait_for_timeout(300)
 
                 assert local_http_errors == [], f"Local HTTP errors: {local_http_errors}"
                 assert page_errors == [], f"Uncaught JS page errors: {page_errors}"

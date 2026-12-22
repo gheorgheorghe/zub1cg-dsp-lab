@@ -1456,6 +1456,78 @@ if (btnTabAll) {
   });
 }
 
+// Live keyboard-shortcut bar (1-4 tabs, Space pause/resume, R rewind, A all panels, D theme)
+function _flashKbdHint(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('kbd-hit');
+  void el.offsetWidth;
+  el.classList.add('kbd-hit');
+  clearTimeout(el._hitTimer);
+  el._hitTimer = setTimeout(() => el.classList.remove('kbd-hit'), 260);
+}
+const _kbdBindings = [
+  ['kbdSpace', 'btnPause'],
+  ['kbdRewind', 'btnRewind'],
+  ['kbdAll', 'btnTabAll'],
+  ['kbdTheme', 'btnTheme']
+];
+_kbdBindings.forEach(([kbdId, btnId]) => {
+  const kEl = document.getElementById(kbdId);
+  if (kEl) {
+    kEl.addEventListener('click', () => {
+      const b = document.getElementById(btnId);
+      if (b) b.click();
+      _flashKbdHint(kbdId);
+    });
+  }
+});
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tgt = e.target;
+  const tag = tgt && tgt.tagName ? tgt.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (tgt && tgt.isContentEditable)) return;
+  const key = e.key;
+  if (key === '1') {
+    e.preventDefault();
+    setWorkspaceTab('flight');
+    _flashKbdHint('kbdTabs');
+  } else if (key === '2') {
+    e.preventDefault();
+    setWorkspaceTab('telemetry');
+    _flashKbdHint('kbdTabs');
+  } else if (key === '3') {
+    e.preventDefault();
+    setWorkspaceTab('bench');
+    _flashKbdHint('kbdTabs');
+  } else if (key === '4') {
+    e.preventDefault();
+    setWorkspaceTab('guide');
+    _flashKbdHint('kbdTabs');
+  } else if (e.code === 'Space' || key === ' ') {
+    if (tag === 'BUTTON') return;
+    e.preventDefault();
+    const b = document.getElementById('btnPause');
+    if (b) b.click();
+    _flashKbdHint('kbdSpace');
+  } else if (key === 'r' || key === 'R') {
+    e.preventDefault();
+    const b = document.getElementById('btnRewind');
+    if (b) b.click();
+    _flashKbdHint('kbdRewind');
+  } else if (key === 'a' || key === 'A') {
+    e.preventDefault();
+    const b = document.getElementById('btnTabAll');
+    if (b) b.click();
+    _flashKbdHint('kbdAll');
+  } else if (key === 'd' || key === 'D') {
+    e.preventDefault();
+    const b = document.getElementById('btnTheme');
+    if (b) b.click();
+    _flashKbdHint('kbdTheme');
+  }
+});
+
 async function poll() {
   try {
     const opts = { cache: 'no-store' };
