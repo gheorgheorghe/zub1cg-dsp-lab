@@ -1527,3 +1527,177 @@ button.theme-btn { font-size: 12px; font-weight: 600; padding: 4px 10px; border-
   border-color: var(--pill-warn-bd) !important;
   color: var(--pill-warn-fg) !important;
 }
+.pov-pert-grid {
+  grid-template-columns: minmax(155px, 1fr) minmax(185px, 1.15fr) minmax(155px, 1fr) auto;
+}
+@media (max-width: 1180px) {
+  .pov-pert-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .pov-pert-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.pov-az-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pov-wind-dial {
+  flex: 0 0 48px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.pov-wind-dial:active {
+  cursor: grabbing;
+}
+.pov-wind-dial .dial-ring {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1.2;
+}
+.pov-wind-dial .dial-ring-inner {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 0.7;
+  stroke-dasharray: 2 2;
+}
+.pov-wind-dial .dial-cross {
+  stroke: var(--border);
+  stroke-width: 0.7;
+}
+.pov-wind-dial .dial-cardinal {
+  font-size: 6.2px;
+  font-weight: 700;
+  fill: var(--muted);
+  text-anchor: middle;
+  pointer-events: none;
+}
+.pov-wind-dial .dial-vec-ref {
+  stroke: rgba(77, 163, 255, 0.55);
+  stroke-width: 1.4;
+  stroke-dasharray: 2.2 1.8;
+  stroke-linecap: round;
+}
+.pov-wind-dial .dial-vec-wind {
+  stroke: #34D2EB;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.pov-wind-dial .dial-vec-tvc {
+  stroke: #F06A50;
+  stroke-width: 2.0;
+  stroke-linecap: round;
+}
+.pov-wind-dial .dial-knob {
+  fill: #34D2EB;
+  stroke: var(--surface);
+  stroke-width: 1.1;
+}
+.pov-wind-dial .dial-hub {
+  fill: var(--ink);
+}
+.pov-env-bridge {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.pov-env-hdr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.pov-env-left, .pov-env-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pov-env-title {
+  font-size: 11.4px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-right: 4px;
+}
+.pov-env-sep {
+  color: var(--muted);
+  font-size: 11px;
+}
+.pov-env-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.2px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.pov-env-matrix {
+  display: grid;
+  grid-template-columns: 62px repeat(7, minmax(56px, 1fr));
+  gap: 3px;
+  align-items: stretch;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.pov-env-axis-lbl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 5px;
+  font-size: 10.3px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pov-env-col-lbl {
+  text-align: center;
+  font-size: 10.3px;
+  font-weight: 600;
+  color: var(--muted);
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.pov-env-cell {
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 4px;
+  padding: 3px 4px;
+  min-height: 30px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: Inter, -apple-system, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.12;
+  transition: transform 0.08s ease, box-shadow 0.12s ease;
+}
+.pov-env-cell:hover {
+  transform: translateY(-1px);
+  z-index: 2;
+  box-shadow: 0 0 0 1.6px var(--accent);
+}
+.pov-env-cell.active-cell {
+  box-shadow: 0 0 0 2.2px #FFFFFF, 0 0 8px rgba(77, 163, 255, 0.85);
+  z-index: 3;
+}
+.pov-env-cell.b-right { border-right: 2.2px dashed #FFFFFF; }
+.pov-env-cell.b-left  { border-left: 2.2px dashed #FFFFFF; }
+.pov-env-cell.b-top   { border-top: 2.2px dashed #FFFFFF; }
+.pov-env-cell.b-bot   { border-bottom: 2.2px dashed #FFFFFF; }

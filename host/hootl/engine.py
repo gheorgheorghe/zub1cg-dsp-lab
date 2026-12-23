@@ -303,6 +303,8 @@ class LiveIMUServerState(HardwareDriverMixin):
         self._autotuned_cvg_params: dict[str, float] | None = None
         self._ftrt_last_autotune: dict[str, Any] | None = None
         self._ftrt_last_whatif: dict[str, Any] | None = None
+        self._ftrt_envelope_ep2: dict[str, Any] | None = None
+        self._ftrt_envelope_ep3: dict[str, Any] | None = None
         self._ftrt_active_view = "whatif"
         self._ftrt_status_meta: dict[str, Any] = {
             "status": "idle",
@@ -1411,6 +1413,27 @@ class LiveIMUServerState(HardwareDriverMixin):
                     self._ftrt_last_whatif = wi_raw
             except Exception:
                 pass
+        self._reload_saved_envelope_receipts()
+
+    def _reload_saved_envelope_receipts(self) -> None:
+        """Load cached live-silicon Epoch-2 and Epoch-3 2D COMMIT envelope grids if present."""
+        repo_root = Path(__file__).resolve().parents[2]
+        ep2_path = repo_root / "studies" / "ftrt_wind_thrust_envelope_silicon.json"
+        ep3_path = repo_root / "studies" / "ftrt_wind_thrust_envelope_ep3_silicon.json"
+        if self._ftrt_envelope_ep2 is None and ep2_path.is_file():
+            try:
+                e2 = json.loads(ep2_path.read_text(encoding="utf-8"))
+                if isinstance(e2, dict) and e2.get("branches"):
+                    self._ftrt_envelope_ep2 = e2
+            except Exception:
+                pass
+        if self._ftrt_envelope_ep3 is None and ep3_path.is_file():
+            try:
+                e3 = json.loads(ep3_path.read_text(encoding="utf-8"))
+                if isinstance(e3, dict) and e3.get("branches"):
+                    self._ftrt_envelope_ep3 = e3
+            except Exception:
+                pass
 
     def get_ftrt_status(self, include_results: bool = True) -> dict[str, Any]:
         """Return thread-safe FTRT Autotune / 6-DOF What-If Fan status and latest results."""
@@ -1430,8 +1453,14 @@ class LiveIMUServerState(HardwareDriverMixin):
                 **meta,
             }
             if include_results:
+                if self._ftrt_envelope_ep2 is None or self._ftrt_envelope_ep3 is None:
+                    self._reload_saved_envelope_receipts()
                 out["autotune"] = self._ftrt_last_autotune
                 out["whatif"] = self._ftrt_last_whatif
+                out["envelope"] = {
+                    "ep2": self._ftrt_envelope_ep2,
+                    "ep3": self._ftrt_envelope_ep3,
+                }
             return out
 
     def start_ftrt_action(self, req: dict[str, Any]) -> tuple[dict[str, Any], int]:

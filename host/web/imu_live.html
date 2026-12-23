@@ -294,8 +294,10 @@
         <div class="ftrt-toolbar">
           <div class="ftrt-btn-group">
             <button type="button" class="mini primary" id="btnFtrtViewWhatIf" title="View Closed-Loop 6-DOF Receding-Horizon Dispersion Fan &amp; LZ-1 Pad Scatter">View: 6-DOF Fan</button>
+            <button type="button" class="mini" id="btnFtrtViewEnvelope" title="View Epoch-2 (8.2 km) vs Epoch-3 (2.3 km) 2D Wind × Thrust/Isp Parula COMMIT Heatmaps — click any cell to fly it in Live 3D POV">View: 2D Envelope</button>
             <button type="button" class="mini" id="btnFtrtViewAutotune" title="View Silicon CMA-ES / GP-UCB Optimization Convergence &amp; Held-Out Blackout Validation">View: Autotuner</button>
             <button type="button" class="mini" id="btnFtrtPadZoom" title="Toggle between ±120 m LZ-1 Pad Bullseye (with perimeter-pinned outliers) and Full Scale">Bullseye ±120 m</button>
+            <button type="button" class="mini" id="btnFtrtEnvBranch" style="display:none" title="Toggle 2D Envelope Contingency Branch between Nominal Recovery and Extended Plume Blackout">Branch: Nominal</button>
           </div>
           <div class="ftrt-btn-group">
             <button type="button" class="mini primary" id="btnRunCvgAutotune" title="Run live Rank-μ CMA-ES optimization on XCZU1CG 125 kHz PL CVG PI &amp; quadrature decoupling gains (~1 s)">⚡ Autotune PL CVG (~1s)</button>
@@ -412,7 +414,7 @@
           <span id="lblGncStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">TVC — · Throttle — · Tilt — · Pad Miss — · Fuel —</span>
         </div>
       </div>
-      <div class="ftrt-disp-bar" id="gncPovPertBar" style="padding:5px 9px;gap:10px" aria-label="Live 1x-150x 3D POV Wind-Gust Shear and Engine Thrust/Isp Perturbations">
+      <div class="ftrt-disp-bar pov-pert-grid" id="gncPovPertBar" style="padding:5px 9px;gap:10px" aria-label="Live 1x-150x 3D POV Wind-Gust Shear, Azimuth Dial, and Engine Thrust/Isp Perturbations">
         <div class="ftrt-knob-item">
           <div class="ftrt-knob-head">
             <label for="rngPovWind">Live 3D POV Wind Shear</label>
@@ -420,18 +422,63 @@
           </div>
           <input type="range" id="rngPovWind" min="0" max="45" step="1" value="0" title="Inject live altitude-sheared crosswind gusts into continuous 1x-150x 6-DOF Flight Deck playback &amp; 3D POV" />
         </div>
+        <div class="pov-az-wrap" title="Click or drag around the compass rose (or slide 0°–360°) to steer wind-shear azimuth in ENU; cyan = live veered wind vector, coral = booster TVC counter-gimbal">
+          <svg id="svgPovWindDial" class="pov-wind-dial" viewBox="-28 -28 56 56" width="48" height="48" role="slider" aria-label="Interactive Wind-Shear Azimuth Compass Dial" aria-valuemin="0" aria-valuemax="359" aria-valuenow="215" tabindex="0">
+            <circle cx="0" cy="0" r="24" class="dial-ring" />
+            <circle cx="0" cy="0" r="15" class="dial-ring-inner" />
+            <line x1="0" y1="-24" x2="0" y2="24" class="dial-cross" />
+            <line x1="-24" y1="0" x2="24" y2="0" class="dial-cross" />
+            <text x="0" y="-17.5" class="dial-cardinal">N</text>
+            <text x="19.5" y="2.8" class="dial-cardinal">E</text>
+            <text x="0" y="22.2" class="dial-cardinal">S</text>
+            <text x="-19.5" y="2.8" class="dial-cardinal">W</text>
+            <line id="dialWindRefLine" x1="0" y1="0" x2="-15.6" y2="10.9" class="dial-vec-ref" />
+            <line id="dialWindNowLine" x1="0" y1="0" x2="-15.6" y2="10.9" class="dial-vec-wind" />
+            <line id="dialTvcNowLine" x1="0" y1="0" x2="0" y2="0" class="dial-vec-tvc" />
+            <circle id="dialWindKnob" cx="-15.6" cy="10.9" r="3.3" class="dial-knob" />
+            <circle cx="0" cy="0" r="2.1" class="dial-hub" />
+          </svg>
+          <div class="ftrt-knob-item" style="flex:1;min-width:118px">
+            <div class="ftrt-knob-head">
+              <label for="rngPovWindAz">Wind Azimuth</label>
+              <span class="ftrt-knob-val" id="valPovWindAz">215° WSW</span>
+            </div>
+            <input type="range" id="rngPovWindAz" min="0" max="359" step="1" value="215" title="Reference horizontal wind-shear azimuth in ENU (0°=+East, 90°=+North, 180°=West, 270°=South)" />
+          </div>
+        </div>
         <div class="ftrt-knob-item">
           <div class="ftrt-knob-head">
             <label for="rngPovThrust">Live Engine ΔThrust / I<sub>sp</sub></label>
             <span class="ftrt-knob-val" id="valPovThrust">0%</span>
           </div>
-          <input type="range" id="rngPovThrust" min="-15" max="15" step="1" value="0" title="Inject live main-engine thrust &amp; specific-impulse droop/over-thrust (%) into continuous 1x-150x 6-DOF Flight Deck playback" />
+          <input type="range" id="rngPovThrust" min="-18" max="15" step="1" value="0" title="Inject live main-engine thrust &amp; specific-impulse droop/over-thrust (%) into continuous 1x-150x 6-DOF Flight Deck playback" />
         </div>
         <div class="ftrt-knob-actions">
+          <button type="button" class="mini primary" id="btnTogglePovEnvBridge" title="Open clickable 7×6 Silicon COMMIT Envelope Cell-to-Cockpit Preset Bridge (Epoch 2 vs Epoch 3)">🗺️ Envelope → POV</button>
           <button type="button" class="mini" id="btnPovJumpTerminal" title="Jump Booster RTLS directly to Transonic-to-Hover-Slam Gate (t=245s) in Closed-Loop 6-DOF">Jump T-55s Glide</button>
           <button type="button" class="mini fault" id="btnPovSquallPreset" title="Inject 24 m/s coastal wind-gust shear + -8% engine thrust/Isp droop into live 3D POV">24 m/s Squall + -8% Thrust</button>
           <button type="button" class="mini" id="btnPovCalmReset" title="Clear live 3D POV wind shear and thrust/Isp perturbations">Calm 0%</button>
+          <span id="pillPovActiveCell" class="pill" style="display:none" title="Active silicon envelope cell loaded into 3D POV">CELL —</span>
         </div>
+      </div>
+      <div id="povEnvBridgePanel" class="pov-env-bridge" style="display:none" aria-label="Clickable Silicon 2D Wind × Thrust/Isp Envelope Cell-to-Cockpit Bridge">
+        <div class="pov-env-hdr">
+          <div class="pov-env-left">
+            <span class="pov-env-title">Clickable Silicon 2D COMMIT Envelope → Live 3D POV Bridge</span>
+            <button type="button" class="mini primary" id="btnBridgeEp2" title="Epoch 2: Transonic Grid-Fin Glide Gate (t=225s, 8.2 km)">Ep 2 · 8.2 km (T-54s)</button>
+            <button type="button" class="mini" id="btnBridgeEp3" title="Epoch 3: RadAlt Lock &amp; Hover-Slam Commit Gate (t=252s, 2.3 km)">Ep 3 · 2.3 km (T-27s)</button>
+            <span class="pov-env-sep">|</span>
+            <button type="button" class="mini primary" id="btnBridgeNom" title="Nominal GNSS Sheath Exit + 3 km RadAlt">Nominal</button>
+            <button type="button" class="mini" id="btnBridgeExt" title="Extended Plume RF Blackout Contingency">Ext Plume BO</button>
+          </div>
+          <div class="pov-env-right">
+            <label class="pov-env-chk" title="When checked, clicking a cell jumps playback straight to that Epoch gate (t=225s or t=252s); uncheck to inject wind/thrust perturbations at the current mission timestamp">
+              <input type="checkbox" id="chkBridgeSeekGate" checked /> Jump to Epoch Gate
+            </label>
+            <span id="lblBridgeSummary" class="lunar-meta">Click any (Wind, ΔThrust/I<sub>sp</sub>) cell to fly it live on 500 MHz R5F</span>
+          </div>
+        </div>
+        <div id="povEnvCellMatrix" class="pov-env-matrix" role="grid" aria-label="7 by 6 Wind versus Thrust-Isp COMMIT Envelope Cells"></div>
       </div>
     </div>
     <div id="lunarEllipsePanel" class="lunar-subpanel" style="display:none;margin-bottom:0" aria-label="Shackleton Rim Touchdown Landing-Ellipse Readout">

@@ -14,6 +14,7 @@ REPO = STUDIES_DIR.parent
 AUTOTUNER_JSON = STUDIES_DIR / "ftrt_autotuner_silicon_bench.json"
 ENSEMBLE_JSON = STUDIES_DIR / "ftrt_ensemble_twin_silicon_bench.json"
 ENVELOPE_JSON = STUDIES_DIR / "ftrt_wind_thrust_envelope_silicon.json"
+ENVELOPE_EP3_JSON = STUDIES_DIR / "ftrt_wind_thrust_envelope_ep3_silicon.json"
 OUT_HTML = STUDIES_DIR / "ftrt_applications_report.html"
 OUT_METRICS = STUDIES_DIR / "ftrt_applications_metrics.json"
 
@@ -47,10 +48,37 @@ def _sig_float(val: float, sig: int = 4) -> float:
     return float(f"{float(val):.{sig}g}")
 
 
+def _classify_grid_causes(br: dict, pad_r: float = 25.0, max_v: float = 4.5) -> dict[str, int]:
+    counts = {"go": 0, "speed_p95": 0, "tail_seed_pad": 0, "pad_cep95": 0}
+    cg = br["commit_grid"]
+    for r, row in enumerate(cg):
+        for c, go_flag in enumerate(row):
+            if int(go_flag) == 1:
+                counts["go"] += 1
+            elif float(br["cep95_m"][r][c]) > pad_r:
+                counts["pad_cep95"] += 1
+            elif float(br["p95_impact_speed_mps"][r][c]) > max_v:
+                counts["speed_p95"] += 1
+            else:
+                counts["tail_seed_pad"] += 1
+    return counts
+
+
+def _transition_counts(br2: dict, br3: dict) -> dict[str, int]:
+    out = {"go_go": 0, "go_no": 0, "no_go": 0, "no_no": 0}
+    for r, row2 in enumerate(br2["commit_grid"]):
+        for c, g2 in enumerate(row2):
+            g3 = int(br3["commit_grid"][r][c])
+            k = ("go" if int(g2) == 1 else "no") + "_" + ("go" if g3 == 1 else "no")
+            out[k] += 1
+    return out
+
+
 def main() -> None:
     auto_d = json.loads(AUTOTUNER_JSON.read_text(encoding="utf-8"))
     twin_d = json.loads(ENSEMBLE_JSON.read_text(encoding="utf-8"))
     env_d = json.loads(ENVELOPE_JSON.read_text(encoding="utf-8"))
+    env3_d = json.loads(ENVELOPE_EP3_JSON.read_text(encoding="utf-8"))
     commit_hash = _git_head()
 
     cvg = auto_d["cvg_pi"]
@@ -123,15 +151,32 @@ def main() -> None:
     hw_env = env_d.get("hw") or {}
     tcn_env_hex = hw_env.get("tcn_status_hex", tcn_twin_hex)
 
+    env3_agg = env3_d["aggregate"]
+    env3_nom = env3_d["branches"]["nominal_recovery"]
+    env3_ext = env3_d["branches"]["extended_blackout_plume"]
+    env3_sim_hr = round(float(env3_agg["total_simulated_flight_s"]) / 3600.0, 2)
+    env3_nom_pct = round(100.0 * float(env3_nom["commit_fraction"]), 1)
+    env3_ext_pct = round(100.0 * float(env3_ext["commit_fraction"]), 1)
+    hw_env3 = env3_d.get("hw") or {}
+    tcn_env3_hex = hw_env3.get("tcn_status_hex", tcn_env_hex)
+
+    c_ep2_nom = _classify_grid_causes(env_nom)
+    c_ep2_ext = _classify_grid_causes(env_ext)
+    c_ep3_nom = _classify_grid_causes(env3_nom)
+    c_ep3_ext = _classify_grid_causes(env3_ext)
+    tr_nom = _transition_counts(env_nom, env3_nom)
+    tr_ext = _transition_counts(env_ext, env3_ext)
+
     metrics = {
         "receipt": {
             "script": "studies/build_ftrt_applications_report.py + host/ftrt_silicon_autotuner.py + host/ftrt_ensemble_digital_twin.py",
-            "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope && .venv/bin/python studies/build_ftrt_applications_report.py",
+            "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope --sweep-epoch-s 225.0 && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope --sweep-epoch-s 252.0 && .venv/bin/python studies/build_ftrt_applications_report.py",
             "git_commit": commit_hash,
-            "timestamp": env_d["timestamp_utc"],
+            "timestamp": env3_d["timestamp_utc"],
             "timestamp_autotuner": auto_d["timestamp_utc"],
             "timestamp_twin": twin_d["timestamp_utc"],
             "timestamp_envelope": env_d["timestamp_utc"],
+            "timestamp_envelope_ep3": env3_d["timestamp_utc"],
             "seeds": [
                 20261220,
                 20261221,
@@ -143,7 +188,7 @@ def main() -> None:
                 "20268800+31*i_start+613*k",
             ],
             "provenance": "Empirical / Live Avnet ZUBoard 1CG XCZU1CG-1SBVA484E Silicon (270 MHz PL + 500 MHz Bare-Metal Cortex-R5F)",
-            "hardware": f"Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}/{tcn_env_hex}, {clk_mhz:.1f} MHz PL, II={ii_min})",
+            "hardware": f"Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}/{tcn_env_hex}/{tcn_env3_hex}, {clk_mhz:.1f} MHz PL, II={ii_min})",
             "versions": {
                 "vivado": "2024.2",
                 "vitis": "2024.2",
@@ -293,6 +338,43 @@ def main() -> None:
             "max_wind_mps": round(float(env_d["wind_grid_mps"][-1]), 0),
             "max_ti_pct": round(float(env_d["thrust_isp_grid_pct"][-1]), 0),
         },
+        "envelope_ep3": {
+            "t_epoch_s": round(float(env3_d["t_epoch_s"]), 1),
+            "alt_epoch_km": round(float(env3_d["alt_epoch_m"]) / 1000.0, 1),
+            "total_rollouts": int(env3_agg["total_rollouts_executed"]),
+            "total_steps": int(env3_agg["total_100hz_steps"]),
+            "total_sim_s": round(float(env3_agg["total_simulated_flight_s"]), 1),
+            "total_sim_hr": env3_sim_hr,
+            "r5f_wall_s": round(float(env3_agg["total_r5f_wall_s"]), 2),
+            "total_wall_s": round(float(env3_agg["total_wall_with_pl_harvest_s"]), 2),
+            "r5f_ftrt_x": round(float(env3_agg["aggregate_r5f_ftrt_x"]), 1),
+            "nom_commit_cells": int(env3_nom["commit_cells"]),
+            "nom_commit_pct": env3_nom_pct,
+            "ext_commit_cells": int(env3_ext["commit_cells"]),
+            "ext_commit_pct": env3_ext_pct,
+            "calm_nom_cep95_m": round(float(env3_nom["cep95_m"][0][0]), 2),
+            "calm_ext_cep95_m": round(float(env3_ext["cep95_m"][0][0]), 2),
+            "nom_go_go": int(tr_nom["go_go"]),
+            "nom_go_no": int(tr_nom["go_no"]),
+            "nom_no_go": int(tr_nom["no_go"]),
+            "nom_no_no": int(tr_nom["no_no"]),
+            "ext_go_go": int(tr_ext["go_go"]),
+            "ext_go_no": int(tr_ext["go_no"]),
+            "ext_no_go": int(tr_ext["no_go"]),
+            "ext_no_no": int(tr_ext["no_no"]),
+            "ep2_nom_w8_ti18_v95": round(float(env_nom["p95_impact_speed_mps"][5][1]), 2),
+            "ep3_nom_w8_ti18_v95": round(float(env3_nom["p95_impact_speed_mps"][5][1]), 2),
+            "ep2_nom_speed_diverts": int(c_ep2_nom["speed_p95"]),
+            "ep3_nom_speed_diverts": int(c_ep3_nom["speed_p95"]),
+            "ep2_ext_speed_diverts": int(c_ep2_ext["speed_p95"]),
+            "ep3_ext_speed_diverts": int(c_ep3_ext["speed_p95"]),
+            "combined_rollouts": int(env_agg["total_rollouts_executed"]) + int(env3_agg["total_rollouts_executed"]),
+            "combined_sim_hr": round(
+                (float(env_agg["total_simulated_flight_s"]) + float(env3_agg["total_simulated_flight_s"])) / 3600.0,
+                2,
+            ),
+            "combined_r5f_wall_s": round(float(env_agg["total_r5f_wall_s"]) + float(env3_agg["total_r5f_wall_s"]), 2),
+        },
     }
     OUT_METRICS.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
@@ -349,6 +431,23 @@ def main() -> None:
             "thrust_isp_grid_pct": env_d["thrust_isp_grid_pct"],
             "branches": [env_nom, env_ext],
             "aggregate": env_agg,
+        },
+        "envelope_ep3": {
+            "t_epoch_s": float(env3_d["t_epoch_s"]),
+            "alt_epoch_km": round(float(env3_d["alt_epoch_m"]) / 1000.0, 1),
+            "seeds_per_cell": int(env3_d["seeds_per_cell"]),
+            "max_safe_speed_mps": float(env3_d["max_safe_impact_speed_mps"]),
+            "wind_grid_mps": env3_d["wind_grid_mps"],
+            "thrust_isp_grid_pct": env3_d["thrust_isp_grid_pct"],
+            "branches": [env3_nom, env3_ext],
+            "aggregate": env3_agg,
+        },
+        "failure_modes": {
+            "labels": ["Ep2 Nom (8.2km)", "Ep2 Plume (8.2km)", "Ep3 Nom (2.3km)", "Ep3 Plume (2.3km)"],
+            "go": [c_ep2_nom["go"], c_ep2_ext["go"], c_ep3_nom["go"], c_ep3_ext["go"]],
+            "speed_p95": [c_ep2_nom["speed_p95"], c_ep2_ext["speed_p95"], c_ep3_nom["speed_p95"], c_ep3_ext["speed_p95"]],
+            "tail_seed_pad": [c_ep2_nom["tail_seed_pad"], c_ep2_ext["tail_seed_pad"], c_ep3_nom["tail_seed_pad"], c_ep3_ext["tail_seed_pad"]],
+            "pad_cep95": [c_ep2_nom["pad_cep95"], c_ep2_ext["pad_cep95"], c_ep3_nom["pad_cep95"], c_ep3_ext["pad_cep95"]],
         },
     }
 
@@ -502,6 +601,18 @@ def main() -> None:
       font-size: 0.82rem; color: var(--ink-muted);
     }}
     code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84em; }}
+    .bridge-bar {{
+      margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+      background: var(--surface-alt); border: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 0.84rem;
+    }}
+    .bridge-link {{
+      display: inline-block; text-decoration: none; background: var(--accent); color: #FFFFFF;
+      border-radius: 7px; padding: 6px 12px; font-weight: 600; font-size: 0.82rem;
+      max-width: 100%; white-space: normal; text-align: center; line-height: 1.35; word-break: break-word;
+    }}
+    .bridge-link:hover {{ opacity: 0.92; }}
   </style>
 </head>
 <body>
@@ -515,8 +626,8 @@ def main() -> None:
       </div>
       <h1>Live-Silicon Hardware Autotuning &amp; Receding-Horizon Digital Twin</h1>
       <div class="meta">
-        Hardware: Avnet ZUBoard 1CG ({ver_hex} &middot; TCN {tcn_auto_hex} / {tcn_twin_hex} / {tcn_env_hex}) &middot;
-        Autotuner {auto_d['timestamp_utc']} &middot; Twin {twin_d['timestamp_utc']} &middot; Envelope {env_d['timestamp_utc']} &middot; Commit <code>{commit_hash}</code>
+        Hardware: Avnet ZUBoard 1CG ({ver_hex} &middot; TCN {tcn_auto_hex} / {tcn_twin_hex} / {tcn_env_hex} / {tcn_env3_hex}) &middot;
+        Autotuner {auto_d['timestamp_utc']} &middot; Twin {twin_d['timestamp_utc']} &middot; Envelope Ep2 {env_d['timestamp_utc']} / Ep3 {env3_d['timestamp_utc']} &middot; Commit <code>{commit_hash}</code>
       </div>
     </div>
     <button class="btn" id="themeBtn" onclick="toggleTheme()">Switch to Light Theme</button>
@@ -558,8 +669,8 @@ def main() -> None:
     </div>
     <div class="kpi">
       <div class="kpi-label">2D Safe Commit Envelope</div>
-      <div class="kpi-val"><span data-metric="envelope.nom_commit_cells">{m['envelope']['nom_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO</div>
-      <div class="kpi-sub"><span data-metric="envelope.total_rollouts">{m['envelope']['total_rollouts']}</span> R5F 6-DOF runs (<span data-metric="envelope.total_sim_hr">{m['envelope']['total_sim_hr']:.2f}</span> h sim in <span data-metric="envelope.r5f_wall_s">{m['envelope']['r5f_wall_s']:.2f}</span> s)</div>
+      <div class="kpi-val"><span data-metric="envelope.nom_commit_cells">{m['envelope']['nom_commit_cells']}</span> &rarr; <span data-metric="envelope_ep3.nom_commit_cells">{m['envelope_ep3']['nom_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span></div>
+      <div class="kpi-sub">Ep2 &rarr; Ep3 GO (<span data-metric="envelope_ep3.combined_rollouts">{m['envelope_ep3']['combined_rollouts']}</span> runs, <span data-metric="envelope_ep3.combined_sim_hr">{m['envelope_ep3']['combined_sim_hr']:.2f}</span> h in <span data-metric="envelope_ep3.combined_r5f_wall_s">{m['envelope_ep3']['combined_r5f_wall_s']:.2f}</span> s)</div>
     </div>
   </div>
 
@@ -762,23 +873,57 @@ def main() -> None:
   </div>
 
   <div class="card">
-    <span class="prov-tag">LIVE SILICON 2D ENVELOPE SWEEP &middot; <span data-metric="envelope.total_rollouts">{m['envelope']['total_rollouts']}</span> CLOSED-LOOP 6-DOF CORTEX-R5F ROLLOUTS</span>
-    <h3>Wind-Gust Shear &times; Engine Thrust/I<sub>sp</sub> Dispersion Envelope &amp; LZ-1 COMMIT Boundary</h3>
+    <span class="prov-tag">LIVE SILICON 2D ENVELOPE SWEEPS &middot; <span data-metric="envelope_ep3.combined_rollouts">{m['envelope_ep3']['combined_rollouts']}</span> CLOSED-LOOP 6-DOF CORTEX-R5F ROLLOUTS (EPOCH 2 VS. EPOCH 3)</span>
+    <h3>Wind-Gust Shear &times; Engine Thrust/I<sub>sp</sub> Dispersion Envelope &amp; LZ-1 COMMIT Boundary Shift</h3>
     <p>
-      At real-time speed, mapping a two-dimensional atmospheric wind-shear and propulsion dispersion grid across
-      two recovery branches would require more than six hours of hardware-in-the-loop runtime. Holding four
-      silicon gyroscope streams fixed across all grid cells within each branch on the live Cortex-R5F flight
-      computer finishes the entire sweep in under two and a half minutes and isolates the exact landing commit boundary.
+      At real-time speed, sweeping a two-dimensional atmospheric wind-shear and propulsion dispersion grid across
+      two decision gates and two recovery branches would require more than ten hours of hardware runtime. Holding four
+      silicon gyroscope streams fixed across cells on the live Cortex-R5F processor maps both gates in under four
+      minutes and reveals how the commit boundary shifts between transonic glide and final hover-slam.
     </p>
     <div class="seg-bar">
-      <button class="btn active" id="envBtn0" onclick="selectEnvBranch(0)">Nominal Sheath Exit (<span data-metric="envelope.nom_commit_cells">{m['envelope']['nom_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO &middot; <span data-metric="envelope.nom_commit_pct">{m['envelope']['nom_commit_pct']:.1f}</span>%)</button>
-      <button class="btn" id="envBtn1" onclick="selectEnvBranch(1)">Plume RF Blanking + 2.5&times; Drift (<span data-metric="envelope.ext_commit_cells">{m['envelope']['ext_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO &middot; <span data-metric="envelope.ext_commit_pct">{m['envelope']['ext_commit_pct']:.1f}</span>%)</button>
+      <button class="btn active" id="envEpBtn2" onclick="selectEnvEpoch(2)">Epoch 2: 8.2 km Glide Gate (T&minus;54.1 s &middot; <span data-metric="envelope.r5f_ftrt_x">{m['envelope']['r5f_ftrt_x']:.1f}</span>&times; RT)</button>
+      <button class="btn" id="envEpBtn3" onclick="selectEnvEpoch(3)">Epoch 3: <span data-metric="envelope_ep3.alt_epoch_km">{m['envelope_ep3']['alt_epoch_km']:.1f}</span> km Hover-Slam Gate (T&minus;27.1 s &middot; <span data-metric="envelope_ep3.r5f_ftrt_x">{m['envelope_ep3']['r5f_ftrt_x']:.1f}</span>&times; RT)</button>
+      <button class="btn active" id="envVecBtn" onclick="toggleEnvVectors()">Overlay Ep3 COMMIT Boundary: ON</button>
+    </div>
+    <div class="seg-bar">
+      <button class="btn active" id="envBtn0" onclick="selectEnvBranch(0)">Nominal Sheath Exit (Ep2 <span data-metric="envelope.nom_commit_cells">{m['envelope']['nom_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> &rarr; Ep3 <span data-metric="envelope_ep3.nom_commit_cells">{m['envelope_ep3']['nom_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO)</button>
+      <button class="btn" id="envBtn1" onclick="selectEnvBranch(1)">Plume RF Blanking + 2.5&times; Drift (Ep2 <span data-metric="envelope.ext_commit_cells">{m['envelope']['ext_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> &rarr; Ep3 <span data-metric="envelope_ep3.ext_commit_cells">{m['envelope_ep3']['ext_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO)</button>
     </div>
     <div class="heatmap-frame">
       <div id="pltTwinEnvelope" class="plot-tall"></div>
     </div>
+    <div class="bridge-bar" id="envCellBridgeBar">
+      <div id="envCellBridgeText">
+        <strong>Cell-to-Cockpit Preset Bridge:</strong> Click any <code>(Wind, Thrust/I<sub>sp</sub>)</code> tile above (or in the transition map below) to inspect its Epoch-2 vs. Epoch-3 telemetry and launch it live in the port <code>8991</code> 3D Flight Deck.
+      </div>
+      <a class="bridge-link" id="envCellBridgeLink" href="http://127.0.0.1:8991/?pov_cell=1&amp;epoch_s=225&amp;wind_mps=8&amp;thrust_pct=-18&amp;branch=nominal_recovery" target="_blank" rel="noopener">Launch (8 m/s, &minus;18% @ Ep2) in Port 8991 3D POV &nearr;</a>
+    </div>
     <div class="note" id="twinEnvelopeNote">
-      Evaluated from the transonic grid-fin glide gate (t = 225.0 s, 8.2 km altitude) across <span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> grid cells &times; <span data-metric="envelope.seeds_per_cell">{m['envelope']['seeds_per_cell']}</span> hardware seeds &times; <span data-metric="envelope.branches_swept">{m['envelope']['branches_swept']}</span> branches = <span data-metric="envelope.total_rollouts">{m['envelope']['total_rollouts']}</span> rollouts (<span data-metric="envelope.total_steps">{m['envelope']['total_steps']}</span> 100 Hz steps, <span data-metric="envelope.total_sim_s">{m['envelope']['total_sim_s']:.1f}</span> s simulated flight) in <span data-metric="envelope.r5f_wall_s">{m['envelope']['r5f_wall_s']:.2f}</span> s R5F wall-clock (<span data-metric="envelope.r5f_ftrt_x">{m['envelope']['r5f_ftrt_x']:.1f}</span>&times; RT; <span data-metric="envelope.total_wall_s">{m['envelope']['total_wall_s']:.2f}</span> s including PL gyro capture). A cell commits (<code>GO</code>) only when all 4 seeds touch down within 25 m (<code>P(miss &gt; 25 m) &lt; 25%</code>), P95 touchdown speed stays &le;4.5 m/s, and propellant reserve is not depleted; from t = 225.0 s (after primary plasma sheath exit), safe area shrinks from <span data-metric="envelope.nom_commit_pct">{m['envelope']['nom_commit_pct']:.1f}</span>% (<span data-metric="envelope.calm_nom_cep95_m">{m['envelope']['calm_nom_cep95_m']:.2f}</span> m calm P95) to <span data-metric="envelope.ext_commit_pct">{m['envelope']['ext_commit_pct']:.1f}</span>% (<span data-metric="envelope.calm_ext_cep95_m">{m['envelope']['calm_ext_cep95_m']:.2f}</span> m calm P95) under 26 s retro-plume RF GNSS blanking (t = 228&ndash;254 s), 2.5&times; IMU drift, and the contingency branch&rsquo;s 1.15&times; gust factor across 0&ndash;<span data-metric="envelope.max_wind_mps">{m['envelope']['max_wind_mps']:.0f}</span> m/s reference wind scale and 0&ndash;<span data-metric="envelope.max_ti_pct">{m['envelope']['max_ti_pct']:.0f}</span>% stratified thrust/I<sub>sp</sub> dispersion.
+      Epoch 2 (t = 225.0 s, 8.2 km) executes <span data-metric="envelope.total_rollouts">{m['envelope']['total_rollouts']}</span> rollouts (<span data-metric="envelope.total_steps">{m['envelope']['total_steps']}</span> steps, <span data-metric="envelope.total_sim_s">{m['envelope']['total_sim_s']:.1f}</span> s flight, <span data-metric="envelope.total_sim_hr">{m['envelope']['total_sim_hr']:.2f}</span> h) in <span data-metric="envelope.r5f_wall_s">{m['envelope']['r5f_wall_s']:.2f}</span> s R5F wall-clock (<span data-metric="envelope.r5f_ftrt_x">{m['envelope']['r5f_ftrt_x']:.1f}</span>&times; RT; <span data-metric="envelope.total_wall_s">{m['envelope']['total_wall_s']:.2f}</span> s total), committing in <span data-metric="envelope.nom_commit_pct">{m['envelope']['nom_commit_pct']:.1f}</span>% nominal (<span data-metric="envelope.calm_nom_cep95_m">{m['envelope']['calm_nom_cep95_m']:.2f}</span> m calm P95) vs <span data-metric="envelope.ext_commit_pct">{m['envelope']['ext_commit_pct']:.1f}</span>% plume-blanked (<span data-metric="envelope.calm_ext_cep95_m">{m['envelope']['calm_ext_cep95_m']:.2f}</span> m calm P95) across <span data-metric="envelope.seeds_per_cell">{m['envelope']['seeds_per_cell']}</span> seeds &times; <span data-metric="envelope.branches_swept">{m['envelope']['branches_swept']}</span> branches (0&ndash;<span data-metric="envelope.max_wind_mps">{m['envelope']['max_wind_mps']:.0f}</span> m/s wind, 0&ndash;<span data-metric="envelope.max_ti_pct">{m['envelope']['max_ti_pct']:.0f}</span>% dispersion). Epoch 3 (t = <span data-metric="envelope_ep3.t_epoch_s">{m['envelope_ep3']['t_epoch_s']:.1f}</span> s, <span data-metric="envelope_ep3.alt_epoch_km">{m['envelope_ep3']['alt_epoch_km']:.1f}</span> km) executes <span data-metric="envelope_ep3.total_rollouts">{m['envelope_ep3']['total_rollouts']}</span> rollouts (<span data-metric="envelope_ep3.total_steps">{m['envelope_ep3']['total_steps']}</span> steps, <span data-metric="envelope_ep3.total_sim_s">{m['envelope_ep3']['total_sim_s']:.1f}</span> s / <span data-metric="envelope_ep3.total_sim_hr">{m['envelope_ep3']['total_sim_hr']:.2f}</span> h flight) in <span data-metric="envelope_ep3.r5f_wall_s">{m['envelope_ep3']['r5f_wall_s']:.2f}</span> s R5F (<span data-metric="envelope_ep3.r5f_ftrt_x">{m['envelope_ep3']['r5f_ftrt_x']:.1f}</span>&times; RT; <span data-metric="envelope_ep3.total_wall_s">{m['envelope_ep3']['total_wall_s']:.2f}</span> s total), reaching <span data-metric="envelope_ep3.nom_commit_pct">{m['envelope_ep3']['nom_commit_pct']:.1f}</span>% nominal (<span data-metric="envelope_ep3.calm_nom_cep95_m">{m['envelope_ep3']['calm_nom_cep95_m']:.2f}</span> m calm P95) and <span data-metric="envelope_ep3.ext_commit_pct">{m['envelope_ep3']['ext_commit_pct']:.1f}</span>% plume-blanked (<span data-metric="envelope_ep3.calm_ext_cep95_m">{m['envelope_ep3']['calm_ext_cep95_m']:.2f}</span> m calm P95); on Epoch 3, ENU drift arrows project mean horizontal pad offset (+East right, +North up) inside each tile.
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="prov-tag">GATE CONTRACTION VS. ON-CORRIDOR RECOVERY &middot; EPOCH 2 (8.2 KM) &rarr; EPOCH 3 (2.3 KM)</span>
+    <h3>Epoch-3 / Epoch-2 Gate-Margin Utilization Ratio &amp; Physical Divert-Cause Attribution</h3>
+    <div class="grid-2">
+      <div>
+        <h4>Epoch-3 / Epoch-2 Gate-Utilization Ratio &amp; Transition Map (GO&rarr;NO vs. NO&rarr;GO)</h4>
+        <div class="heatmap-frame">
+          <div id="pltTwinGateDiff" class="plot-tall"></div>
+        </div>
+        <div class="note">
+          Conditioned on arriving on-corridor at 2.3 km, nominal recovery retains <span data-metric="envelope_ep3.nom_go_go">{m['envelope_ep3']['nom_go_go']}</span> <code>GO&rarr;GO</code> cells (<span data-metric="envelope_ep3.nom_no_no">{m['envelope_ep3']['nom_no_no']}</span> <code>NO&rarr;NO</code>), recovers <span data-metric="envelope_ep3.nom_no_go">{m['envelope_ep3']['nom_no_go']}</span> mid-wind cells (<code>NO&rarr;GO</code> at 15&ndash;19 m/s once past the 8.5 km 1.30&times; jet-stream core), and <strong>contracts</strong> in <span data-metric="envelope_ep3.nom_go_no">{m['envelope_ep3']['nom_go_no']}</span> high-droop cell (<code>GO&rarr;NO</code> at 8 m/s, 18% droop where hover-slam P95 speed rises from <span data-metric="envelope_ep3.ep2_nom_w8_ti18_v95">{m['envelope_ep3']['ep2_nom_w8_ti18_v95']:.2f}</span> to <span data-metric="envelope_ep3.ep3_nom_w8_ti18_v95">{m['envelope_ep3']['ep3_nom_w8_ti18_v95']:.2f}</span> m/s &gt; 4.5 m/s). Under plume blanking (t = 228&ndash;254 s), <span data-metric="envelope_ep3.ext_no_go">{m['envelope_ep3']['ext_no_go']}</span> cells recover (<code>NO&rarr;GO</code>, <span data-metric="envelope_ep3.ext_go_go">{m['envelope_ep3']['ext_go_go']}</span> <code>GO&rarr;GO</code>, <span data-metric="envelope_ep3.ext_go_no">{m['envelope_ep3']['ext_go_no']}</span> <code>GO&rarr;NO</code>, <span data-metric="envelope_ep3.ext_no_no">{m['envelope_ep3']['ext_no_no']}</span> <code>NO&rarr;NO</code>) because 24 s of the 26 s RF blackout are already behind the vehicle.
+        </div>
+      </div>
+      <div>
+        <h4>42-Cell Divert Failure-Mode Breakdown &amp; Hover-Slam Speed Ceiling</h4>
+        <div id="pltTwinFailureModes" class="plot-tall"></div>
+        <div class="note">
+          Top: separates safe <code>COMMIT_TO_PAD</code> cells from hard-touchdown speed diverts (P95 &gt; 4.5 m/s inside 25 m: <span data-metric="envelope_ep3.ep2_nom_speed_diverts">{m['envelope_ep3']['ep2_nom_speed_diverts']}</span> &rarr; <span data-metric="envelope_ep3.ep3_nom_speed_diverts">{m['envelope_ep3']['ep3_nom_speed_diverts']}</span> nominal, <span data-metric="envelope_ep3.ep2_ext_speed_diverts">{m['envelope_ep3']['ep2_ext_speed_diverts']}</span> &rarr; <span data-metric="envelope_ep3.ep3_ext_speed_diverts">{m['envelope_ep3']['ep3_ext_speed_diverts']}</span> plume), 1-of-4 tail pad violations, and &gt;25 m CEP95 crosswind misses. Bottom: P95 touchdown speed vs. thrust/I<sub>sp</sub> droop showing the 18% droop hover-slam ceiling crossing 4.5 m/s at 8 m/s wind in Epoch 3 while 15 m/s wind speed drops sharply once high-altitude drag burn is avoided.
+        </div>
+      </div>
     </div>
   </div>
 
@@ -912,14 +1057,14 @@ def main() -> None:
     <li><strong>Fixed-Point Gain Ceiling:</strong> The programmable-logic proportional-integral controllers use signed twenty-four-bit Q10.14 coefficients with a positive ceiling near 512.0; autotuner bounds enforce a safe margin below two's-complement sign wraparound.</li>
     <li><strong>Distinct Estimator Modes &amp; Held-Out Validation:</strong> Stage 1B tunes the float64 external-navigation filter (<code>EXT_NAV=1</code>, scored across three unseen held-out seeds), whereas Stage 2 executes closed-loop 6-DOF batch rollouts with the onboard float32 Huber-clamped flight-computer filter (<code>SINGLE_F32 | CLOSED_6DOF</code>) at its 50 Hz aiding cadence.</li>
     <li><strong>Rigid-Body Aerodynamics &amp; Ensemble Sample Count:</strong> Bare-metal <code>r5f_booster_plant_6dof_step</code> models exponential atmospheric density, angle-of-attack-clamped grid-fin lift, thrust-vector dynamics, propellant depletion, and ground contact without CFD transonic center-of-pressure tables or propellant slosh modes, using four hardware seeds per contingency branch to keep interactive cockpit lookahead under six seconds in the transonic and terminal gates (<span data-metric="twin.ep1_wall_s">{m['twin']['ep1_wall_s']:.2f}</span> s from <span data-metric="twin.ep1_alt_km">{ep1_alt_km:.1f}</span> km).</li>
-    <li><strong>2D Envelope Dispersion Parameterization &amp; Reserve Model:</strong> Across the 42-cell Epoch-2 sweep, each branch holds four common-random-number silicon gyro streams fixed across cells while applying stratified 3-of-4 under-thrust/low-I<sub>sp</sub> weights (<code>-1.00, -0.60, +0.45, -0.82</code>), a 5,820 kg trapped-propellant reserve margin and 36 m/s&sup2; dispersed thrust ceiling whenever engine dispersion is non-zero, and an altitude-dependent jet/veer shear profile peaking at 1.30&times; near 8.2 km (with a 1.15&times; branch gust multiplier on the plume-blanking contingency).</li>
+    <li><strong>2D Envelope Dispersion Parameterization, Conditional Epoch-3 Arrival &amp; Seed Variance:</strong> Across both 42-cell sweeps, each branch holds four common-random-number silicon gyro streams fixed across cells while applying stratified 3-of-4 under-thrust/low-I<sub>sp</sub> weights (<code>-1.00, -0.60, +0.45, -0.82</code>), a 5,820 kg trapped-propellant reserve margin and 36 m/s&sup2; dispersed thrust ceiling whenever engine dispersion is non-zero, and an altitude-dependent jet/veer shear profile peaking at 1.30&times; near 8.2 km (with a 1.15&times; branch gust multiplier on the plume-blanking contingency). Epoch-3 rollouts initialize on the nominal 2.3 km descent corridor (representing a receding-horizon query after guidance has already navigated the 8.2&rarr;2.3 km segment), and because <code>rng_disp</code> draws independent <code>z_az, z_amp</code> wind jitter per <code>(i_start, branch, seed)</code> across <code>N = 4</code> seeds, one tail wind-azimuth draw on Epoch-3 nominal recovery at 24 m/s exceeds 25 m (38.1&ndash;40.3 m CEP95) whereas all four Epoch-3 plume-blanking draws remain inside 20.0&ndash;21.0 m.</li>
   </ul>
 
   <div class="receipt">
     <strong>Reproducibility Receipt:</strong><br/>
-    Commit <code>{commit_hash}</code> &middot; Hardware <code>Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}/{tcn_env_hex})</code> &middot;
+    Commit <code>{commit_hash}</code> &middot; Hardware <code>Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}/{tcn_env_hex}/{tcn_env3_hex})</code> &middot;
     Manifest <code>studies/ftrt_applications_metrics.json</code> &middot;
-    Re-run: <code>PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope &amp;&amp; .venv/bin/python studies/build_ftrt_applications_report.py</code>
+    Re-run: <code>PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope --sweep-epoch-s 225.0 &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope --sweep-epoch-s 252.0 &amp;&amp; .venv/bin/python studies/build_ftrt_applications_report.py</code>
   </div>
 </div>
 
@@ -936,7 +1081,12 @@ const PARULA_7 = [
   [1.00, "#F9FB0E"]
 ];
 let activeEpoch = 2;
+let activeEnvEpoch = 2;
 let activeEnvBranch = 0;
+let showEnvOverlay = true;
+let selectedEnvCell = [1, 5];
+let envClickBound = false;
+let diffClickBound = false;
 let EP3_PAD_NOTE_HTML = "";
 
 function palette() {{
@@ -1112,10 +1262,84 @@ function renderStaticPlots() {{
   renderEnvelopePlot();
 }}
 
+function buildCellBoundary(commitGrid) {{
+  const bx = [], by = [];
+  const ny = commitGrid.length, nx = (commitGrid[0] || []).length;
+  const isGoCell = (r, c) => (r >= 0 && r < ny && c >= 0 && c < nx) ? (Number(commitGrid[r][c]) === 1) : null;
+  for (let r = 0; r < ny; r++) {{
+    for (let c = 0; c < nx; c++) {{
+      const gCur = isGoCell(r, c);
+      if (c + 1 < nx && gCur !== isGoCell(r, c + 1)) {{
+        bx.push(c + 0.5, c + 0.5, null);
+        by.push(r - 0.5, r + 0.5, null);
+      }}
+      if (r + 1 < ny && gCur !== isGoCell(r + 1, c)) {{
+        bx.push(c - 0.5, c + 0.5, null);
+        by.push(r + 0.5, r + 0.5, null);
+      }}
+    }}
+  }}
+  return {{ bx, by }};
+}}
+
+function gateUtilization(br, r, c, padR, maxV) {{
+  const c95 = Number(br.cep95_m[r][c] || 0);
+  const v95 = Number(br.p95_impact_speed_mps[r][c] || 0);
+  const go = Number(br.commit_grid[r][c]) === 1;
+  return Math.max(0.05, c95 / Math.max(padR, 1e-6), v95 / Math.max(maxV, 1e-6), go ? 0.0 : 1.02);
+}}
+
+function syncEnvVecBtnLabel() {{
+  const b = document.getElementById("envVecBtn");
+  if (!b) return;
+  const env = (activeEnvEpoch === 3 && DATA.envelope_ep3) ? DATA.envelope_ep3 : DATA.envelope;
+  const br = env && env.branches ? (env.branches[activeEnvBranch] || env.branches[0]) : null;
+  const hasVec = Boolean(br && br.mean_east_err_m && br.mean_north_err_m);
+  const refEp = activeEnvEpoch === 3 ? "Ep2" : "Ep3";
+  b.classList.toggle("active", showEnvOverlay);
+  b.textContent = (hasVec
+    ? ("Overlay " + refEp + " Boundary & ENU Drift Arrows: ")
+    : ("Overlay " + refEp + " COMMIT Boundary: ")) + (showEnvOverlay ? "ON" : "OFF");
+}}
+
+function updateCockpitBridgeBar(ix, iy) {{
+  selectedEnvCell = [ix, iy];
+  const env2 = DATA.envelope;
+  const env3 = DATA.envelope_ep3 || env2;
+  const br2 = env2.branches[activeEnvBranch] || env2.branches[0];
+  const br3 = env3.branches[activeEnvBranch] || env3.branches[0];
+  const wVal = Number(env2.wind_grid_mps[ix] ?? 0);
+  const tiVal = Number(env2.thrust_isp_grid_pct[iy] ?? 0);
+  const go2 = Number(br2.commit_grid[iy][ix]) === 1;
+  const go3 = Number(br3.commit_grid[iy][ix]) === 1;
+  const c2 = Number(br2.cep95_m[iy][ix] || 0).toFixed(2);
+  const c3 = Number(br3.cep95_m[iy][ix] || 0).toFixed(2);
+  const v2 = Number(br2.p95_impact_speed_mps[iy][ix] || 0).toFixed(2);
+  const v3 = Number(br3.p95_impact_speed_mps[iy][ix] || 0).toFixed(2);
+  const epTime = activeEnvEpoch === 3 ? 252 : 225;
+  const brKey = br2.key || "nominal_recovery";
+  const txtEl = document.getElementById("envCellBridgeText");
+  const lnkEl = document.getElementById("envCellBridgeLink");
+  if (txtEl) {{
+    txtEl.innerHTML =
+      "<strong>Selected Cell (" + wVal.toFixed(0) + " m/s Wind, &minus;" + tiVal.toFixed(0) + "% Thrust/I<sub>sp</sub> &middot; " + br2.label + "):</strong> " +
+      "Ep2 (8.2 km): <code>" + (go2 ? "GO" : "DIVERT") + "</code> (" + c2 + " m CEP95, " + v2 + " m/s) &rarr; " +
+      "Ep3 (2.3 km): <code>" + (go3 ? "GO" : "DIVERT") + "</code> (" + c3 + " m CEP95, " + v3 + " m/s)";
+  }}
+  if (lnkEl) {{
+    lnkEl.href = "http://127.0.0.1:8991/?pov_cell=1&epoch_s=" + epTime + "&wind_mps=" + wVal.toFixed(0) + "&thrust_pct=" + (-Math.round(tiVal)) + "&branch=" + encodeURIComponent(brKey);
+    lnkEl.textContent = "Launch (" + wVal.toFixed(0) + " m/s, -" + tiVal.toFixed(0) + "% @ Ep" + activeEnvEpoch + ") in Port 8991 3D POV ↗";
+  }}
+}}
+
 function renderEnvelopePlot() {{
   if (typeof window.Plotly === "undefined" || !DATA.envelope) return;
-  const env = DATA.envelope;
+  syncEnvVecBtnLabel();
+  if (selectedEnvCell) updateCockpitBridgeBar(selectedEnvCell[0], selectedEnvCell[1]);
+  const env = (activeEnvEpoch === 3 && DATA.envelope_ep3) ? DATA.envelope_ep3 : DATA.envelope;
+  const otherEnv = (activeEnvEpoch === 3) ? DATA.envelope : (DATA.envelope_ep3 || DATA.envelope);
   const br = env.branches[activeEnvBranch] || env.branches[0];
+  const otherBr = otherEnv.branches[activeEnvBranch] || otherEnv.branches[0];
   const p = palette();
   const light = document.documentElement.getAttribute("data-theme") === "light";
   const cfg = {{ responsive: true, displaylogo: false }};
@@ -1125,13 +1349,15 @@ function renderEnvelopePlot() {{
   const xIdx = xs.map((_, i) => i);
   const yIdx = ys.map((_, i) => i);
 
-  // Compute global Parula log scale across BOTH branches so zero calm cells clip and colors keep a fixed meter scale across tabs
+  // Compute global Parula log scale across ALL 4 (Epoch x Branch) grids so color-to-meter mapping is invariant
   const flatEff = [];
-  env.branches.forEach(bItem => bItem.effective_miss_m.forEach(row => row.forEach(v => {{
-    if (Number.isFinite(v) && v > 0) flatEff.push(Number(v));
-  }})));
+  [DATA.envelope, DATA.envelope_ep3].filter(Boolean).forEach(eObj => {{
+    eObj.branches.forEach(bItem => bItem.effective_miss_m.forEach(row => row.forEach(v => {{
+      if (Number.isFinite(v) && v > 0) flatEff.push(Number(v));
+    }})));
+  }});
   flatEff.sort((a, b) => a - b);
-  const globalMin = flatEff.length ? flatEff[0] : 0.30;
+  const globalMin = flatEff.length ? flatEff[0] : 0.25;
   const peakM = flatEff.length ? flatEff[flatEff.length - 1] : 220.0;
   const zMinLog = Math.log10(Math.max(0.18, globalMin * 0.78));
   const zMaxLog = Math.log10(Math.max(80.0, peakM * 1.04));
@@ -1143,17 +1369,22 @@ function renderEnvelopePlot() {{
     const v95 = Number(br.p95_impact_speed_mps[iy][ix] || 0);
     const eff = Number(br.effective_miss_m[iy][ix] || 0);
     const go = Number(br.commit_grid[iy][ix]) === 1;
+    const otherGo = Number(otherBr.commit_grid[iy][ix]) === 1;
+    const driftTxt = (br.mean_east_err_m && br.mean_north_err_m)
+      ? ("<br>Mean Pad Drift Vector: E " + Number(br.mean_east_err_m[iy][ix]).toFixed(1) + " m, N " + Number(br.mean_north_err_m[iy][ix]).toFixed(1) + " m")
+      : "";
     const gateNote = go
       ? "COMMIT_TO_PAD (4/4 seeds ≤ 25 m & P95 speed ≤ 4.5 m/s)"
       : (v95 > env.max_safe_speed_mps && c95 <= DATA.pad_radius_m
           ? "DIVERT_OFFSHORE (P95 speed > 4.5 m/s)"
           : (c95 <= DATA.pad_radius_m ? "DIVERT_OFFSHORE (1/4 seed > 25 m pad limit)" : "DIVERT_OFFSHORE (CEP95 > 25 m pad limit)"));
     return (
-      "<b>" + br.label + "</b><br>" +
+      "<b>" + br.label + " · Epoch " + activeEnvEpoch + " (t=" + Number(env.t_epoch_s).toFixed(0) + "s, " + Number(env.alt_epoch_km).toFixed(1) + " km)</b><br>" +
       "Ref Wind Scale: " + wVal.toFixed(0) + " m/s · Stratified Thrust/Isp: " + tiVal.toFixed(0) + "%<br>" +
       "True 6-DOF Pad CEP50 / CEP95: " + c50.toFixed(2) + " m / " + c95.toFixed(2) + " m<br>" +
-      "Touchdown Speed P95: " + v95.toFixed(2) + " m/s (limit " + env.max_safe_speed_mps.toFixed(1) + " m/s)<br>" +
-      "Effective Risk Metric: " + eff.toFixed(2) + " m → <b>" + gateNote + "</b>"
+      "Touchdown Speed P95: " + v95.toFixed(2) + " m/s (limit " + env.max_safe_speed_mps.toFixed(1) + " m/s)" + driftTxt + "<br>" +
+      "Effective Risk Metric: " + eff.toFixed(2) + " m → <b>" + gateNote + "</b><br>" +
+      "<i>Other Gate (Epoch " + (activeEnvEpoch === 3 ? 2 : 3) + "): " + (otherGo ? "GO" : "DIVERT") + " · Click tile to bridge to Port 8991 3D POV</i>"
     );
   }}));
 
@@ -1167,7 +1398,7 @@ function renderEnvelopePlot() {{
       const norm = (Math.log10(Math.max(eff, 0.18)) - zMinLog) / Math.max(zMaxLog - zMinLog, 1e-6);
       const txtColor = norm >= 0.48 ? "#111316" : "#F4F6FA";
       const valTxt = (!go && v95 > env.max_safe_speed_mps && c95 <= DATA.pad_radius_m)
-        ? (v95.toFixed(1) + "m/s")
+        ? ((v95 < 4.55 ? v95.toFixed(2) : v95.toFixed(1)) + "m/s")
         : ((!go && c95 <= DATA.pad_radius_m)
             ? "1/4>25m"
             : (c95 < 10.0 ? c95.toFixed(1) + "m" : Math.round(c95) + "m"));
@@ -1184,27 +1415,14 @@ function renderEnvelopePlot() {{
     }});
   }});
 
-  // Build exact cell-border 25 m LZ-1 COMMIT boundary separating GO (commit=1) from DIVERT (commit=0) tiles
-  const bx = [], by = [];
   const ny = ys.length, nx = xs.length;
-  const isGoCell = (r, c) => (r >= 0 && r < ny && c >= 0 && c < nx) ? (Number(br.commit_grid[r][c]) === 1) : null;
-  for (let r = 0; r < ny; r++) {{
-    for (let c = 0; c < nx; c++) {{
-      const gCur = isGoCell(r, c);
-      if (c + 1 < nx && gCur !== isGoCell(r, c + 1)) {{
-        bx.push(c + 0.5, c + 0.5, null);
-        by.push(r - 0.5, r + 0.5, null);
-      }}
-      if (r + 1 < ny && gCur !== isGoCell(r + 1, c)) {{
-        bx.push(c - 0.5, c + 0.5, null);
-        by.push(r + 0.5, r + 0.5, null);
-      }}
-    }}
-  }}
+  const curBnd = buildCellBoundary(br.commit_grid);
+  const refBnd = buildCellBoundary(otherBr.commit_grid);
 
   const tickMeters = [0.3, 1.0, 3.0, 10.0, 25.0, 75.0, 200.0].filter(v => Math.log10(v) >= zMinLog - 0.08 && Math.log10(v) <= zMaxLog + 0.08);
   const haloColor = light ? "rgba(255,255,255,0.92)" : "rgba(13,14,16,0.86)";
   const dashColor = light ? "#161B22" : "#FFFFFF";
+  const refColor = light ? "#1B6EF3" : "#4DA3FF";
   const traces = [
     {{
       type: "heatmap",
@@ -1226,12 +1444,70 @@ function renderEnvelopePlot() {{
         xpad: narrow ? 4 : 10,
         len: 0.92
       }}
-    }},
+    }}
+  ];
+
+  if (showEnvOverlay && DATA.envelope_ep3) {{
+    traces.push({{
+      type: "scatter",
+      mode: "lines",
+      x: refBnd.bx,
+      y: refBnd.by,
+      name: "Epoch " + (activeEnvEpoch === 3 ? "2 (8.2 km)" : "3 (2.3 km)") + " COMMIT Boundary",
+      line: {{ color: refColor, width: 2.3, dash: "dot" }},
+      hoverinfo: "skip"
+    }});
+  }}
+
+  if (showEnvOverlay && br.mean_east_err_m && br.mean_north_err_m && !narrow) {{
+    const vx = [], vy = [], vSym = [], vSz = [];
+    for (let r = 0; r < ny; r++) {{
+      for (let c = 0; c < nx; c++) {{
+        const de = Number(br.mean_east_err_m[r][c] || 0);
+        const dn = Number(br.mean_north_err_m[r][c] || 0);
+        const mag = Math.hypot(de, dn);
+        if (mag >= 0.8) {{
+          const len = Math.min(0.36, 0.11 + 0.25 * (Math.log10(mag) / Math.log10(35.0)));
+          const x0 = c - 0.30, y0 = r + 0.28;
+          const x1 = x0 + (de / mag) * len, y1 = y0 + (dn / mag) * len;
+          vx.push(x0, x1, null);
+          vy.push(y0, y1, null);
+          vSym.push("circle", "arrow", "circle");
+          vSz.push(3.5, 8.0, 0);
+        }}
+      }}
+    }}
+    if (vx.length > 0) {{
+      traces.push(
+        {{
+          type: "scatter",
+          mode: "lines",
+          x: vx,
+          y: vy,
+          line: {{ color: "rgba(17,19,22,0.72)", width: 3.6 }},
+          showlegend: false,
+          hoverinfo: "skip"
+        }},
+        {{
+          type: "scatter",
+          mode: "lines+markers",
+          x: vx,
+          y: vy,
+          name: "Mean ENU Pad Drift Arrow (+E right, +N up)",
+          line: {{ color: p.cRed, width: 2.0 }},
+          marker: {{ symbol: vSym, size: vSz, angleref: "previous", color: p.cRed }},
+          hoverinfo: "skip"
+        }}
+      );
+    }}
+  }}
+
+  traces.push(
     {{
       type: "scatter",
       mode: "lines",
-      x: bx,
-      y: by,
+      x: curBnd.bx,
+      y: curBnd.by,
       line: {{ color: haloColor, width: 5.2 }},
       showlegend: false,
       hoverinfo: "skip"
@@ -1239,21 +1515,21 @@ function renderEnvelopePlot() {{
     {{
       type: "scatter",
       mode: "lines",
-      x: bx,
-      y: by,
-      name: "LZ-1 Joint COMMIT Boundary (≤25 m & ≤4.5 m/s)",
+      x: curBnd.bx,
+      y: curBnd.by,
+      name: "Epoch " + activeEnvEpoch + " Joint COMMIT Boundary (≤25 m & ≤4.5 m/s)",
       line: {{ color: dashColor, width: 2.8, dash: "dash" }},
       showlegend: true,
       hoverinfo: "skip"
     }}
-  ];
+  );
 
   const envEl = document.getElementById("pltTwinEnvelope");
-  if (envEl) envEl.style.height = "450px";
+  if (envEl) envEl.style.height = "455px";
 
   Plotly.react("pltTwinEnvelope", traces, baseLayout(p, {{
-    height: 450,
-    margin: {{ l: narrow ? 46 : 62, r: narrow ? 54 : 92, t: narrow ? 52 : 44, b: 54 }},
+    height: 455,
+    margin: {{ l: narrow ? 46 : 62, r: narrow ? 54 : 92, t: narrow ? 64 : 52, b: 54 }},
     annotations: cellAnnots,
     xaxis: {{
       title: "Reference Wind-Gust Shear Scale (m/s)",
@@ -1275,6 +1551,201 @@ function renderEnvelopePlot() {{
       zeroline: false
     }}
   }}), cfg);
+
+  if (envEl && typeof envEl.on === "function" && !envClickBound) {{
+    envClickBound = true;
+    envEl.on("plotly_click", ev => {{
+      if (!ev || !ev.points || !ev.points.length) return;
+      const ix = Math.round(Number(ev.points[0].x));
+      const iy = Math.round(Number(ev.points[0].y));
+      if (ix >= 0 && ix < xs.length && iy >= 0 && iy < ys.length) {{
+        updateCockpitBridgeBar(ix, iy);
+      }}
+    }});
+  }}
+  renderGateComparisonPlots();
+}}
+
+function renderGateComparisonPlots() {{
+  if (typeof window.Plotly === "undefined" || !DATA.envelope || !DATA.envelope_ep3) return;
+  const p = palette();
+  const light = document.documentElement.getAttribute("data-theme") === "light";
+  const cfg = {{ responsive: true, displaylogo: false }};
+  const narrow = window.innerWidth < 640;
+  const env2 = DATA.envelope;
+  const env3 = DATA.envelope_ep3;
+  const br2 = env2.branches[activeEnvBranch] || env2.branches[0];
+  const br3 = env3.branches[activeEnvBranch] || env3.branches[0];
+  const xs = env2.wind_grid_mps;
+  const ys = env2.thrust_isp_grid_pct;
+  const xIdx = xs.map((_, i) => i);
+  const yIdx = ys.map((_, i) => i);
+  const ny = ys.length, nx = xs.length;
+
+  // 1) Left Plot (#pltTwinGateDiff): Continuous Joint Gate-Margin Utilization Ratio U_Ep3 / U_Ep2 on 7-stop Parula
+  const padR = DATA.pad_radius_m || 25.0;
+  const maxV = env2.max_safe_speed_mps || 4.5;
+  const allRatiosLog = [];
+  env2.branches.forEach((b2i, bi) => {{
+    const b3i = env3.branches[bi];
+    ys.forEach((_, r) => xs.forEach((__, c) => {{
+      const u2 = gateUtilization(b2i, r, c, padR, maxV);
+      const u3 = gateUtilization(b3i, r, c, padR, maxV);
+      allRatiosLog.push(Math.log10(u3 / u2));
+    }}));
+  }});
+  allRatiosLog.sort((a, b) => a - b);
+  const zMinR = Math.min(Math.log10(0.22), (allRatiosLog[0] || -0.6) - 0.05);
+  const zMaxR = Math.max(Math.log10(1.85), (allRatiosLog[allRatiosLog.length - 1] || 0.25) + 0.05);
+
+  const zRatioLog = ys.map((_, r) => xs.map((__, c) => {{
+    const u2 = gateUtilization(br2, r, c, padR, maxV);
+    const u3 = gateUtilization(br3, r, c, padR, maxV);
+    return Math.log10(u3 / u2);
+  }}));
+
+  const diffTexts = ys.map((tiVal, r) => xs.map((wVal, c) => {{
+    const g2 = Number(br2.commit_grid[r][c]) === 1;
+    const g3 = Number(br3.commit_grid[r][c]) === 1;
+    const u2 = gateUtilization(br2, r, c, padR, maxV);
+    const u3 = gateUtilization(br3, r, c, padR, maxV);
+    const c2 = Number(br2.cep95_m[r][c] || 0);
+    const c3 = Number(br3.cep95_m[r][c] || 0);
+    const v2 = Number(br2.p95_impact_speed_mps[r][c] || 0);
+    const v3 = Number(br3.p95_impact_speed_mps[r][c] || 0);
+    const ratio = u3 / u2;
+    const trans = (g2 ? "GO" : "DIVERT") + " → " + (g3 ? "GO" : "DIVERT");
+    return (
+      "<b>" + br2.label + " (" + wVal.toFixed(0) + " m/s, " + tiVal.toFixed(0) + "% Disp)</b><br>" +
+      "Gate Transition (Ep2 → Ep3): <b>" + trans + "</b><br>" +
+      "Gate Utilization U = max(CEP95/25m, V95/4.5m/s): " + (u2 * 100).toFixed(1) + "% → " + (u3 * 100).toFixed(1) + "% (<b>" + ratio.toFixed(2) + "×</b>)<br>" +
+      "Pad CEP95: " + c2.toFixed(2) + " m → " + c3.toFixed(2) + " m · Speed P95: " + v2.toFixed(2) + " → " + v3.toFixed(2) + " m/s"
+    );
+  }}));
+
+  const diffAnnots = [];
+  ys.forEach((_, r) => xs.forEach((__, c) => {{
+    const g2 = Number(br2.commit_grid[r][c]) === 1;
+    const g3 = Number(br3.commit_grid[r][c]) === 1;
+    const zVal = zRatioLog[r][c];
+    const norm = (zVal - zMinR) / Math.max(zMaxR - zMinR, 1e-6);
+    const txtCol = norm >= 0.48 ? "#111316" : "#F4F6FA";
+    const ratio = Math.pow(10, zVal);
+    const tag = (g2 && g3) ? "GO→GO" : ((g2 && !g3) ? "GO→NO!" : ((!g2 && g3) ? "NO→GO" : "NO→NO"));
+    diffAnnots.push({{
+      x: c, y: r, xref: "x", yref: "y", showarrow: false,
+      text: narrow ? (g2 === g3 ? (g3 ? "GO" : "NO") : (g3 ? "+GO" : "-NO")) : (tag + "<br>" + ratio.toFixed(2) + "×"),
+      font: {{ size: narrow ? 8.2 : 9.8, color: txtCol, weight: g2 !== g3 ? 700 : 600 }}
+    }});
+  }}));
+
+  const bnd2 = buildCellBoundary(br2.commit_grid);
+  const bnd3 = buildCellBoundary(br3.commit_grid);
+  const ratioTicks = [0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0].filter(v => Math.log10(v) >= zMinR - 0.04 && Math.log10(v) <= zMaxR + 0.04);
+  const diffTraces = [
+    {{
+      type: "heatmap",
+      x: xIdx, y: yIdx, z: zRatioLog, zmin: zMinR, zmax: zMaxR,
+      colorscale: PARULA_7,
+      text: diffTexts,
+      hovertemplate: "%{{text}}<extra></extra>",
+      colorbar: {{
+        title: {{ text: narrow ? "U₃/U₂" : "Gate-Utilization Ratio U₃/U₂ (log)", side: narrow ? "top" : "right", font: {{ size: narrow ? 9.5 : 10.5, color: p.ink }} }},
+        tickvals: ratioTicks.map(v => Math.log10(v)),
+        ticktext: ratioTicks.map(v => v + "×"),
+        tickfont: {{ size: narrow ? 9 : 10, color: p.ink }},
+        thickness: narrow ? 10 : 14,
+        len: 0.90
+      }}
+    }},
+    {{
+      type: "scatter", mode: "lines", x: bnd2.bx, y: bnd2.by,
+      name: "Ep2 Boundary (8.2 km)",
+      line: {{ color: light ? "#1B6EF3" : "#4DA3FF", width: 2.3, dash: "dot" }},
+      hoverinfo: "skip"
+    }},
+    {{
+      type: "scatter", mode: "lines", x: bnd3.bx, y: bnd3.by,
+      line: {{ color: light ? "rgba(255,255,255,0.9)" : "rgba(13,14,16,0.86)", width: 4.8 }},
+      showlegend: false, hoverinfo: "skip"
+    }},
+    {{
+      type: "scatter", mode: "lines", x: bnd3.bx, y: bnd3.by,
+      name: "Ep3 Boundary (2.3 km)",
+      line: {{ color: light ? "#161B22" : "#FFFFFF", width: 2.6, dash: "dash" }},
+      hoverinfo: "skip"
+    }}
+  ];
+
+  const diffEl = document.getElementById("pltTwinGateDiff");
+  if (diffEl) diffEl.style.height = "450px";
+  Plotly.react("pltTwinGateDiff", diffTraces, baseLayout(p, {{
+    height: 450,
+    margin: {{ l: narrow ? 44 : 58, r: narrow ? 50 : 86, t: narrow ? 64 : 50, b: 52 }},
+    annotations: diffAnnots,
+    xaxis: {{ title: "Reference Wind-Gust Shear Scale (m/s)", tickmode: "array", tickvals: xIdx, ticktext: xs.map(v => v.toFixed(0)), range: [-0.5, nx - 0.5] }},
+    yaxis: {{ title: "Stratified Thrust & Isp Dispersion (%)", tickmode: "array", tickvals: yIdx, ticktext: ys.map(v => v.toFixed(0)), range: [-0.5, ny - 0.5] }}
+  }}), cfg);
+
+  if (diffEl && typeof diffEl.on === "function" && !diffClickBound) {{
+    diffClickBound = true;
+    diffEl.on("plotly_click", ev => {{
+      if (!ev || !ev.points || !ev.points.length) return;
+      const ix = Math.round(Number(ev.points[0].x));
+      const iy = Math.round(Number(ev.points[0].y));
+      if (ix >= 0 && ix < xs.length && iy >= 0 && iy < ys.length) {{
+        updateCockpitBridgeBar(ix, iy);
+      }}
+    }});
+  }}
+
+  // 2) Right Plot (#pltTwinFailureModes): Top = Stacked 42-Cell Divert Causes; Bottom = Active-Branch Touchdown Speed P95 vs Thrust/Isp Dispersion
+  const fm = DATA.failure_modes;
+  const fmLabels = narrow ? ["Ep2 Nom", "Ep2 BO", "Ep3 Nom", "Ep3 BO"] : fm.labels;
+  const tiArr = env2.thrust_isp_grid_pct;
+  const brTag = activeEnvBranch === 0 ? "Nom" : "Plume";
+  const vEp2W8 = tiArr.map((_, r) => br2.p95_impact_speed_mps[r][1]);
+  const vEp3W8 = tiArr.map((_, r) => br3.p95_impact_speed_mps[r][1]);
+  const vEp2W15 = tiArr.map((_, r) => br2.p95_impact_speed_mps[r][3]);
+  const vEp3W15 = tiArr.map((_, r) => br3.p95_impact_speed_mps[r][3]);
+
+  const fmEl = document.getElementById("pltTwinFailureModes");
+  if (fmEl) fmEl.style.height = "450px";
+  Plotly.react("pltTwinFailureModes", [
+    {{ x: fmLabels, y: fm.go, type: "bar", name: "COMMIT GO", marker: {{ color: p.cGreen }}, xaxis: "x", yaxis: "y" }},
+    {{ x: fmLabels, y: fm.speed_p95, type: "bar", name: "Speed > 4.5 m/s", marker: {{ color: p.cGold }}, xaxis: "x", yaxis: "y" }},
+    {{ x: fmLabels, y: fm.tail_seed_pad, type: "bar", name: "1/4 Seed > 25 m", marker: {{ color: p.cPurple }}, xaxis: "x", yaxis: "y" }},
+    {{ x: fmLabels, y: fm.pad_cep95, type: "bar", name: "Pad CEP95 > 25 m", marker: {{ color: p.cRed }}, xaxis: "x", yaxis: "y" }},
+    {{ x: tiArr, y: vEp3W15, type: "scatter", mode: "lines+markers", name: brTag + ": Ep3 @ 15 m/s", line: {{ color: p.cGreen, width: 2.3 }}, marker: {{ size: 6 }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: tiArr, y: vEp3W8, type: "scatter", mode: "lines+markers", name: brTag + ": Ep3 @ 8 m/s", line: {{ color: p.cGold, width: 2.3 }}, marker: {{ size: 6 }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: tiArr, y: vEp2W15, type: "scatter", mode: "lines+markers", name: brTag + ": Ep2 @ 15 m/s", line: {{ color: p.cRed, width: 1.9, dash: "dot" }}, marker: {{ symbol: "square-open", size: 7.5, line: {{ width: 1.7 }} }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: tiArr, y: vEp2W8, type: "scatter", mode: "lines+markers", name: brTag + ": Ep2 @ 8 m/s", line: {{ color: p.cBlue, width: 2.0, dash: "dot" }}, marker: {{ symbol: "diamond-open", size: 8.5, line: {{ width: 1.9 }} }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: [tiArr[0], tiArr[tiArr.length - 1]], y: [4.5, 4.5], type: "scatter", mode: "lines", name: "4.5 m/s Gear Limit", line: {{ color: p.cRed, width: 1.4, dash: "dash" }}, showlegend: false, xaxis: "x2", yaxis: "y2" }}
+  ], baseLayout(p, {{
+    height: 450,
+    barmode: "stack",
+    margin: {{ l: 52, r: 18, t: narrow ? 96 : 78, b: 48 }},
+    legend: {{ orientation: "h", y: 1.03, yanchor: "bottom", x: 0, font: {{ size: narrow ? 9.2 : 10 }} }},
+    xaxis: {{ domain: [0, 1], anchor: "y", gridcolor: p.grid }},
+    yaxis: {{ domain: [0.56, 1.0], title: "Grid Cells (of 42)", range: [0, 44], gridcolor: p.grid, zerolinecolor: p.zero }},
+    xaxis2: {{ domain: [0, 1], anchor: "y2", title: "Stratified Thrust & Isp Dispersion (%)", gridcolor: p.grid }},
+    yaxis2: {{ domain: [0.0, 0.41], anchor: "x2", title: "P95 V_imp (m/s)", range: [0.8, 9.2], gridcolor: p.grid, zerolinecolor: p.zero }}
+  }}), cfg);
+}}
+
+function selectEnvEpoch(epNum) {{
+  activeEnvEpoch = epNum;
+  [2, 3].forEach(n => {{
+    const b = document.getElementById("envEpBtn" + n);
+    if (b) b.classList.toggle("active", n === epNum);
+  }});
+  renderEnvelopePlot();
+}}
+
+function toggleEnvVectors() {{
+  showEnvOverlay = !showEnvOverlay;
+  syncEnvVecBtnLabel();
+  renderEnvelopePlot();
 }}
 
 function selectEnvBranch(idx) {{

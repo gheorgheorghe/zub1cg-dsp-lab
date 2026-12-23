@@ -188,10 +188,24 @@ def test_wind_thrust_envelope_sweep_mock() -> None:
     for br in (nom, ext):
         for iy in range(2):
             for ix in range(3):
+                assert br["divert_cause"][iy][ix] in ("go", "pad_cep95", "speed_p95", "tail_seed_pad", "prop_or_unlanded")
                 if br["commit_grid"][iy][ix] == 1:
                     assert br["effective_miss_m"][iy][ix] <= 25.0
+                    assert br["divert_cause"][iy][ix] == "go"
                 else:
                     assert br["effective_miss_m"][iy][ix] > 25.0
+
+    # Also verify Epoch-3 (t = 252.0 s, 2.3 km hover-slam gate) 2D envelope sweep
+    env_ep3 = run_wind_thrust_envelope_sweep(
+        mock=True,
+        seeds_per_cell=4,
+        t_epoch_s=252.0,
+        wind_grid_mps=(0.0, 24.0),
+        thrust_isp_grid_pct=(0.0, 18.0),
+    )
+    assert env_ep3["t_epoch_s"] == 252.0
+    assert 2100.0 <= env_ep3["alt_epoch_m"] <= 2450.0
+    assert env_ep3["branches"]["nominal_recovery"]["commit_grid"][0][0] == 1
 
 
 def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
@@ -216,6 +230,9 @@ def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
         with urllib.request.urlopen(f"{base}/api/ftrt_status", timeout=3.0) as resp:
             st0 = json.loads(resp.read().decode("utf-8"))
         assert st0["ok"] is True
+        assert "envelope" in st0
+        assert st0["envelope"]["ep2"] is not None
+        assert st0["envelope"]["ep3"] is not None
 
         # Trigger fast mock PL CVG autotune via POST /api/ftrt_action
         req = urllib.request.Request(
@@ -275,6 +292,7 @@ def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
                     "gnc_closed_loop": True,
                     "time_warp": 30,
                     "gnc_wind_mps": 24.0,
+                    "gnc_wind_az_deg": 135.0,
                     "gnc_thrust_pct": -8.0,
                     "gnc_isp_pct": -8.0,
                 }
@@ -286,6 +304,7 @@ def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
             cfg_ack = json.loads(resp.read().decode("utf-8"))
         assert cfg_ack["ok"] is True
         assert cfg_ack["cfg"]["gnc_wind_mps"] == 24.0
+        assert cfg_ack["cfg"]["gnc_wind_az_deg"] == 135.0
         assert cfg_ack["cfg"]["gnc_thrust_pct"] == -8.0
 
         seek_req = urllib.request.Request(

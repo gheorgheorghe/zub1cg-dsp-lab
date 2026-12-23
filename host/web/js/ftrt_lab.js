@@ -19,11 +19,28 @@
     total_gnss_loss_radalt_only: 'Total GNSS Loss'
   };
 
+  const PARULA_7 = [
+    [0.00, '#352A87'],
+    [0.14, '#1C52B8'],
+    [0.28, '#0F6CD6'],
+    [0.45, '#1AA0B2'],
+    [0.64, '#6EBE74'],
+    [0.82, '#F6C437'],
+    [1.00, '#F9FB0E']
+  ];
+
   let ftrtData = null;
-  let ftrtView = 'whatif'; // 'whatif' | 'autotune'
+  let ftrtView = 'whatif'; // 'whatif' | 'envelope' | 'autotune'
+  let ftrtEnvBranchKey = 'nominal_recovery';
   let ftrtPadClip = true;  // true = +-120 m bullseye with perimeter-pinned >112 m outliers
   let ftrtPollTimer = null;
   let lastRenderedSig = '';
+  let ftrtClickBoundL = false;
+  let ftrtClickBoundR = false;
+
+  window.getFtrtEnvelopeReceipts = function getFtrtEnvelopeReceipts() {
+    return ftrtData && ftrtData.envelope ? ftrtData.envelope : null;
+  };
 
   function branchPalette() {
     return (typeof themeMode !== 'undefined' && themeMode === 'light')
@@ -76,13 +93,20 @@
 
   function syncViewButtons() {
     const bWi = document.getElementById('btnFtrtViewWhatIf');
+    const bEv = document.getElementById('btnFtrtViewEnvelope');
     const bAt = document.getElementById('btnFtrtViewAutotune');
     const bZm = document.getElementById('btnFtrtPadZoom');
+    const bBr = document.getElementById('btnFtrtEnvBranch');
     if (bWi) bWi.classList.toggle('primary', ftrtView === 'whatif');
+    if (bEv) bEv.classList.toggle('primary', ftrtView === 'envelope');
     if (bAt) bAt.classList.toggle('primary', ftrtView === 'autotune');
     if (bZm) {
       bZm.style.display = ftrtView === 'whatif' ? '' : 'none';
       bZm.textContent = ftrtPadClip ? 'Bullseye ±120 m' : 'Full Scale';
+    }
+    if (bBr) {
+      bBr.style.display = ftrtView === 'envelope' ? '' : 'none';
+      bBr.textContent = ftrtEnvBranchKey === 'nominal_recovery' ? 'Branch: Nominal' : 'Branch: Ext Plume BO';
     }
   }
 
@@ -187,13 +211,16 @@
 
     const sig = JSON.stringify([
       ftrtView,
+      ftrtEnvBranchKey,
       ftrtPadClip,
       typeof themeMode !== 'undefined' ? themeMode : 'dark',
       document.getElementById('selWhatIfEpoch')?.value || '225',
       ftrtData.job_seq,
       ftrtData.status,
       Boolean(ftrtData.whatif),
-      Boolean(ftrtData.autotune)
+      Boolean(ftrtData.autotune),
+      Boolean(ftrtData.envelope?.ep2),
+      Boolean(ftrtData.envelope?.ep3)
     ]);
     if (!force && sig === lastRenderedSig) return;
     lastRenderedSig = sig;
@@ -207,6 +234,159 @@
     const rTitle = document.getElementById('lblFtrtRightTitle');
     const lPill = document.getElementById('pillFtrtLeft');
     const rPill = document.getElementById('pillFtrtRight');
+
+    if (ftrtView === 'envelope' && ftrtData.envelope && ftrtData.envelope.ep2) {
+      const ep2 = ftrtData.envelope.ep2;
+      const ep3 = ftrtData.envelope.ep3 || ep2;
+      const isLight = typeof themeMode !== 'undefined' && themeMode === 'light';
+      const zMinLog = Math.log10(0.24);
+      const zMaxLog = Math.log10(210.0);
+
+      const buildBoundary = grid => {
+        const bx = [], by = [];
+        const ny = grid.length, nx = (grid[0] || []).length;
+        const isGo = (r, c) => (r >= 0 && r < ny && c >= 0 && c < nx) ? (Number(grid[r][c]) === 1) : null;
+        for (let r = 0; r < ny; r++) {
+          for (let c = 0; c < nx; c++) {
+            const gCur = isGo(r, c);
+            if (c + 1 < nx && gCur !== isGo(r, c + 1)) {
+              bx.push(c + 0.5, c + 0.5, null);
+              by.push(r - 0.5, r + 0.5, null);
+            }
+            if (r + 1 < ny && gCur !== isGo(r + 1, c)) {
+              bx.push(c - 0.5, c + 0.5, null);
+              by.push(r + 0.5, r + 0.5, null);
+            }
+          }
+        }
+        return { bx, by };
+      };
+
+      const renderOneEnv = (domId, envObj, refBoundary = null) => {
+        const br = envObj.branches[ftrtEnvBranchKey] || envObj.branches.nominal_recovery;
+        const xs = envObj.wind_grid_mps || [];
+        const ys = envObj.thrust_isp_grid_pct || [];
+        const xIdx = xs.map((_, i) => i);
+        const yIdx = ys.map((_, i) => i);
+        const zLog = br.effective_miss_m.map(row => row.map(v => Math.log10(Math.max(0.24, Number(v) || 0.24))));
+        const hTexts = ys.map((ti, iy) => xs.map((w, ix) => {
+          const go = Number(br.commit_grid[iy][ix]) === 1;
+          const c95 = Number(br.cep95_m[iy][ix] || 0);
+          const v95 = Number(br.p95_impact_speed_mps[iy][ix] || 0);
+          return `<b>${br.label}</b> (t=${Number(envObj.t_epoch_s).toFixed(0)}s)<br>` +
+            `Wind: ${w} m/s · Thrust/Isp: -${ti}%<br>` +
+            `Pad CEP95: ${c95.toFixed(2)} m · Speed P95: ${v95.toFixed(2)} m/s<br>` +
+            `<b>${go ? 'COMMIT_TO_PAD' : 'DIVERT_OFFSHORE'}</b> — Click tile to fly in 3D POV`;
+        }));
+        const annots = [];
+        ys.forEach((_, iy) => xs.forEach((__, ix) => {
+          const go = Number(br.commit_grid[iy][ix]) === 1;
+          const c95 = Number(br.cep95_m[iy][ix] || 0);
+          const v95 = Number(br.p95_impact_speed_mps[iy][ix] || 0);
+          const eff = Number(br.effective_miss_m[iy][ix] || 0.24);
+          const norm = (Math.log10(Math.max(0.24, eff)) - zMinLog) / (zMaxLog - zMinLog);
+          const subTxt = (!go && v95 > 4.5 && c95 <= 25.0)
+            ? `${v95 < 4.55 ? v95.toFixed(2) : v95.toFixed(1)}m/s`
+            : ((!go && c95 <= 25.0) ? '1/4>25m' : `${c95 < 10 ? c95.toFixed(1) : Math.round(c95)}m`);
+          annots.push({
+            x: ix, y: iy, xref: 'x', yref: 'y', showarrow: false,
+            text: `${go ? 'GO' : 'NO'}<br>${subTxt}`,
+            font: { size: 9.5, color: norm >= 0.48 ? '#111316' : '#F4F6FA', weight: 700 }
+          });
+        }));
+        const bnd = buildBoundary(br.commit_grid);
+        const traces = [{
+          type: 'heatmap',
+          x: xIdx, y: yIdx, z: zLog, zmin: zMinLog, zmax: zMaxLog,
+          colorscale: PARULA_7,
+          text: hTexts,
+          hovertemplate: '%{text}<extra></extra>',
+          showscale: domId === 'plotFtrtRight',
+          colorbar: {
+            title: { text: 'Risk (m)', side: 'right', font: { size: 10, color: pal.ink } },
+            tickvals: [0.3, 1, 3, 10, 25, 75, 200].map(v => Math.log10(v)),
+            ticktext: ['0.3m', '1m', '3m', '10m', '25m', '75m', '200m'],
+            tickfont: { size: 9.5, color: pal.ink },
+            thickness: 12
+          }
+        }];
+        if (refBoundary) {
+          traces.push({
+            type: 'scatter', mode: 'lines', x: refBoundary.bx, y: refBoundary.by,
+            name: 'Epoch 2 Boundary (Ref)',
+            line: { color: pal.blue, width: 2.0, dash: 'dot' },
+            hoverinfo: 'skip'
+          });
+        }
+        traces.push({
+          type: 'scatter', mode: 'lines', x: bnd.bx, y: bnd.by,
+          line: { color: isLight ? 'rgba(255,255,255,0.9)' : 'rgba(13,14,16,0.88)', width: 4.6 },
+          showlegend: false, hoverinfo: 'skip'
+        });
+        traces.push({
+          type: 'scatter', mode: 'lines', x: bnd.bx, y: bnd.by,
+          name: '25m COMMIT Boundary',
+          line: { color: isLight ? '#161B22' : '#FFFFFF', width: 2.4, dash: 'dash' },
+          hoverinfo: 'skip'
+        });
+        Plotly.react(domId, traces, {
+          paper_bgcolor: pal.paper,
+          plot_bgcolor: pal.plot,
+          font: baseFont,
+          margin: { l: 52, r: domId === 'plotFtrtRight' ? 66 : 16, t: 36, b: 42 },
+          annotations: annots,
+          xaxis: { title: 'Wind Shear Scale (m/s)', tickmode: 'array', tickvals: xIdx, ticktext: xs.map(v => String(Math.round(v))), range: [-0.5, xs.length - 0.5] },
+          yaxis: { title: 'Thrust/Isp Droop (%)', tickmode: 'array', tickvals: yIdx, ticktext: ys.map(v => `-${Math.round(v)}%`), range: [-0.5, ys.length - 0.5] },
+          legend: { orientation: 'h', x: 0, y: 1.03, yanchor: 'bottom', font: { size: 9.5 } }
+        }, cfgPlot);
+
+        const el = document.getElementById(domId);
+        const already = domId === 'plotFtrtLeft' ? ftrtClickBoundL : ftrtClickBoundR;
+        if (el && typeof el.on === 'function' && !already) {
+          if (domId === 'plotFtrtLeft') ftrtClickBoundL = true;
+          else ftrtClickBoundR = true;
+          el.on('plotly_click', ev => {
+            if (ftrtView !== 'envelope' || !ev?.points?.length) return;
+            const pt = ev.points[0];
+            const curEnv = domId === 'plotFtrtLeft' ? ftrtData?.envelope?.ep2 : (ftrtData?.envelope?.ep3 || ftrtData?.envelope?.ep2);
+            if (!curEnv) return;
+            const ix = Math.round(Number(pt.x));
+            const iy = Math.round(Number(pt.y));
+            const curBr = curEnv.branches[ftrtEnvBranchKey] || curEnv.branches.nominal_recovery;
+            if (!curBr || iy < 0 || iy >= curEnv.thrust_isp_grid_pct.length || ix < 0 || ix >= curEnv.wind_grid_mps.length) return;
+            if (typeof window.applyEnvelopeCellToPov === 'function') {
+              window.applyEnvelopeCellToPov({
+                windMps: curEnv.wind_grid_mps[ix],
+                thrustIspPct: curEnv.thrust_isp_grid_pct[iy],
+                epochS: Number(curEnv.t_epoch_s),
+                branchKey: ftrtEnvBranchKey,
+                verdict: Number(curBr.commit_grid[iy][ix]) === 1 ? 'GO' : 'DIVERT',
+                cep95M: Number(curBr.cep95_m[iy][ix] || 0)
+              });
+            }
+          });
+        }
+        return bnd;
+      };
+
+      const br2 = ep2.branches[ftrtEnvBranchKey] || ep2.branches.nominal_recovery;
+      const br3 = ep3.branches[ftrtEnvBranchKey] || ep3.branches.nominal_recovery;
+      if (lTitle) lTitle.textContent = `Epoch 2 (8.2 km, T-54s) Parula COMMIT Envelope — Click Any Cell → 3D POV`;
+      if (lPill) {
+        lPill.textContent = `${br2.commit_cells}/${br2.total_cells} GO (${(Number(br2.commit_fraction) * 100).toFixed(1)}%)`;
+        lPill.className = 'pill live';
+      }
+      if (rTitle) rTitle.textContent = ftrtData.envelope.ep3
+        ? `Epoch 3 (2.3 km, T-27s) Hover-Slam COMMIT Envelope vs Epoch 2`
+        : `Epoch 3 Sweep Pending — Showing Epoch 2 Reference`;
+      if (rPill) {
+        rPill.textContent = `${br3.commit_cells}/${br3.total_cells} GO (${(Number(br3.commit_fraction) * 100).toFixed(1)}%)`;
+        rPill.className = 'pill mock';
+      }
+      const bnd2 = renderOneEnv('plotFtrtLeft', ep2, null);
+      renderOneEnv('plotFtrtRight', ep3, ftrtData.envelope.ep3 ? bnd2 : null);
+      return;
+    }
 
     if (ftrtView === 'whatif' && ftrtData.whatif) {
       const wi = ftrtData.whatif;
@@ -504,6 +684,7 @@
       ftrtData = d;
       updateFtrtBannerAndKpis(d);
       renderFtrtPlots(forceRender);
+      if (typeof window.renderPovEnvBridgeMatrix === 'function') window.renderPovEnvBridgeMatrix();
       if (d.status === 'running' || d.active) {
         if (!ftrtPollTimer) {
           ftrtPollTimer = setInterval(() => fetchFtrtStatus(false), 380);
@@ -557,6 +738,16 @@
 
   document.getElementById('btnFtrtViewWhatIf')?.addEventListener('click', () => {
     ftrtView = 'whatif';
+    syncViewButtons();
+    renderFtrtPlots(true);
+  });
+  document.getElementById('btnFtrtViewEnvelope')?.addEventListener('click', () => {
+    ftrtView = 'envelope';
+    syncViewButtons();
+    renderFtrtPlots(true);
+  });
+  document.getElementById('btnFtrtEnvBranch')?.addEventListener('click', () => {
+    ftrtEnvBranchKey = ftrtEnvBranchKey === 'nominal_recovery' ? 'extended_blackout_plume' : 'nominal_recovery';
     syncViewButtons();
     renderFtrtPlots(true);
   });

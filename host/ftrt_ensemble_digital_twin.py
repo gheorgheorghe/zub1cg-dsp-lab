@@ -74,6 +74,7 @@ from model.mems_gyro_model import DEG2RAD
 
 DEFAULT_OUT_JSON = REPO_ROOT / "studies" / "ftrt_ensemble_twin_silicon_bench.json"
 DEFAULT_ENVELOPE_JSON = REPO_ROOT / "studies" / "ftrt_wind_thrust_envelope_silicon.json"
+DEFAULT_ENVELOPE_EP3_JSON = REPO_ROOT / "studies" / "ftrt_wind_thrust_envelope_ep3_silicon.json"
 LZ1_PAD_SAFE_RADIUS_M = 25.0
 DEFAULT_SWEEP_WIND_MPS: tuple[float, ...] = (0.0, 8.0, 12.0, 15.0, 19.0, 24.0, 30.0)
 DEFAULT_SWEEP_THRUST_ISP_PCT: tuple[float, ...] = (0.0, 4.0, 8.0, 12.0, 15.0, 18.0)
@@ -1033,6 +1034,12 @@ def run_wind_thrust_envelope_sweep(
                 "p95_impact_speed_mps": [[0.0] * nx for _ in range(ny)],
                 "commit_grid": [[0] * nx for _ in range(ny)],
                 "effective_miss_m": [[0.0] * nx for _ in range(ny)],
+                "pad_violation_prob": [[0.0] * nx for _ in range(ny)],
+                "landed_fraction": [[1.0] * nx for _ in range(ny)],
+                "prop_depleted_count": [[0] * nx for _ in range(ny)],
+                "mean_east_err_m": [[0.0] * nx for _ in range(ny)],
+                "mean_north_err_m": [[0.0] * nx for _ in range(ny)],
+                "divert_cause": [["go"] * nx for _ in range(ny)],
             }
 
         total_rollouts = 0
@@ -1080,6 +1087,8 @@ def run_wind_thrust_envelope_sweep(
 
                     t_c0 = time.perf_counter()
                     horiz_errs: list[float] = []
+                    east_errs: list[float] = []
+                    north_errs: list[float] = []
                     imp_spds: list[float] = []
                     landed_flags: list[bool] = []
                     prop_deps: list[bool] = []
@@ -1093,7 +1102,11 @@ def run_wind_thrust_envelope_sweep(
                             )
                         d6 = mbs[-1].decode_closed_6dof()
                         px, py, _ = d6["plant_pos_m"]
-                        horiz_errs.append(float(math.hypot(float(px) - float(pad_enu[0]), float(py) - float(pad_enu[1]))))
+                        de_m = float(px) - float(pad_enu[0])
+                        dn_m = float(py) - float(pad_enu[1])
+                        east_errs.append(de_m)
+                        north_errs.append(dn_m)
+                        horiz_errs.append(float(math.hypot(de_m, dn_m)))
                         imp_spds.append(float(d6["speed_mps"]))
                         landed_flags.append(bool(d6["landed"]))
                         prop_deps.append(bool(d6.get("prop_depleted", False)))
@@ -1109,7 +1122,7 @@ def run_wind_thrust_envelope_sweep(
                     v95 = _cep_percentile(imp_spds, 95.0)
                     l_frac = float(np.mean(landed_flags))
                     p_viol = float(np.mean([h > LZ1_PAD_SAFE_RADIUS_M for h in horiz_errs]))
-                    p_dep = sum(1 for d in prop_deps if d)
+                    p_dep = int(sum(1 for d in prop_deps if d))
                     is_commit = not (
                         p_viol >= 0.25
                         or c95 > LZ1_PAD_SAFE_RADIUS_M
@@ -1117,6 +1130,16 @@ def run_wind_thrust_envelope_sweep(
                         or v95 > 4.5
                         or p_dep > 0
                     )
+                    if is_commit:
+                        cause = "go"
+                    elif p_dep > 0 or l_frac < 0.99:
+                        cause = "prop_or_unlanded"
+                    elif c95 > LZ1_PAD_SAFE_RADIUS_M:
+                        cause = "pad_cep95"
+                    elif v95 > 4.5:
+                        cause = "speed_p95"
+                    else:
+                        cause = "tail_seed_pad"
                     # Effective landing risk metric in meters (> 25.0 m whenever any COMMIT gate fails)
                     vel_eq_m = 25.0 * (v95 / 4.5) if v95 > 4.5 else 0.0
                     unlanded_eq_m = 25.0 * (1.10 + 2.0 * (1.0 - l_frac)) if (l_frac < 0.99 or p_dep > 0) else 0.0
@@ -1129,6 +1152,12 @@ def run_wind_thrust_envelope_sweep(
                     g["p95_impact_speed_mps"][iy][ix] = round(v95, 2)
                     g["commit_grid"][iy][ix] = 1 if is_commit else 0
                     g["effective_miss_m"][iy][ix] = round(eff_m, 3)
+                    g["pad_violation_prob"][iy][ix] = round(p_viol, 3)
+                    g["landed_fraction"][iy][ix] = round(l_frac, 3)
+                    g["prop_depleted_count"][iy][ix] = p_dep
+                    g["mean_east_err_m"][iy][ix] = round(float(np.mean(east_errs)), 3)
+                    g["mean_north_err_m"][iy][ix] = round(float(np.mean(north_errs)), 3)
+                    g["divert_cause"][iy][ix] = cause
 
         for k_b, g_b in br_grids.items():
             commits = sum(sum(row) for row in g_b["commit_grid"])
@@ -1179,17 +1208,31 @@ def main() -> None:
     ap.add_argument("--wind-gust-mps", type=float, default=0.0, help="Peak horizontal wind-gust shear (m/s)")
     ap.add_argument("--thrust-isp-pct", type=float, default=0.0, help="Engine thrust & Isp dispersion amplitude (%)")
     ap.add_argument("--sweep-envelope", action="store_true", help="Run 2D Wind x Thrust/Isp COMMIT boundary sweep")
+    ap.add_argument("--sweep-epoch-s", type=float, default=225.0, help="Decision epoch time (s) for 2D envelope sweep")
+    ap.add_argument("--sweep-epoch-title", type=str, default=None, help="Optional epoch title override for 2D sweep")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
 
     if args.sweep_envelope:
-        out_path = args.out if args.out is not None else DEFAULT_ENVELOPE_JSON
+        t_ep = float(args.sweep_epoch_s)
+        ep_title = args.sweep_epoch_title
+        if not ep_title:
+            matched = next((lbl for ts, lbl in DEFAULT_DECISION_EPOCHS_S if abs(ts - t_ep) < 1.5), None)
+            ep_title = matched or f"Custom Decision Epoch (t = {t_ep:.1f} s)"
+        if args.out is not None:
+            out_path = args.out
+        elif abs(t_ep - 252.0) < 1.5:
+            out_path = DEFAULT_ENVELOPE_EP3_JSON
+        else:
+            out_path = DEFAULT_ENVELOPE_JSON
         env = run_wind_thrust_envelope_sweep(
             host=args.host,
             port=args.port,
             mock=args.mock,
             seeds_per_cell=args.seeds_per_branch,
             fs_hil_hz=args.fs_hil_hz,
+            t_epoch_s=t_ep,
+            epoch_title=ep_title,
         )
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(env, indent=2), encoding="utf-8")

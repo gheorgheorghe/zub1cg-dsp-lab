@@ -112,21 +112,26 @@ function renderState(d) {
       }
       const rngW = document.getElementById('rngPovWind');
       const rngT = document.getElementById('rngPovThrust');
+      const rngAz = document.getElementById('rngPovWindAz');
       if (rngW && document.activeElement !== rngW && d.cfg.gnc_wind_mps != null) {
         rngW.value = String(Math.round(Number(d.cfg.gnc_wind_mps)));
       }
       if (rngT && document.activeElement !== rngT && d.cfg.gnc_thrust_pct != null) {
         rngT.value = String(Math.round(Number(d.cfg.gnc_thrust_pct)));
       }
+      if (rngAz && document.activeElement !== rngAz && !povAzDragging && povAzPendingTimer === null && d.cfg.gnc_wind_az_deg != null) {
+        rngAz.value = String(((Math.round(Number(d.cfg.gnc_wind_az_deg)) % 360) + 360) % 360);
+      }
       if (typeof syncPovPertLabels === 'function' && d.cfg.gnc_wind_mps != null) {
-        syncPovPertLabels(d.cfg.gnc_wind_mps, d.cfg.gnc_thrust_pct ?? 0);
+        syncPovPertLabels(d.cfg.gnc_wind_mps, d.cfg.gnc_thrust_pct ?? 0, rngAz ? Number(rngAz.value) : (d.cfg.gnc_wind_az_deg ?? 215));
       }
       const lbl = document.getElementById('lblGncStats');
       if (lbl) {
         const wNow = Number(d.gnc.wind_now_mps || 0);
         const dtPct = Number(d.gnc.thrust_delta_pct || 0);
+        const azShow = Number(d.cfg.gnc_wind_az_deg ?? 215);
         const envTxt = (wNow > 0.2 || Math.abs(dtPct) > 0.2)
-          ? (' · Wind ' + wNow.toFixed(1) + ' m/s · ΔT ' + (dtPct > 0 ? '+' : '') + dtPct.toFixed(0) + '%')
+          ? (' · Wind ' + wNow.toFixed(1) + ' m/s @ ' + Math.round(azShow) + '° (' + enuAzToCardinal(azShow) + ') · ΔT ' + (dtPct > 0 ? '+' : '') + dtPct.toFixed(0) + '%')
           : '';
         lbl.textContent =
           'TVC ' + Number(d.gnc.tvc_gimbal_deg).toFixed(1) + '°'

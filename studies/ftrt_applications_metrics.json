@@ -1,12 +1,13 @@
 {
   "receipt": {
     "script": "studies/build_ftrt_applications_report.py + host/ftrt_silicon_autotuner.py + host/ftrt_ensemble_digital_twin.py",
-    "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope && .venv/bin/python studies/build_ftrt_applications_report.py",
-    "git_commit": "63b4306",
-    "timestamp": "2026-12-23T00:23:21Z",
+    "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope --sweep-epoch-s 225.0 && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope --sweep-epoch-s 252.0 && .venv/bin/python studies/build_ftrt_applications_report.py",
+    "git_commit": "d8d8e88-dirty",
+    "timestamp": "2026-12-23T22:54:55Z",
     "timestamp_autotuner": "2026-12-21T20:37:04Z",
     "timestamp_twin": "2026-12-21T20:36:39Z",
     "timestamp_envelope": "2026-12-23T00:23:21Z",
+    "timestamp_envelope_ep3": "2026-12-23T22:54:55Z",
     "seeds": [
       20261220,
       20261221,
@@ -18,7 +19,7 @@
       "20268800+31*i_start+613*k"
     ],
     "provenance": "Empirical / Live Avnet ZUBoard 1CG XCZU1CG-1SBVA484E Silicon (270 MHz PL + 500 MHz Bare-Metal Cortex-R5F)",
-    "hardware": "Avnet ZUBoard 1CG (0x5A550104, TCN 0x0000A530/0x0000A530/0x0000A530, 270.0 MHz PL, II=14)",
+    "hardware": "Avnet ZUBoard 1CG (0x5A550104, TCN 0x0000A530/0x0000A530/0x0000A530/0x92F5A533, 270.0 MHz PL, II=14)",
     "versions": {
       "vivado": "2024.2",
       "vitis": "2024.2",
@@ -167,5 +168,39 @@
     "calm_ext_cep95_m": 1.24,
     "max_wind_mps": 30.0,
     "max_ti_pct": 18.0
+  },
+  "envelope_ep3": {
+    "t_epoch_s": 252.0,
+    "alt_epoch_km": 2.3,
+    "total_rollouts": 336,
+    "total_steps": 1402328,
+    "total_sim_s": 14023.3,
+    "total_sim_hr": 3.9,
+    "r5f_wall_s": 78.05,
+    "total_wall_s": 78.76,
+    "r5f_ftrt_x": 179.7,
+    "nom_commit_cells": 28,
+    "nom_commit_pct": 66.7,
+    "ext_commit_cells": 33,
+    "ext_commit_pct": 78.6,
+    "calm_nom_cep95_m": 0.56,
+    "calm_ext_cep95_m": 2.08,
+    "nom_go_go": 19,
+    "nom_go_no": 1,
+    "nom_no_go": 9,
+    "nom_no_no": 13,
+    "ext_go_go": 16,
+    "ext_go_no": 0,
+    "ext_no_go": 17,
+    "ext_no_no": 9,
+    "ep2_nom_w8_ti18_v95": 4.14,
+    "ep3_nom_w8_ti18_v95": 4.77,
+    "ep2_nom_speed_diverts": 6,
+    "ep3_nom_speed_diverts": 2,
+    "ep2_ext_speed_diverts": 9,
+    "ep3_ext_speed_diverts": 3,
+    "combined_rollouts": 672,
+    "combined_sim_hr": 10.31,
+    "combined_r5f_wall_s": 218.72
   }
 }
