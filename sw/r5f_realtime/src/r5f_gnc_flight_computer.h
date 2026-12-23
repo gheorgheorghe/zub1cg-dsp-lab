@@ -64,6 +64,14 @@ enum {
 #define R5F_GNC_PFLAG_REACQ_ACTIVE   (1U << 10)
 #define R5F_GNC_PFLAG_RADALT_LOCKED  (1U << 11)
 #define R5F_GNC_PFLAG_NOTCH_ENABLED  (1U << 12)
+#define R5F_GNC_PFLAG_CLOSED_6DOF    (1U << 13)
+#define R5F_GNC_PFLAG_PLANT_LANDED   (1U << 14)
+#define R5F_GNC_PFLAG_PROP_DEPLETED  (1U << 15)
+
+/* Exact Cape Canaveral LZ-1 ENU landing pad coordinates matching booster_lz1_enu() */
+#define R5F_BOOSTER_LZ1_EAST_M       (-64957.824f)
+#define R5F_BOOSTER_LZ1_NORTH_M      (-8816.504f)
+#define R5F_BOOSTER_LZ1_UP_M         (0.0f)
 
 /* Single 3-axis RBJ Direct Form II Transposed biquad notch section */
 typedef struct {
@@ -307,6 +315,68 @@ void r5f_gnc_fc_step(
     r5f_gnc_fc_t *fc,
     const r5f_gnc_fc_input_t *in,
     r5f_gnc_fc_output_t *out
+);
+
+/* Standalone zero-malloc 6-DOF rigid-body Booster plant (thrust + drag + grid-fin lift + SO(3)) */
+typedef struct {
+    float    p[3];              /* True ENU position [E, N, U] (m) */
+    float    v[3];              /* True ENU velocity [vE, vN, vU] (m/s) */
+    float    R[9];              /* True row-major 3x3 attitude (body -> nav) */
+    float    w[3];              /* True body angular rate [wx, wy, wz] (rad/s) */
+    float    f_b[3];            /* True body non-gravitational specific force (m/s^2) */
+    float    pad_pos[3];        /* Target landing pad ENU [E, N, U] (m) */
+    float    mass_dry_kg;       /* Dry mass (kg), default 25000.0 */
+    float    mass_prop_kg;      /* Remaining propellant mass (kg) */
+    float    isp_s;             /* Engine specific impulse (s), default 288.0 */
+    float    cda_m2;            /* Retrograde drag area (m^2), default 32.0 */
+    float    cl_max_m2;         /* Grid-fin max side-force area (m^2), default 18.0 */
+    float    max_aoa_deg;       /* Stall clamp angle of attack (deg), default 18.0 */
+    float    radalt_lock_m;     /* Radar altimeter acquisition ceiling AGL (m), default 3000.0 */
+    float    qbar_pa;           /* Latest dynamic pressure (Pa) */
+    float    tilt_true_deg;     /* True vertical tilt angle (deg) */
+    float    max_tilt_deg;      /* Peak true tilt angle (deg) */
+    float    pad_miss_m;        /* Horizontal distance from pad center (m) */
+    float    agl_m;             /* True altitude above pad (m) */
+    float    impact_speed_mps;  /* Latched 3D touchdown/termination speed (m/s) */
+    float    impact_tilt_deg;   /* Latched touchdown/termination tilt (deg) */
+    float    wind_east_mps;     /* Peak horizontal wind-gust shear East component (m/s) */
+    float    wind_north_mps;    /* Peak horizontal wind-gust shear North component (m/s) */
+    float    thrust_scale;      /* Main-engine thrust scale factor (1.0 = nominal) */
+    float    isp_scale;         /* Engine specific-impulse scale factor (1.0 = nominal) */
+    float    prop_reserve_kg;   /* Unusable ullage/pressurant cutoff reserve (kg), 0 when nominal */
+    uint8_t  landed;            /* 1 once agl <= 0 (or loss-of-control termination) */
+    uint8_t  active;            /* 1 when closed-loop 6-DOF integration enabled */
+    uint8_t  prop_depleted;     /* 1 if usable landing propellant exhausted above pad */
+    uint8_t  pad_bytes[1];
+} r5f_booster_plant_6dof_t;
+
+void r5f_booster_plant_6dof_init(
+    r5f_booster_plant_6dof_t *plant,
+    const r5f_gnc_fc_config_t *cfg_opt,
+    const float p0[3],
+    const float v0[3],
+    const float R0[9],
+    const float w0[3],
+    const float f_b0[3],
+    float mass_prop0_kg,
+    float radalt_lock_m
+);
+
+void r5f_booster_plant_6dof_set_dispersions(
+    r5f_booster_plant_6dof_t *plant,
+    float wind_east_mps,
+    float wind_north_mps,
+    float thrust_scale,
+    float isp_scale,
+    float prop_reserve_kg
+);
+
+void r5f_booster_plant_6dof_step(
+    r5f_booster_plant_6dof_t *plant,
+    float dt_s,
+    float t_cur_s,
+    float t_cmd_mps2,
+    const float alpha_cmd_rads2[3]
 );
 
 #ifdef __cplusplus

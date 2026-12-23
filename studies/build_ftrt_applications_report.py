@@ -167,6 +167,8 @@ def main() -> None:
             "cvg_best_ftr_ki": round(float(cvg["best_params"]["ftr_ki"]), 0),
             "cvg_best_clq_kp": round(float(cvg["best_params"]["clq_kp"]), 1),
             "cvg_best_clq_ki": round(float(cvg["best_params"]["clq_ki"]), 0),
+            "cvg_best_agc_kp": round(float(cvg["best_params"]["agc_kp"]), 1),
+            "cvg_best_agc_ki": round(float(cvg["best_params"]["agc_ki"]), 0),
             "cvg_best_decouple_k": round(float(cvg["best_params"]["clq_decouple_k"]), 4),
             "r5f_evals": int(r5f["n_evaluations"]),
             "r5f_wall_s": round(float(r5f["wall_s"]), 2),
@@ -209,32 +211,43 @@ def main() -> None:
             "harv_wall_s": round(float(harv["wall_s"]), 2),
             "harv_ftrt_x": round(float(harv["harvest_ftrt_x"]), 1),
             "pad_radius_m": float(twin_d["pad_safe_radius_m"]),
+            "t_nom_td_s": round(float(twin_d.get("t_touchdown_s", 279.07)), 2),
             "ep1_alt_km": ep1_alt_km,
+            "ep1_ttg_s": round(float(twin_d.get("t_touchdown_s", 279.07)) - float(ep1["t_epoch_s"]), 1),
             "ep1_horizon_s": float(ep1["horizon_s"]),
             "ep1_wall_s": round(float(ep1["fan_wall_s"]), 2),
             "ep1_ftrt_x": float(ep1["fan_ftrt_x"]),
             "ep1_lead_x": float(ep1["realtime_lead_ratio_x"]),
+            "ep1_ttg_lead_x": round((float(twin_d.get("t_touchdown_s", 279.07)) - float(ep1["t_epoch_s"])) / max(float(ep1["fan_wall_s"]), 1e-6), 1),
             "ep1_nom_cep95_m": round(float(b1["nominal_recovery"]["cep95_m"]), 2),
             "ep1_ext_cep95_m": round(float(b1["extended_blackout_plume"]["cep95_m"]), 2),
             "ep1_deg_cep95_m": round(float(b1["degraded_radalt_shear"]["cep95_m"]), 1),
             "ep1_loss_cep95_m": round(float(b1["total_gnss_loss_radalt_only"]["cep95_m"]), 1),
+            "ep1_deg_nav_cep50_m": round(float(b1["degraded_radalt_shear"].get("nav_cep50_m", 0.0)), 2),
             "ep2_alt_km": ep2_alt_km,
+            "ep2_ttg_s": round(float(twin_d.get("t_touchdown_s", 279.07)) - float(ep2["t_epoch_s"]), 1),
             "ep2_horizon_s": float(ep2["horizon_s"]),
             "ep2_wall_s": round(float(ep2["fan_wall_s"]), 2),
             "ep2_ftrt_x": float(ep2["fan_ftrt_x"]),
             "ep2_lead_x": float(ep2["realtime_lead_ratio_x"]),
+            "ep2_ttg_lead_x": round((float(twin_d.get("t_touchdown_s", 279.07)) - float(ep2["t_epoch_s"])) / max(float(ep2["fan_wall_s"]), 1e-6), 1),
             "ep2_nom_cep95_m": round(float(b2["nominal_recovery"]["cep95_m"]), 2),
             "ep2_ext_cep95_m": round(float(b2["extended_blackout_plume"]["cep95_m"]), 2),
             "ep2_deg_cep95_m": round(float(b2["degraded_radalt_shear"]["cep95_m"]), 1),
             "ep2_loss_cep95_m": round(float(b2["total_gnss_loss_radalt_only"]["cep95_m"]), 1),
+            "ep2_deg_nav_cep50_m": round(float(b2["degraded_radalt_shear"].get("nav_cep50_m", 0.0)), 2),
             "ep3_alt_km": ep3_alt_km,
+            "ep3_ttg_s": round(float(twin_d.get("t_touchdown_s", 279.07)) - float(ep3["t_epoch_s"]), 1),
             "ep3_horizon_s": float(ep3["horizon_s"]),
             "ep3_wall_s": round(float(ep3["fan_wall_s"]), 2),
             "ep3_ftrt_x": float(ep3["fan_ftrt_x"]),
             "ep3_lead_x": float(ep3["realtime_lead_ratio_x"]),
+            "ep3_ttg_lead_x": round((float(twin_d.get("t_touchdown_s", 279.07)) - float(ep3["t_epoch_s"])) / max(float(ep3["fan_wall_s"]), 1e-6), 1),
             "ep3_nom_cep95_m": round(float(b3["nominal_recovery"]["cep95_m"]), 2),
             "ep3_ext_cep95_m": round(float(b3["extended_blackout_plume"]["cep95_m"]), 2),
-            "ep3_deg_cep95_m": round(float(b3["degraded_radalt_shear"]["cep95_m"]), 2),
+            "ep3_deg_cep50_m": round(float(b3["degraded_radalt_shear"]["cep50_m"]), 1),
+            "ep3_deg_cep95_m": round(float(b3["degraded_radalt_shear"]["cep95_m"]), 1),
+            "ep3_deg_nav_cep50_m": round(float(b3["degraded_radalt_shear"].get("nav_cep50_m", 0.0)), 2),
             "ep3_loss_cep95_m": round(float(b3["total_gnss_loss_radalt_only"]["cep95_m"]), 1),
             "ep3_loss_alt_m": round(float(b3["total_gnss_loss_radalt_only"]["mean_td_alt_err_m"]), 2),
         },
@@ -290,7 +303,7 @@ def main() -> None:
     m = metrics
     phase_human = "GP-LCB surrogate acquisition" if r5f_best_phase == "gp_lcb" else "stratified Latin-Hypercube exploration"
     cvg_quad_note = (
-        f"cuts overall rate RMSE from {m['autotuner']['cvg_factory_rmse_dps']:.2f} dps (factory) and "
+        f"cut overall rate RMSE from {m['autotuner']['cvg_factory_rmse_dps']:.2f} dps (factory) and "
         f"{m['autotuner']['cvg_init_rmse_dps']:.2f} dps (untuned) to {m['autotuner']['cvg_best_rmse_dps']:.2f} dps, "
         f"trading {m['autotuner']['cvg_best_os_pct']:.1f}% step overshoot (vs {m['autotuner']['cvg_factory_os_pct']:.1f}% factory) "
         f"and {m['autotuner']['cvg_best_sy_mfs']:.3f} mFS quadrature RMS (vs {m['autotuner']['cvg_factory_sy_mfs']:.3f} mFS factory, "
@@ -408,6 +421,7 @@ def main() -> None:
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
       gap: 18px;
     }}
+    .grid-2 > div {{ min-width: 0; }}
     table {{
       width: 100%; min-width: 740px; border-collapse: collapse; font-size: 0.85rem; margin: 6px 0 4px;
     }}
@@ -451,11 +465,11 @@ def main() -> None:
   </header>
 
   <p>
-    Running closed-loop gyroscope physics and flight-computer navigation more than one hundred times faster than
-    wall-clock unlocks workflows that are impractical at real-time speed. This study demonstrates two live
+    Running closed-loop gyroscope physics and flight-computer dynamics more than one hundred fifty times faster than
+    wall-clock unlocks workflows that are impossible at real-time speed. This study verifies two live
     hardware capabilities on the Avnet ZUBoard 1CG platform: direct-on-silicon controller and estimator autotuning
-    under thirty seconds, and a receding-horizon ensemble predictor that evaluates sixteen blackout-to-landing
-    navigation contingencies ahead of the vehicle.
+    under thirty seconds, and a closed-loop rigid-body receding-horizon predictor that simulates sixteen
+    booster landing contingencies ahead of the vehicle.
   </p>
 
   <div class="kpi-grid">
@@ -480,9 +494,9 @@ def main() -> None:
       <div class="kpi-sub"><span data-metric="twin.total_rollouts">{m['twin']['total_rollouts']}</span> rollouts (<span data-metric="twin.total_sim_s">{m['twin']['total_sim_s']:.0f}</span> s sim in <span data-metric="twin.r5f_wall_s">{m['twin']['r5f_wall_s']:.2f}</span> s)</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Terminal Decision Margin</div>
+      <div class="kpi-label">Terminal Horizon Margin</div>
       <div class="kpi-val"><span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.1f}</span>&times; Lead</div>
-      <div class="kpi-sub">16 rollouts in <span data-metric="twin.ep3_wall_s">{m['twin']['ep3_wall_s']:.2f}</span> s at T&minus;<span data-metric="twin.ep3_horizon_s">{m['twin']['ep3_horizon_s']:.1f}</span> s</div>
+      <div class="kpi-sub">16 rollouts in <span data-metric="twin.ep3_wall_s">{m['twin']['ep3_wall_s']:.2f}</span> s vs <span data-metric="twin.ep3_horizon_s">{m['twin']['ep3_horizon_s']:.1f}</span> s window (<span data-metric="twin.ep3_ttg_lead_x">{m['twin']['ep3_ttg_lead_x']:.1f}</span>&times; vs T&minus;<span data-metric="twin.ep3_ttg_s">{m['twin']['ep3_ttg_s']:.1f}</span> s)</div>
     </div>
   </div>
 
@@ -495,7 +509,7 @@ def main() -> None:
   </p>
   <ul>
     <li><strong>Stage A (FPGA Resonator Control via CMA-ES):</strong> Optimizes seven fixed-point proportional-integral and quadrature-decoupling registers across all three axes simultaneously with hardware drive amplitude regulated to the exact 0.95 full-scale setpoint.</li>
-    <li><strong>Stage B (Bare-Metal Cortex-R5F Filter via Bayesian GP-UCB):</strong> Optimizes four float64 error-state Kalman filter parameters in external-navigation mode across multi-seed blackout descents, then evaluates three unseen held-out trajectories.</li>
+    <li><strong>Stage B (Bare-Metal Cortex-R5F Filter via Bayesian GP-LCB):</strong> Minimizes four float64 error-state Kalman filter parameters using the lower-confidence-bound acquisition form (<code>&mu; &minus; &kappa;&sigma;</code>) across multi-seed blackout descents, then evaluates three unseen held-out trajectories.</li>
   </ul>
 
   <div class="grid-2">
@@ -610,10 +624,12 @@ def main() -> None:
       </table>
     </div>
     <div class="note">
-      Discovered hardware optima (full firmware precision): PL CVG <code>ftr_kp=<span data-metric="autotuner.cvg_best_ftr_kp">{m['autotuner']['cvg_best_ftr_kp']:.1f}</span></code>,
+      Discovered hardware optima (rounded summary across all 7 PL &amp; 4 R5F parameters): PL CVG <code>ftr_kp=<span data-metric="autotuner.cvg_best_ftr_kp">{m['autotuner']['cvg_best_ftr_kp']:.1f}</span></code>,
       <code>ftr_ki=<span data-metric="autotuner.cvg_best_ftr_ki">{m['autotuner']['cvg_best_ftr_ki']:.0f}</span></code>,
       <code>clq_kp=<span data-metric="autotuner.cvg_best_clq_kp">{m['autotuner']['cvg_best_clq_kp']:.1f}</span></code>,
       <code>clq_ki=<span data-metric="autotuner.cvg_best_clq_ki">{m['autotuner']['cvg_best_clq_ki']:.0f}</span></code>,
+      <code>agc_kp=<span data-metric="autotuner.cvg_best_agc_kp">{m['autotuner']['cvg_best_agc_kp']:.1f}</span></code>,
+      <code>agc_ki=<span data-metric="autotuner.cvg_best_agc_ki">{m['autotuner']['cvg_best_agc_ki']:.0f}</span></code>,
       <code>clq_decouple_k=<span data-metric="autotuner.cvg_best_decouple_k">{m['autotuner']['cvg_best_decouple_k']:+.4f}</span></code>;
       Cortex-R5F ESKF <code>sig_a_nom=<span data-metric="autotuner.r5f_best_sig_a">{sig_a_val:.2e}</span></code>,
       <code>sig_g_nom=<span data-metric="autotuner.r5f_best_sig_g">{sig_g_val:.2e}</span></code>,
@@ -630,52 +646,60 @@ def main() -> None:
     </div>
   </div>
 
-  <h2>2. Receding-Horizon &ldquo;What-If&rdquo; Ensemble Digital-Twin Predictor</h2>
+  <h2>2. Closed-Loop 6-DOF Receding-Horizon &ldquo;What-If&rdquo; Digital-Twin Predictor</h2>
   <p>
     During atmospheric entry and landing, a reusable booster faces uncertain plasma-sheath blackout duration,
     retro-plume radio blanking, and potential satellite-navigation receiver loss. Using sixteen unstretched
-    gyroscope residual streams harvested from the programmable logic, the bare-metal Cortex-R5F onboard float32
-    innovation-clamped flight-computer filter evaluates sixteen forward navigation rollouts across four
-    contingencies roughly eight to ten times faster than the remaining flight horizon.
+    gyroscope residual streams harvested from the programmable logic, the bare-metal Cortex-R5F processor integrates
+    the full six-degree-of-freedom rigid-body rocket plant in closed loop. All sixteen trajectories run through the
+    onboard float32 guidance and navigation stack roughly nine to ten times faster than the remaining flight horizon.
+  </p>
+  <p>
+    Each dynamic command packet transmits pure sensor noise and environmental drift perturbations with zero host
+    trajectory truth. Inside Cortex-R5F, exponential atmospheric drag, angle-of-attack-clamped titanium grid-fin lift,
+    main-engine thrust vectoring, propellant mass depletion, and sub-step ground touchdown interpolation interact
+    directly with the causal estimator. Closing the physical loop exposes reachability hazards that open-loop
+    estimator replay cannot see: when plume jamming clears only moments before touchdown, navigation error snaps back
+    near zero while the heavy booster has already exhausted its lateral divert authority.
   </p>
 
   <div class="card">
-    <span class="prov-tag">INTERACTIVE RECEDING-HORIZON EXPLORER &middot; CORTEX-R5F SINGLE_F32 ROLLOUTS</span>
-    <h3>Select Mission Decision Epoch (<span data-metric="twin.seeds_per_branch">{m['twin']['seeds_per_branch']}</span> Hardware Gyro Seeds &times; 4 Branches = <span data-metric="twin.rollouts_per_epoch">{m['twin']['rollouts_per_epoch']}</span> Rollouts/Epoch)</h3>
+    <span class="prov-tag">INTERACTIVE RECEDING-HORIZON EXPLORER &middot; CORTEX-R5F CLOSED-LOOP 6-DOF PLANT</span>
+    <h3>Select Mission Decision Epoch (<span data-metric="twin.seeds_per_branch">{m['twin']['seeds_per_branch']}</span> Hardware Gyro Seeds &times; 4 Branches = <span data-metric="twin.rollouts_per_epoch">{m['twin']['rollouts_per_epoch']}</span> Closed-Loop 6-DOF Rollouts/Epoch)</h3>
     <div class="seg-bar">
-      <button class="btn" id="epBtn0" onclick="selectEpoch(0)">Epoch 1: Deep Plasma Blackout (<span data-metric="twin.ep1_alt_km">{ep1_alt_km:.1f}</span> km, T&minus;{ep1['horizon_s']:.1f} s)</button>
-      <button class="btn" id="epBtn1" onclick="selectEpoch(1)">Epoch 2: Transonic Glide Gate (<span data-metric="twin.ep2_alt_km">{ep2_alt_km:.1f}</span> km, T&minus;{ep2['horizon_s']:.1f} s)</button>
-      <button class="btn active" id="epBtn2" onclick="selectEpoch(2)">Epoch 3: RadAlt Lock &amp; Hover-Slam Commit (<span data-metric="twin.ep3_alt_km">{ep3_alt_km:.1f}</span> km, T&minus;{ep3['horizon_s']:.1f} s)</button>
+      <button class="btn" id="epBtn0" onclick="selectEpoch(0)">Epoch 1: Deep Plasma Blackout (<span data-metric="twin.ep1_alt_km">{ep1_alt_km:.1f}</span> km, T&minus;<span data-metric="twin.ep1_ttg_s">{m['twin']['ep1_ttg_s']:.1f}</span> s)</button>
+      <button class="btn" id="epBtn1" onclick="selectEpoch(1)">Epoch 2: Transonic Glide Gate (<span data-metric="twin.ep2_alt_km">{ep2_alt_km:.1f}</span> km, T&minus;<span data-metric="twin.ep2_ttg_s">{m['twin']['ep2_ttg_s']:.1f}</span> s)</button>
+      <button class="btn active" id="epBtn2" onclick="selectEpoch(2)">Epoch 3: RadAlt Lock &amp; Hover-Slam Commit (<span data-metric="twin.ep3_alt_km">{ep3_alt_km:.1f}</span> km, T&minus;<span data-metric="twin.ep3_ttg_s">{m['twin']['ep3_ttg_s']:.1f}</span> s)</button>
     </div>
     <div class="grid-2">
       <div>
-        <h4 id="twinFanHeading">Receding-Horizon 3D Navigation Error Fan</h4>
+        <h4 id="twinFanHeading">Closed-Loop 6-DOF Vehicle Lateral Dispersion Fan</h4>
         <div id="pltTwinFan" class="plot-tall"></div>
         <div class="note">
-          Shaded bands show P10&ndash;P90 3D onboard navigation estimation error across the 4 hardware gyroscope seeds per branch; solid curves show P50 median error to touchdown.
+          Shaded bands show P10&ndash;P90 physical vehicle lateral dispersion across the 4 hardware gyroscope seeds per branch; solid curves show P50 median physical offset relative to the nominal descent corridor.
         </div>
       </div>
       <div>
-        <h4 id="twinPadHeading">Touchdown Horizontal Navigation Error &amp; Commit Gate</h4>
+        <h4 id="twinPadHeading">LZ-1 Pad Physical 6-DOF Touchdown Bullseye</h4>
         <div id="pltTwinPad" class="plot-tall"></div>
         <div class="note" id="twinPadNote">
-          At Epoch 3, horizontal navigation error is compared against the <span data-metric="twin.pad_radius_m">{m['twin']['pad_radius_m']:.0f}</span> m LZ-1 commit threshold: under total GNSS failure, vertical RadAlt clamps terminal altitude error to <span data-metric="twin.ep3_loss_alt_m">{m['twin']['ep3_loss_alt_m']:.2f}</span> m while unobservable horizontal drift triggers an offshore divert.
+          At Epoch 3 (T&minus;<span data-metric="twin.ep3_ttg_s">{m['twin']['ep3_ttg_s']:.1f}</span> s to nominal <span data-metric="twin.t_nom_td_s">{m['twin']['t_nom_td_s']:.2f}</span> s touchdown), late RadAlt plus terminal plume jamming recovers <span data-metric="twin.ep3_deg_nav_cep50_m">{m['twin']['ep3_deg_nav_cep50_m']:.2f}</span> m terminal navigation accuracy after T&minus;2.6 s GNSS reacquisition, yet physical 6-DOF inertia leaves a <span data-metric="twin.ep3_deg_cep50_m">{m['twin']['ep3_deg_cep50_m']:.1f}</span> m median pad miss outside the <span data-metric="twin.pad_radius_m">{m['twin']['pad_radius_m']:.0f}</span> m LZ-1 ring (open triangles pin &gt;112 m off-scale misses to the outer bullseye perimeter).
         </div>
       </div>
     </div>
   </div>
 
   <div class="card">
-    <span class="prov-tag">REAL-TIME COMPUTE LEAD &amp; HORIZONTAL NAV ERROR COLLAPSE</span>
-    <h3>Lookahead Compute Wall Time vs. Remaining Flight Horizon &amp; P95 Horizontal Nav Error</h3>
+    <span class="prov-tag">REAL-TIME COMPUTE LEAD &amp; PHYSICAL 6-DOF LANDING DISPERSION</span>
+    <h3>Lookahead Compute Wall Time vs. Simulated Rollout Horizon &amp; P95 Physical Pad Miss</h3>
     <div id="pltTwinBudget" class="plot"></div>
     <div class="note">
-      Notice how Branch C (late RadAlt plus lower-atmosphere plume jamming) transitions from offshore divert at Epoch 2 to pad commit at Epoch 3 once mid-glide satellite fixes calibrate the gyroscope bias prior to terminal jamming.
+      Each rollout integrates +3.43 s past nominal 279.07 s touchdown (to 282.50 s) so delayed trajectories can reach ground contact while early landings engage the fast R5F post-touchdown latch; 16 rollouts finish 9.1&times;&ndash;10.1&times; faster than the simulated window (<span data-metric="twin.ep3_ttg_lead_x">{m['twin']['ep3_ttg_lead_x']:.1f}</span>&times;&ndash;<span data-metric="twin.ep1_ttg_lead_x">{m['twin']['ep1_ttg_lead_x']:.1f}</span>&times; faster than nominal time-to-touchdown), separating pinpoint nominal and extended-blackout touchdowns (&lt;1.5 m P95 miss) from plume-jamming and GNSS-loss diverts.
     </div>
   </div>
 
   <div class="card">
-    <span class="prov-tag">RECEDING-HORIZON ENSEMBLE SUMMARY &middot; 48 LIVE HARDWARE ROLLOUTS (OPEN-LOOP SENSOR REPLAY)</span>
+    <span class="prov-tag">RECEDING-HORIZON ENSEMBLE SUMMARY &middot; 48 LIVE HARDWARE CLOSED-LOOP 6-DOF ROLLOUTS</span>
     <div class="table-wrap">
       <table>
         <thead>
@@ -684,8 +708,9 @@ def main() -> None:
             <th>Contingency Branch (4 Hardware Seeds Each)</th>
             <th class="num">16-Rollout Wall</th>
             <th class="num">R5F Speedup &amp; Lead</th>
-            <th class="num">Horiz Nav P50 (m)</th>
-            <th class="num">Horiz Nav P95 (m)</th>
+            <th class="num">True Pad P50 (m)</th>
+            <th class="num">True Pad P95 (m)</th>
+            <th class="num">Nav P50 / V_imp</th>
             <th class="num">Gate Verdict</th>
           </tr>
         </thead>
@@ -697,24 +722,28 @@ def main() -> None:
             <td class="num" rowspan="4"><span data-metric="twin.ep1_ftrt_x">{m['twin']['ep1_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep1_lead_x">{m['twin']['ep1_lead_x']:.1f}</span>&times; lead)</td>
             <td class="num">{b1['nominal_recovery']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep1_nom_cep95_m">{m['twin']['ep1_nom_cep95_m']:.2f}</span></td>
+            <td class="num">{b1['nominal_recovery']['nav_cep50_m']:.2f} m &middot; {b1['nominal_recovery']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-go">{b1['nominal_recovery']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Extended Blackout (+25 s) + Plume RF Blanking</td>
             <td class="num">{b1['extended_blackout_plume']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep1_ext_cep95_m">{m['twin']['ep1_ext_cep95_m']:.2f}</span></td>
+            <td class="num">{b1['extended_blackout_plume']['nav_cep50_m']:.2f} m &middot; {b1['extended_blackout_plume']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-go">{b1['extended_blackout_plume']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Late RadAlt (650 m) + Plume RF Jamming &amp; 5&times; Drift</td>
             <td class="num">{b1['degraded_radalt_shear']['cep50_m']:.1f}</td>
             <td class="num"><span data-metric="twin.ep1_deg_cep95_m">{m['twin']['ep1_deg_cep95_m']:.1f}</span></td>
+            <td class="num"><span data-metric="twin.ep1_deg_nav_cep50_m">{m['twin']['ep1_deg_nav_cep50_m']:.2f}</span> m &middot; {b1['degraded_radalt_shear']['mean_impact_speed_mps']:.1f} m/s</td>
             <td class="num verdict-nogo">{b1['degraded_radalt_shear']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Total GNSS Failure (Inertial + Vertical RadAlt Only)</td>
             <td class="num">{b1['total_gnss_loss_radalt_only']['cep50_m']:.1f}</td>
             <td class="num"><span data-metric="twin.ep1_loss_cep95_m">{m['twin']['ep1_loss_cep95_m']:.1f}</span></td>
+            <td class="num">{b1['total_gnss_loss_radalt_only']['nav_cep50_m']:.1f} m &middot; {b1['total_gnss_loss_radalt_only']['mean_impact_speed_mps']:.1f} m/s</td>
             <td class="num verdict-nogo">{b1['total_gnss_loss_radalt_only']['gate_verdict']}</td>
           </tr>
           <tr>
@@ -724,24 +753,28 @@ def main() -> None:
             <td class="num" rowspan="4"><span data-metric="twin.ep2_ftrt_x">{m['twin']['ep2_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep2_lead_x">{m['twin']['ep2_lead_x']:.1f}</span>&times; lead)</td>
             <td class="num">{b2['nominal_recovery']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep2_nom_cep95_m">{m['twin']['ep2_nom_cep95_m']:.2f}</span></td>
+            <td class="num">{b2['nominal_recovery']['nav_cep50_m']:.2f} m &middot; {b2['nominal_recovery']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-go">{b2['nominal_recovery']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Extended Blackout (+25 s) + Plume RF Blanking</td>
             <td class="num">{b2['extended_blackout_plume']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep2_ext_cep95_m">{m['twin']['ep2_ext_cep95_m']:.2f}</span></td>
+            <td class="num">{b2['extended_blackout_plume']['nav_cep50_m']:.2f} m &middot; {b2['extended_blackout_plume']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-go">{b2['extended_blackout_plume']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Late RadAlt (650 m) + Plume RF Jamming &amp; 5&times; Drift</td>
             <td class="num">{b2['degraded_radalt_shear']['cep50_m']:.1f}</td>
             <td class="num"><span data-metric="twin.ep2_deg_cep95_m">{m['twin']['ep2_deg_cep95_m']:.1f}</span></td>
+            <td class="num"><span data-metric="twin.ep2_deg_nav_cep50_m">{m['twin']['ep2_deg_nav_cep50_m']:.2f}</span> m &middot; {b2['degraded_radalt_shear']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-nogo">{b2['degraded_radalt_shear']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Total GNSS Failure (Inertial + Vertical RadAlt Only)</td>
             <td class="num">{b2['total_gnss_loss_radalt_only']['cep50_m']:.1f}</td>
             <td class="num"><span data-metric="twin.ep2_loss_cep95_m">{m['twin']['ep2_loss_cep95_m']:.1f}</span></td>
+            <td class="num">{b2['total_gnss_loss_radalt_only']['nav_cep50_m']:.1f} m &middot; {b2['total_gnss_loss_radalt_only']['mean_impact_speed_mps']:.1f} m/s</td>
             <td class="num verdict-nogo">{b2['total_gnss_loss_radalt_only']['gate_verdict']}</td>
           </tr>
           <tr>
@@ -751,24 +784,28 @@ def main() -> None:
             <td class="num" rowspan="4"><span data-metric="twin.ep3_ftrt_x">{m['twin']['ep3_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.1f}</span>&times; lead)</td>
             <td class="num">{b3['nominal_recovery']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep3_nom_cep95_m">{m['twin']['ep3_nom_cep95_m']:.2f}</span></td>
+            <td class="num">{b3['nominal_recovery']['nav_cep50_m']:.2f} m &middot; {b3['nominal_recovery']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-go">{b3['nominal_recovery']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Extended Blackout (+25 s) + Plume RF Blanking</td>
             <td class="num">{b3['extended_blackout_plume']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep3_ext_cep95_m">{m['twin']['ep3_ext_cep95_m']:.2f}</span></td>
+            <td class="num">{b3['extended_blackout_plume']['nav_cep50_m']:.2f} m &middot; {b3['extended_blackout_plume']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-go">{b3['extended_blackout_plume']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Late RadAlt (650 m) + Plume RF Jamming &amp; 5&times; Drift</td>
-            <td class="num">{b3['degraded_radalt_shear']['cep50_m']:.2f}</td>
-            <td class="num"><span data-metric="twin.ep3_deg_cep95_m">{m['twin']['ep3_deg_cep95_m']:.2f}</span></td>
-            <td class="num verdict-go">{b3['degraded_radalt_shear']['gate_verdict']}</td>
+            <td class="num"><span data-metric="twin.ep3_deg_cep50_m">{m['twin']['ep3_deg_cep50_m']:.1f}</span></td>
+            <td class="num"><span data-metric="twin.ep3_deg_cep95_m">{m['twin']['ep3_deg_cep95_m']:.1f}</span></td>
+            <td class="num"><span data-metric="twin.ep3_deg_nav_cep50_m">{m['twin']['ep3_deg_nav_cep50_m']:.2f}</span> m &middot; {b3['degraded_radalt_shear']['mean_impact_speed_mps']:.2f} m/s</td>
+            <td class="num verdict-nogo">{b3['degraded_radalt_shear']['gate_verdict']}</td>
           </tr>
           <tr>
             <td>Total GNSS Failure (Inertial + Vertical RadAlt Only)</td>
             <td class="num">{b3['total_gnss_loss_radalt_only']['cep50_m']:.1f}</td>
             <td class="num"><span data-metric="twin.ep3_loss_cep95_m">{m['twin']['ep3_loss_cep95_m']:.1f}</span></td>
+            <td class="num">{b3['total_gnss_loss_radalt_only']['nav_cep50_m']:.1f} m &middot; {b3['total_gnss_loss_radalt_only']['mean_impact_speed_mps']:.2f} m/s</td>
             <td class="num verdict-nogo">{b3['total_gnss_loss_radalt_only']['gate_verdict']}</td>
           </tr>
         </tbody>
@@ -789,8 +826,8 @@ def main() -> None:
   <h2>3. Scope, Falsification Checks &amp; Known Limitations</h2>
   <ul>
     <li><strong>Fixed-Point Gain Ceiling:</strong> The programmable-logic proportional-integral controllers use signed twenty-four-bit Q10.14 coefficients with a positive ceiling near 512.0; autotuner bounds enforce a safe margin below two's-complement sign wraparound.</li>
-    <li><strong>Distinct Estimator Modes &amp; Held-Out Validation:</strong> Stage 1B tunes the float64 external-navigation filter (`EXT_NAV=1`, scored across three unseen held-out seeds), whereas Stage 2 exercises the faster onboard float32 Huber-clamped flight-computer filter (`SINGLE_F32`) with default internal tuning at its 50 Hz aiding cadence.</li>
-    <li><strong>Open-Loop Batch Replay vs. Closed-Loop 6-DOF Dispersion:</strong> The Cortex-R5F ensemble predictor replays perturbed sensor streams along the reference descent trajectory to forecast onboard navigation error (`P50`/`P95` over 4 hardware seeds per branch) and guidance commands; closing full 6-DOF rigid-body thrust and aerodynamic plant integration inside bare-metal batch firmware is a natural next extension.</li>
+    <li><strong>Distinct Estimator Modes &amp; Held-Out Validation:</strong> Stage 1B tunes the float64 external-navigation filter (<code>EXT_NAV=1</code>, scored across three unseen held-out seeds), whereas Stage 2 executes closed-loop 6-DOF batch rollouts with the onboard float32 Huber-clamped flight-computer filter (<code>SINGLE_F32 | CLOSED_6DOF</code>) at its 50 Hz aiding cadence.</li>
+    <li><strong>Rigid-Body Aerodynamics &amp; Ensemble Sample Count:</strong> Bare-metal <code>r5f_booster_plant_6dof_step</code> models exponential atmospheric density, angle-of-attack-clamped grid-fin lift, thrust-vector dynamics, propellant depletion, and ground contact without CFD transonic center-of-pressure tables or propellant slosh modes, using four hardware seeds per contingency branch to keep interactive cockpit lookahead under six seconds in the transonic and terminal gates (<span data-metric="twin.ep1_wall_s">{m['twin']['ep1_wall_s']:.2f}</span> s from <span data-metric="twin.ep1_alt_km">{ep1_alt_km:.1f}</span> km).</li>
   </ul>
 
   <div class="receipt">
@@ -803,18 +840,22 @@ def main() -> None:
 
 <script>
 const DATA = {json.dumps(chart_data)};
+const T_NOM_TD_S = {m['twin']['t_nom_td_s']:.2f};
 let activeEpoch = 2;
+let EP3_PAD_NOTE_HTML = "";
 
 function palette() {{
   const light = document.documentElement.getAttribute("data-theme") === "light";
   return light ? {{
     paper: "#FFFFFF", plot: "#FAF9F6", ink: "#161B22", muted: "#5C6778",
     grid: "#E6E3DC", zero: "#C8C4BA",
-    cBlue: "#1B6EF3", cRed: "#D94F36", cGreen: "#138A63", cGold: "#B07B08", cPurple: "#7B4DD6", cGray: "#6E7785"
+    cBlue: "#1B6EF3", cRed: "#D94F36", cGreen: "#138A63", cGold: "#B07B08", cPurple: "#7B4DD6", cGray: "#6E7785",
+    bAlpha: ["rgba(19,138,99,0.15)", "rgba(27,110,243,0.14)", "rgba(176,123,8,0.15)", "rgba(217,79,54,0.14)"]
   }} : {{
     paper: "#15171A", plot: "#111316", ink: "#ECEEF2", muted: "#8F97A3",
     grid: "#20242A", zero: "#363C45",
-    cBlue: "#4DA3FF", cRed: "#F06A50", cGreen: "#2EC492", cGold: "#E8B339", cPurple: "#B084F5", cGray: "#969EA9"
+    cBlue: "#4DA3FF", cRed: "#F06A50", cGreen: "#2EC492", cGold: "#E8B339", cPurple: "#B084F5", cGray: "#969EA9",
+    bAlpha: ["rgba(46,196,146,0.16)", "rgba(77,163,255,0.16)", "rgba(232,179,57,0.15)", "rgba(240,106,80,0.15)"]
   }};
 }}
 
@@ -830,15 +871,19 @@ function baseLayout(p, extra) {{
 }}
 
 function renderStaticPlots() {{
+  const padEl0 = document.getElementById("twinPadNote");
+  if (padEl0 && !EP3_PAD_NOTE_HTML) EP3_PAD_NOTE_HTML = padEl0.innerHTML;
   if (typeof window.Plotly === "undefined") {{
     document.querySelectorAll(".plot, .plot-tall").forEach(el => {{
       el.innerHTML = '<div class="offline-fallback">Plotly.js CDN unavailable offline. Metrics remain verifiable in tables and KPI cards.</div>';
     }});
+    renderEpochPlots();
     return;
   }}
   const p = palette();
   const cfg = {{ responsive: true, displaylogo: false }};
   const narrow = window.innerWidth < 640;
+  const medWrap = window.innerWidth < 1120;
 
   // 1. Stage A CMA-ES Convergence
   Plotly.react("pltCvgConv", [
@@ -896,10 +941,10 @@ function renderStaticPlots() {{
     {{ x: ct.t_s, y: ct.sy_factory_x, name: "Factory Quad SY", legendgroup: "factory", line: {{ color: p.cGold, width: 1.4, dash: "dash" }}, showlegend: false, xaxis: "x2", yaxis: "y2" }},
     {{ x: ct.t_s, y: ct.sy_tuned_x, name: "Autotuned Quad SY", legendgroup: "tuned", line: {{ color: p.cGreen, width: 2.0 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }}
   ], baseLayout(p, {{
-    margin: {{ l: 58, r: 20, t: narrow ? 78 : 48, b: 46 }},
+    margin: {{ l: 58, r: 20, t: narrow ? 78 : (medWrap ? 64 : 52), b: 46 }},
     xaxis: {{ domain: [0, 1], anchor: "y", showticklabels: false, gridcolor: p.grid }},
     yaxis: {{ domain: [0.46, 1.0], title: "Axis X FTR (dps)", gridcolor: p.grid, zerolinecolor: p.zero }},
-    xaxis2: {{ domain: [0, 1], anchor: "y2", title: "Time (s)", gridcolor: p.grid }},
+    xaxis2: {{ domain: [0, 1], anchor: "y2", matches: "x", title: "Time (s)", gridcolor: p.grid }},
     yaxis2: {{ domain: [0.0, 0.38], title: "Axis X SY (mFS)", gridcolor: p.grid, zerolinecolor: p.zero }}
   }}), cfg);
 
@@ -908,14 +953,14 @@ function renderStaticPlots() {{
   Plotly.react("pltR5fWave", [
     {{ x: rt.t_s, y: rt.err_untuned, name: "Untuned RMS", legendgroup: "u", line: {{ color: p.cRed, width: 1.9 }}, xaxis: "x", yaxis: "y" }},
     {{ x: rt.t_s, y: rt.err_hand, name: "Hand Preset RMS", legendgroup: "h", line: {{ color: p.cGold, width: 1.8, dash: "dot" }}, xaxis: "x", yaxis: "y" }},
-    {{ x: rt.t_s, y: rt.err_tuned, name: "GP-UCB RMS", legendgroup: "g", line: {{ color: p.cGreen, width: 2.3 }}, xaxis: "x", yaxis: "y" }},
+    {{ x: rt.t_s, y: rt.err_tuned, name: "GP-LCB RMS", legendgroup: "g", line: {{ color: p.cGreen, width: 2.3 }}, xaxis: "x", yaxis: "y" }},
     {{ x: rt.t_s, y: rt.sig3_untuned, name: "Untuned 3σ", legendgroup: "u", line: {{ color: p.cRed, width: 1.2, dash: "dash" }}, opacity: 0.6, xaxis: "x", yaxis: "y" }},
-    {{ x: rt.t_s, y: rt.sig3_tuned, name: "GP-UCB 3σ", legendgroup: "g", line: {{ color: p.cBlue, width: 1.5, dash: "dash" }}, xaxis: "x", yaxis: "y" }},
+    {{ x: rt.t_s, y: rt.sig3_tuned, name: "GP-LCB 3σ", legendgroup: "g", line: {{ color: p.cBlue, width: 1.5, dash: "dash" }}, xaxis: "x", yaxis: "y" }},
     {{ x: rt.t_s, y: rt.gim_untuned, name: "Untuned Pitch", legendgroup: "u", line: {{ color: p.cRed, width: 1.4 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }},
     {{ x: rt.t_s, y: rt.gim_hand, name: "Hand Pitch", legendgroup: "h", line: {{ color: p.cGold, width: 1.3, dash: "dot" }}, showlegend: false, xaxis: "x2", yaxis: "y2" }},
-    {{ x: rt.t_s, y: rt.gim_tuned, name: "GP-UCB Pitch", legendgroup: "g", line: {{ color: p.cGreen, width: 1.9 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }}
+    {{ x: rt.t_s, y: rt.gim_tuned, name: "GP-LCB Pitch", legendgroup: "g", line: {{ color: p.cGreen, width: 1.9 }}, showlegend: false, xaxis: "x2", yaxis: "y2" }}
   ], baseLayout(p, {{
-    margin: {{ l: 58, r: 20, t: narrow ? 90 : 58, b: 46 }},
+    margin: {{ l: 58, r: 20, t: narrow ? 92 : 76, b: 46 }},
     shapes: [{{
       type: "rect", xref: "x", yref: "paper", x0: 240.0, x1: 256.0, y0: 0, y1: 1,
       fillcolor: p.cGold, opacity: 0.10, line: {{ width: 0 }}
@@ -926,41 +971,43 @@ function renderStaticPlots() {{
     }}],
     xaxis: {{ domain: [0, 1], anchor: "y", showticklabels: false, gridcolor: p.grid }},
     yaxis: {{ domain: [0.44, 1.0], title: "3-Seed 3D Err (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }},
-    xaxis2: {{ domain: [0, 1], anchor: "y2", title: "Mission Time (s)", gridcolor: p.grid }},
+    xaxis2: {{ domain: [0, 1], anchor: "y2", matches: "x", title: "Mission Time (s)", gridcolor: p.grid }},
     yaxis2: {{ domain: [0.0, 0.36], title: "Gimbal Y (deg)", gridcolor: p.grid, zerolinecolor: p.zero }}
   }}), cfg);
 
-  // 6. Lookahead Budget & P95 Horizontal Nav Error Collapse across Epochs
-  const epLabels = narrow ? ["Ep 1 (T-124s)", "Ep 2 (T-54s)", "Ep 3 (T-27s)"] : ["Epoch 1 (T-124s)", "Epoch 2 (T-54s)", "Epoch 3 (T-27s)"];
+  // 6. Lookahead Budget & P95 Physical Pad Miss across Epochs
+  const epLabels = narrow ? ["Ep 1 (T-124s)", "Ep 2 (T-54s)", "Ep 3 (T-27s)"] : ["Epoch 1 (T-124.1s)", "Epoch 2 (T-54.1s)", "Epoch 3 (T-27.1s)"];
   const walls = DATA.epochs.map(e => e.fan_wall_s);
   const horizons = DATA.epochs.map(e => e.horizon_s);
   const cepNom = DATA.epochs.map(e => e.branches[0].cep95_m);
+  const cepExt = DATA.epochs.map(e => e.branches[1].cep95_m);
   const cepDeg = DATA.epochs.map(e => e.branches[2].cep95_m);
   const cepLoss = DATA.epochs.map(e => e.branches[3].cep95_m);
   const limitLine = epLabels.map(() => DATA.pad_radius_m);
   const budgetEl = document.getElementById("pltTwinBudget");
-  if (budgetEl) budgetEl.style.height = narrow ? "560px" : "420px";
+  if (budgetEl) budgetEl.style.height = narrow ? "560px" : "430px";
 
   const budgetLayout = narrow ? baseLayout(p, {{
     barmode: "group",
-    margin: {{ l: 58, r: 18, t: 104, b: 44 }},
+    margin: {{ l: 58, r: 18, t: 112, b: 44 }},
     xaxis: {{ domain: [0, 1], anchor: "y", gridcolor: p.grid }},
     yaxis: {{ domain: [0.56, 1.0], title: "Seconds (s)", gridcolor: p.grid, zerolinecolor: p.zero }},
     xaxis2: {{ domain: [0, 1], anchor: "y2", gridcolor: p.grid }},
-    yaxis2: {{ domain: [0.0, 0.42], anchor: "x2", title: "Horiz Nav P95 (m)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+    yaxis2: {{ domain: [0.0, 0.42], anchor: "x2", title: "True Pad P95 (m)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
   }}) : baseLayout(p, {{
     barmode: "group",
-    margin: {{ l: 56, r: 20, t: 62, b: 46 }},
+    margin: {{ l: 56, r: 20, t: medWrap ? 86 : 68, b: 46 }},
     xaxis: {{ domain: [0.0, 0.44], gridcolor: p.grid }},
     yaxis: {{ title: "Seconds (s)", gridcolor: p.grid, zerolinecolor: p.zero }},
     xaxis2: {{ domain: [0.56, 1.0], anchor: "y2", gridcolor: p.grid }},
-    yaxis2: {{ anchor: "x2", title: "Touchdown Horiz Nav P95 (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+    yaxis2: {{ anchor: "x2", title: "True 6-DOF Pad Miss P95 (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
   }});
 
   Plotly.react("pltTwinBudget", [
     {{ x: epLabels, y: walls, type: "bar", name: "16-Rollout Compute Wall (s)", marker: {{ color: p.cGreen }}, xaxis: "x", yaxis: "y" }},
-    {{ x: epLabels, y: horizons, type: "bar", name: "Remaining Flight Time (s)", marker: {{ color: p.cBlue, opacity: 0.45 }}, xaxis: "x", yaxis: "y" }},
+    {{ x: epLabels, y: horizons, type: "bar", name: "Simulated Rollout Horizon (s)", marker: {{ color: p.cBlue, opacity: 0.45 }}, xaxis: "x", yaxis: "y" }},
     {{ x: epLabels, y: cepNom, type: "scatter", mode: "lines+markers", name: "Nominal P95 (m)", line: {{ color: p.cGreen, width: 2.2 }}, xaxis: "x2", yaxis: "y2" }},
+    {{ x: epLabels, y: cepExt, type: "scatter", mode: "lines+markers", name: "Ext Blackout P95 (m)", line: {{ color: p.cBlue, width: 2.1, dash: "dash" }}, xaxis: "x2", yaxis: "y2" }},
     {{ x: epLabels, y: cepDeg, type: "scatter", mode: "lines+markers", name: "Plume Jamming P95 (m)", line: {{ color: p.cGold, width: 2.2 }}, xaxis: "x2", yaxis: "y2" }},
     {{ x: epLabels, y: cepLoss, type: "scatter", mode: "lines+markers", name: "Total GNSS Loss P95 (m)", line: {{ color: p.cRed, width: 2.2 }}, xaxis: "x2", yaxis: "y2" }},
     {{ x: epLabels, y: limitLine, type: "scatter", mode: "lines", name: "25 m Commit Limit", line: {{ color: p.cRed, width: 1.5, dash: "dot" }}, xaxis: "x2", yaxis: "y2" }}
@@ -970,69 +1017,83 @@ function renderStaticPlots() {{
 }}
 
 function renderEpochPlots() {{
+  const ep = DATA.epochs[activeEpoch];
+  const ttgNom = Math.max(0.0, T_NOM_TD_S - Number(ep.t_epoch_s || 0));
+  const fanH = document.getElementById("twinFanHeading");
+  if (fanH) fanH.textContent = "Closed-Loop 6-DOF Lateral Dispersion Fan (" + ep.fan_ftrt_x.toFixed(1) + "× RT, " + ep.fan_wall_s.toFixed(2) + " s wall)";
+  const padH = document.getElementById("twinPadHeading");
+  if (padH) padH.textContent = "LZ-1 Pad Physical Touchdown Bullseye (T-" + ttgNom.toFixed(1) + " s · H=" + ep.horizon_s.toFixed(1) + " s)";
+
+  const degBr = ep.branches[2];
+  const padNote = document.getElementById("twinPadNote");
+  if (padNote && !EP3_PAD_NOTE_HTML) EP3_PAD_NOTE_HTML = padNote.innerHTML;
+  if (padNote) {{
+    if (activeEpoch === 2 && EP3_PAD_NOTE_HTML) {{
+      padNote.innerHTML = EP3_PAD_NOTE_HTML;
+    }} else {{
+      padNote.textContent = "At Epoch " + ep.epoch_idx + " (T-" + ttgNom.toFixed(1) + " s to nominal touchdown, H=" + ep.horizon_s.toFixed(1) + " s window), late RadAlt + plume jamming reaches " +
+        degBr.cep50_m.toFixed(1) + " m physical pad miss P50 (vs " + (degBr.nav_cep50_m || 0).toFixed(2) +
+        " m terminal nav error), triggering an offshore divert outside the " + DATA.pad_radius_m.toFixed(0) +
+        " m LZ-1 pad ring (open triangles pin >112 m off-scale misses to the outer bullseye perimeter).";
+    }}
+  }}
+
   if (typeof window.Plotly === "undefined") return;
   const p = palette();
   const cfg = {{ responsive: true, displaylogo: false }};
   const narrow = window.innerWidth < 640;
-  const ep = DATA.epochs[activeEpoch];
   const bColors = [p.cGreen, p.cBlue, p.cGold, p.cRed];
-  const bAlpha = [
-    "rgba(46,196,146,0.16)",
-    "rgba(77,163,255,0.16)",
-    "rgba(232,179,57,0.15)",
-    "rgba(240,106,80,0.15)"
-  ];
+  const bAlpha = p.bAlpha;
   const shortNames = ["Nominal", "Ext Blackout", "Late RadAlt+Jam", "Total GNSS Loss"];
 
   const fanTraces = [];
   ep.branches.forEach((br, idx) => {{
     const f = br.fan;
+    const p10 = f.horiz_p10_m || f.err3d_p10_m;
+    const p50 = f.horiz_p50_m || f.err3d_p50_m;
+    const p90 = f.horiz_p90_m || f.err3d_p90_m;
     fanTraces.push({{
-      x: f.t_s, y: f.err3d_p10_m.map(v => Math.max(v, 0.03)),
+      x: f.t_s, y: p10.map(v => Math.max(v, 0.03)),
       mode: "lines", legendgroup: "b" + idx, line: {{ width: 0 }}, showlegend: false, hoverinfo: "skip"
     }});
     fanTraces.push({{
-      x: f.t_s, y: f.err3d_p90_m.map(v => Math.max(v, 0.03)),
+      x: f.t_s, y: p90.map(v => Math.max(v, 0.03)),
       mode: "lines", legendgroup: "b" + idx, fill: "tonexty", fillcolor: bAlpha[idx],
       line: {{ width: 0 }}, showlegend: false, hoverinfo: "skip"
     }});
     fanTraces.push({{
-      x: f.t_s, y: f.err3d_p50_m.map(v => Math.max(v, 0.03)),
+      x: f.t_s, y: p50.map(v => Math.max(v, 0.03)),
       mode: "lines", legendgroup: "b" + idx, name: shortNames[idx] + " P50",
       line: {{ color: bColors[idx], width: 2.3 }}
     }});
   }});
 
-  const fanH = document.getElementById("twinFanHeading");
-  if (fanH) fanH.textContent = "Receding-Horizon 3D Nav Error Fan (" + ep.fan_ftrt_x.toFixed(1) + "× RT, " + ep.fan_wall_s.toFixed(2) + " s wall)";
-  const padH = document.getElementById("twinPadHeading");
-  if (padH) padH.textContent = "Terminal Horizontal Nav Error & Gate Verdict (T-" + ep.horizon_s.toFixed(1) + " s)";
-
-  const lossBr = ep.branches[3];
-  const padNote = document.getElementById("twinPadNote");
-  if (padNote && activeEpoch !== 2) {{
-    padNote.textContent = "At Epoch " + ep.epoch_idx + " (T-" + ep.horizon_s.toFixed(1) + " s), total GNSS failure reaches " +
-      lossBr.cep95_m.toFixed(1) + " m P95 horizontal nav error (mean vertical alt error " +
-      lossBr.mean_td_alt_err_m.toFixed(2) + " m), triggering an automatic offshore divert against the " +
-      DATA.pad_radius_m.toFixed(0) + " m commit boundary.";
-  }}
-
   Plotly.react("pltTwinFan", fanTraces, baseLayout(p, {{
-    margin: {{ l: 56, r: 18, t: narrow ? 72 : 52, b: 46 }},
+    margin: {{ l: 56, r: 18, t: narrow ? 78 : 62, b: 46 }},
     legend: {{ orientation: "h", y: 1.03, yanchor: "bottom", x: 0, font: {{ size: 10 }} }},
-    xaxis: {{ title: "Mission Time to Touchdown (s)", gridcolor: p.grid, zerolinecolor: p.zero }},
-    yaxis: {{ title: "3D Nav Error (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
+    xaxis: {{ title: "Mission Time (s)", gridcolor: p.grid, zerolinecolor: p.zero }},
+    yaxis: {{ title: "6-DOF Lateral Dispersion (m, log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
   }}), cfg);
 
   const theta = [];
   for (let i = 0; i <= 90; i++) theta.push((i / 90) * 2 * Math.PI);
   const R = DATA.pad_radius_m;
-  const padTraces = [{{
-    x: theta.map(a => R * Math.cos(a)),
-    y: theta.map(a => R * Math.sin(a)),
-    mode: "lines", name: "25 m Nav Commit Limit",
-    line: {{ color: p.cGreen, width: 2, dash: "dash" }}
-  }}];
+  const clipR = 112.0;
+  const padTraces = [
+    {{
+      x: theta.map(a => R * Math.cos(a)),
+      y: theta.map(a => R * Math.sin(a)),
+      mode: "lines", name: "25 m LZ-1 Pad",
+      line: {{ color: p.cGreen, width: 2, dash: "dash" }}
+    }},
+    {{
+      x: theta.map(a => clipR * Math.cos(a)),
+      y: theta.map(a => clipR * Math.sin(a)),
+      mode: "lines", name: "112 m Clip Ring",
+      hoverinfo: "skip",
+      line: {{ color: p.zero, width: 1.1, dash: "dot" }}
+    }}
+  ];
 
   const keyIndex = {{
     "nominal_recovery": 0,
@@ -1042,25 +1103,50 @@ function renderEpochPlots() {{
   }};
   ep.branches.forEach((br, idx) => {{
     const pts = ep.touchdown_scatter.filter(s => keyIndex[s.branch] === idx);
+    const xs = [], ys = [], syms = [], htexts = [];
+    pts.forEach(s => {{
+      const de = Number(s.east_err_m || 0), dn = Number(s.north_err_m || 0);
+      const r = Math.hypot(de, dn);
+      if (r > clipR) {{
+        xs.push(de * (clipR / r));
+        ys.push(dn * (clipR / r));
+        syms.push("triangle-up-open");
+      }} else {{
+        xs.push(de);
+        ys.push(dn);
+        syms.push(br.gate_verdict === "COMMIT_TO_PAD" ? "circle" : "diamond");
+      }}
+      const vRaw = Number(s.impact_speed_mps || 1.25);
+      const vTxt = vRaw >= 63.75 ? "≥63.75 m/s (telemetry ceiling)" : (vRaw.toFixed(2) + " m/s");
+      const upM = Number(s.up_err_m || 0);
+      const stateTxt = (s.landed === false || upM > 1.0) ? (" · End AGL " + upM.toFixed(1) + " m") : "";
+      htexts.push(
+        shortNames[idx] + " (seed " + s.seed + ")<br>True 6-DOF Miss: " + r.toFixed(2) +
+        " m (E " + de.toFixed(1) + ", N " + dn.toFixed(1) + " m)<br>Speed: " +
+        vTxt + " · Nav Err: " + Number(s.nav_horiz_err_m || 0).toFixed(2) + " m" + stateTxt
+      );
+    }});
     padTraces.push({{
-      x: pts.map(s => s.east_err_m),
-      y: pts.map(s => s.north_err_m),
+      x: xs,
+      y: ys,
       mode: "markers",
       name: shortNames[idx] + " (" + (br.gate_verdict === "COMMIT_TO_PAD" ? "GO" : "DIVERT") + ")",
+      text: htexts,
+      hovertemplate: "%{{text}}<extra></extra>",
       marker: {{
         color: bColors[idx],
         size: 10,
-        symbol: br.gate_verdict === "COMMIT_TO_PAD" ? "circle" : "x",
+        symbol: syms,
         line: {{ color: p.ink, width: 1 }}
       }}
     }});
   }});
 
   Plotly.react("pltTwinPad", padTraces, baseLayout(p, {{
-    margin: {{ l: 56, r: 18, t: narrow ? 90 : 54, b: 46 }},
+    margin: {{ l: 56, r: 18, t: narrow ? 96 : 78, b: 46 }},
     legend: {{ orientation: "h", y: 1.03, yanchor: "bottom", x: 0, font: {{ size: 10 }} }},
-    xaxis: {{ title: "East Nav Error at Touchdown (m)", gridcolor: p.grid, zerolinecolor: p.zero }},
-    yaxis: {{ title: "North Nav Error at Touchdown (m)", gridcolor: p.grid, zerolinecolor: p.zero, scaleanchor: "x", scaleratio: 1 }}
+    xaxis: {{ title: "East Pad Offset at Touchdown (m)", range: [-124, 124], gridcolor: p.grid, zerolinecolor: p.zero }},
+    yaxis: {{ title: "North Pad Offset at Touchdown (m)", range: [-124, 124], gridcolor: p.grid, zerolinecolor: p.zero, scaleanchor: "x", scaleratio: 1 }}
   }}), cfg);
 }}
 

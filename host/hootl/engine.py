@@ -103,6 +103,7 @@ class LiveIMUServerState(HardwareDriverMixin):
         self._hw_full_reinit = True
         self.p = PRESETS["drg_11khz_q100k"]
         self.lock = threading.Lock()
+        self._hw_bus_lock = threading.Lock()
         self.stop_event = threading.Event()
         self.hw_version = STAGE1_V4_VERSION
         self.n_cores = 3
@@ -289,6 +290,25 @@ class LiveIMUServerState(HardwareDriverMixin):
         self._demo_metrics: dict[str, float] = {}
         self._demo_bands: dict[str, dict[str, Any]] = {}
         self._demo_summary: str | None = None
+
+        # Live FTRT Hardware Autotuner & Closed-Loop 6-DOF What-If Fan state
+        self._ftrt_lock = threading.Lock()
+        self._ftrt_job_active = False
+        self._ftrt_job_seq = 0
+        self._autotuned_r5f_params: dict[str, float] | None = None
+        self._autotuned_cvg_params: dict[str, float] | None = None
+        self._ftrt_last_autotune: dict[str, Any] | None = None
+        self._ftrt_last_whatif: dict[str, Any] | None = None
+        self._ftrt_active_view = "whatif"
+        self._ftrt_status_meta: dict[str, Any] = {
+            "status": "idle",
+            "job": None,
+            "message": "Ready · 125 kHz PL Triad (270 MHz, II=14) + 500 MHz Cortex-R5F 6-DOF Plant",
+            "progress_pct": 0.0,
+            "elapsed_s": 0.0,
+            "error": None,
+        }
+        self._preload_saved_ftrt_receipts()
 
         self._load_scenario(self.cfg["scenario"])
         self._reset_mission_locked()
@@ -1351,6 +1371,231 @@ class LiveIMUServerState(HardwareDriverMixin):
                 self._hw_dirty = True
             return self._snapshot_cfg_locked()
 
+    def _preload_saved_ftrt_receipts(self) -> None:
+        """Seed initial FTRT workbench charts from saved silicon receipts if available on disk."""
+        repo_root = Path(__file__).resolve().parents[2]
+        at_path = repo_root / "studies" / "ftrt_autotuner_silicon_bench.json"
+        wi_path = repo_root / "studies" / "ftrt_ensemble_twin_silicon_bench.json"
+        if at_path.is_file():
+            try:
+                at_raw = json.loads(at_path.read_text(encoding="utf-8"))
+                if isinstance(at_raw, dict):
+                    at_raw["cached_receipt"] = True
+                    self._ftrt_last_autotune = at_raw
+                    if isinstance(at_raw.get("r5f_eskf"), dict) and isinstance(at_raw["r5f_eskf"].get("best_params"), dict):
+                        self._autotuned_r5f_params = {
+                            str(k): float(v) for k, v in at_raw["r5f_eskf"]["best_params"].items()
+                        }
+                    if isinstance(at_raw.get("cvg_pi"), dict) and isinstance(at_raw["cvg_pi"].get("best_params"), dict):
+                        self._autotuned_cvg_params = {
+                            str(k): float(v) for k, v in at_raw["cvg_pi"]["best_params"].items()
+                        }
+            except Exception:
+                pass
+        if wi_path.is_file():
+            try:
+                wi_raw = json.loads(wi_path.read_text(encoding="utf-8"))
+                if isinstance(wi_raw, dict) and wi_raw.get("epochs"):
+                    wi_raw["cached_receipt"] = True
+                    self._ftrt_last_whatif = wi_raw
+            except Exception:
+                pass
+
+    def get_ftrt_status(self, include_results: bool = True) -> dict[str, Any]:
+        """Return thread-safe FTRT Autotune / 6-DOF What-If Fan status and latest results."""
+        with self._ftrt_lock:
+            meta = dict(self._ftrt_status_meta)
+            started = meta.pop("_started_mono", None)
+            if meta.get("status") == "running" and started is not None:
+                meta["elapsed_s"] = round(max(0.0, time.monotonic() - float(started)), 2)
+            out: dict[str, Any] = {
+                "ok": True,
+                "active": bool(self._ftrt_job_active),
+                "job_seq": int(self._ftrt_job_seq),
+                "active_view": self._ftrt_active_view,
+                "has_autotuned_r5f": self._autotuned_r5f_params is not None,
+                "autotuned_r5f_params": dict(self._autotuned_r5f_params) if self._autotuned_r5f_params else None,
+                "autotuned_cvg_params": dict(self._autotuned_cvg_params) if self._autotuned_cvg_params else None,
+                **meta,
+            }
+            if include_results:
+                out["autotune"] = self._ftrt_last_autotune
+                out["whatif"] = self._ftrt_last_whatif
+            return out
+
+    def start_ftrt_action(self, req: dict[str, Any]) -> tuple[dict[str, Any], int]:
+        """Trigger an asynchronous live-silicon (or --mock) hardware autotune or 6-DOF what-if fan."""
+        action = str(req.get("action", "")).strip()
+        valid_actions = ("autotune_cvg", "autotune_eskf", "autotune_both", "whatif_6dof_fan")
+        if action not in valid_actions:
+            return {"ok": False, "error": f"Unknown action {action!r}; expected one of {valid_actions}"}, 400
+
+        with self._ftrt_lock:
+            if self._ftrt_job_active:
+                return {"ok": False, "busy": True, **dict(self._ftrt_status_meta)}, 409
+            self._ftrt_job_active = True
+            self._ftrt_job_seq += 1
+            jseq = self._ftrt_job_seq
+            self._ftrt_active_view = "whatif" if action == "whatif_6dof_fan" else "autotune"
+            self._ftrt_status_meta = {
+                "status": "running",
+                "job": action,
+                "message": "Pausing live stream & acquiring ZUBoard 1CG bus...",
+                "progress_pct": 1.0,
+                "elapsed_s": 0.0,
+                "error": None,
+                "_started_mono": time.monotonic(),
+            }
+
+        def _on_progress(msg: str, pct: float) -> None:
+            with self._ftrt_lock:
+                if self._ftrt_job_seq == jseq:
+                    self._ftrt_status_meta["message"] = str(msg)
+                    self._ftrt_status_meta["progress_pct"] = round(float(np.clip(pct, 0.0, 100.0)), 1)
+
+        def _worker() -> None:
+            t_w0 = time.monotonic()
+            try:
+                with self._hw_bus_lock:
+                    if action in ("autotune_cvg", "autotune_eskf", "autotune_both"):
+                        from host.ftrt_silicon_autotuner import run_autotuner_campaign
+
+                        mode_map = {
+                            "autotune_cvg": "cvg_pi",
+                            "autotune_eskf": "r5f_eskf",
+                            "autotune_both": "both",
+                        }
+                        cvg_evals = int(np.clip(int(req.get("cvg_evals", 42)), 8, 80))
+                        r5f_evals = int(np.clip(int(req.get("r5f_evals", 15)), 5, 30))
+                        res = run_autotuner_campaign(
+                            host=self.host,
+                            port=self.port,
+                            mock=self.mock,
+                            mode=mode_map[action],
+                            cvg_evals=cvg_evals,
+                            r5f_evals=r5f_evals,
+                            fs_hil_hz=125_000.0,
+                            shared_client=None if self.mock else self.client,
+                            progress_cb=_on_progress,
+                        )
+                        res["cached_receipt"] = False
+                        with self._ftrt_lock:
+                            if self._ftrt_last_autotune is not None:
+                                merged = dict(self._ftrt_last_autotune)
+                                merged.update({k: v for k, v in res.items() if v is not None})
+                                merged["cached_receipt"] = False
+                            else:
+                                merged = res
+                            self._ftrt_last_autotune = merged
+                            if isinstance(res.get("cvg_pi"), dict):
+                                self._autotuned_cvg_params = dict(res["cvg_pi"]["best_params"])
+                            if isinstance(res.get("r5f_eskf"), dict):
+                                self._autotuned_r5f_params = dict(res["r5f_eskf"]["best_params"])
+                            el = round(time.monotonic() - t_w0, 2)
+                            if action == "autotune_cvg" and res.get("cvg_pi"):
+                                c = res["cvg_pi"]
+                                msg_done = (
+                                    f"PL CVG Autotuned in {c['wall_s']:.2f}s · Cost {c['initial_cost']:.1f} → "
+                                    f"{c['best_cost']:.1f} (-{c['cost_reduction_pct']:.1f}%) · RMSE {c['best_metrics']['rmse_all_dps']:.2f} dps"
+                                )
+                            elif action == "autotune_eskf" and res.get("r5f_eskf"):
+                                r = res["r5f_eskf"]
+                                hu = r["heldout_untuned"]["pos_rmse_3d_m"]
+                                ha = r["heldout_autotuned"]["pos_rmse_3d_m"]
+                                msg_done = (
+                                    f"R5F ESKF Autotuned in {r['wall_s']:.2f}s · Held-out 3D Blackout RMSE "
+                                    f"{hu:.2f} m → {ha:.2f} m"
+                                )
+                            else:
+                                msg_done = f"Full PL+R5F Silicon Autotune finished in {el:.2f}s"
+                            self._ftrt_status_meta = {
+                                "status": "done",
+                                "job": action,
+                                "message": msg_done,
+                                "progress_pct": 100.0,
+                                "elapsed_s": el,
+                                "error": None,
+                            }
+                    else:
+                        from host.ftrt_ensemble_digital_twin import (
+                            DEFAULT_DECISION_EPOCHS_S,
+                            run_ensemble_digital_twin,
+                        )
+
+                        ep_req = str(req.get("epoch", "225")).strip()
+                        if ep_req == "all":
+                            sel_epochs = DEFAULT_DECISION_EPOCHS_S
+                        else:
+                            ep_map = {
+                                "155": (DEFAULT_DECISION_EPOCHS_S[0],),
+                                "225": (DEFAULT_DECISION_EPOCHS_S[1],),
+                                "252": (DEFAULT_DECISION_EPOCHS_S[2],),
+                            }
+                            sel_epochs = ep_map.get(ep_req, (DEFAULT_DECISION_EPOCHS_S[1],))
+                        seeds_pb = int(np.clip(int(req.get("seeds_per_branch", 4)), 1, 8))
+                        use_tuned = bool(req.get("use_autotuned_nav", True))
+                        nav_ovr = self._autotuned_r5f_params if use_tuned else None
+                        wind_mps = float(np.clip(float(req.get("wind_gust_shear_mps", 0.0)), 0.0, 60.0))
+                        thr_isp_pct = float(np.clip(float(req.get("thrust_isp_disp_pct", 0.0)), 0.0, 22.0))
+                        res_wi = run_ensemble_digital_twin(
+                            host=self.host,
+                            port=self.port,
+                            mock=self.mock,
+                            seeds_per_branch=seeds_pb,
+                            fs_hil_hz=125_000.0,
+                            epochs_s=sel_epochs,
+                            closed_loop_6dof=bool(req.get("closed_loop_6dof", True)),
+                            nav_params_override=nav_ovr,
+                            wind_gust_shear_mps=wind_mps,
+                            thrust_isp_disp_pct=thr_isp_pct,
+                            shared_client=None if self.mock else self.client,
+                            progress_cb=_on_progress,
+                        )
+                        res_wi["cached_receipt"] = False
+                        agg = res_wi["aggregate"]
+                        ep0 = res_wi["epochs"][0]
+                        n_commit = sum(1 for b in ep0["branches"] if b["gate_verdict"] == "COMMIT_TO_PAD")
+                        n_br = len(ep0["branches"])
+                        el = round(time.monotonic() - t_w0, 2)
+                        disp_tag = ""
+                        if wind_mps > 0.05 or thr_isp_pct > 0.05:
+                            disp_tag = f" [Wind {wind_mps:.0f} m/s · Thrust/Isp ±{thr_isp_pct:.0f}%]"
+                        with self._ftrt_lock:
+                            self._ftrt_last_whatif = res_wi
+                            self._ftrt_status_meta = {
+                                "status": "done",
+                                "job": action,
+                                "message": (
+                                    f"6-DOF R5F Fan{disp_tag}: {agg['total_rollouts_executed']} rollouts "
+                                    f"({agg['total_simulated_flight_s']:.0f}s sim) in {agg['total_r5f_fan_wall_s']:.2f}s "
+                                    f"({agg['aggregate_r5f_ftrt_x']:.1f}× RT) · {n_commit}/{n_br} Branches COMMIT_TO_PAD"
+                                ),
+                                "progress_pct": 100.0,
+                                "elapsed_s": el,
+                                "error": None,
+                            }
+            except Exception as exc:
+                with self._ftrt_lock:
+                    self._ftrt_status_meta = {
+                        "status": "error",
+                        "job": action,
+                        "message": f"FTRT job failed: {exc}",
+                        "progress_pct": 0.0,
+                        "elapsed_s": round(time.monotonic() - t_w0, 2),
+                        "error": str(exc),
+                    }
+            finally:
+                with self.lock:
+                    self._hw_full_reinit = True
+                    self._hw_dirty = True
+                    if self.cfg.get("filter_mode") == "r5f_eskf_ai":
+                        self._need_r5f_reset = True
+                with self._ftrt_lock:
+                    self._ftrt_job_active = False
+
+        threading.Thread(target=_worker, name=f"ftrt-job-{jseq}", daemon=True).start()
+        return self.get_ftrt_status(include_results=False), 202
+
     def _run_loop(self) -> None:
         while not self.stop_event.is_set():
             t0 = time.perf_counter()
@@ -1390,23 +1635,32 @@ class LiveIMUServerState(HardwareDriverMixin):
                     self._need_r5f_reset = False
                     reset_gen_start = self.reset_gen
 
-                if cfg["paused"] and self.latest_payload and not force_one:
+                if self._ftrt_job_active or (cfg["paused"] and self.latest_payload and not force_one):
+                    if self._ftrt_job_active:
+                        with self.lock:
+                            if need_hw_reinit:
+                                self._hw_dirty = True
+                            if force_one:
+                                self._force_one_chunk = True
+                            if need_r5f_reset:
+                                self._need_r5f_reset = True
                     time.sleep(0.05)
                     continue
 
-                if need_r5f_reset:
-                    tr0 = self.truth
-                    eff_r5f_tier, _ = _build_effective_tier_cfg(cfg["tier"], cfg["gyro_params"])
-                    self._reset_r5f_ipc_nav(
-                        cfg["scenario"],
-                        tr0["pos_w"][0],
-                        tr0["vel_w"][0],
-                        tr0["R_wb"][0],
-                        tr0["f_b"][0],
-                        eff_r5f_tier,
-                    )
+                with self._hw_bus_lock:
+                    if need_r5f_reset:
+                        tr0 = self.truth
+                        eff_r5f_tier, _ = _build_effective_tier_cfg(cfg["tier"], cfg["gyro_params"])
+                        self._reset_r5f_ipc_nav(
+                            cfg["scenario"],
+                            tr0["pos_w"][0],
+                            tr0["vel_w"][0],
+                            tr0["R_wb"][0],
+                            tr0["f_b"][0],
+                            eff_r5f_tier,
+                        )
 
-                payload = self._acquire_chunk(cfg, need_hw_reinit)
+                    payload = self._acquire_chunk(cfg, need_hw_reinit)
                 with self.lock:
                     # Drop stale in-flight chunk if a reset or scenario switch happened mid-DMA.
                     if self._reset_mission_flag or self.reset_gen != reset_gen_start:

@@ -23,6 +23,7 @@ function applyTheme(mode, syncMap) {
   }
   try { localStorage.setItem('imu_cockpit_theme', themeMode); } catch (e) {}
   if (lastState) renderState(lastState);
+  if (typeof window.onFtrtThemeOrState === 'function') window.onFtrtThemeOrState(lastState);
 }
 applyTheme(themeMode, false);
 

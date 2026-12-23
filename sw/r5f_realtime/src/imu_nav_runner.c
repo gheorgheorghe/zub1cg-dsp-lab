@@ -14,16 +14,23 @@
 #include <string.h>
 
 /* Static zero-malloc Stage 1 v6 GNC flight computer instance (used when IMU_NAV_FLAG_GNC_FC_EN set) */
-static r5f_gnc_fc_t        g_gnc_fc;
-static r5f_gnc_fc_output_t g_gnc_out;
-static uint32_t            g_gnc_step_d10us_last;
-static uint32_t            g_gnc_step_d10us_max;
-static bool                g_gnc_active;
+static r5f_gnc_fc_t             g_gnc_fc;
+static r5f_gnc_fc_output_t      g_gnc_out;
+static r5f_booster_plant_6dof_t g_plant_6dof;
+static uint32_t                 g_gnc_step_d10us_last;
+static uint32_t                 g_gnc_step_d10us_max;
+static bool                     g_gnc_active;
 
 static inline float u32_bits_to_f32(uint32_t bits) {
     float val;
     memcpy(&val, &bits, sizeof(val));
     return val;
+}
+
+static inline uint32_t f32_to_u32_bits(float val) {
+    uint32_t bits;
+    memcpy(&bits, &val, sizeof(bits));
+    return bits;
 }
 
 /* Singularity-free Shepperd extraction of Hamilton quaternion [w, x, y, z] from row-major 3x3 SO(3) matrix */
@@ -387,7 +394,33 @@ static void fill_mailbox_stage(
         m->gnc_gridfin_y_rad = g_gnc_out.gridfin_y_rad;
         m->gnc_gridfin_z_rad = g_gnc_out.gridfin_z_rad;
         m->gnc_mahalanobis_d = g_gnc_out.mahalanobis_d;
-        m->gnc_phase_flags   = g_gnc_out.phase_flags;
+        uint32_t pflags      = g_gnc_out.phase_flags;
+        if (g_plant_6dof.active) {
+            pflags |= R5F_GNC_PFLAG_CLOSED_6DOF;
+            float tilt_rep = g_plant_6dof.tilt_true_deg;
+            float spd_rep  = sqrtf(
+                g_plant_6dof.v[0] * g_plant_6dof.v[0] +
+                g_plant_6dof.v[1] * g_plant_6dof.v[1] +
+                g_plant_6dof.v[2] * g_plant_6dof.v[2]
+            );
+            if (g_plant_6dof.landed != 0U) {
+                pflags  |= R5F_GNC_PFLAG_PLANT_LANDED;
+                tilt_rep = g_plant_6dof.impact_tilt_deg;
+                spd_rep  = g_plant_6dof.impact_speed_mps;
+            }
+            if (g_plant_6dof.prop_depleted != 0U) {
+                pflags |= R5F_GNC_PFLAG_PROP_DEPLETED;
+            }
+            float tilt_q = tilt_rep * 2.5f + 0.5f; /* 0.4 deg LSB up to 102.0 deg */
+            float spd_q  = spd_rep * 4.0f + 0.5f;  /* 0.25 m/s LSB up to 63.75 m/s */
+            uint32_t tilt_u8 = (tilt_q <= 0.0f) ? 0U : ((tilt_q >= 255.0f) ? 255U : (uint32_t)tilt_q);
+            uint32_t spd_u8  = (spd_q  <= 0.0f) ? 0U : ((spd_q  >= 255.0f) ? 255U : (uint32_t)spd_q);
+            pflags = (pflags & 0x0000FFFFU) | (tilt_u8 << 16) | (spd_u8 << 24);
+            m->reserved_mid[0]      = f32_to_u32_bits(g_plant_6dof.p[0]);
+            m->reserved_mid[1]      = f32_to_u32_bits(g_plant_6dof.p[1]);
+            m->reserved_tail_rem[0] = f32_to_u32_bits(g_plant_6dof.p[2]);
+        }
+        m->gnc_phase_flags = pflags;
     }
 
     r->mb_seq_even += 2U;
@@ -456,6 +489,7 @@ void imu_nav_runner_init(
         const float R0_f[9] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f};
         r5f_gnc_fc_init(&g_gnc_fc, NULL, p0_f, v0_f, R0_f);
         memset(&g_gnc_out, 0, sizeof(g_gnc_out));
+        memset(&g_plant_6dof, 0, sizeof(g_plant_6dof));
         g_gnc_step_d10us_last = 0U;
         g_gnc_step_d10us_max  = 0U;
         g_gnc_active          = false;
@@ -555,18 +589,97 @@ static void execute_nav_step_core(
     uint32_t             pl_status,
     bool                 tcn_active,
     bool                 slew_hold,
-    bool                 publish_to_single_mb
+    bool                 publish_to_single_mb,
+    bool                 emit_mb
 ) {
     const bool     have_cmd       = (cmd_opt != NULL);
     const uint32_t flags          = have_cmd ? cmd_opt->flags : 0U;
     const bool     gnc_en         = have_cmd && ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U);
+    const bool     gnc_closed_6d  = gnc_en && g_plant_6dof.active && ((flags & IMU_NAV_FLAG_GNC_CLOSED_6DOF) != 0U);
     const bool     gnc_ext_nav    = gnc_en && ((flags & IMU_NAV_FLAG_GNC_EXT_NAV) != 0U);
     const bool     gnc_single_f32 = gnc_en && !gnc_ext_nav && ((flags & IMU_NAV_FLAG_GNC_SINGLE_F32) != 0U);
+
+    /* Fast post-touchdown latch in closed-loop 6-DOF mode: preserve exact landing pose & plant metrics */
+    if (gnc_closed_6d && g_plant_6dof.landed != 0U) {
+        g_gnc_out.throttle      = 0.0f;
+        g_gnc_out.t_cmd_mps2    = 0.0f;
+        g_gnc_out.gimbal_y_rad  = 0.0f;
+        g_gnc_out.gimbal_z_rad  = 0.0f;
+        g_gnc_out.gridfin_y_rad = 0.0f;
+        g_gnc_out.gridfin_z_rad = 0.0f;
+        g_gnc_active            = true;
+        r->eskf.step_count++;
+        if (!emit_mb) {
+            r->mb_seq_even += 2U;
+            return;
+        }
+        if (!gnc_single_f32) {
+            /* r->eskf already holds latched touchdown pose */
+        } else {
+            for (int a = 0; a < 3; ++a) {
+                r->eskf.p[a]            = (double)g_gnc_fc.nav.p[a];
+                r->eskf.v[a]            = (double)g_gnc_fc.nav.v[a];
+                r->eskf.ba[a]           = (double)g_gnc_fc.nav.ba[a];
+                r->eskf.bg[a]           = (double)g_gnc_fc.nav.bg[a];
+                r->eskf.P[a][a]         = (double)g_gnc_fc.nav.P[a][a];
+                r->eskf.P[a + 6][a + 6] = (double)g_gnc_fc.nav.P[a + 6][a + 6];
+            }
+            rotmat_f32_to_quat_f64(g_gnc_fc.nav.R, r->eskf.q);
+        }
+        uint32_t eff_latched = flags | (((flags & IMU_CMD_FLAG_AI_ADAPT) != 0U) ? IMU_CMD_FLAG_AI_ADAPT : 0U);
+        if (publish_to_single_mb) {
+            publish_mailbox(
+                r, eff_latched, tcn_bias_mdph, selfcal_bias_mdph,
+                tcn_slice_max_us, loop_wcet_us, pl_status,
+                tcn_active, slew_hold, false, temp_raw
+            );
+        } else {
+            fill_mailbox_stage(
+                r, eff_latched, tcn_bias_mdph, selfcal_bias_mdph,
+                tcn_slice_max_us, loop_wcet_us, pl_status,
+                tcn_active, slew_hold, false, temp_raw
+            );
+        }
+        return;
+    }
+
+    /* In closed-loop 6-DOF mode, w_curr/f_curr hold pure sensor noise+bias perturbations around g_plant_6dof */
+    double w_eff[3] = { w_curr[0], w_curr[1], w_curr[2] };
+    double f_eff[3] = { f_curr[0], f_curr[1], f_curr[2] };
+    float  gnss_eff[3] = { 0.0f, 0.0f, 0.0f };
+    float  radalt_eff  = 0.0f;
+    float  raddop_eff  = 0.0f;
+    bool   radalt_ok   = false;
+    bool   raddop_ok   = false;
+    if (have_cmd) {
+        if (gnc_closed_6d) {
+            for (int a = 0; a < 3; ++a) {
+                w_eff[a]    = (double)g_plant_6dof.w[a]   + w_curr[a];
+                f_eff[a]    = (double)g_plant_6dof.f_b[a] + f_curr[a];
+                gnss_eff[a] = g_plant_6dof.p[a] + cmd_opt->gnss_pos_m[a];
+            }
+            float agl_true = g_plant_6dof.p[2] - g_plant_6dof.pad_pos[2];
+            radalt_ok = ((flags & IMU_CMD_FLAG_BARO_VALID) != 0U) && (agl_true <= g_plant_6dof.radalt_lock_m);
+            radalt_eff = radalt_ok ? fmaxf(0.0f, agl_true + cmd_opt->alt_baro_m) : 0.0f;
+            raddop_ok  = radalt_ok;
+            raddop_eff = radalt_ok ? (g_plant_6dof.v[2] + u32_bits_to_f32(cmd_opt->reserved_cmd[1])) : 0.0f;
+        } else {
+            gnss_eff[0] = cmd_opt->gnss_pos_m[0];
+            gnss_eff[1] = cmd_opt->gnss_pos_m[1];
+            gnss_eff[2] = cmd_opt->gnss_pos_m[2];
+            radalt_ok   = ((flags & IMU_CMD_FLAG_BARO_VALID) != 0U);
+            radalt_eff  = (cmd_opt->reserved_cmd[0] != 0U)
+                ? u32_bits_to_f32(cmd_opt->reserved_cmd[0])
+                : cmd_opt->alt_baro_m;
+            raddop_ok   = (cmd_opt->reserved_cmd[1] != 0U);
+            raddop_eff  = u32_bits_to_f32(cmd_opt->reserved_cmd[1]);
+        }
+    }
 
     /* 1. Feed AI-IMU causal INT8 1D-CNN (time-sliced @ 1 kHz, or flushed in batch mode) */
     bool ai_en = ((flags & IMU_CMD_FLAG_AI_ADAPT) != 0U) || (!have_cmd && r->spi_chip_online);
     if (ai_en) {
-        start_ai_sample(r, f_curr, w_curr, flush_ai);
+        start_ai_sample(r, f_eff, w_eff, flush_ai);
     }
 
     /* 2. Propagate & update 15-state float64 SO(3) ESKF (skipped in single-nav float32 GNC FTRT mode) */
@@ -578,17 +691,17 @@ static void execute_nav_step_core(
         double r_nhc_m = ai_en ? r->cnn_out.r_nhc_mult : 1.0;
         double r_grv_m = ai_en ? r->cnn_out.r_grav_mult : 1.0;
 
-        so3_eskf_propagate(&r->eskf, dt_s, w_curr, r->f_prev, f_curr, q_acc_m, q_gyr_m);
-        r->f_prev[0] = f_curr[0];
-        r->f_prev[1] = f_curr[1];
-        r->f_prev[2] = f_curr[2];
+        so3_eskf_propagate(&r->eskf, dt_s, w_eff, r->f_prev, f_eff, q_acc_m, q_gyr_m);
+        r->f_prev[0] = f_eff[0];
+        r->f_prev[1] = f_eff[1];
+        r->f_prev[2] = f_eff[2];
 
         if (!r->eskf.strapdown_only) {
             if (have_cmd && (flags & IMU_CMD_FLAG_GNSS_VALID)) {
                 double p_gnss[3] = {
-                    (double)cmd_opt->gnss_pos_m[0],
-                    (double)cmd_opt->gnss_pos_m[1],
-                    (double)cmd_opt->gnss_pos_m[2]
+                    (double)gnss_eff[0],
+                    (double)gnss_eff[1],
+                    (double)gnss_eff[2]
                 };
                 so3_eskf_update_gnss(&r->eskf, p_gnss, 0.45);
             }
@@ -607,8 +720,8 @@ static void execute_nav_step_core(
                     0.15 * r_nhc_m
                 );
             }
-            if (have_cmd && (flags & IMU_CMD_FLAG_BARO_VALID)) {
-                so3_eskf_update_baro(&r->eskf, (double)cmd_opt->alt_baro_m, 0.75 * r_grv_m);
+            if (have_cmd && radalt_ok) {
+                so3_eskf_update_baro(&r->eskf, (double)(gnc_closed_6d ? (g_plant_6dof.pad_pos[2] + radalt_eff) : radalt_eff), 0.75 * r_grv_m);
             }
         }
 
@@ -618,9 +731,9 @@ static void execute_nav_step_core(
             r->eskf_max_us = dt_eskf;
         }
     } else {
-        r->f_prev[0] = f_curr[0];
-        r->f_prev[1] = f_curr[1];
-        r->f_prev[2] = f_curr[2];
+        r->f_prev[0] = f_eff[0];
+        r->f_prev[1] = f_eff[1];
+        r->f_prev[2] = f_eff[2];
     }
 
     /* 3. Optional Stage 1 v6 bare-metal GNC Flight Computer step (bit 9) */
@@ -629,23 +742,21 @@ static void execute_nav_step_core(
         memset(&gnc_in, 0, sizeof(gnc_in));
         gnc_in.dt_s = (float)dt_s;
         gnc_in.t_cur_s = u32_bits_to_f32(cmd_opt->reserved_cmd[2]);
-        gnc_in.mass_prop_kg = g_gnc_fc.cfg.mass_prop0_kg;
-        gnc_in.w_meas_rads[0] = (float)w_curr[0];
-        gnc_in.w_meas_rads[1] = (float)w_curr[1];
-        gnc_in.w_meas_rads[2] = (float)w_curr[2];
-        gnc_in.f_meas_mps2[0] = (float)f_curr[0];
-        gnc_in.f_meas_mps2[1] = (float)f_curr[1];
-        gnc_in.f_meas_mps2[2] = (float)f_curr[2];
+        gnc_in.mass_prop_kg = gnc_closed_6d ? g_plant_6dof.mass_prop_kg : g_gnc_fc.cfg.mass_prop0_kg;
+        gnc_in.w_meas_rads[0] = (float)w_eff[0];
+        gnc_in.w_meas_rads[1] = (float)w_eff[1];
+        gnc_in.w_meas_rads[2] = (float)w_eff[2];
+        gnc_in.f_meas_mps2[0] = (float)f_eff[0];
+        gnc_in.f_meas_mps2[1] = (float)f_eff[1];
+        gnc_in.f_meas_mps2[2] = (float)f_eff[2];
         gnc_in.gnss_valid = ((flags & IMU_CMD_FLAG_GNSS_VALID) != 0U) ? 1U : 0U;
-        gnc_in.gnss_pos_m[0] = cmd_opt->gnss_pos_m[0];
-        gnc_in.gnss_pos_m[1] = cmd_opt->gnss_pos_m[1];
-        gnc_in.gnss_pos_m[2] = cmd_opt->gnss_pos_m[2];
-        gnc_in.radalt_valid = ((flags & IMU_CMD_FLAG_BARO_VALID) != 0U) ? 1U : 0U;
-        gnc_in.radalt_m = (cmd_opt->reserved_cmd[0] != 0U)
-            ? u32_bits_to_f32(cmd_opt->reserved_cmd[0])
-            : cmd_opt->alt_baro_m;
-        gnc_in.raddop_valid = (cmd_opt->reserved_cmd[1] != 0U) ? 1U : 0U;
-        gnc_in.raddop_vz_mps = u32_bits_to_f32(cmd_opt->reserved_cmd[1]);
+        gnc_in.gnss_pos_m[0] = gnss_eff[0];
+        gnc_in.gnss_pos_m[1] = gnss_eff[1];
+        gnc_in.gnss_pos_m[2] = gnss_eff[2];
+        gnc_in.radalt_valid = radalt_ok ? 1U : 0U;
+        gnc_in.radalt_m = radalt_eff;
+        gnc_in.raddop_valid = raddop_ok ? 1U : 0U;
+        gnc_in.raddop_vz_mps = raddop_eff;
         gnc_in.use_external_nav = gnc_ext_nav ? 1U : 0U;
         if (gnc_single_f32) {
             for (int k = 0; k < 9; ++k) {
@@ -672,6 +783,15 @@ static void execute_nav_step_core(
 
         uint32_t t_gnc0 = gnc_timer_ticks_u32(r);
         r5f_gnc_fc_step(&g_gnc_fc, &gnc_in, &g_gnc_out);
+        if (gnc_closed_6d) {
+            r5f_booster_plant_6dof_step(
+                &g_plant_6dof,
+                (float)dt_s,
+                gnc_in.t_cur_s,
+                g_gnc_out.t_cmd_mps2,
+                g_gnc_out.alpha_cmd
+            );
+        }
         uint32_t dt_ticks = (uint32_t)(gnc_timer_ticks_u32(r) - t_gnc0);
         uint32_t dt_d10us = dt_ticks / 10U; /* 100 MHz (10 ns) -> 0.1 us units */
         g_gnc_step_d10us_last = dt_d10us;
@@ -682,27 +802,33 @@ static void execute_nav_step_core(
 
         /* Mirror float32 clamped GNC nav pose & covariance diagonal into eskf state for unified telemetry */
         if (gnc_single_f32) {
-            for (int a = 0; a < 3; ++a) {
-                r->eskf.p[a]          = (double)g_gnc_fc.nav.p[a];
-                r->eskf.v[a]          = (double)g_gnc_fc.nav.v[a];
-                r->eskf.ba[a]         = (double)g_gnc_fc.nav.ba[a];
-                r->eskf.bg[a]         = (double)g_gnc_fc.nav.bg[a];
-                r->eskf.P[a][a]       = (double)g_gnc_fc.nav.P[a][a];
-                r->eskf.P[a + 6][a + 6] = (double)g_gnc_fc.nav.P[a + 6][a + 6];
-            }
-            rotmat_f32_to_quat_f64(g_gnc_fc.nav.R, r->eskf.q);
             r->eskf.step_count++;
             uint32_t gnc_us = dt_d10us / 10U;
             r->eskf_last_us = gnc_us;
             if (gnc_us > r->eskf_max_us) {
                 r->eskf_max_us = gnc_us;
             }
+            if (emit_mb) {
+                for (int a = 0; a < 3; ++a) {
+                    r->eskf.p[a]            = (double)g_gnc_fc.nav.p[a];
+                    r->eskf.v[a]            = (double)g_gnc_fc.nav.v[a];
+                    r->eskf.ba[a]           = (double)g_gnc_fc.nav.ba[a];
+                    r->eskf.bg[a]           = (double)g_gnc_fc.nav.bg[a];
+                    r->eskf.P[a][a]         = (double)g_gnc_fc.nav.P[a][a];
+                    r->eskf.P[a + 6][a + 6] = (double)g_gnc_fc.nav.P[a + 6][a + 6];
+                }
+                rotmat_f32_to_quat_f64(g_gnc_fc.nav.R, r->eskf.q);
+            }
         }
     } else {
         g_gnc_active = false;
     }
 
-    /* 4. Stage or publish tear-free 256-byte telemetry snapshot */
+    /* 4. Stage or publish tear-free 256-byte telemetry snapshot (skipped on intermediate LAST_ONLY steps) */
+    if (!emit_mb) {
+        r->mb_seq_even += 2U;
+        return;
+    }
     uint32_t eff_flags = flags | (ai_en ? IMU_CMD_FLAG_AI_ADAPT : 0U);
     if (publish_to_single_mb) {
         publish_mailbox(
@@ -730,14 +856,52 @@ static void execute_ipc_cmd_step(
     uint32_t             pl_status,
     bool                 tcn_active,
     bool                 slew_hold,
-    bool                 publish_to_single_mb
+    bool                 publish_to_single_mb,
+    bool                 emit_mb
 ) {
     r->last_cmd         = *cmd;
     r->last_cmd_step_id = cmd->step_id;
     uint32_t flags      = cmd->flags;
 
     if (flags & IMU_CMD_FLAG_RESET) {
-        double p0[3] = {(double)cmd->gnss_pos_m[0], (double)cmd->gnss_pos_m[1], (double)cmd->gnss_pos_m[2]};
+        const bool closed_6dof = ((flags & IMU_NAV_FLAG_GNC_FC_EN) != 0U) &&
+                                 ((flags & IMU_NAV_FLAG_GNC_CLOSED_6DOF) != 0U);
+        const bool packed_disp = closed_6dof && ((flags & IMU_NAV_FLAG_GNC_PLANT_DISP) != 0U);
+        double p_true0[3] = {
+            (double)cmd->gnss_pos_m[0],
+            (double)cmd->gnss_pos_m[1],
+            (double)cmd->gnss_pos_m[2]
+        };
+        double p0[3] = { p_true0[0], p_true0[1], p_true0[2] };
+        float disp_wind_e_mps = 0.0f;
+        float disp_wind_n_mps = 0.0f;
+        float disp_thr_scale  = 1.0f;
+        float disp_isp_scale  = 1.0f;
+        float disp_prop_res   = 0.0f;
+        if (packed_disp) {
+            int16_t dp_e_cm = (int16_t)(cmd->reserved_cmd[0] & 0xFFFFU);
+            int16_t dp_n_cm = (int16_t)((cmd->reserved_cmd[0] >> 16) & 0xFFFFU);
+            int16_t dp_u_cm = (int16_t)(cmd->reserved_cmd[1] & 0xFFFFU);
+            int16_t w_e_cms = (int16_t)((cmd->reserved_cmd[1] >> 16) & 0xFFFFU);
+            int16_t w_n_cms = (int16_t)(cmd->reserved_cmd[2] & 0xFFFFU);
+            int8_t  d_thr_q = (int8_t)((cmd->reserved_cmd[2] >> 16) & 0xFFU);
+            int8_t  d_isp_q = (int8_t)((cmd->reserved_cmd[2] >> 24) & 0xFFU);
+            p0[0] += 0.01 * (double)dp_e_cm;
+            p0[1] += 0.01 * (double)dp_n_cm;
+            p0[2] += 0.01 * (double)dp_u_cm;
+            disp_wind_e_mps = 0.01f * (float)w_e_cms;
+            disp_wind_n_mps = 0.01f * (float)w_n_cms;
+            disp_thr_scale  = 1.0f + 0.002f * (float)d_thr_q;
+            disp_isp_scale  = 1.0f + 0.002f * (float)d_isp_q;
+            disp_prop_res   = (d_thr_q != 0 || d_isp_q != 0) ? 5820.0f : 0.0f;
+        } else if (closed_6dof) {
+            for (int a = 0; a < 3; ++a) {
+                float dp_a = u32_bits_to_f32(cmd->reserved_cmd[a]);
+                if (isfinite(dp_a)) {
+                    p0[a] += (double)dp_a;
+                }
+            }
+        }
         double v0[3] = {(double)cmd->init_vel_mps[0], (double)cmd->init_vel_mps[1], (double)cmd->init_vel_mps[2]};
         double q0[4] = {
             (double)cmd->init_quat[0], (double)cmd->init_quat[1],
@@ -777,7 +941,51 @@ static void execute_ipc_cmd_step(
                 (float)Rd[1][0], (float)Rd[1][1], (float)Rd[1][2],
                 (float)Rd[2][0], (float)Rd[2][1], (float)Rd[2][2]
             };
-            r5f_gnc_fc_init(&g_gnc_fc, NULL, p0_f, v0_f, R0_f);
+            if (closed_6dof) {
+                r5f_gnc_fc_config_t cfg_6d;
+                r5f_gnc_fc_default_config(&cfg_6d);
+                cfg_6d.pad_pos[0] = R5F_BOOSTER_LZ1_EAST_M;
+                cfg_6d.pad_pos[1] = R5F_BOOSTER_LZ1_NORTH_M;
+                cfg_6d.pad_pos[2] = R5F_BOOSTER_LZ1_UP_M;
+                if (cmd->sig_a_nom > 1e-6f) {
+                    cfg_6d.nav.accel_noise_mps2 = cmd->sig_a_nom;
+                }
+                if (cmd->sig_g_nom > 1e-7f) {
+                    cfg_6d.nav.arw_dps_sqrt_hz = (cmd->sig_g_nom * R5F_GNC_RAD2DEG) / 3.0f;
+                }
+                if (cmd->sig_bg_rw > 1e-9f) {
+                    cfg_6d.nav.rrw_dps_sqrt_s = cmd->sig_bg_rw * R5F_GNC_RAD2DEG;
+                }
+                if (cmd->bg0_std > 1e-7f) {
+                    cfg_6d.nav.bg0_std = cmd->bg0_std;
+                }
+                r5f_gnc_fc_init(&g_gnc_fc, &cfg_6d, p0_f, v0_f, R0_f);
+                const float p_true0_f[3] = {(float)p_true0[0], (float)p_true0[1], (float)p_true0[2]};
+                r5f_booster_plant_6dof_init(
+                    &g_plant_6dof,
+                    &cfg_6d,
+                    p_true0_f,
+                    v0_f,
+                    R0_f,
+                    cmd->w_meas_rads,
+                    cmd->f_meas_mps2,
+                    cmd->v_odo_mps,
+                    cmd->alt_baro_m
+                );
+                if (packed_disp) {
+                    r5f_booster_plant_6dof_set_dispersions(
+                        &g_plant_6dof,
+                        disp_wind_e_mps,
+                        disp_wind_n_mps,
+                        disp_thr_scale,
+                        disp_isp_scale,
+                        disp_prop_res
+                    );
+                }
+            } else {
+                r5f_gnc_fc_init(&g_gnc_fc, NULL, p0_f, v0_f, R0_f);
+                memset(&g_plant_6dof, 0, sizeof(g_plant_6dof));
+            }
             memset(&g_gnc_out, 0, sizeof(g_gnc_out));
             g_gnc_step_d10us_last = 0U;
             g_gnc_step_d10us_max  = 0U;
@@ -791,6 +999,10 @@ static void execute_ipc_cmd_step(
         }
         r->eskf_initialized = true;
 
+        if (!emit_mb) {
+            r->mb_seq_even += 2U;
+            return;
+        }
         if (publish_to_single_mb) {
             publish_mailbox(
                 r, flags, tcn_bias_mdph, selfcal_bias_mdph,
@@ -813,7 +1025,7 @@ static void execute_ipc_cmd_step(
     execute_nav_step_core(
         r, cmd, w_curr, f_curr, dt_s, r->mb_stage.spi_temp_raw, flush_ai,
         tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
-        pl_status, tcn_active, slew_hold, publish_to_single_mb
+        pl_status, tcn_active, slew_hold, publish_to_single_mb, emit_mb
     );
 }
 
@@ -875,7 +1087,7 @@ bool imu_nav_runner_tick_1khz(
             execute_ipc_cmd_step(
                 r, &cmd, false,
                 tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
-                pl_status, tcn_active, slew_hold, true
+                pl_status, tcn_active, slew_hold, true, true
             );
             return true;
         }
@@ -899,7 +1111,7 @@ bool imu_nav_runner_tick_1khz(
     execute_nav_step_core(
         r, have_cmd ? &cmd : NULL, w_curr, f_curr, dt_s, temp_raw, false,
         tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
-        pl_status, tcn_active, slew_hold, true
+        pl_status, tcn_active, slew_hold, true, true
     );
     return true;
 }
@@ -957,22 +1169,30 @@ uint32_t imu_nav_runner_service_batch(
     ipc_dsb();
 
     uint32_t t_batch0 = now_us(r);
-    bool flush_ai = ((bflags & IMU_BATCH_FLAG_FLUSH_AI) != 0U);
+    bool flush_ai  = ((bflags & IMU_BATCH_FLAG_FLUSH_AI) != 0U);
+    bool last_only = ((bflags & IMU_BATCH_FLAG_LAST_ONLY) != 0U);
     for (uint32_t i = 0U; i < count; ++i) {
         imu_nav_cmd_t cmd_local;
         memcpy(&cmd_local, &b->cmds[i], sizeof(cmd_local));
+        bool emit_i = (!last_only) || ((i + 1U) == count);
         execute_ipc_cmd_step(
             r, &cmd_local, flush_ai,
             tcn_bias_mdph, selfcal_bias_mdph, tcn_slice_max_us, loop_wcet_us,
-            pl_status, tcn_active, slew_hold, false
+            pl_status, tcn_active, slew_hold, false, emit_i
         );
-        memcpy(&b->outs[i], &r->mb_stage, sizeof(imu_nav_mailbox_t));
+        if (emit_i) {
+            memcpy(&b->outs[i], &r->mb_stage, sizeof(imu_nav_mailbox_t));
+        }
     }
     uint32_t dt_batch = now_us(r) - t_batch0;
 
-    /* Flush all batch outputs & mirror final snapshot into legacy single mailbox */
+    /* Flush emitted batch output(s) & mirror final snapshot into legacy single mailbox */
     ipc_dsb();
-    ipc_cache_flush((uintptr_t)&b->outs[0], count * sizeof(imu_nav_mailbox_t));
+    if (last_only) {
+        ipc_cache_flush((uintptr_t)&b->outs[count - 1U], sizeof(imu_nav_mailbox_t));
+    } else {
+        ipc_cache_flush((uintptr_t)&b->outs[0], count * sizeof(imu_nav_mailbox_t));
+    }
     ipc_seqlock_publish(
         r->mb_addr,
         &r->mb_stage,

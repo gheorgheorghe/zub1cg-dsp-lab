@@ -1483,3 +1483,315 @@ void r5f_gnc_fc_step(
     fc->step_count++;
     fc->last_phase = phase;
 }
+
+/* --------------------------------------------------------------------------
+ * 4. Closed-Loop 6-DOF Rigid-Body Booster Plant (Thrust + Drag + Fin Lift + SO(3))
+ * -------------------------------------------------------------------------- */
+void r5f_booster_plant_6dof_init(
+    r5f_booster_plant_6dof_t *plant,
+    const r5f_gnc_fc_config_t *cfg_opt,
+    const float p0[3],
+    const float v0[3],
+    const float R0[9],
+    const float w0[3],
+    const float f_b0[3],
+    float mass_prop0_kg,
+    float radalt_lock_m
+) {
+    if (plant == NULL) {
+        return;
+    }
+    memset(plant, 0, sizeof(*plant));
+    if (cfg_opt != NULL) {
+        plant->pad_pos[0]  = cfg_opt->pad_pos[0];
+        plant->pad_pos[1]  = cfg_opt->pad_pos[1];
+        plant->pad_pos[2]  = cfg_opt->pad_pos[2];
+        plant->mass_dry_kg = (cfg_opt->mass_dry_kg > 1.0f) ? cfg_opt->mass_dry_kg : 25000.0f;
+        plant->isp_s       = (cfg_opt->isp_s > 1.0f) ? cfg_opt->isp_s : 288.0f;
+        plant->cda_m2      = (cfg_opt->cda_m2 > 0.1f) ? cfg_opt->cda_m2 : 32.0f;
+        plant->cl_max_m2   = (cfg_opt->cl_max_m2 > 0.1f) ? cfg_opt->cl_max_m2 : 18.0f;
+        plant->max_aoa_deg = (cfg_opt->max_aoa_deg > 0.5f) ? cfg_opt->max_aoa_deg : 18.0f;
+    } else {
+        plant->pad_pos[0]  = R5F_BOOSTER_LZ1_EAST_M;
+        plant->pad_pos[1]  = R5F_BOOSTER_LZ1_NORTH_M;
+        plant->pad_pos[2]  = R5F_BOOSTER_LZ1_UP_M;
+        plant->mass_dry_kg = 25000.0f;
+        plant->isp_s       = 288.0f;
+        plant->cda_m2      = 32.0f;
+        plant->cl_max_m2   = 18.0f;
+        plant->max_aoa_deg = 18.0f;
+    }
+    plant->mass_prop_kg  = (isfinite(mass_prop0_kg) && mass_prop0_kg > 1.0f) ? mass_prop0_kg : 22000.0f;
+    plant->radalt_lock_m = (isfinite(radalt_lock_m) && radalt_lock_m > 10.0f) ? radalt_lock_m : 3000.0f;
+
+    if (p0 != NULL) {
+        plant->p[0] = gnc_safe_f(p0[0], 0.0f);
+        plant->p[1] = gnc_safe_f(p0[1], 0.0f);
+        plant->p[2] = gnc_safe_f(p0[2], 0.0f);
+    }
+    if (v0 != NULL) {
+        plant->v[0] = gnc_safe_f(v0[0], 0.0f);
+        plant->v[1] = gnc_safe_f(v0[1], 0.0f);
+        plant->v[2] = gnc_safe_f(v0[2], 0.0f);
+    }
+    if (R0 != NULL) {
+        for (int i = 0; i < 9; ++i) {
+            plant->R[i] = gnc_safe_f(R0[i], (i % 4 == 0) ? 1.0f : 0.0f);
+        }
+        gnc_orthonormalize_so3(plant->R);
+    } else {
+        gnc_mat3_eye(plant->R);
+    }
+    if (w0 != NULL) {
+        plant->w[0] = gnc_safe_f(w0[0], 0.0f);
+        plant->w[1] = gnc_safe_f(w0[1], 0.0f);
+        plant->w[2] = gnc_safe_f(w0[2], 0.0f);
+    }
+    if (f_b0 != NULL) {
+        plant->f_b[0] = gnc_safe_f(f_b0[0], 0.0f);
+        plant->f_b[1] = gnc_safe_f(f_b0[1], 0.0f);
+        plant->f_b[2] = gnc_safe_f(f_b0[2], 0.0f);
+    }
+
+    plant->agl_m = plant->p[2] - plant->pad_pos[2];
+    float rho0 = gnc_atm_rho(plant->agl_m);
+    float spd0 = gnc_norm3(plant->v);
+    plant->qbar_pa = 0.5f * rho0 * spd0 * spd0;
+    plant->tilt_true_deg = acosf(gnc_clampf(plant->R[8], -1.0f, 1.0f)) * R5F_GNC_RAD2DEG;
+    plant->max_tilt_deg = plant->tilt_true_deg;
+    plant->pad_miss_m = hypotf(plant->p[0] - plant->pad_pos[0], plant->p[1] - plant->pad_pos[1]);
+    plant->wind_east_mps = 0.0f;
+    plant->wind_north_mps = 0.0f;
+    plant->thrust_scale = 1.0f;
+    plant->isp_scale = 1.0f;
+    plant->prop_reserve_kg = 0.0f;
+    plant->landed = 0U;
+    plant->active = 1U;
+    plant->prop_depleted = 0U;
+}
+
+void r5f_booster_plant_6dof_set_dispersions(
+    r5f_booster_plant_6dof_t *plant,
+    float wind_east_mps,
+    float wind_north_mps,
+    float thrust_scale,
+    float isp_scale,
+    float prop_reserve_kg
+) {
+    if (plant == NULL) {
+        return;
+    }
+    plant->wind_east_mps   = gnc_clampf(gnc_safe_f(wind_east_mps, 0.0f), -120.0f, 120.0f);
+    plant->wind_north_mps  = gnc_clampf(gnc_safe_f(wind_north_mps, 0.0f), -120.0f, 120.0f);
+    plant->thrust_scale    = gnc_clampf(gnc_safe_f(thrust_scale, 1.0f), 0.70f, 1.30f);
+    plant->isp_scale       = gnc_clampf(gnc_safe_f(isp_scale, 1.0f), 0.70f, 1.30f);
+    plant->prop_reserve_kg = gnc_clampf(gnc_safe_f(prop_reserve_kg, 0.0f), 0.0f, 9500.0f);
+}
+
+void r5f_booster_plant_6dof_step(
+    r5f_booster_plant_6dof_t *plant,
+    float dt_s,
+    float t_cur_s,
+    float t_cmd_mps2,
+    const float alpha_cmd_rads2[3]
+) {
+    if (plant == NULL || !plant->active) {
+        return;
+    }
+    if (plant->landed != 0U) {
+        plant->v[0] = 0.0f; plant->v[1] = 0.0f; plant->v[2] = 0.0f;
+        plant->w[0] = 0.0f; plant->w[1] = 0.0f; plant->w[2] = 0.0f;
+        plant->f_b[0] = plant->R[6] * R5F_GNC_G0;
+        plant->f_b[1] = plant->R[7] * R5F_GNC_G0;
+        plant->f_b[2] = plant->R[8] * R5F_GNC_G0;
+        return;
+    }
+
+    const float dt = gnc_clampf(dt_s, 1e-5f, 0.25f);
+    const float ax = (alpha_cmd_rads2 != NULL) ? gnc_safe_f(alpha_cmd_rads2[0], 0.0f) : 0.0f;
+    const float ay = (alpha_cmd_rads2 != NULL) ? gnc_safe_f(alpha_cmd_rads2[1], 0.0f) : 0.0f;
+    const float az = (alpha_cmd_rads2 != NULL) ? gnc_safe_f(alpha_cmd_rads2[2], 0.0f) : 0.0f;
+
+    /* 1) Midpoint SO(3) rigid-body attitude & angular rate integration */
+    float w_next[3] = {
+        gnc_clampf(plant->w[0] + ax * dt, -3.5f, 3.5f),
+        gnc_clampf(plant->w[1] + ay * dt, -3.5f, 3.5f),
+        gnc_clampf(plant->w[2] + az * dt, -3.5f, 3.5f)
+    };
+    float w_mid[3] = {
+        0.5f * (plant->w[0] + w_next[0]),
+        0.5f * (plant->w[1] + w_next[1]),
+        0.5f * (plant->w[2] + w_next[2])
+    };
+    float rv_half[3] = { 0.5f * w_mid[0] * dt, 0.5f * w_mid[1] * dt, 0.5f * w_mid[2] * dt };
+
+    float dR_half[9], R_mid[9], R_next[9];
+    gnc_rotvec_to_mat(rv_half, dR_half);
+    gnc_mat3_mul(plant->R, dR_half, R_mid);
+    gnc_mat3_mul(R_mid, dR_half, R_next);
+    gnc_orthonormalize_so3(R_next);
+
+    /* 2) Exponential atmosphere drag + AoA-clamped titanium grid-fin lift + main-engine thrust
+     *    Includes altitude-dependent horizontal wind-gust shear v_rel = v - v_wind(h),
+     *    broadside cylinder crossflow drag, and dispersed thrust_scale / isp_scale. */
+    const float m_tot = fmaxf(plant->mass_dry_kg + plant->mass_prop_kg, 1.0f);
+    const float agl_prev = plant->p[2] - plant->pad_pos[2];
+    const float rho_true = gnc_atm_rho(agl_prev);
+    const int has_wind = (fabsf(plant->wind_east_mps) > 1e-4f) || (fabsf(plant->wind_north_mps) > 1e-4f);
+
+    float v_rel[3] = { plant->v[0], plant->v[1], plant->v[2] };
+    if (has_wind) {
+        const float h_agl = fmaxf(agl_prev, 0.0f);
+        const float s_hi = (h_agl > 20000.0f) ? expf(-(h_agl - 20000.0f) * (1.0f / 8000.0f)) : 1.0f;
+        const float dh_jet = (h_agl - 8500.0f) * (1.0f / 3800.0f);
+        const float s_jet = 1.0f + 0.30f * expf(-dh_jet * dh_jet);
+        const float s_surf = (h_agl < 120.0f) ? (0.78f + 0.22f * sqrtf(h_agl * (1.0f / 120.0f))) : 1.0f;
+        const float u_gust = gnc_clampf((h_agl - 20.0f) * (1.0f / 1400.0f), 0.0f, 1.0f);
+        const float s_veer = 0.70f * (4.0f * u_gust * (1.0f - u_gust));
+        const float w_e = s_hi * s_surf * (s_jet * plant->wind_east_mps  - s_veer * plant->wind_north_mps);
+        const float w_n = s_hi * s_surf * (s_jet * plant->wind_north_mps + s_veer * plant->wind_east_mps);
+        v_rel[0] -= w_e;
+        v_rel[1] -= w_n;
+    }
+
+    const float spd_true = gnc_norm3(v_rel);
+    const float qbar_true = 0.5f * rho_true * spd_true * spd_true;
+    plant->qbar_pa = qbar_true;
+
+    const float inv_spd = 1.0f / fmaxf(spd_true, 1e-6f);
+    const float v_hat[3] = {
+        v_rel[0] * inv_spd,
+        v_rel[1] * inv_spd,
+        v_rel[2] * inv_spd
+    };
+    const float u_body[3] = { R_mid[2], R_mid[5], R_mid[8] };
+    const float retro[3]  = { -v_hat[0], -v_hat[1], -v_hat[2] };
+    const float dot_ur    = gnc_dot3(u_body, retro);
+    float cda_eff = plant->cda_m2;
+    if (has_wind) {
+        const float sin2_rel = gnc_clampf(1.0f - dot_ur * dot_ur, 0.0f, 1.0f);
+        cda_eff = plant->cda_m2 * (1.0f + 4.8f * sin2_rel);
+    }
+    const float drag_k = (qbar_true * cda_eff) / m_tot;
+    const float a_drag[3] = {
+        -drag_k * v_hat[0],
+        -drag_k * v_hat[1],
+        -drag_k * v_hat[2]
+    };
+
+    float a_lift[3] = { 0.0f, 0.0f, 0.0f };
+    if (qbar_true > 50.0f && spd_true > 5.0f) {
+        const float sin_aoa_vec[3] = {
+            u_body[0] - dot_ur * retro[0],
+            u_body[1] - dot_ur * retro[1],
+            u_body[2] - dot_ur * retro[2]
+        };
+        const float sin_aoa = gnc_norm3(sin_aoa_vec);
+        const float axial_gate = has_wind ? gnc_clampf((dot_ur - 0.35f) * 2.5f, 0.0f, 1.0f) : 1.0f;
+        if (sin_aoa > 1e-4f && axial_gate > 0.0f) {
+            const float sin_max = fmaxf(sinf(plant->max_aoa_deg * R5F_GNC_DEG2RAD), 1e-3f);
+            const float cl_alpha_area = plant->cl_max_m2 / sin_max;
+            const float l_cap = (qbar_true * plant->cl_max_m2) / m_tot;
+            const float l_mag = axial_gate * fminf((qbar_true * cl_alpha_area * sin_aoa) / m_tot, l_cap);
+            const float inv_sa = l_mag / sin_aoa;
+            a_lift[0] = sin_aoa_vec[0] * inv_sa;
+            a_lift[1] = sin_aoa_vec[1] * inv_sa;
+            a_lift[2] = sin_aoa_vec[2] * inv_sa;
+        }
+    }
+
+    const float thr_sc = (plant->thrust_scale > 0.1f) ? plant->thrust_scale : 1.0f;
+    const float isp_sc = (plant->isp_scale > 0.1f) ? plant->isp_scale : 1.0f;
+    const float prop_avail = plant->mass_prop_kg - plant->prop_reserve_kg;
+    float t_eff = 0.0f;
+    if (prop_avail > 1.0f) {
+        const float t_cap = (fabsf(thr_sc - 1.0f) > 1e-5f) ? (36.0f * thr_sc) : 60.0f;
+        t_eff = gnc_clampf(t_cmd_mps2 * thr_sc, 0.0f, t_cap);
+    } else if (t_cmd_mps2 > 1.0f && agl_prev > 1.5f) {
+        plant->prop_depleted = 1U;
+    }
+    const float a_thr[3] = {
+        R_mid[2] * t_eff,
+        R_mid[5] * t_eff,
+        R_mid[8] * t_eff
+    };
+
+    const float f_spec_w[3] = {
+        a_thr[0] + a_drag[0] + a_lift[0],
+        a_thr[1] + a_drag[1] + a_lift[1],
+        a_thr[2] + a_drag[2] + a_lift[2]
+    };
+    const float a_true_w[3] = {
+        f_spec_w[0],
+        f_spec_w[1],
+        f_spec_w[2] - R5F_GNC_G0
+    };
+
+    float v_next[3] = {
+        plant->v[0] + a_true_w[0] * dt,
+        plant->v[1] + a_true_w[1] * dt,
+        plant->v[2] + a_true_w[2] * dt
+    };
+    float p_next[3] = {
+        plant->p[0] + 0.5f * (plant->v[0] + v_next[0]) * dt,
+        plant->p[1] + 0.5f * (plant->v[1] + v_next[1]) * dt,
+        plant->p[2] + 0.5f * (plant->v[2] + v_next[2]) * dt
+    };
+
+    const float mdot = (m_tot * t_eff) / fmaxf(plant->isp_s * isp_sc * R5F_GNC_G0, 1.0f);
+    plant->mass_prop_kg = fmaxf(plant->prop_reserve_kg, plant->mass_prop_kg - mdot * dt);
+
+    /* Body-frame accelerometer specific force f_b = R_mid^T * f_spec_w */
+    for (int c = 0; c < 3; ++c) {
+        plant->f_b[c] = R_mid[0 + c] * f_spec_w[0]
+                      + R_mid[3 + c] * f_spec_w[1]
+                      + R_mid[6 + c] * f_spec_w[2];
+    }
+
+    const float agl_next = p_next[2] - plant->pad_pos[2];
+    const float tilt_deg = acosf(gnc_clampf(R_next[8], -1.0f, 1.0f)) * R5F_GNC_RAD2DEG;
+    plant->tilt_true_deg = tilt_deg;
+    if (tilt_deg > plant->max_tilt_deg) {
+        plant->max_tilt_deg = tilt_deg;
+    }
+
+    /* 3) Sub-step ground-contact touchdown interpolation & latch */
+    if (agl_next <= 0.0f && t_cur_s > 20.0f) {
+        const float dz = agl_prev - agl_next;
+        const float frac = (agl_prev > 0.0f && dz > 1e-6f) ? gnc_clampf(agl_prev / dz, 0.0f, 1.0f) : 1.0f;
+        plant->p[0] = plant->p[0] + frac * (p_next[0] - plant->p[0]);
+        plant->p[1] = plant->p[1] + frac * (p_next[1] - plant->p[1]);
+        plant->p[2] = plant->pad_pos[2];
+        const float v_td[3] = {
+            plant->v[0] + frac * (v_next[0] - plant->v[0]),
+            plant->v[1] + frac * (v_next[1] - plant->v[1]),
+            plant->v[2] + frac * (v_next[2] - plant->v[2])
+        };
+        plant->impact_speed_mps = gnc_norm3(v_td);
+        plant->impact_tilt_deg  = tilt_deg;
+        memcpy(plant->R, R_next, sizeof(R_next));
+        plant->v[0] = 0.0f; plant->v[1] = 0.0f; plant->v[2] = 0.0f;
+        plant->w[0] = 0.0f; plant->w[1] = 0.0f; plant->w[2] = 0.0f;
+        plant->f_b[0] = R_next[6] * R5F_GNC_G0;
+        plant->f_b[1] = R_next[7] * R5F_GNC_G0;
+        plant->f_b[2] = R_next[8] * R5F_GNC_G0;
+        plant->agl_m  = 0.0f;
+        plant->landed = 1U;
+    } else if (tilt_deg > 88.0f && t_cur_s > 245.0f) {
+        memcpy(plant->p, p_next, sizeof(p_next));
+        memcpy(plant->R, R_next, sizeof(R_next));
+        plant->impact_speed_mps = gnc_norm3(v_next);
+        plant->impact_tilt_deg  = tilt_deg;
+        plant->v[0] = 0.0f; plant->v[1] = 0.0f; plant->v[2] = 0.0f;
+        plant->w[0] = 0.0f; plant->w[1] = 0.0f; plant->w[2] = 0.0f;
+        plant->agl_m  = fmaxf(0.0f, agl_next);
+        plant->landed = 1U;
+    } else {
+        memcpy(plant->p, p_next, sizeof(p_next));
+        memcpy(plant->v, v_next, sizeof(v_next));
+        memcpy(plant->R, R_next, sizeof(R_next));
+        memcpy(plant->w, w_next, sizeof(w_next));
+        plant->agl_m = agl_next;
+    }
+    plant->pad_miss_m = hypotf(plant->p[0] - plant->pad_pos[0], plant->p[1] - plant->pad_pos[1]);
+}

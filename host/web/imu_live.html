@@ -154,6 +154,8 @@
         <button class="gnss-hold-btn" id="btnCelestialToggle" title="Enable tightly-coupled Goldeye G-034 SWIR Star-Tracker quaternion updates into the 15-state ESKF">Celestial: OFF</button>
         <button class="demo-btn" id="btnGuidedDemo" title="Run a timed 24 s comparison: Baseline Lock -> +30 °C Shock + GNSS Jam (Comp ON) -> Uncompensated Contrast (0xB4 + TCN OFF) -> Recovery">Thermal Demo</button>
         <button class="demo-btn" id="btnGuidedSlewDemo" title="Run a timed 20 s shock/vibration comparison: CTRL[11] SlewFreeze ON (protected) vs. CTRL[11] OFF (Raw FTR lag & CLQ blow-up)">SlewFreeze Demo</button>
+        <button class="demo-btn" id="btnFtrtAutotuneQuick" type="button" title="Open FTRT Silicon Workbench and run live CMA-ES PL CVG Autotuning (~1s)">Autotune Silicon</button>
+        <button class="demo-btn" id="btnFtrtWhatIfQuick" type="button" title="Open FTRT Silicon Workbench and run 16-rollout Closed-Loop 6-DOF Booster What-If Fan">6-DOF What-If Fan</button>
       </div>
     </div>
 
@@ -281,6 +283,95 @@
         </div>
       </details>
     </div>
+
+    <details class="rail-acc ftrt-acc" id="accFtrtLab">
+      <summary class="rail-acc-sum">
+        <span class="rail-acc-left"><span class="rail-acc-chev">▾</span><span>FTRT Silicon Autotune &amp; Closed-Loop 6-DOF What-If Fan (125 kHz PL + 500 MHz Cortex-R5F)</span></span>
+        <span class="rail-acc-pill" id="pillFtrtState">READY · 150× RT</span>
+      </summary>
+      <div class="ftrt-panel-body">
+        <div class="ftrt-toolbar">
+          <div class="ftrt-btn-group">
+            <button type="button" class="mini primary" id="btnFtrtViewWhatIf" title="View Closed-Loop 6-DOF Receding-Horizon Dispersion Fan &amp; LZ-1 Pad Scatter">View: 6-DOF Fan</button>
+            <button type="button" class="mini" id="btnFtrtViewAutotune" title="View Silicon CMA-ES / GP-UCB Optimization Convergence &amp; Held-Out Blackout Validation">View: Autotuner</button>
+            <button type="button" class="mini" id="btnFtrtPadZoom" title="Toggle between ±120 m LZ-1 Pad Bullseye (with perimeter-pinned outliers) and Full Scale">Bullseye ±120 m</button>
+          </div>
+          <div class="ftrt-btn-group">
+            <button type="button" class="mini primary" id="btnRunCvgAutotune" title="Run live Rank-μ CMA-ES optimization on XCZU1CG 125 kHz PL CVG PI &amp; quadrature decoupling gains (~1 s)">⚡ Autotune PL CVG (~1s)</button>
+            <button type="button" class="mini primary" id="btnRunEskfAutotune" title="Run live Matérn-5/2 GP-UCB Bayesian optimization on bare-metal Cortex-R5F ESKF blackout parameters (~14 s)">⚡ Autotune R5F ESKF (~14s)</button>
+            <select id="selWhatIfEpoch" aria-label="Receding-Horizon Decision Epoch">
+              <option value="225" selected>Epoch 2 · T-54s Glide Gate (8.2 km)</option>
+              <option value="252">Epoch 3 · T-27s Commit Gate (2.3 km)</option>
+              <option value="155">Epoch 1 · T-124s Plasma Blackout (56.8 km)</option>
+              <option value="all">All 3 Epochs (48× 6-DOF Rollouts)</option>
+            </select>
+            <button type="button" class="mini primary" id="btnRunWhatIfFan" title="Harvest 16 real 125 kHz PL gyro residual streams and execute 16 closed-loop 6-DOF rigid-body booster rollouts on Cortex-R5F">🚀 Run 16× 6-DOF What-If Fan</button>
+          </div>
+        </div>
+        <div class="ftrt-disp-bar" aria-label="6-DOF Plant Wind-Gust Shear and Thrust-Isp Dispersion Knobs">
+          <div class="ftrt-knob-item">
+            <div class="ftrt-knob-head">
+              <label for="rngWhatIfWind">Wind-Gust Shear (Cortex-R5F Aero)</label>
+              <span class="ftrt-knob-val" id="valWhatIfWind">0 m/s (Calm)</span>
+            </div>
+            <input type="range" id="rngWhatIfWind" min="0" max="45" step="1" value="0" title="Peak horizontal jet-stream + coastal boundary-layer wind-gust shear vector integrated inside bare-metal Cortex-R5F 6-DOF drag &amp; grid-fin AoA" />
+          </div>
+          <div class="ftrt-knob-item">
+            <div class="ftrt-knob-head">
+              <label for="rngWhatIfThrustIsp">Thrust &amp; I<sub>sp</sub> Dispersion (R5F Engine)</label>
+              <span class="ftrt-knob-val" id="valWhatIfThrustIsp">±0% (Nominal)</span>
+            </div>
+            <input type="range" id="rngWhatIfThrustIsp" min="0" max="18" step="1" value="0" title="Stratified main-engine thrust &amp; specific-impulse dispersion integrated inside bare-metal Cortex-R5F 6-DOF hover-slam &amp; propellant depletion" />
+          </div>
+          <div class="ftrt-knob-actions">
+            <button type="button" class="mini" id="btnPresetSquallWhatIf" title="Load 24 m/s coastal wind-gust shear + ±8% engine thrust/Isp dispersion preset">Preset: 24 m/s Squall + ±8% Isp</button>
+            <button type="button" class="mini" id="btnResetWhatIfDisp" title="Reset wind-gust shear and thrust/Isp dispersion back to 0 (nominal baseline)">Reset Knobs</button>
+          </div>
+        </div>
+        <div class="ftrt-prog-row">
+          <div class="ftrt-prog-track"><div class="ftrt-prog-fill" id="ftrtProgFill"></div></div>
+          <div class="ftrt-prog-msg" id="ftrtMsgText">Ready · 125 kHz PL Triad (270 MHz, II=14) + 500 MHz Cortex-R5F 6-DOF Plant</div>
+        </div>
+        <div class="ftrt-kpi-grid">
+          <div class="ftrt-kpi-card">
+            <div class="k-lbl">R5F 6-DOF Fan Throughput</div>
+            <div class="k-val" id="ftrtKpiSpeed" style="color:var(--accent)">—</div>
+            <div class="k-sub" id="ftrtKpiSpeedSub">16× closed-loop 6-DOF rollouts</div>
+          </div>
+          <div class="ftrt-kpi-card">
+            <div class="k-lbl">Nominal &amp; Ext-BO Verdict</div>
+            <div class="k-val" id="ftrtKpiCommit" style="color:var(--green)">—</div>
+            <div class="k-sub" id="ftrtKpiCommitSub">25 m LZ-1 keep-in pad</div>
+          </div>
+          <div class="ftrt-kpi-card">
+            <div class="k-lbl">Late RadAlt / Shear Risk</div>
+            <div class="k-val" id="ftrtKpiDivert" style="color:var(--amber)">—</div>
+            <div class="k-sub" id="ftrtKpiDivertSub">6-DOF reachability vs nav error</div>
+          </div>
+          <div class="ftrt-kpi-card">
+            <div class="k-lbl">Silicon Autotuner Gain</div>
+            <div class="k-val" id="ftrtKpiTune" style="color:var(--purple)">—</div>
+            <div class="k-sub" id="ftrtKpiTuneSub">CMA-ES (PL) + GP-UCB (R5F)</div>
+          </div>
+        </div>
+        <div class="ftrt-plot-grid">
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-hdr-title" id="lblFtrtLeftTitle">Closed-Loop 6-DOF Vehicle Lateral Dispersion Fan</span>
+              <span class="pill live" id="pillFtrtLeft">TRUE 6-DOF R5F PLANT</span>
+            </div>
+            <div id="plotFtrtLeft" class="plot-ftrt"></div>
+          </div>
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-hdr-title" id="lblFtrtRightTitle">LZ-1 Pad Physical Touchdown Dispersion (25 m Keep-In Bullseye)</span>
+              <span class="pill mock" id="pillFtrtRight">2/4 COMMIT_TO_PAD</span>
+            </div>
+            <div id="plotFtrtRight" class="plot-ftrt"></div>
+          </div>
+        </div>
+      </div>
+    </details>
   </section>
 
   <!-- 4-TAB WORKSPACE BAR + LIVE KEYBOARD SHORTCUT BAR (Zero Features Removed) -->
@@ -1080,5 +1171,6 @@
 <script src="/assets/js/controls_and_ui.js"></script>
 <script src="/assets/js/plots_main.js"></script>
 <script src="/assets/js/plots_3d_flight.js"></script>
+<script src="/assets/js/ftrt_lab.js"></script>
 </body>
 </html>

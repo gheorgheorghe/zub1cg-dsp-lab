@@ -166,6 +166,9 @@ def make_handler(state: LiveIMUServerState):
                 self._send_bytes(HTML_PAGE_BYTES, "text/html; charset=utf-8", precompressed_gz=HTML_PAGE_GZIP)
             elif path == "/api/adev_presets":
                 self._send_json(state.adev_presets)
+            elif path == "/api/ftrt_status":
+                inc = (qs.get("slim", ["0"])[0] != "1")
+                self._send_json(state.get_ftrt_status(include_results=inc))
             elif path == "/api/terrain":
                 self._send_bytes(TERRAIN_DEM_BYTES, "application/json", precompressed_gz=TERRAIN_DEM_GZIP)
             elif path.startswith("/assets/"):
@@ -264,7 +267,8 @@ def make_handler(state: LiveIMUServerState):
                 self.send_error(404)
 
         def do_POST(self) -> None:
-            if self.path == "/api/config":
+            parsed = urlsplit(self.path)
+            if parsed.path == "/api/config":
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length) if length > 0 else b"{}"
                 try:
@@ -276,13 +280,23 @@ def make_handler(state: LiveIMUServerState):
                 with state.lock:
                     rgen = state.reset_gen
                 self._send_json({"ok": True, "cfg": cfg, "reset_gen": rgen})
+            elif parsed.path == "/api/ftrt_action":
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                try:
+                    req = json.loads(body.decode("utf-8"))
+                except Exception:
+                    self._send_json({"ok": False, "error": "invalid json"}, code=400)
+                    return
+                res, code = state.start_ftrt_action(req if isinstance(req, dict) else {})
+                self._send_json(res, code=code)
             else:
                 self.send_error(404)
 
     return Handler
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="IMU HOOTL — ZUBoard 1CG hardware-in-the-loop testbench for live MEMS gyro, INS, and star-tracker simulations."
     )
@@ -303,7 +317,7 @@ def parse_args() -> argparse.Namespace:
     )
     ap.add_argument("--pl-clk-mhz", type=float, default=200.0, help="ZUBoard PL fabric clock (MHz): 200 (Tier 1) or 240 (Tier 2)")
     ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab")
-    return ap.parse_args()
+    return ap.parse_args(argv)
 
 
 def main() -> None:

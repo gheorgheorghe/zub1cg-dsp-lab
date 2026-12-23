@@ -755,4 +755,5 @@ def build_chunk_telemetry(
         "r5f_fc": state._r5f_fc_summary,
         "gnc": gnc_tlm,
         "celestial": state._last_celestial,
+        "ftrt_job": state.get_ftrt_status(include_results=False),
     }
