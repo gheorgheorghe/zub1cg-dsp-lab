@@ -2,7 +2,7 @@
   "receipt": {
     "script": "studies/build_ftrt_applications_report.py + host/ftrt_silicon_autotuner.py + host/ftrt_ensemble_digital_twin.py",
     "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope && .venv/bin/python studies/build_ftrt_applications_report.py",
-    "git_commit": "c1c9484-dirty",
+    "git_commit": "63b4306",
     "timestamp": "2026-12-23T00:23:21Z",
     "timestamp_autotuner": "2026-12-21T20:37:04Z",
     "timestamp_twin": "2026-12-21T20:36:39Z",
