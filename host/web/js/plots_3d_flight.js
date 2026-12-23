@@ -438,7 +438,7 @@ function renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, ma
     });
   }
 
-  // 3) Live 3D Vehicle Rig (oriented by real R_true!) + Glowing TVC Plume
+  // 3) Live 3D Vehicle Rig (oriented by real R_true!) + Gimbal-Deflected TVC Plume & Wind-Shear Gust Streamers
   const rigLxy = halfXY * 0.22;
   const rigLz = halfZ * 0.22;
   const rigTrue = buildVehicleRig3d(sc, cx, cy, cz, Rtrue, rigLxy, rigLz, thrPct);
@@ -451,12 +451,60 @@ function renderPov3d(d, trk, showBaseline, activeTrackLbl, baselineLbl, rgen, ma
     });
   }
   if (rigTrue.px.length > 0) {
-    const prPlume = proj(rigTrue.px, rigTrue.py, rigTrue.pz);
+    let pxUse = rigTrue.px, pyUse = rigTrue.py, pzUse = rigTrue.pz;
+    const gimXY = Array.isArray(pov.gimbal_xy_deg) ? pov.gimbal_xy_deg : [0, 0];
+    const gimMag = Math.hypot(Number(gimXY[0] || 0), Number(gimXY[1] || 0));
+    if (sc === 'booster_rtls' && thrPct > 2.0 && gimMag > 0.25) {
+      // Visually vector the 3D TVC exhaust plume opposite commanded gimbal torque
+      const gScale = 0.035;
+      const dxPlume = -Number(gimXY[0] || 0) * gScale * rigLxy;
+      const dyPlume = -Number(gimXY[1] || 0) * gScale * rigLxy;
+      pxUse = rigTrue.px.map((v, idx) => (v === null || idx % 3 === 0) ? v : v + dxPlume);
+      pyUse = rigTrue.py.map((v, idx) => (v === null || idx % 3 === 0) ? v : v + dyPlume);
+    }
+    const prPlume = proj(pxUse, pyUse, pzUse);
+    const dtTag = Math.abs(Number(pov.thrust_delta_pct || 0)) > 0.2
+      ? ` · ΔT ${Number(pov.thrust_delta_pct) > 0 ? '+' : ''}${Number(pov.thrust_delta_pct).toFixed(0)}%`
+      : '';
     traces.push({
-      type: 'scatter', mode: 'lines', name: 'TVC Plume (' + thrPct.toFixed(0) + '%)',
+      type: 'scatter', mode: 'lines', name: `TVC Plume (${thrPct.toFixed(0)}%${dtTag})`,
       x: prPlume.x, y: prPlume.y,
-      line: { color: '#F6C437', width: 4.5 }
+      line: { color: Number(pov.thrust_delta_pct || 0) < -2.0 ? '#F06A50' : '#F6C437', width: 4.5 }
     });
+  }
+
+  // 3b) Live 3D Wind-Shear Crosswind Gust Streamers & Arrowheads
+  const wVec = Array.isArray(pov.wind_vec_w) ? pov.wind_vec_w : [0, 0, 0];
+  const wMps = Math.hypot(Number(wVec[0] || 0), Number(wVec[1] || 0));
+  if (sc === 'booster_rtls' && wMps > 0.5) {
+    const ux = Number(wVec[0]) / wMps, uy = Number(wVec[1]) / wMps;
+    const pxp = -uy, pyp = ux;
+    const sLen = halfXY * Math.min(0.62, 0.20 + (wMps / 45.0) * 0.42);
+    const wxArr = [], wyArr = [], wzArr = [];
+    const offsets = [[-0.28, 0.16], [0.0, 0.0], [0.28, -0.16]];
+    for (const [latOff, zOff] of offsets) {
+      const bx0 = cx + pxp * halfXY * latOff - ux * sLen * 0.85;
+      const by0 = cy + pyp * halfXY * latOff - uy * sLen * 0.85;
+      const bz0 = cz + halfZ * zOff;
+      const bx1 = bx0 + ux * sLen;
+      const by1 = by0 + uy * sLen;
+      const ah = sLen * 0.22;
+      wxArr.push(bx0, bx1, null);
+      wyArr.push(by0, by1, null);
+      wzArr.push(bz0, bz0, null);
+      wxArr.push(bx1 - ux * ah + pxp * ah * 0.55, bx1, bx1 - ux * ah - pxp * ah * 0.55, null);
+      wyArr.push(by1 - uy * ah + pyp * ah * 0.55, by1, by1 - uy * ah - pyp * ah * 0.55, null);
+      wzArr.push(bz0, bz0, bz0, null);
+    }
+    const prWind = proj(wxArr, wyArr, wzArr);
+    if (prWind.x.length > 0) {
+      traces.push({
+        type: 'scatter', mode: 'lines',
+        name: `Wind Shear (${wMps.toFixed(1)} m/s)`,
+        x: prWind.x, y: prWind.y,
+        line: { color: '#4DA3FF', width: 2.3, dash: 'solid' }
+      });
+    }
   }
 
   // 4) Translucent Coral Consumer MEMS Ghost Vehicle Rig (oriented by real R_ghost!) + Drift Tether

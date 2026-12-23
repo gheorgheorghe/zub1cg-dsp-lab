@@ -167,6 +167,10 @@ class LiveIMUServerState(HardwareDriverMixin):
             "dvl_hold_off": False,
             "trn_hold_off": False,
             "gnc_closed_loop": False,
+            "gnc_wind_mps": 0.0,
+            "gnc_wind_az_deg": 215.0,
+            "gnc_thrust_pct": 0.0,
+            "gnc_isp_pct": 0.0,
             "celestial_aiding": False,
             "flex_notch": True,
             "dark_lidar_on": True,
@@ -569,7 +573,6 @@ class LiveIMUServerState(HardwareDriverMixin):
         self.star_ghost_hist.clear()
         self._rewind_snaps.clear()
         self._pending_rewind_s = None
-        self._pending_seek_s = None
         if not self._demo_active:
             self._demo_bands.clear()
 
@@ -1309,6 +1312,14 @@ class LiveIMUServerState(HardwareDriverMixin):
                 tw = int(updates["time_warp"])
                 if tw in (1, 3, 6, 15, 30, 45, 50, 60, 85, 120, 150, 155, 160) or (1 <= tw <= 200):
                     self.cfg["time_warp"] = tw
+            if "gnc_wind_mps" in updates:
+                self.cfg["gnc_wind_mps"] = float(np.clip(float(updates["gnc_wind_mps"]), 0.0, 45.0))
+            if "gnc_wind_az_deg" in updates:
+                self.cfg["gnc_wind_az_deg"] = float(updates["gnc_wind_az_deg"]) % 360.0
+            if "gnc_thrust_pct" in updates:
+                self.cfg["gnc_thrust_pct"] = float(np.clip(float(updates["gnc_thrust_pct"]), -18.0, 18.0))
+            if "gnc_isp_pct" in updates:
+                self.cfg["gnc_isp_pct"] = float(np.clip(float(updates["gnc_isp_pct"]), -18.0, 18.0))
             if updates.get("action") == "reset":
                 if self._demo_active and self._stop_guided_demo_locked(completed=False):
                     hw_needed = True
@@ -1621,7 +1632,7 @@ class LiveIMUServerState(HardwareDriverMixin):
                         ext_now = bool(self.cfg.get("endurance_mode", False))
                         use_tr = preload_tr if preload_key == (sc_now, ext_now) else None
                         self._reset_mission_locked(preloaded_tr=use_tr)
-                    elif self._pending_seek_s is not None:
+                    if self._pending_seek_s is not None:
                         self._apply_seek_locked(self._pending_seek_s)
                     elif self._pending_rewind_s is not None:
                         self._apply_rewind_locked(self._pending_rewind_s)
@@ -1633,6 +1644,7 @@ class LiveIMUServerState(HardwareDriverMixin):
                     self._force_one_chunk = False
                     need_r5f_reset = self._need_r5f_reset
                     self._need_r5f_reset = False
+                    r5f_init_idx = int(self.idx)
                     reset_gen_start = self.reset_gen
 
                 if self._ftrt_job_active or (cfg["paused"] and self.latest_payload and not force_one):
@@ -1650,13 +1662,14 @@ class LiveIMUServerState(HardwareDriverMixin):
                 with self._hw_bus_lock:
                     if need_r5f_reset:
                         tr0 = self.truth
+                        k_init = min(max(r5f_init_idx, 0), max(0, len(tr0["t"]) - 1))
                         eff_r5f_tier, _ = _build_effective_tier_cfg(cfg["tier"], cfg["gyro_params"])
                         self._reset_r5f_ipc_nav(
                             cfg["scenario"],
-                            tr0["pos_w"][0],
-                            tr0["vel_w"][0],
-                            tr0["R_wb"][0],
-                            tr0["f_b"][0],
+                            tr0["pos_w"][k_init],
+                            tr0["vel_w"][k_init],
+                            tr0["R_wb"][k_init],
+                            tr0["f_b"][k_init],
                             eff_r5f_tier,
                         )
 
@@ -2081,6 +2094,24 @@ class LiveIMUServerState(HardwareDriverMixin):
             and bool(cfg.get("gnc_closed_loop", False))
             and self.gnc_plant is not None
         )
+        r5f_gnc_live = bool(
+            gnc_active
+            and cfg["filter_mode"] == "r5f_eskf_ai"
+            and sc not in ("satellite", "mars_moi_fleet")
+            and not self.mock
+            and self.client is not None
+            and self.r5f_ready
+            and hasattr(self.client, "batch_imu_steps")
+        )
+        if gnc_active and self.gnc_plant is not None:
+            self.gnc_plant.set_live_perturbations(
+                wind_gust_mps=float(cfg.get("gnc_wind_mps", 0.0)),
+                wind_az_deg=float(cfg.get("gnc_wind_az_deg", 215.0)),
+                thrust_delta_pct=float(cfg.get("gnc_thrust_pct", 0.0)),
+                isp_delta_pct=float(cfg.get("gnc_isp_pct", 0.0)),
+                r5f_nav_coupled=r5f_gnc_live,
+            )
+        r5f_gnc_stride = max(1, cnt // 12) if r5f_gnc_live else 1
         celestial_en = bool(cfg.get("celestial_aiding", False))
         t_end_sc = float(tr["t"][-1])
         acc_bias_vec = np.array(tier_cfg["accel_bias_mps2"], dtype=np.float64)
@@ -2175,7 +2206,48 @@ class LiveIMUServerState(HardwareDriverMixin):
             elif not celestial_en and not mars_star_ok:
                 self._last_celestial = None
 
-            if r5f_batch_en and self.client is not None:
+            if r5f_gnc_live and self.client is not None:
+                r5f_batch_cmds.append(
+                    self._build_r5f_ipc_cmd(
+                        sc=sc,
+                        dt=dt,
+                        w_meas_rads=w_nav_dps * DEG2RAD,
+                        f_meas_mps2=f_nav_j,
+                        gnss_pos=gnss_pos,
+                        v_odo_mps=v_odo,
+                        alt_baro_m=alt_baro,
+                        zupt_hint=zupt_hint,
+                    )
+                )
+                # Keep host shadow nav synced for intermediate sub-steps at ultra-high FTRT warps (120x-150x)
+                shadow_nav = self.nav.step(
+                    dt=dt,
+                    w_meas_rads=w_nav_dps * DEG2RAD,
+                    f_meas_mps2=f_nav_j,
+                    filter_mode="eskf_ai",
+                    tier_cfg=tier_cfg,
+                    gnss_pos=gnss_pos,
+                    v_odo_mps=v_odo,
+                    alt_baro_m=alt_baro,
+                    zupt_hint=zupt_hint,
+                    p_true=p_true_step,
+                    star_R_meas=star_R_meas,
+                    star_sig_rad=star_sig_rad,
+                )
+                if ((j + 1) % r5f_gnc_stride == 0) or (j == cnt - 1):
+                    mbs = self.client.batch_imu_steps(
+                        r5f_batch_cmds, flush_ai=(j == cnt - 1), last_only=True
+                    )
+                    r5f_batch_cmds.clear()
+                    last_nav = self._decode_r5f_mb_nav(mbs[-1], p_true_step)
+                    self.nav.p = last_nav["p"].copy()
+                    self.nav.v = last_nav["v"].copy()
+                    self.nav.R = last_nav["R"].copy()
+                    if "bg" in last_nav:
+                        self.nav.bg = last_nav["bg"].copy()
+                else:
+                    last_nav = shadow_nav
+            elif r5f_batch_en and self.client is not None:
                 r5f_batch_cmds.append(
                     self._build_r5f_ipc_cmd(
                         sc=sc,

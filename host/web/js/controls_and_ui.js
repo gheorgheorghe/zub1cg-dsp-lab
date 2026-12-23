@@ -500,6 +500,50 @@ document.getElementById('btnGncToggle').addEventListener('click', () => {
   awaitingResetGen = lastResetGen;
   postCfg({ gnc_closed_loop: gncClosedLoopLocal });
 });
+
+function syncPovPertLabels(wVal, tVal) {
+  const wLbl = document.getElementById('valPovWind');
+  const tLbl = document.getElementById('valPovThrust');
+  if (wLbl) wLbl.textContent = `${Number(wVal).toFixed(0)} m/s`;
+  if (tLbl) {
+    const tv = Number(tVal);
+    tLbl.textContent = `${tv > 0 ? '+' : ''}${tv.toFixed(0)}%`;
+  }
+}
+
+document.getElementById('rngPovWind')?.addEventListener('input', e => {
+  const w = Number(e.target.value || 0);
+  const t = Number(document.getElementById('rngPovThrust')?.value || 0);
+  syncPovPertLabels(w, t);
+  postCfg({ gnc_wind_mps: w });
+});
+document.getElementById('rngPovThrust')?.addEventListener('input', e => {
+  const t = Number(e.target.value || 0);
+  const w = Number(document.getElementById('rngPovWind')?.value || 0);
+  syncPovPertLabels(w, t);
+  postCfg({ gnc_thrust_pct: t, gnc_isp_pct: t });
+});
+document.getElementById('btnPovJumpTerminal')?.addEventListener('click', () => {
+  awaitingResetGen = lastResetGen;
+  gncClosedLoopLocal = true;
+  postCfg({ gnc_closed_loop: true, action: 'seek', target_t_s: 245.0, paused: false });
+});
+document.getElementById('btnPovSquallPreset')?.addEventListener('click', () => {
+  const wEl = document.getElementById('rngPovWind');
+  const tEl = document.getElementById('rngPovThrust');
+  if (wEl) wEl.value = '24';
+  if (tEl) tEl.value = '-8';
+  syncPovPertLabels(24, -8);
+  postCfg({ gnc_wind_mps: 24, gnc_thrust_pct: -8, gnc_isp_pct: -8 });
+});
+document.getElementById('btnPovCalmReset')?.addEventListener('click', () => {
+  const wEl = document.getElementById('rngPovWind');
+  const tEl = document.getElementById('rngPovThrust');
+  if (wEl) wEl.value = '0';
+  if (tEl) tEl.value = '0';
+  syncPovPertLabels(0, 0);
+  postCfg({ gnc_wind_mps: 0, gnc_thrust_pct: 0, gnc_isp_pct: 0 });
+});
 document.getElementById('btnCelestialToggle').addEventListener('click', () => {
   celestialAidingLocal = !celestialAidingLocal;
   postCfg({ celestial_aiding: celestialAidingLocal });

@@ -73,7 +73,10 @@ from host.zuboard_client import ZUBoardClient
 from model.mems_gyro_model import DEG2RAD
 
 DEFAULT_OUT_JSON = REPO_ROOT / "studies" / "ftrt_ensemble_twin_silicon_bench.json"
+DEFAULT_ENVELOPE_JSON = REPO_ROOT / "studies" / "ftrt_wind_thrust_envelope_silicon.json"
 LZ1_PAD_SAFE_RADIUS_M = 25.0
+DEFAULT_SWEEP_WIND_MPS: tuple[float, ...] = (0.0, 8.0, 12.0, 15.0, 19.0, 24.0, 30.0)
+DEFAULT_SWEEP_THRUST_ISP_PCT: tuple[float, ...] = (0.0, 4.0, 8.0, 12.0, 15.0, 18.0)
 
 
 def _f32_to_u32(val: float) -> int:
@@ -367,6 +370,8 @@ def build_rollout_commands(
         isp_scale = 1.0
         if use_disp:
             rng_disp = np.random.default_rng(20268800 + int(i_start) * 31 + seed_idx * 613)
+            # Draw all 4 variates unconditionally so 2D (Wind x Thrust/Isp) sweeps share strict Common Random Numbers!
+            z_az, z_amp, z_thr, z_isp = (float(v) for v in rng_disp.normal(0.0, 1.0, size=4))
             br_wind_mult = (
                 1.00
                 if branch.key == "nominal_recovery"
@@ -376,12 +381,12 @@ def build_rollout_commands(
                 az_rad = (
                     1.18 * math.pi
                     + (float(seed_slot) / max(int(seeds_per_branch), 1)) * 1.45 * math.pi
-                    + float(rng_disp.normal(0.0, 0.16))
+                    + 0.16 * z_az
                 )
                 amp_mps = (
                     float(wind_gust_shear_mps)
                     * br_wind_mult
-                    * float(np.clip(1.0 + 0.16 * rng_disp.normal(), 0.72, 1.32))
+                    * float(np.clip(1.0 + 0.14 * z_amp, 0.78, 1.25))
                 )
                 wind_e_mps = amp_mps * math.cos(az_rad)
                 wind_n_mps = amp_mps * math.sin(az_rad)
@@ -390,8 +395,8 @@ def build_rollout_commands(
                 # Stratified engine dispersion covering nominal-high and critical under-thrust/low-Isp corners
                 strat_weights = (-1.00, -0.60, 0.45, -0.82, 0.75, -0.35, -0.92, 0.20)
                 w_s = strat_weights[int(seed_slot) % len(strat_weights)]
-                d_thr = frac * float(np.clip(w_s + 0.12 * rng_disp.normal(), -1.20, 1.20))
-                d_isp = frac * float(np.clip(0.90 * w_s + 0.15 * rng_disp.normal(), -1.20, 1.20))
+                d_thr = frac * float(np.clip(w_s + 0.08 * z_thr, -1.15, 1.15))
+                d_isp = frac * float(np.clip(0.90 * w_s + 0.10 * z_isp, -1.15, 1.15))
                 thrust_scale = float(np.clip(1.0 + d_thr, 0.75, 1.25))
                 isp_scale = float(np.clip(1.0 + d_isp, 0.75, 1.25))
             reset_flags = IMU_CMD_FLAG_RESET | mode_flags | IMU_NAV_FLAG_GNC_PLANT_DISP
@@ -554,7 +559,7 @@ def run_ensemble_digital_twin(
         pause_hootl_cockpits((8990, 8991), paused=True)
 
     has_env_disp = abs(float(wind_gust_shear_mps)) > 1e-4 or abs(float(thrust_isp_disp_pct)) > 1e-4
-    sim_dur_s = (286.0 if has_env_disp else 282.5) if closed_loop_6dof else 280.0
+    sim_dur_s = (294.0 if has_env_disp else 282.5) if closed_loop_6dof else 280.0
     truth = build_booster_rtls_aero_truth(duration_s=sim_dur_s, fs_hz=100.0)
     td_idx = int(np.argmax(truth["pos_w"][1000:, 2] <= 0.05)) + 1000
     i_td = len(truth["t"]) if closed_loop_6dof else (td_idx + 1)
@@ -927,6 +932,243 @@ def run_ensemble_digital_twin(
     return receipt
 
 
+def run_wind_thrust_envelope_sweep(
+    *,
+    host: str = "192.168.1.10",
+    port: int = 5000,
+    mock: bool = False,
+    seeds_per_cell: int = 4,
+    fs_hil_hz: float = 125_000.0,
+    t_epoch_s: float = 225.0,
+    epoch_title: str = "Epoch 2: Transonic Grid-Fin Glide Gate (8.2 km, T-54.1 s)",
+    wind_grid_mps: tuple[float, ...] = DEFAULT_SWEEP_WIND_MPS,
+    thrust_isp_grid_pct: tuple[float, ...] = DEFAULT_SWEEP_THRUST_ISP_PCT,
+    branch_keys: tuple[str, ...] = ("nominal_recovery", "extended_blackout_plume"),
+    nav_params_override: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Execute a Common-Random-Numbers 2D (Wind-Gust Shear x Thrust/Isp) closed-loop 6-DOF envelope sweep on Cortex-R5F."""
+    lock_fh = None
+    if not mock:
+        import fcntl
+
+        lock_fh = open("/tmp/zuboard_1cg_ftrt_bus.lock", "w", encoding="utf-8")
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        pause_hootl_cockpits((8990, 8991), paused=True)
+
+    sim_dur_s = 294.0
+    truth = build_booster_rtls_aero_truth(duration_s=sim_dur_s, fs_hz=100.0)
+    td_idx = int(np.argmax(truth["pos_w"][1000:, 2] <= 0.05)) + 1000
+    t_touchdown_s = float(truth["t"][td_idx])
+    pad_enu = booster_lz1_enu()
+
+    i_start = int(round(float(t_epoch_s) * 100.0))
+    i_end_base = int(round(282.5 * 100.0))
+    i_end_disp = len(truth["t"])
+
+    sel_branches = tuple(b for b in CONTINGENCY_BRANCHES if b.key in branch_keys)
+    n_br = len(sel_branches)
+    n_seeds = int(seeds_per_cell)
+    k_streams = n_br * n_seeds
+    max_h_steps = i_end_disp - i_start
+
+    out: dict[str, Any] = {
+        "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "source": "mock_c99_r5f_firmware" if mock else "live_zuboard_1cg_silicon",
+        "plant_mode": "closed_loop_6dof_r5f",
+        "fs_hil_hz": fs_hil_hz,
+        "pad_safe_radius_m": LZ1_PAD_SAFE_RADIUS_M,
+        "max_safe_impact_speed_mps": 4.5,
+        "t_epoch_s": round(float(t_epoch_s), 2),
+        "epoch_title": epoch_title,
+        "alt_epoch_m": round(float(truth["pos_w"][i_start, 2]), 1),
+        "t_touchdown_nom_s": round(t_touchdown_s, 2),
+        "seeds_per_cell": n_seeds,
+        "wind_grid_mps": [round(float(x), 2) for x in wind_grid_mps],
+        "thrust_isp_grid_pct": [round(float(y), 2) for y in thrust_isp_grid_pct],
+        "hw": {},
+        "silicon_gyro_harvest": {},
+        "branches": {},
+        "aggregate": {},
+    }
+
+    client: ZUBoardClient | None = None
+    mock_r5f: C99R5FMockRunner | None = None
+    try:
+        if not mock:
+            client = ZUBoardClient(host=host, port=port, timeout=1.5, mock=False)
+            ver = int(client.reg_read(0xEC))
+            st = int(client.reg_read(0xE4))
+            tcn_st = int(client.reg_read(0xF4))
+            tier_nib, ii_min, pl_clk_hz = detect_ftrt_tier(client)
+            out["hw"] = {
+                "version_hex": f"0x{ver:08X}",
+                "status_hex": f"0x{st:08X}",
+                "tcn_status_hex": f"0x{tcn_st:08X}",
+                "tier_detected": tier_nib,
+                "pl_clk_mhz": round(pl_clk_hz / 1e6, 3),
+                "ii_min": ii_min,
+            }
+        else:
+            mock_r5f = C99R5FMockRunner()
+
+        # Harvest common-random-number 125 kHz PL gyro residual streams ONCE across all 2D grid cells
+        gyro_res_dps, harv_meta = _harvest_unstretched_100hz_gyro_residuals(
+            client,
+            n_runs=k_streams,
+            n_steps_target=max_h_steps,
+            fs_hil_hz=fs_hil_hz,
+        )
+        harv_wall_s = float(harv_meta.get("wall_s", 0.0))
+        out["silicon_gyro_harvest"] = {**harv_meta, "n_trajectories": k_streams}
+
+        br_grids: dict[str, dict[str, Any]] = {}
+        for br in sel_branches:
+            ny = len(thrust_isp_grid_pct)
+            nx = len(wind_grid_mps)
+            br_grids[br.key] = {
+                "key": br.key,
+                "label": br.label,
+                "cep50_m": [[0.0] * nx for _ in range(ny)],
+                "cep95_m": [[0.0] * nx for _ in range(ny)],
+                "p95_impact_speed_mps": [[0.0] * nx for _ in range(ny)],
+                "commit_grid": [[0] * nx for _ in range(ny)],
+                "effective_miss_m": [[0.0] * nx for _ in range(ny)],
+            }
+
+        total_rollouts = 0
+        total_steps = 0
+        total_sim_s = 0.0
+        total_r5f_wall_s = 0.0
+        step_base = 1_200_000
+
+        for iy, ti_pct in enumerate(thrust_isp_grid_pct):
+            for ix, w_mps in enumerate(wind_grid_mps):
+                has_d = abs(float(w_mps)) > 1e-4 or abs(float(ti_pct)) > 1e-4
+                i_end = i_end_disp if has_d else i_end_base
+                n_h = i_end - i_start
+                horizon_s = n_h * 0.01
+
+                for b_i, br in enumerate(sel_branches):
+                    staged: list[tuple[list[ImuNavCmd], list[Any]]] = []
+                    for s_i in range(n_seeds):
+                        stream_idx = b_i * n_seeds + s_i
+                        cmds, _ = build_rollout_commands(
+                            truth,
+                            i_start,
+                            i_end,
+                            br,
+                            gyro_res_dps[stream_idx],
+                            seed_idx=100 + stream_idx,
+                            step_base=step_base,
+                            closed_loop_6dof=True,
+                            nav_params_override=nav_params_override,
+                            wind_gust_shear_mps=float(w_mps),
+                            thrust_isp_disp_pct=float(ti_pct),
+                            seed_slot=s_i,
+                            seeds_per_branch=n_seeds,
+                        )
+                        step_base += n_h + 32
+                        # We only need the final touchdown mailbox for 2D envelope classification -> pure LAST_ONLY!
+                        pkts = (
+                            client.prepare_imu_batch_packets(
+                                cmds, flush_ai=False, last_only=True, sample_each_batch=False, ring_batch_size=27
+                            )
+                            if client is not None
+                            else []
+                        )
+                        staged.append((cmds, pkts))
+
+                    t_c0 = time.perf_counter()
+                    horiz_errs: list[float] = []
+                    imp_spds: list[float] = []
+                    landed_flags: list[bool] = []
+                    prop_deps: list[bool] = []
+                    for cmds, pkts in staged:
+                        if client is not None:
+                            mbs = client.execute_prepared_imu_batches(pkts, tail_only=True)
+                        else:
+                            assert mock_r5f is not None
+                            mbs = mock_r5f.batch_imu_steps(
+                                cmds, last_only=True, sample_each_batch=False, ring_batch_size=27
+                            )
+                        d6 = mbs[-1].decode_closed_6dof()
+                        px, py, _ = d6["plant_pos_m"]
+                        horiz_errs.append(float(math.hypot(float(px) - float(pad_enu[0]), float(py) - float(pad_enu[1]))))
+                        imp_spds.append(float(d6["speed_mps"]))
+                        landed_flags.append(bool(d6["landed"]))
+                        prop_deps.append(bool(d6.get("prop_depleted", False)))
+                    dt_cell = time.perf_counter() - t_c0
+
+                    total_r5f_wall_s += dt_cell
+                    total_rollouts += n_seeds
+                    total_steps += n_seeds * n_h
+                    total_sim_s += n_seeds * horizon_s
+
+                    c50 = _cep_percentile(horiz_errs, 50.0)
+                    c95 = _cep_percentile(horiz_errs, 95.0)
+                    v95 = _cep_percentile(imp_spds, 95.0)
+                    l_frac = float(np.mean(landed_flags))
+                    p_viol = float(np.mean([h > LZ1_PAD_SAFE_RADIUS_M for h in horiz_errs]))
+                    p_dep = sum(1 for d in prop_deps if d)
+                    is_commit = not (
+                        p_viol >= 0.25
+                        or c95 > LZ1_PAD_SAFE_RADIUS_M
+                        or l_frac < 0.99
+                        or v95 > 4.5
+                        or p_dep > 0
+                    )
+                    # Effective landing risk metric in meters (> 25.0 m whenever any COMMIT gate fails)
+                    vel_eq_m = 25.0 * (v95 / 4.5) if v95 > 4.5 else 0.0
+                    unlanded_eq_m = 25.0 * (1.10 + 2.0 * (1.0 - l_frac)) if (l_frac < 0.99 or p_dep > 0) else 0.0
+                    viol_eq_m = 25.5 if p_viol >= 0.25 else 0.0
+                    eff_m = max(c95, vel_eq_m, unlanded_eq_m, viol_eq_m) if not is_commit else c95
+
+                    g = br_grids[br.key]
+                    g["cep50_m"][iy][ix] = round(c50, 3)
+                    g["cep95_m"][iy][ix] = round(c95, 3)
+                    g["p95_impact_speed_mps"][iy][ix] = round(v95, 2)
+                    g["commit_grid"][iy][ix] = 1 if is_commit else 0
+                    g["effective_miss_m"][iy][ix] = round(eff_m, 3)
+
+        for k_b, g_b in br_grids.items():
+            commits = sum(sum(row) for row in g_b["commit_grid"])
+            tot_cells = len(thrust_isp_grid_pct) * len(wind_grid_mps)
+            g_b["commit_cells"] = int(commits)
+            g_b["total_cells"] = int(tot_cells)
+            g_b["commit_fraction"] = round(commits / max(tot_cells, 1), 4)
+            out["branches"][k_b] = g_b
+
+        r5f_ftrt_x = total_sim_s / max(total_r5f_wall_s, 1e-6)
+        out["aggregate"] = {
+            "grid_cells": len(wind_grid_mps) * len(thrust_isp_grid_pct),
+            "branches_swept": n_br,
+            "total_rollouts_executed": total_rollouts,
+            "total_100hz_steps": total_steps,
+            "total_simulated_flight_s": round(total_sim_s, 2),
+            "total_r5f_wall_s": round(total_r5f_wall_s, 3),
+            "total_wall_with_pl_harvest_s": round(total_r5f_wall_s + harv_wall_s, 3),
+            "aggregate_r5f_ftrt_x": round(r5f_ftrt_x, 1),
+            "end_to_end_ftrt_x": round(total_sim_s / max(total_r5f_wall_s + harv_wall_s, 1e-6), 1),
+        }
+    finally:
+        if client is not None:
+            try:
+                restore_postboot_1mhz_axes(client)
+            finally:
+                client.close()
+        if not mock:
+            pause_hootl_cockpits((8990, 8991), paused=False)
+            if lock_fh is not None:
+                import fcntl
+
+                try:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+                finally:
+                    lock_fh.close()
+
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="150x+ RT Receding-Horizon Ensemble Digital-Twin Predictor")
     ap.add_argument("--host", default="192.168.1.10")
@@ -936,9 +1178,34 @@ def main() -> None:
     ap.add_argument("--fs-hil-hz", type=float, default=125_000.0)
     ap.add_argument("--wind-gust-mps", type=float, default=0.0, help="Peak horizontal wind-gust shear (m/s)")
     ap.add_argument("--thrust-isp-pct", type=float, default=0.0, help="Engine thrust & Isp dispersion amplitude (%)")
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT_JSON)
+    ap.add_argument("--sweep-envelope", action="store_true", help="Run 2D Wind x Thrust/Isp COMMIT boundary sweep")
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
 
+    if args.sweep_envelope:
+        out_path = args.out if args.out is not None else DEFAULT_ENVELOPE_JSON
+        env = run_wind_thrust_envelope_sweep(
+            host=args.host,
+            port=args.port,
+            mock=args.mock,
+            seeds_per_cell=args.seeds_per_branch,
+            fs_hil_hz=args.fs_hil_hz,
+        )
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(env, indent=2), encoding="utf-8")
+        agg_e = env["aggregate"]
+        print(
+            f"=== 2D Wind x Thrust/Isp Envelope Sweep ({env['source']}) | "
+            f"{agg_e['grid_cells']} cells, {agg_e['total_rollouts_executed']} rollouts "
+            f"({agg_e['total_simulated_flight_s']:.1f}s sim) in {agg_e['total_r5f_wall_s']:.2f}s R5F "
+            f"({agg_e['aggregate_r5f_ftrt_x']:.1f}x RT) ==="
+        )
+        for bk, bg in env["branches"].items():
+            print(f"  - {bk:28s}: {bg['commit_cells']}/{bg['total_cells']} cells COMMIT_TO_PAD ({bg['commit_fraction']*100:.1f}%)")
+        print(f"Saved envelope receipt -> {out_path}")
+        return
+
+    out_path = args.out if args.out is not None else DEFAULT_OUT_JSON
     res = run_ensemble_digital_twin(
         host=args.host,
         port=args.port,
@@ -948,8 +1215,8 @@ def main() -> None:
         wind_gust_shear_mps=args.wind_gust_mps,
         thrust_isp_disp_pct=args.thrust_isp_pct,
     )
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(res, indent=2), encoding="utf-8")
 
     agg = res["aggregate"]
     print(
@@ -969,7 +1236,7 @@ def main() -> None:
                 f"navCEP50={br.get('nav_cep50_m', 0.0):5.2f}m | v_imp={br.get('mean_impact_speed_mps', 0.0):4.2f}m/s | "
                 f"P(viol)={br['pad_violation_prob']*100:5.1f}% -> {br['gate_verdict']}"
             )
-    print(f"Saved receipt -> {args.out}")
+    print(f"Saved receipt -> {out_path}")
 
 
 if __name__ == "__main__":

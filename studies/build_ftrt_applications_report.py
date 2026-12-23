@@ -13,6 +13,7 @@ STUDIES_DIR = Path(__file__).resolve().parent
 REPO = STUDIES_DIR.parent
 AUTOTUNER_JSON = STUDIES_DIR / "ftrt_autotuner_silicon_bench.json"
 ENSEMBLE_JSON = STUDIES_DIR / "ftrt_ensemble_twin_silicon_bench.json"
+ENVELOPE_JSON = STUDIES_DIR / "ftrt_wind_thrust_envelope_silicon.json"
 OUT_HTML = STUDIES_DIR / "ftrt_applications_report.html"
 OUT_METRICS = STUDIES_DIR / "ftrt_applications_metrics.json"
 
@@ -49,6 +50,7 @@ def _sig_float(val: float, sig: int = 4) -> float:
 def main() -> None:
     auto_d = json.loads(AUTOTUNER_JSON.read_text(encoding="utf-8"))
     twin_d = json.loads(ENSEMBLE_JSON.read_text(encoding="utf-8"))
+    env_d = json.loads(ENVELOPE_JSON.read_text(encoding="utf-8"))
     commit_hash = _git_head()
 
     cvg = auto_d["cvg_pi"]
@@ -111,17 +113,37 @@ def main() -> None:
     sig_bg_rw_val = _sig_float(r5f["best_params"]["sig_bg_rw"], 3)
     bg0_std_val = _sig_float(r5f["best_params"]["bg0_std"], 3)
 
+    env_agg = env_d["aggregate"]
+    env_nom = env_d["branches"]["nominal_recovery"]
+    env_ext = env_d["branches"]["extended_blackout_plume"]
+    env_sim_hr = round(float(env_agg["total_simulated_flight_s"]) / 3600.0, 2)
+    env_nom_pct = round(100.0 * float(env_nom["commit_fraction"]), 1)
+    env_ext_pct = round(100.0 * float(env_ext["commit_fraction"]), 1)
+
+    hw_env = env_d.get("hw") or {}
+    tcn_env_hex = hw_env.get("tcn_status_hex", tcn_twin_hex)
+
     metrics = {
         "receipt": {
             "script": "studies/build_ftrt_applications_report.py + host/ftrt_silicon_autotuner.py + host/ftrt_ensemble_digital_twin.py",
-            "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && .venv/bin/python studies/build_ftrt_applications_report.py",
+            "command": "PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py && PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope && .venv/bin/python studies/build_ftrt_applications_report.py",
             "git_commit": commit_hash,
-            "timestamp": twin_d["timestamp_utc"],
+            "timestamp": env_d["timestamp_utc"],
             "timestamp_autotuner": auto_d["timestamp_utc"],
             "timestamp_twin": twin_d["timestamp_utc"],
-            "seeds": [20261220, 20261237, "0x5A171000", "0xA55A2000", "20268800+131*s", "20269900+977*k"],
+            "timestamp_envelope": env_d["timestamp_utc"],
+            "seeds": [
+                20261220,
+                20261221,
+                20260401,
+                "0x5A171000",
+                "0x51A50001",
+                "0xA55A2000",
+                "20269900+17*i_start+977*k",
+                "20268800+31*i_start+613*k",
+            ],
             "provenance": "Empirical / Live Avnet ZUBoard 1CG XCZU1CG-1SBVA484E Silicon (270 MHz PL + 500 MHz Bare-Metal Cortex-R5F)",
-            "hardware": f"Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}, {clk_mhz:.1f} MHz PL, II={ii_min})",
+            "hardware": f"Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}/{tcn_env_hex}, {clk_mhz:.1f} MHz PL, II={ii_min})",
             "versions": {
                 "vivado": "2024.2",
                 "vitis": "2024.2",
@@ -251,6 +273,26 @@ def main() -> None:
             "ep3_loss_cep95_m": round(float(b3["total_gnss_loss_radalt_only"]["cep95_m"]), 1),
             "ep3_loss_alt_m": round(float(b3["total_gnss_loss_radalt_only"]["mean_td_alt_err_m"]), 2),
         },
+        "envelope": {
+            "grid_cells": int(env_agg["grid_cells"]),
+            "branches_swept": int(env_agg["branches_swept"]),
+            "seeds_per_cell": int(env_d["seeds_per_cell"]),
+            "total_rollouts": int(env_agg["total_rollouts_executed"]),
+            "total_steps": int(env_agg["total_100hz_steps"]),
+            "total_sim_s": round(float(env_agg["total_simulated_flight_s"]), 1),
+            "total_sim_hr": env_sim_hr,
+            "r5f_wall_s": round(float(env_agg["total_r5f_wall_s"]), 2),
+            "total_wall_s": round(float(env_agg["total_wall_with_pl_harvest_s"]), 2),
+            "r5f_ftrt_x": round(float(env_agg["aggregate_r5f_ftrt_x"]), 1),
+            "nom_commit_cells": int(env_nom["commit_cells"]),
+            "nom_commit_pct": env_nom_pct,
+            "ext_commit_cells": int(env_ext["commit_cells"]),
+            "ext_commit_pct": env_ext_pct,
+            "calm_nom_cep95_m": round(float(env_nom["cep95_m"][0][0]), 2),
+            "calm_ext_cep95_m": round(float(env_ext["cep95_m"][0][0]), 2),
+            "max_wind_mps": round(float(env_d["wind_grid_mps"][-1]), 0),
+            "max_ti_pct": round(float(env_d["thrust_isp_grid_pct"][-1]), 0),
+        },
     }
     OUT_METRICS.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
@@ -298,6 +340,16 @@ def main() -> None:
         },
         "epochs": twin_d["epochs"],
         "pad_radius_m": float(twin_d["pad_safe_radius_m"]),
+        "envelope": {
+            "t_epoch_s": float(env_d["t_epoch_s"]),
+            "alt_epoch_km": round(float(env_d["alt_epoch_m"]) / 1000.0, 1),
+            "seeds_per_cell": int(env_d["seeds_per_cell"]),
+            "max_safe_speed_mps": float(env_d["max_safe_impact_speed_mps"]),
+            "wind_grid_mps": env_d["wind_grid_mps"],
+            "thrust_isp_grid_pct": env_d["thrust_isp_grid_pct"],
+            "branches": [env_nom, env_ext],
+            "aggregate": env_agg,
+        },
     }
 
     m = metrics
@@ -411,6 +463,12 @@ def main() -> None:
     .table-wrap {{ width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }}
     .plot {{ width: 100%; height: 420px; }}
     .plot-tall {{ width: 100%; height: 450px; }}
+    .heatmap-frame {{
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--surface);
+    }}
     .offline-fallback {{
       display: flex; align-items: center; justify-content: center; text-align: center;
       height: 100%; padding: 24px; border: 1px dashed var(--border-strong); border-radius: 8px;
@@ -457,8 +515,8 @@ def main() -> None:
       </div>
       <h1>Live-Silicon Hardware Autotuning &amp; Receding-Horizon Digital Twin</h1>
       <div class="meta">
-        Hardware: Avnet ZUBoard 1CG ({ver_hex} &middot; TCN {tcn_auto_hex} / {tcn_twin_hex}) &middot;
-        Autotuner {auto_d['timestamp_utc']} &middot; Twin {twin_d['timestamp_utc']} &middot; Commit <code>{commit_hash}</code>
+        Hardware: Avnet ZUBoard 1CG ({ver_hex} &middot; TCN {tcn_auto_hex} / {tcn_twin_hex} / {tcn_env_hex}) &middot;
+        Autotuner {auto_d['timestamp_utc']} &middot; Twin {twin_d['timestamp_utc']} &middot; Envelope {env_d['timestamp_utc']} &middot; Commit <code>{commit_hash}</code>
       </div>
     </div>
     <button class="btn" id="themeBtn" onclick="toggleTheme()">Switch to Light Theme</button>
@@ -491,12 +549,17 @@ def main() -> None:
     <div class="kpi">
       <div class="kpi-label">R5F Batch Rollout Speed</div>
       <div class="kpi-val"><span data-metric="twin.agg_ftrt_x">{m['twin']['agg_ftrt_x']:.1f}</span>&times; RT</div>
-      <div class="kpi-sub"><span data-metric="twin.total_rollouts">{m['twin']['total_rollouts']}</span> rollouts (<span data-metric="twin.total_sim_s">{m['twin']['total_sim_s']:.0f}</span> s sim in <span data-metric="twin.r5f_wall_s">{m['twin']['r5f_wall_s']:.2f}</span> s)</div>
+      <div class="kpi-sub"><span data-metric="twin.total_rollouts">{m['twin']['total_rollouts']}</span> rollouts (<span data-metric="twin.total_sim_s">{m['twin']['total_sim_s']:.1f}</span> s sim in <span data-metric="twin.r5f_wall_s">{m['twin']['r5f_wall_s']:.2f}</span> s)</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Terminal Horizon Margin</div>
-      <div class="kpi-val"><span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.1f}</span>&times; Lead</div>
-      <div class="kpi-sub">16 rollouts in <span data-metric="twin.ep3_wall_s">{m['twin']['ep3_wall_s']:.2f}</span> s vs <span data-metric="twin.ep3_horizon_s">{m['twin']['ep3_horizon_s']:.1f}</span> s window (<span data-metric="twin.ep3_ttg_lead_x">{m['twin']['ep3_ttg_lead_x']:.1f}</span>&times; vs T&minus;<span data-metric="twin.ep3_ttg_s">{m['twin']['ep3_ttg_s']:.1f}</span> s)</div>
+      <div class="kpi-val"><span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.2f}</span>&times; Lead</div>
+      <div class="kpi-sub">16 rollouts in <span data-metric="twin.ep3_wall_s">{m['twin']['ep3_wall_s']:.2f}</span> s vs <span data-metric="twin.ep3_horizon_s">{m['twin']['ep3_horizon_s']:.2f}</span> s window (<span data-metric="twin.ep3_ttg_lead_x">{m['twin']['ep3_ttg_lead_x']:.1f}</span>&times; vs T&minus;<span data-metric="twin.ep3_ttg_s">{m['twin']['ep3_ttg_s']:.1f}</span> s)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">2D Safe Commit Envelope</div>
+      <div class="kpi-val"><span data-metric="envelope.nom_commit_cells">{m['envelope']['nom_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO</div>
+      <div class="kpi-sub"><span data-metric="envelope.total_rollouts">{m['envelope']['total_rollouts']}</span> R5F 6-DOF runs (<span data-metric="envelope.total_sim_hr">{m['envelope']['total_sim_hr']:.2f}</span> h sim in <span data-metric="envelope.r5f_wall_s">{m['envelope']['r5f_wall_s']:.2f}</span> s)</div>
     </div>
   </div>
 
@@ -612,7 +675,7 @@ def main() -> None:
             <td class="num">NEES <span data-metric="autotuner.r5f_hand_nees">{m['autotuner']['r5f_hand_nees']:.2f}</span> &middot; Final <span data-metric="autotuner.r5f_hand_td_m">{m['autotuner']['r5f_hand_td_m']:.2f}</span> m</td>
           </tr>
           <tr>
-            <td><strong>Cortex-R5F ESKF+GNC &mdash; GP-UCB Autotuned (Held-Out)</strong></td>
+            <td><strong>Cortex-R5F ESKF+GNC &mdash; GP-LCB Autotuned (Held-Out)</strong></td>
             <td>Mat&eacute;rn-5/2 GP-LCB, <code>O(K^3)</code> host + <code>0 B</code> R5F heap</td>
             <td class="num"><span data-metric="autotuner.r5f_evals">{m['autotuner']['r5f_evals']}</span> train / 3 val</td>
             <td class="num"><strong><span data-metric="autotuner.r5f_wall_s">{m['autotuner']['r5f_wall_s']:.2f}</span> s loop</strong><br/>(<span data-metric="autotuner.r5f_best_val_wall_s">{m['autotuner']['r5f_best_val_wall_s']:.2f}</span> s val)</td>
@@ -699,6 +762,27 @@ def main() -> None:
   </div>
 
   <div class="card">
+    <span class="prov-tag">LIVE SILICON 2D ENVELOPE SWEEP &middot; <span data-metric="envelope.total_rollouts">{m['envelope']['total_rollouts']}</span> CLOSED-LOOP 6-DOF CORTEX-R5F ROLLOUTS</span>
+    <h3>Wind-Gust Shear &times; Engine Thrust/I<sub>sp</sub> Dispersion Envelope &amp; LZ-1 COMMIT Boundary</h3>
+    <p>
+      At real-time speed, mapping a two-dimensional atmospheric wind-shear and propulsion dispersion grid across
+      two recovery branches would require more than six hours of hardware-in-the-loop runtime. Holding four
+      silicon gyroscope streams fixed across all grid cells within each branch on the live Cortex-R5F flight
+      computer finishes the entire sweep in under two and a half minutes and isolates the exact landing commit boundary.
+    </p>
+    <div class="seg-bar">
+      <button class="btn active" id="envBtn0" onclick="selectEnvBranch(0)">Nominal Sheath Exit (<span data-metric="envelope.nom_commit_cells">{m['envelope']['nom_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO &middot; <span data-metric="envelope.nom_commit_pct">{m['envelope']['nom_commit_pct']:.1f}</span>%)</button>
+      <button class="btn" id="envBtn1" onclick="selectEnvBranch(1)">Plume RF Blanking + 2.5&times; Drift (<span data-metric="envelope.ext_commit_cells">{m['envelope']['ext_commit_cells']}</span>/<span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> GO &middot; <span data-metric="envelope.ext_commit_pct">{m['envelope']['ext_commit_pct']:.1f}</span>%)</button>
+    </div>
+    <div class="heatmap-frame">
+      <div id="pltTwinEnvelope" class="plot-tall"></div>
+    </div>
+    <div class="note" id="twinEnvelopeNote">
+      Evaluated from the transonic grid-fin glide gate (t = 225.0 s, 8.2 km altitude) across <span data-metric="envelope.grid_cells">{m['envelope']['grid_cells']}</span> grid cells &times; <span data-metric="envelope.seeds_per_cell">{m['envelope']['seeds_per_cell']}</span> hardware seeds &times; <span data-metric="envelope.branches_swept">{m['envelope']['branches_swept']}</span> branches = <span data-metric="envelope.total_rollouts">{m['envelope']['total_rollouts']}</span> rollouts (<span data-metric="envelope.total_steps">{m['envelope']['total_steps']}</span> 100 Hz steps, <span data-metric="envelope.total_sim_s">{m['envelope']['total_sim_s']:.1f}</span> s simulated flight) in <span data-metric="envelope.r5f_wall_s">{m['envelope']['r5f_wall_s']:.2f}</span> s R5F wall-clock (<span data-metric="envelope.r5f_ftrt_x">{m['envelope']['r5f_ftrt_x']:.1f}</span>&times; RT; <span data-metric="envelope.total_wall_s">{m['envelope']['total_wall_s']:.2f}</span> s including PL gyro capture). A cell commits (<code>GO</code>) only when all 4 seeds touch down within 25 m (<code>P(miss &gt; 25 m) &lt; 25%</code>), P95 touchdown speed stays &le;4.5 m/s, and propellant reserve is not depleted; from t = 225.0 s (after primary plasma sheath exit), safe area shrinks from <span data-metric="envelope.nom_commit_pct">{m['envelope']['nom_commit_pct']:.1f}</span>% (<span data-metric="envelope.calm_nom_cep95_m">{m['envelope']['calm_nom_cep95_m']:.2f}</span> m calm P95) to <span data-metric="envelope.ext_commit_pct">{m['envelope']['ext_commit_pct']:.1f}</span>% (<span data-metric="envelope.calm_ext_cep95_m">{m['envelope']['calm_ext_cep95_m']:.2f}</span> m calm P95) under 26 s retro-plume RF GNSS blanking (t = 228&ndash;254 s), 2.5&times; IMU drift, and the contingency branch&rsquo;s 1.15&times; gust factor across 0&ndash;<span data-metric="envelope.max_wind_mps">{m['envelope']['max_wind_mps']:.0f}</span> m/s reference wind scale and 0&ndash;<span data-metric="envelope.max_ti_pct">{m['envelope']['max_ti_pct']:.0f}</span>% stratified thrust/I<sub>sp</sub> dispersion.
+    </div>
+  </div>
+
+  <div class="card">
     <span class="prov-tag">RECEDING-HORIZON ENSEMBLE SUMMARY &middot; 48 LIVE HARDWARE CLOSED-LOOP 6-DOF ROLLOUTS</span>
     <div class="table-wrap">
       <table>
@@ -719,7 +803,7 @@ def main() -> None:
             <td rowspan="4"><strong>Epoch 1</strong><br/>t = 155.0 s ({ep1_alt_km:.1f} km)<br/>H = <span data-metric="twin.ep1_horizon_s">{m['twin']['ep1_horizon_s']:.2f}</span> s</td>
             <td>Nominal Sheath Exit + 3 km RadAlt</td>
             <td class="num" rowspan="4"><span data-metric="twin.ep1_wall_s">{m['twin']['ep1_wall_s']:.2f}</span> s</td>
-            <td class="num" rowspan="4"><span data-metric="twin.ep1_ftrt_x">{m['twin']['ep1_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep1_lead_x">{m['twin']['ep1_lead_x']:.1f}</span>&times; lead)</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep1_ftrt_x">{m['twin']['ep1_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep1_lead_x">{m['twin']['ep1_lead_x']:.2f}</span>&times; lead)</td>
             <td class="num">{b1['nominal_recovery']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep1_nom_cep95_m">{m['twin']['ep1_nom_cep95_m']:.2f}</span></td>
             <td class="num">{b1['nominal_recovery']['nav_cep50_m']:.2f} m &middot; {b1['nominal_recovery']['mean_impact_speed_mps']:.2f} m/s</td>
@@ -750,7 +834,7 @@ def main() -> None:
             <td rowspan="4"><strong>Epoch 2</strong><br/>t = 225.0 s ({ep2_alt_km:.1f} km)<br/>H = <span data-metric="twin.ep2_horizon_s">{m['twin']['ep2_horizon_s']:.2f}</span> s</td>
             <td>Nominal Sheath Exit + 3 km RadAlt</td>
             <td class="num" rowspan="4"><span data-metric="twin.ep2_wall_s">{m['twin']['ep2_wall_s']:.2f}</span> s</td>
-            <td class="num" rowspan="4"><span data-metric="twin.ep2_ftrt_x">{m['twin']['ep2_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep2_lead_x">{m['twin']['ep2_lead_x']:.1f}</span>&times; lead)</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep2_ftrt_x">{m['twin']['ep2_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep2_lead_x">{m['twin']['ep2_lead_x']:.2f}</span>&times; lead)</td>
             <td class="num">{b2['nominal_recovery']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep2_nom_cep95_m">{m['twin']['ep2_nom_cep95_m']:.2f}</span></td>
             <td class="num">{b2['nominal_recovery']['nav_cep50_m']:.2f} m &middot; {b2['nominal_recovery']['mean_impact_speed_mps']:.2f} m/s</td>
@@ -781,7 +865,7 @@ def main() -> None:
             <td rowspan="4"><strong>Epoch 3</strong><br/>t = 252.0 s ({ep3_alt_km:.1f} km)<br/>H = <span data-metric="twin.ep3_horizon_s">{m['twin']['ep3_horizon_s']:.2f}</span> s</td>
             <td>Nominal Sheath Exit + 3 km RadAlt</td>
             <td class="num" rowspan="4"><span data-metric="twin.ep3_wall_s">{m['twin']['ep3_wall_s']:.2f}</span> s</td>
-            <td class="num" rowspan="4"><span data-metric="twin.ep3_ftrt_x">{m['twin']['ep3_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.1f}</span>&times; lead)</td>
+            <td class="num" rowspan="4"><span data-metric="twin.ep3_ftrt_x">{m['twin']['ep3_ftrt_x']:.1f}</span>&times; RT<br/>(<span data-metric="twin.ep3_lead_x">{m['twin']['ep3_lead_x']:.2f}</span>&times; lead)</td>
             <td class="num">{b3['nominal_recovery']['cep50_m']:.2f}</td>
             <td class="num"><span data-metric="twin.ep3_nom_cep95_m">{m['twin']['ep3_nom_cep95_m']:.2f}</span></td>
             <td class="num">{b3['nominal_recovery']['nav_cep50_m']:.2f} m &middot; {b3['nominal_recovery']['mean_impact_speed_mps']:.2f} m/s</td>
@@ -828,20 +912,31 @@ def main() -> None:
     <li><strong>Fixed-Point Gain Ceiling:</strong> The programmable-logic proportional-integral controllers use signed twenty-four-bit Q10.14 coefficients with a positive ceiling near 512.0; autotuner bounds enforce a safe margin below two's-complement sign wraparound.</li>
     <li><strong>Distinct Estimator Modes &amp; Held-Out Validation:</strong> Stage 1B tunes the float64 external-navigation filter (<code>EXT_NAV=1</code>, scored across three unseen held-out seeds), whereas Stage 2 executes closed-loop 6-DOF batch rollouts with the onboard float32 Huber-clamped flight-computer filter (<code>SINGLE_F32 | CLOSED_6DOF</code>) at its 50 Hz aiding cadence.</li>
     <li><strong>Rigid-Body Aerodynamics &amp; Ensemble Sample Count:</strong> Bare-metal <code>r5f_booster_plant_6dof_step</code> models exponential atmospheric density, angle-of-attack-clamped grid-fin lift, thrust-vector dynamics, propellant depletion, and ground contact without CFD transonic center-of-pressure tables or propellant slosh modes, using four hardware seeds per contingency branch to keep interactive cockpit lookahead under six seconds in the transonic and terminal gates (<span data-metric="twin.ep1_wall_s">{m['twin']['ep1_wall_s']:.2f}</span> s from <span data-metric="twin.ep1_alt_km">{ep1_alt_km:.1f}</span> km).</li>
+    <li><strong>2D Envelope Dispersion Parameterization &amp; Reserve Model:</strong> Across the 42-cell Epoch-2 sweep, each branch holds four common-random-number silicon gyro streams fixed across cells while applying stratified 3-of-4 under-thrust/low-I<sub>sp</sub> weights (<code>-1.00, -0.60, +0.45, -0.82</code>), a 5,820 kg trapped-propellant reserve margin and 36 m/s&sup2; dispersed thrust ceiling whenever engine dispersion is non-zero, and an altitude-dependent jet/veer shear profile peaking at 1.30&times; near 8.2 km (with a 1.15&times; branch gust multiplier on the plume-blanking contingency).</li>
   </ul>
 
   <div class="receipt">
     <strong>Reproducibility Receipt:</strong><br/>
-    Commit <code>{commit_hash}</code> &middot; Hardware <code>Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex})</code> &middot;
+    Commit <code>{commit_hash}</code> &middot; Hardware <code>Avnet ZUBoard 1CG ({ver_hex}, TCN {tcn_auto_hex}/{tcn_twin_hex}/{tcn_env_hex})</code> &middot;
     Manifest <code>studies/ftrt_applications_metrics.json</code> &middot;
-    Re-run: <code>PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py &amp;&amp; .venv/bin/python studies/build_ftrt_applications_report.py</code>
+    Re-run: <code>PYTHONPATH=.:host .venv/bin/python host/ftrt_silicon_autotuner.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py &amp;&amp; PYTHONPATH=.:host .venv/bin/python host/ftrt_ensemble_digital_twin.py --sweep-envelope &amp;&amp; .venv/bin/python studies/build_ftrt_applications_report.py</code>
   </div>
 </div>
 
 <script>
 const DATA = {json.dumps(chart_data)};
 const T_NOM_TD_S = {m['twin']['t_nom_td_s']:.2f};
+const PARULA_7 = [
+  [0.00, "#352A87"],
+  [0.14, "#1C52B8"],
+  [0.28, "#0F6CD6"],
+  [0.45, "#1AA0B2"],
+  [0.64, "#6EBE74"],
+  [0.82, "#F6C437"],
+  [1.00, "#F9FB0E"]
+];
 let activeEpoch = 2;
+let activeEnvBranch = 0;
 let EP3_PAD_NOTE_HTML = "";
 
 function palette() {{
@@ -908,7 +1003,7 @@ function renderStaticPlots() {{
     yaxis: {{ title: "Composite Loop Cost (log)", type: "log", gridcolor: p.grid, zerolinecolor: p.zero }}
   }}), cfg);
 
-  // 2. Stage B GP-UCB Convergence (separating LHS init vs GP-LCB acquisitions)
+  // 2. Stage B GP-LCB Convergence (separating LHS init vs GP-LCB acquisitions)
   Plotly.react("pltR5fConv", [
     {{
       x: DATA.r5f_hist.lhs_x, y: DATA.r5f_hist.lhs_y,
@@ -1014,6 +1109,181 @@ function renderStaticPlots() {{
   ], budgetLayout, cfg);
 
   renderEpochPlots();
+  renderEnvelopePlot();
+}}
+
+function renderEnvelopePlot() {{
+  if (typeof window.Plotly === "undefined" || !DATA.envelope) return;
+  const env = DATA.envelope;
+  const br = env.branches[activeEnvBranch] || env.branches[0];
+  const p = palette();
+  const light = document.documentElement.getAttribute("data-theme") === "light";
+  const cfg = {{ responsive: true, displaylogo: false }};
+  const narrow = window.innerWidth < 640;
+  const xs = env.wind_grid_mps;
+  const ys = env.thrust_isp_grid_pct;
+  const xIdx = xs.map((_, i) => i);
+  const yIdx = ys.map((_, i) => i);
+
+  // Compute global Parula log scale across BOTH branches so zero calm cells clip and colors keep a fixed meter scale across tabs
+  const flatEff = [];
+  env.branches.forEach(bItem => bItem.effective_miss_m.forEach(row => row.forEach(v => {{
+    if (Number.isFinite(v) && v > 0) flatEff.push(Number(v));
+  }})));
+  flatEff.sort((a, b) => a - b);
+  const globalMin = flatEff.length ? flatEff[0] : 0.30;
+  const peakM = flatEff.length ? flatEff[flatEff.length - 1] : 220.0;
+  const zMinLog = Math.log10(Math.max(0.18, globalMin * 0.78));
+  const zMaxLog = Math.log10(Math.max(80.0, peakM * 1.04));
+
+  const zLog = br.effective_miss_m.map(row => row.map(v => Math.log10(Math.max(Number(v) || 0.18, 0.18))));
+  const hTexts = ys.map((tiVal, iy) => xs.map((wVal, ix) => {{
+    const c50 = Number(br.cep50_m[iy][ix] || 0);
+    const c95 = Number(br.cep95_m[iy][ix] || 0);
+    const v95 = Number(br.p95_impact_speed_mps[iy][ix] || 0);
+    const eff = Number(br.effective_miss_m[iy][ix] || 0);
+    const go = Number(br.commit_grid[iy][ix]) === 1;
+    const gateNote = go
+      ? "COMMIT_TO_PAD (4/4 seeds ≤ 25 m & P95 speed ≤ 4.5 m/s)"
+      : (v95 > env.max_safe_speed_mps && c95 <= DATA.pad_radius_m
+          ? "DIVERT_OFFSHORE (P95 speed > 4.5 m/s)"
+          : (c95 <= DATA.pad_radius_m ? "DIVERT_OFFSHORE (1/4 seed > 25 m pad limit)" : "DIVERT_OFFSHORE (CEP95 > 25 m pad limit)"));
+    return (
+      "<b>" + br.label + "</b><br>" +
+      "Ref Wind Scale: " + wVal.toFixed(0) + " m/s · Stratified Thrust/Isp: " + tiVal.toFixed(0) + "%<br>" +
+      "True 6-DOF Pad CEP50 / CEP95: " + c50.toFixed(2) + " m / " + c95.toFixed(2) + " m<br>" +
+      "Touchdown Speed P95: " + v95.toFixed(2) + " m/s (limit " + env.max_safe_speed_mps.toFixed(1) + " m/s)<br>" +
+      "Effective Risk Metric: " + eff.toFixed(2) + " m → <b>" + gateNote + "</b>"
+    );
+  }}));
+
+  const cellAnnots = [];
+  ys.forEach((_, iy) => {{
+    xs.forEach((__, ix) => {{
+      const go = Number(br.commit_grid[iy][ix]) === 1;
+      const c95 = Number(br.cep95_m[iy][ix] || 0);
+      const v95 = Number(br.p95_impact_speed_mps[iy][ix] || 0);
+      const eff = Number(br.effective_miss_m[iy][ix] || 0);
+      const norm = (Math.log10(Math.max(eff, 0.18)) - zMinLog) / Math.max(zMaxLog - zMinLog, 1e-6);
+      const txtColor = norm >= 0.48 ? "#111316" : "#F4F6FA";
+      const valTxt = (!go && v95 > env.max_safe_speed_mps && c95 <= DATA.pad_radius_m)
+        ? (v95.toFixed(1) + "m/s")
+        : ((!go && c95 <= DATA.pad_radius_m)
+            ? "1/4>25m"
+            : (c95 < 10.0 ? c95.toFixed(1) + "m" : Math.round(c95) + "m"));
+      cellAnnots.push({{
+        x: ix,
+        y: iy,
+        xref: "x",
+        yref: "y",
+        text: narrow ? (go ? "GO" : "NO") : ((go ? "GO<br>" : "NO<br>") + valTxt),
+        showarrow: false,
+        align: "center",
+        font: {{ size: narrow ? 8.5 : 10.5, color: txtColor, family: "Inter, system-ui, sans-serif", weight: 600 }}
+      }});
+    }});
+  }});
+
+  // Build exact cell-border 25 m LZ-1 COMMIT boundary separating GO (commit=1) from DIVERT (commit=0) tiles
+  const bx = [], by = [];
+  const ny = ys.length, nx = xs.length;
+  const isGoCell = (r, c) => (r >= 0 && r < ny && c >= 0 && c < nx) ? (Number(br.commit_grid[r][c]) === 1) : null;
+  for (let r = 0; r < ny; r++) {{
+    for (let c = 0; c < nx; c++) {{
+      const gCur = isGoCell(r, c);
+      if (c + 1 < nx && gCur !== isGoCell(r, c + 1)) {{
+        bx.push(c + 0.5, c + 0.5, null);
+        by.push(r - 0.5, r + 0.5, null);
+      }}
+      if (r + 1 < ny && gCur !== isGoCell(r + 1, c)) {{
+        bx.push(c - 0.5, c + 0.5, null);
+        by.push(r + 0.5, r + 0.5, null);
+      }}
+    }}
+  }}
+
+  const tickMeters = [0.3, 1.0, 3.0, 10.0, 25.0, 75.0, 200.0].filter(v => Math.log10(v) >= zMinLog - 0.08 && Math.log10(v) <= zMaxLog + 0.08);
+  const haloColor = light ? "rgba(255,255,255,0.92)" : "rgba(13,14,16,0.86)";
+  const dashColor = light ? "#161B22" : "#FFFFFF";
+  const traces = [
+    {{
+      type: "heatmap",
+      x: xIdx,
+      y: yIdx,
+      z: zLog,
+      zmin: zMinLog,
+      zmax: zMaxLog,
+      zsmooth: false,
+      colorscale: PARULA_7,
+      text: hTexts,
+      hovertemplate: "%{{text}}<extra></extra>",
+      colorbar: {{
+        title: {{ text: narrow ? "Risk (m)" : "Effective P95 Pad Risk (m, log)", side: "right", font: {{ size: narrow ? 10 : 11, color: p.ink }} }},
+        tickvals: tickMeters.map(v => Math.log10(v)),
+        ticktext: tickMeters.map(v => v === 25.0 ? "25 m (Pad)" : (v < 1.0 ? v.toFixed(1) + " m" : v.toFixed(0) + " m")),
+        tickfont: {{ size: narrow ? 9.5 : 10.5, color: p.ink }},
+        thickness: narrow ? 10 : 16,
+        xpad: narrow ? 4 : 10,
+        len: 0.92
+      }}
+    }},
+    {{
+      type: "scatter",
+      mode: "lines",
+      x: bx,
+      y: by,
+      line: {{ color: haloColor, width: 5.2 }},
+      showlegend: false,
+      hoverinfo: "skip"
+    }},
+    {{
+      type: "scatter",
+      mode: "lines",
+      x: bx,
+      y: by,
+      name: "LZ-1 Joint COMMIT Boundary (≤25 m & ≤4.5 m/s)",
+      line: {{ color: dashColor, width: 2.8, dash: "dash" }},
+      showlegend: true,
+      hoverinfo: "skip"
+    }}
+  ];
+
+  const envEl = document.getElementById("pltTwinEnvelope");
+  if (envEl) envEl.style.height = "450px";
+
+  Plotly.react("pltTwinEnvelope", traces, baseLayout(p, {{
+    height: 450,
+    margin: {{ l: narrow ? 46 : 62, r: narrow ? 54 : 92, t: narrow ? 52 : 44, b: 54 }},
+    annotations: cellAnnots,
+    xaxis: {{
+      title: "Reference Wind-Gust Shear Scale (m/s)",
+      tickmode: "array",
+      tickvals: xIdx,
+      ticktext: xs.map(v => v.toFixed(0)),
+      tickangle: 0,
+      range: [-0.5, nx - 0.5],
+      gridcolor: p.grid,
+      zeroline: false
+    }},
+    yaxis: {{
+      title: "Stratified Thrust & Isp Dispersion (%)",
+      tickmode: "array",
+      tickvals: yIdx,
+      ticktext: ys.map(v => v.toFixed(0)),
+      range: [-0.5, ny - 0.5],
+      gridcolor: p.grid,
+      zeroline: false
+    }}
+  }}), cfg);
+}}
+
+function selectEnvBranch(idx) {{
+  activeEnvBranch = idx;
+  [0, 1].forEach(i => {{
+    const b = document.getElementById("envBtn" + i);
+    if (b) b.classList.toggle("active", i === idx);
+  }});
+  renderEnvelopePlot();
 }}
 
 function renderEpochPlots() {{

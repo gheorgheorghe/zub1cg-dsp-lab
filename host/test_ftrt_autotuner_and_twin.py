@@ -167,6 +167,33 @@ def test_ensemble_digital_twin_offline_mock() -> None:
     assert any(pt["wind_mps"] > 20.0 and abs(pt["thrust_delta_pct"]) > 1.0 for pt in ep_d["touchdown_scatter"])
 
 
+def test_wind_thrust_envelope_sweep_mock() -> None:
+    from host.ftrt_ensemble_digital_twin import run_wind_thrust_envelope_sweep
+
+    env = run_wind_thrust_envelope_sweep(
+        mock=True,
+        seeds_per_cell=4,
+        wind_grid_mps=(0.0, 12.0, 24.0),
+        thrust_isp_grid_pct=(0.0, 18.0),
+    )
+    assert env["plant_mode"] == "closed_loop_6dof_r5f"
+    assert env["aggregate"]["grid_cells"] == 6
+    assert env["aggregate"]["total_rollouts_executed"] == 48
+    nom = env["branches"]["nominal_recovery"]
+    ext = env["branches"]["extended_blackout_plume"]
+    assert nom["commit_grid"][0][0] == 1
+    assert nom["commit_grid"][1][2] == 0
+    assert ext["commit_grid"][1][2] == 0
+    assert ext["commit_cells"] <= nom["commit_cells"]
+    for br in (nom, ext):
+        for iy in range(2):
+            for ix in range(3):
+                if br["commit_grid"][iy][ix] == 1:
+                    assert br["effective_miss_m"][iy][ix] <= 25.0
+                else:
+                    assert br["effective_miss_m"][iy][ix] > 25.0
+
+
 def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
     import json
     import time
@@ -238,7 +265,49 @@ def test_hootl_cockpit_ftrt_endpoints_mock() -> None:
         assert done_wi is not None, "Timed out waiting for whatif_6dof_fan completion"
         assert done_wi["whatif"]["closed_loop_6dof"] is True
         assert done_wi["whatif"]["aggregate"]["total_rollouts_executed"] == 4
+
+        # Verify continuous Flight Deck 6-DOF playback accepts live wind-gust shear & thrust/Isp perturbations
+        cfg_req = urllib.request.Request(
+            f"{base}/api/config",
+            data=json.dumps(
+                {
+                    "scenario": "booster_rtls",
+                    "gnc_closed_loop": True,
+                    "time_warp": 30,
+                    "gnc_wind_mps": 24.0,
+                    "gnc_thrust_pct": -8.0,
+                    "gnc_isp_pct": -8.0,
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(cfg_req, timeout=3.0) as resp:
+            cfg_ack = json.loads(resp.read().decode("utf-8"))
+        assert cfg_ack["ok"] is True
+        assert cfg_ack["cfg"]["gnc_wind_mps"] == 24.0
+        assert cfg_ack["cfg"]["gnc_thrust_pct"] == -8.0
+
+        seek_req = urllib.request.Request(
+            f"{base}/api/config",
+            data=json.dumps({"action": "seek", "target_t_s": 245.0}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(seek_req, timeout=3.0) as resp:
+            _ = json.loads(resp.read().decode("utf-8"))
+
+        time.sleep(0.35)
+        with urllib.request.urlopen(f"{base}/api/state", timeout=3.0) as resp:
+            live_st = json.loads(resp.read().decode("utf-8"))
+        assert live_st["gnc"] is not None
+        assert live_st["gnc"]["wind_gust_mps"] == 24.0
+        assert live_st["gnc"]["wind_now_mps"] > 5.0
+        assert live_st["gnc"]["thrust_delta_pct"] == -8.0
+        assert live_st["pov_state"]["wind_mps"] > 5.0
+        assert len(live_st["pov_state"]["wind_vec_w"]) == 3
     finally:
         state.stop_event.set()
         srv.shutdown()
         srv.server_close()
+

@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>IMU HOOTL — ZUBoard 1CG Hardware-in-the-Loop IMU, INS &amp; Star-Tracker Testbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315171A'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%234DA3FF' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%232EC492'/%3E%3C/svg%3E" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <link rel="stylesheet" href="/assets/imu_live.css">
 </head>
@@ -325,6 +326,7 @@
           </div>
           <div class="ftrt-knob-actions">
             <button type="button" class="mini" id="btnPresetSquallWhatIf" title="Load 24 m/s coastal wind-gust shear + ±8% engine thrust/Isp dispersion preset">Preset: 24 m/s Squall + ±8% Isp</button>
+            <button type="button" class="mini" id="btnPushDispToPov" title="Switch Flight Deck to Booster RTLS, enable Closed-Loop 6-DOF GNC, and push these Wind &amp; Thrust/Isp knobs live into continuous 1x-150x 3D POV playback">Push to Live 3D POV</button>
             <button type="button" class="mini" id="btnResetWhatIfDisp" title="Reset wind-gust shear and thrust/Isp dispersion back to 0 (nominal baseline)">Reset Knobs</button>
           </div>
         </div>
@@ -400,13 +402,35 @@
   <div class="mission-strip" id="missionStrip">
     <div id="phaseBadgeBar" class="phase-bar" style="display:none" aria-label="Live Mission Flight Phase"></div>
     <div id="gncBanner" class="lunar-subpanel" style="display:none;margin-bottom:0" aria-label="Closed-Loop 6-DOF GNC TVC Flight Computer Telemetry">
-      <div class="ir-subpanel-hdr" style="margin-bottom:0">
+      <div class="ir-subpanel-hdr" style="margin-bottom:4px">
         <div class="ir-subpanel-left">
-          <span class="ir-subpanel-title">Closed-Loop 6-DOF GNC Autopilot (Live Silicon → ESKF → TVC Gimbal)</span>
+          <span class="ir-subpanel-title">Closed-Loop 6-DOF GNC Autopilot (Live PL + Cortex-R5F ESKF → TVC &amp; Grid-Fins)</span>
           <span id="pillGncOutcome" class="pill live">GUIDED DESCENT</span>
+          <span id="pillGncLoopSrc" class="pill">HOST ESKF</span>
         </div>
         <div class="card-hdr-actions">
           <span id="lblGncStats" class="lunar-meta" style="font-weight:600;color:var(--ink)">TVC — · Throttle — · Tilt — · Pad Miss — · Fuel —</span>
+        </div>
+      </div>
+      <div class="ftrt-disp-bar" id="gncPovPertBar" style="padding:5px 9px;gap:10px" aria-label="Live 1x-150x 3D POV Wind-Gust Shear and Engine Thrust/Isp Perturbations">
+        <div class="ftrt-knob-item">
+          <div class="ftrt-knob-head">
+            <label for="rngPovWind">Live 3D POV Wind Shear</label>
+            <span class="ftrt-knob-val" id="valPovWind">0 m/s</span>
+          </div>
+          <input type="range" id="rngPovWind" min="0" max="45" step="1" value="0" title="Inject live altitude-sheared crosswind gusts into continuous 1x-150x 6-DOF Flight Deck playback &amp; 3D POV" />
+        </div>
+        <div class="ftrt-knob-item">
+          <div class="ftrt-knob-head">
+            <label for="rngPovThrust">Live Engine ΔThrust / I<sub>sp</sub></label>
+            <span class="ftrt-knob-val" id="valPovThrust">0%</span>
+          </div>
+          <input type="range" id="rngPovThrust" min="-15" max="15" step="1" value="0" title="Inject live main-engine thrust &amp; specific-impulse droop/over-thrust (%) into continuous 1x-150x 6-DOF Flight Deck playback" />
+        </div>
+        <div class="ftrt-knob-actions">
+          <button type="button" class="mini" id="btnPovJumpTerminal" title="Jump Booster RTLS directly to Transonic-to-Hover-Slam Gate (t=245s) in Closed-Loop 6-DOF">Jump T-55s Glide</button>
+          <button type="button" class="mini fault" id="btnPovSquallPreset" title="Inject 24 m/s coastal wind-gust shear + -8% engine thrust/Isp droop into live 3D POV">24 m/s Squall + -8% Thrust</button>
+          <button type="button" class="mini" id="btnPovCalmReset" title="Clear live 3D POV wind shear and thrust/Isp perturbations">Calm 0%</button>
         </div>
       </div>
     </div>

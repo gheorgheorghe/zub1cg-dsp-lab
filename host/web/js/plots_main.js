@@ -101,15 +101,41 @@ function renderState(d) {
         const isPin = oc.includes('PINPOINT');
         pOc.className = 'pill ' + (isCrash ? 'warn' : (isPin ? 'live' : 'mock'));
       }
+      const pSrc = document.getElementById('pillGncLoopSrc');
+      if (pSrc) {
+        pSrc.textContent = d.gnc.r5f_hil_loop ? '500 MHz R5F HIL' : 'HOST ESKF';
+        pSrc.className = 'pill ' + (d.gnc.r5f_hil_loop ? 'live' : 'mock');
+      }
+      const pertBar = document.getElementById('gncPovPertBar');
+      if (pertBar) {
+        pertBar.style.display = d.cfg.scenario === 'booster_rtls' ? '' : 'none';
+      }
+      const rngW = document.getElementById('rngPovWind');
+      const rngT = document.getElementById('rngPovThrust');
+      if (rngW && document.activeElement !== rngW && d.cfg.gnc_wind_mps != null) {
+        rngW.value = String(Math.round(Number(d.cfg.gnc_wind_mps)));
+      }
+      if (rngT && document.activeElement !== rngT && d.cfg.gnc_thrust_pct != null) {
+        rngT.value = String(Math.round(Number(d.cfg.gnc_thrust_pct)));
+      }
+      if (typeof syncPovPertLabels === 'function' && d.cfg.gnc_wind_mps != null) {
+        syncPovPertLabels(d.cfg.gnc_wind_mps, d.cfg.gnc_thrust_pct ?? 0);
+      }
       const lbl = document.getElementById('lblGncStats');
       if (lbl) {
+        const wNow = Number(d.gnc.wind_now_mps || 0);
+        const dtPct = Number(d.gnc.thrust_delta_pct || 0);
+        const envTxt = (wNow > 0.2 || Math.abs(dtPct) > 0.2)
+          ? (' · Wind ' + wNow.toFixed(1) + ' m/s · ΔT ' + (dtPct > 0 ? '+' : '') + dtPct.toFixed(0) + '%')
+          : '';
         lbl.textContent =
           'TVC ' + Number(d.gnc.tvc_gimbal_deg).toFixed(1) + '°'
           + ' · Thr ' + Number(d.gnc.throttle_pct).toFixed(0) + '%'
           + ' · Tilt ' + Number(d.gnc.tilt_true_deg).toFixed(1) + '°'
           + ' · Pad Miss ' + fmtMetersCompact(d.gnc.pad_miss_m)
           + ' · Spd ' + Number(d.gnc.speed_mps).toFixed(1) + ' m/s'
-          + ' · Fuel ' + Number(d.gnc.fuel_pct).toFixed(0) + '%';
+          + ' · Fuel ' + Number(d.gnc.fuel_pct).toFixed(0) + '%'
+          + envTxt;
       }
     } else {
       gncBox.style.display = 'none';

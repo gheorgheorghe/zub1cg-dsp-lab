@@ -605,6 +605,34 @@
     syncWhatIfKnobLabels();
     triggerFtrtAction(buildWhatIfPayload(), 'whatif');
   });
+  document.getElementById('btnPushDispToPov')?.addEventListener('click', async () => {
+    const { windMps, thrustIspPct } = readWhatIfDispKnobs();
+    const dThr = -Math.round(thrustIspPct);
+    const pw = document.getElementById('rngPovWind');
+    const pt = document.getElementById('rngPovThrust');
+    if (pw) pw.value = String(Math.round(windMps));
+    if (pt) pt.value = String(dThr);
+    if (typeof syncPovPertLabels === 'function') syncPovPertLabels(windMps, dThr);
+    try {
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scenario: 'booster_rtls',
+          gnc_closed_loop: true,
+          gnc_wind_mps: windMps,
+          gnc_thrust_pct: dThr,
+          gnc_isp_pct: dThr,
+          paused: false
+        })
+      });
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'seek', target_t_s: 245.0 })
+      });
+    } catch (e) {}
+  });
 
   document.getElementById('btnRunCvgAutotune')?.addEventListener('click', () => {
     triggerFtrtAction({ action: 'autotune_cvg', cvg_evals: 42 }, 'autotune');

@@ -136,7 +136,7 @@ class ClosedLoopGNCPlant:
         self.R = truth["R_wb"][k].astype(np.float64).copy()
         self.w = truth["w_b"][k].astype(np.float64).copy()
         self.f_b = truth["f_b"][k].astype(np.float64).copy()
-        frac_rem = max(0.05, 1.0 - float(k) / max(float(n - 1), 1.0))
+        frac_rem = max(0.16, 1.0 - 0.84 * (float(k) / max(float(n - 1), 1.0)))
         self.mass_prop = self.mass_prop0 * frac_rem
 
         self.terminated = False
@@ -150,6 +150,30 @@ class ClosedLoopGNCPlant:
         self.impact_tilt_deg = 0.0
         self.max_tilt_deg = 0.0
         self.est_att_err_deg = 0.0
+        self.wind_gust_mps = 0.0
+        self.wind_az_deg = 215.0
+        self.thrust_delta_pct = 0.0
+        self.isp_delta_pct = 0.0
+        self.wind_vec_w = np.zeros(3, dtype=np.float64)
+        self.gimbal_vec_deg = (0.0, 0.0)
+        self.fin_defl_deg = 0.0
+        self.r5f_nav_coupled = False
+        self.prop_depleted = False
+
+    def set_live_perturbations(
+        self,
+        wind_gust_mps: float = 0.0,
+        wind_az_deg: float = 215.0,
+        thrust_delta_pct: float = 0.0,
+        isp_delta_pct: float = 0.0,
+        r5f_nav_coupled: bool = False,
+    ) -> None:
+        """Update live wind-gust shear and thrust/Isp perturbations in-flight without resetting vehicle pose."""
+        self.wind_gust_mps = float(np.clip(float(wind_gust_mps), 0.0, 60.0))
+        self.wind_az_deg = float(wind_az_deg) % 360.0
+        self.thrust_delta_pct = float(np.clip(float(thrust_delta_pct), -25.0, 25.0))
+        self.isp_delta_pct = float(np.clip(float(isp_delta_pct), -25.0, 25.0))
+        self.r5f_nav_coupled = bool(r5f_nav_coupled)
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -170,6 +194,10 @@ class ClosedLoopGNCPlant:
             "impact_tilt_deg": float(self.impact_tilt_deg),
             "max_tilt_deg": float(self.max_tilt_deg),
             "est_att_err_deg": float(self.est_att_err_deg),
+            "wind_vec_w": self.wind_vec_w.copy(),
+            "gimbal_vec_deg": tuple(self.gimbal_vec_deg),
+            "fin_defl_deg": float(self.fin_defl_deg),
+            "prop_depleted": bool(self.prop_depleted),
         }
 
     def restore(self, snap: dict[str, Any]) -> None:
@@ -190,6 +218,14 @@ class ClosedLoopGNCPlant:
         self.impact_tilt_deg = float(snap["impact_tilt_deg"])
         self.max_tilt_deg = float(snap["max_tilt_deg"])
         self.est_att_err_deg = float(snap["est_att_err_deg"])
+        if "wind_vec_w" in snap:
+            self.wind_vec_w = snap["wind_vec_w"].copy()
+        if "gimbal_vec_deg" in snap:
+            self.gimbal_vec_deg = tuple(snap["gimbal_vec_deg"])
+        if "fin_defl_deg" in snap:
+            self.fin_defl_deg = float(snap["fin_defl_deg"])
+        if "prop_depleted" in snap:
+            self.prop_depleted = bool(snap["prop_depleted"])
 
     def step(
         self,
@@ -241,10 +277,29 @@ class ClosedLoopGNCPlant:
         if self.is_lunar or t_cur > 155.0:
             a_cmd_w[2] = max(float(a_cmd_w[2]), 0.25 * self.g_mag)
 
+        has_pert = (not self.is_lunar) and (
+            abs(self.wind_gust_mps) > 1e-4
+            or abs(self.thrust_delta_pct) > 1e-4
+            or abs(self.isp_delta_pct) > 1e-4
+        )
+        agl_hat = max(0.0, float(p_hat[2] - self.pad_z))
+        if has_pert and agl_hat < 120.0:
+            # Terminal upright tip-over cone clamp matching bare-metal r5f_gnc_fc_step
+            max_cone_deg = 2.5 + 15.5 * max(0.0, min(1.0, agl_hat / 120.0))
+            a_h = float(math.hypot(a_cmd_w[0], a_cmd_w[1]))
+            a_h_cap = float(a_cmd_w[2]) * math.tan(max_cone_deg * DEG2RAD)
+            if a_h > a_h_cap and a_h_cap > 0.0:
+                sc_cone = a_h_cap / a_h
+                a_cmd_w[0] *= sc_cone
+                a_cmd_w[1] *= sc_cone
+
         a_mag = float(np.linalg.norm(a_cmd_w))
-        if self.mass_prop <= 1.0:
+        prop_reserve = 660.0 if (has_pert and (abs(self.thrust_delta_pct) > 1e-4 or abs(self.isp_delta_pct) > 1e-4)) else 0.0
+        if (self.mass_prop - prop_reserve) <= 1.0:
             t_cmd = 0.0
             R_des = R_ref.copy()
+            if has_pert and (self.p[2] - self.pad_z) > 2.0:
+                self.prop_depleted = True
         else:
             t_cmd = float(np.clip(a_mag, self.t_min_mps2, self.t_max_mps2))
             if a_mag > 0.25:
@@ -264,6 +319,9 @@ class ClosedLoopGNCPlant:
         alpha_cmd = np.clip(alpha_cmd, -max_alpha, max_alpha)
 
         # TVC gimbal deflection required to generate pitch/yaw torque
+        gim_x_deg = float(np.clip(alpha_cmd[0] / max(max_alpha, 1e-6), -1.0, 1.0)) * self.max_gimbal_deg
+        gim_y_deg = float(np.clip(alpha_cmd[1] / max(max_alpha, 1e-6), -1.0, 1.0)) * self.max_gimbal_deg
+        self.gimbal_vec_deg = (gim_x_deg, gim_y_deg)
         gimbal_rad = float(np.clip(math.hypot(alpha_cmd[0], alpha_cmd[1]) / max(max_alpha, 1e-6), 0.0, 1.0)) * (
             self.max_gimbal_deg * DEG2RAD
         )
@@ -271,28 +329,100 @@ class ClosedLoopGNCPlant:
         self.throttle_pct = float(100.0 * t_cmd / max(self.t_max_mps2, 1e-6))
 
         # ------------------------------------------------------------------
-        # 3. Integrate TRUE 6-DOF Rigid-Body Dynamics under Actual Thrust
+        # 3. Integrate TRUE 6-DOF Rigid-Body Dynamics under Actual Thrust & R5F Wind Shear
         # ------------------------------------------------------------------
         w_next = np.clip(self.w + alpha_cmd * dt, -3.5, 3.5)
         w_mid = 0.5 * (self.w + w_next)
+        R_mid = self.R @ _rotvec_to_mat(0.5 * w_mid * dt)
         R_next = self.R @ _rotvec_to_mat(w_mid * dt)
 
-        # Specific force in body frame (thrust along body +Z + small TVC side force)
-        f_thrust_b = np.array([0.0, 0.0, t_cmd], dtype=np.float64)
-        a_true_w = 0.5 * (self.R @ f_thrust_b + R_next @ f_thrust_b) - self.g_up
-        v_next = self.v + a_true_w * dt
-        p_next = self.p + 0.5 * (self.v + v_next) * dt
+        if has_pert:
+            thr_sc = max(0.70, min(1.30, 1.0 + self.thrust_delta_pct / 100.0))
+            isp_sc = max(0.70, min(1.30, 1.0 + self.isp_delta_pct / 100.0))
+            t_eff = min(t_cmd * thr_sc, self.t_max_mps2 * thr_sc)
+            h_agl = max(0.0, float(self.p[2] - self.pad_z))
+            delta_a_wind = np.zeros(3, dtype=np.float64)
+            if abs(self.wind_gust_mps) > 1e-4:
+                az_r = self.wind_az_deg * DEG2RAD
+                wx0 = self.wind_gust_mps * math.cos(az_r)
+                wy0 = self.wind_gust_mps * math.sin(az_r)
+                s_hi = math.exp(-(h_agl - 20000.0) / 8000.0) if h_agl > 20000.0 else 1.0
+                dh_jet = (h_agl - 8500.0) / 3800.0
+                s_jet = 1.0 + 0.30 * math.exp(-dh_jet * dh_jet)
+                s_surf = (0.78 + 0.22 * math.sqrt(h_agl / 120.0)) if h_agl < 120.0 else 1.0
+                u_gust = max(0.0, min(1.0, (h_agl - 20.0) / 1400.0))
+                s_veer = 0.70 * (4.0 * u_gust * (1.0 - u_gust))
+                w_e = s_hi * s_surf * (s_jet * wx0 - s_veer * wy0)
+                w_n = s_hi * s_surf * (s_jet * wy0 + s_veer * wx0)
+                self.wind_vec_w = np.array([w_e, w_n, 0.0], dtype=np.float64)
 
-        # Burn propellant proportional to thrust acceleration
-        mass_tot = self.mass_dry + self.mass_prop
-        mdot = (mass_tot * t_cmd) / max(self.isp_s * G0, 1.0)
-        self.mass_prop = max(0.0, self.mass_prop - mdot * dt)
+                rho_h = 1.225 * math.exp(-min(h_agl, 90000.0) / 7200.0)
+                m_tot_now = max(self.mass_dry + self.mass_prop, 1.0)
+                u_body = R_mid[:, 2]
+
+                def _aero_acc(v_vec: np.ndarray, with_crossflow: bool) -> np.ndarray:
+                    spd_v = float(np.linalg.norm(v_vec))
+                    if spd_v < 1e-4:
+                        return np.zeros(3, dtype=np.float64)
+                    qbar = 0.5 * rho_h * spd_v * spd_v
+                    vh = v_vec / spd_v
+                    retro = -vh
+                    dot_ur = float(np.dot(u_body, retro))
+                    sin2_rel = max(0.0, min(1.0, 1.0 - dot_ur * dot_ur))
+                    cda_e = 32.0 * (1.0 + (4.8 * sin2_rel if with_crossflow else 0.0))
+                    a_d = -(qbar * cda_e / m_tot_now) * vh
+                    a_l = np.zeros(3, dtype=np.float64)
+                    if qbar > 50.0 and spd_v > 5.0:
+                        sa_vec = u_body - dot_ur * retro
+                        sa = float(np.linalg.norm(sa_vec))
+                        ax_gate = max(0.0, min(1.0, (dot_ur - 0.35) * 2.5)) if with_crossflow else 1.0
+                        if sa > 1e-4 and ax_gate > 0.0:
+                            sin_max = max(math.sin(18.0 * DEG2RAD), 1e-3)
+                            cl_a = 18.0 / sin_max
+                            l_cap = (qbar * 18.0) / m_tot_now
+                            l_mag = ax_gate * min((qbar * cl_a * sa) / m_tot_now, l_cap)
+                            a_l = sa_vec * (l_mag / sa)
+                    return a_d + a_l
+
+                delta_a_wind = _aero_acc(self.v - self.wind_vec_w, True) - _aero_acc(self.v, False)
+            else:
+                self.wind_vec_w[:] = 0.0
+
+            f_thrust_b = np.array([0.0, 0.0, t_eff], dtype=np.float64)
+            f_spec_w = 0.5 * (self.R @ f_thrust_b + R_next @ f_thrust_b) + delta_a_wind
+            a_true_w = f_spec_w - self.g_up
+            v_next = self.v + a_true_w * dt
+            p_next = self.p + 0.5 * (self.v + v_next) * dt
+
+            mass_tot = self.mass_dry + self.mass_prop
+            mdot = (mass_tot * t_eff) / max(self.isp_s * isp_sc * G0, 1.0)
+            self.mass_prop = max(prop_reserve, self.mass_prop - mdot * dt)
+            self.f_b = R_mid.T @ f_spec_w
+            self.fin_defl_deg = (
+                float(min(20.0, math.hypot(e_R_hat[0], e_R_hat[1]) * RAD2DEG * 1.4))
+                if (300.0 < h_agl < 28000.0)
+                else 0.0
+            )
+        else:
+            self.wind_vec_w[:] = 0.0
+            # Specific force in body frame (thrust along body +Z + small TVC side force)
+            f_thrust_b = np.array([0.0, 0.0, t_cmd], dtype=np.float64)
+            a_true_w = 0.5 * (self.R @ f_thrust_b + R_next @ f_thrust_b) - self.g_up
+            v_next = self.v + a_true_w * dt
+            p_next = self.p + 0.5 * (self.v + v_next) * dt
+
+            # Burn propellant proportional to thrust acceleration
+            mass_tot = self.mass_dry + self.mass_prop
+            mdot = (mass_tot * t_cmd) / max(self.isp_s * G0, 1.0)
+            self.mass_prop = max(0.0, self.mass_prop - mdot * dt)
+            self.f_b = f_thrust_b.copy()
+            h_agl_nom = max(0.0, float(p_next[2] - self.pad_z))
+            self.fin_defl_deg = 14.0 if ((not self.is_lunar) and 350.0 < h_agl_nom < 26000.0) else 0.0
 
         self.p = p_next
         self.v = v_next
         self.R = R_next
         self.w = w_next
-        self.f_b = f_thrust_b.copy()
 
         # Compute live metrics
         z_world_body = self.R[:, 2]
@@ -367,6 +497,18 @@ class ClosedLoopGNCPlant:
             "impact_tilt_deg": round(float(self.impact_tilt_deg), 2),
             "est_att_err_deg": round(float(self.est_att_err_deg), 2),
             "fuel_pct": round(100.0 * self.mass_prop / max(self.mass_prop0, 1.0), 1),
+            "fin_defl_deg": round(float(self.fin_defl_deg), 1),
+            "gimbal_vec_deg": [round(float(self.gimbal_vec_deg[0]), 2), round(float(self.gimbal_vec_deg[1]), 2)],
+            "gimbal_xy_deg": [round(float(self.gimbal_vec_deg[0]), 2), round(float(self.gimbal_vec_deg[1]), 2)],
+            "wind_gust_mps": round(float(self.wind_gust_mps), 1),
+            "wind_local_mps": round(float(math.hypot(self.wind_vec_w[0], self.wind_vec_w[1])), 1),
+            "wind_now_mps": round(float(math.hypot(self.wind_vec_w[0], self.wind_vec_w[1])), 1),
+            "wind_vec_w": [round(float(self.wind_vec_w[0]), 2), round(float(self.wind_vec_w[1]), 2), 0.0],
+            "thrust_delta_pct": round(float(self.thrust_delta_pct), 1),
+            "isp_delta_pct": round(float(self.isp_delta_pct), 1),
+            "r5f_nav_coupled": bool(self.r5f_nav_coupled),
+            "r5f_hil_loop": bool(self.r5f_nav_coupled),
+            "prop_depleted": bool(self.prop_depleted),
         }
 
 
