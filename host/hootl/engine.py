@@ -867,6 +867,8 @@ class LiveIMUServerState(HardwareDriverMixin):
             self.nav = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
             self.nav_lunar_trn = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
             self.nav_lunar_shadow = StreamingNavFilter(sc, p0, v0, R0, self.cfg["tier"])
+            for _flt in (self.nav, self.nav_lunar_trn, self.nav_lunar_shadow):
+                _flt.ai_adapter.head_stride = 10
             self.ghost_p = p0.copy()
             self.ghost_v = v0.copy()
             self.ghost_R = R0.copy()
@@ -914,6 +916,8 @@ class LiveIMUServerState(HardwareDriverMixin):
                 self.ghost_p = self.ghost_p + 0.5 * (self.ghost_v + vg_n) * dt_sk
                 self.ghost_v = vg_n
                 self.ghost_R = Rg_n
+            for _flt in (self.nav, self.nav_lunar_trn, self.nav_lunar_shadow):
+                _flt.ai_adapter.head_stride = 1
         else:
             self.nav_lunar_trn = None
             self.nav_lunar_shadow = None
