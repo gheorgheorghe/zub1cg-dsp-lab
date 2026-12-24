@@ -274,6 +274,7 @@ class LiveIMUServerState(HardwareDriverMixin):
         self._need_r5f_reset = False
         self._pending_rewind_s: float | None = None
         self._pending_seek_s: float | None = None
+        self._mission_end_wall_t: float | None = None
         self._rewind_snaps: deque[dict[str, Any]] = deque(maxlen=200)
         self.reset_gen = 0
         self.latest_payload: dict[str, Any] = {}
@@ -554,6 +555,7 @@ class LiveIMUServerState(HardwareDriverMixin):
         sc = self.cfg["scenario"]
         self.truth = preloaded_tr if preloaded_tr is not None else self._load_scenario(sc)
         self.idx = 0
+        self._mission_end_wall_t = None
         self._mars_burn_dv_loss_active = 0.0
         self._mars_burn_dv_loss_ghost = 0.0
         self.thermal_shock_rem_s = 0.0
@@ -677,6 +679,7 @@ class LiveIMUServerState(HardwareDriverMixin):
     def _apply_rewind_locked(self, rewind_s: float) -> None:
         """Step mission playback backward cleanly by ``rewind_s`` mission seconds."""
         self._pending_rewind_s = None
+        self._mission_end_wall_t = None
         if not self.truth or "t" not in self.truth or len(self.truth["t"]) == 0:
             self._reset_mission_locked()
             return
@@ -748,6 +751,7 @@ class LiveIMUServerState(HardwareDriverMixin):
     def _apply_seek_locked(self, target_t_s: float) -> None:
         """Jump mission playback directly to ``target_t_s`` (clickable phase badges / seek)."""
         self._pending_seek_s = None
+        self._mission_end_wall_t = None
         if not self.truth or "t" not in self.truth or len(self.truth["t"]) == 0:
             self._reset_mission_locked()
             return
@@ -1670,6 +1674,23 @@ class LiveIMUServerState(HardwareDriverMixin):
                     elif self._pending_rewind_s is not None:
                         self._apply_rewind_locked(self._pending_rewind_s)
                     self._tick_guided_demo_locked()
+                    dwell_end = False
+                    if (
+                        self.truth
+                        and len(self.truth.get("t", ())) > 0
+                        and self.idx >= len(self.truth["t"])
+                    ):
+                        if self.cfg.get("paused", False):
+                            self._mission_end_wall_t = None
+                        else:
+                            now_end = time.monotonic()
+                            if self._mission_end_wall_t is None:
+                                self._mission_end_wall_t = now_end
+                            if (now_end - self._mission_end_wall_t) < 1.2 and self.latest_payload:
+                                dwell_end = True
+                            else:
+                                self._mission_end_wall_t = None
+                                self._reset_mission_locked()
                     cfg = self._snapshot_cfg_locked()
                     need_hw_reinit = self._hw_dirty
                     self._hw_dirty = False
@@ -1679,6 +1700,10 @@ class LiveIMUServerState(HardwareDriverMixin):
                     self._need_r5f_reset = False
                     r5f_init_idx = int(self.idx)
                     reset_gen_start = self.reset_gen
+
+                if dwell_end:
+                    time.sleep(0.06)
+                    continue
 
                 if self._ftrt_job_active or (cfg["paused"] and self.latest_payload and not force_one):
                     if self._ftrt_job_active:
@@ -1769,11 +1794,12 @@ class LiveIMUServerState(HardwareDriverMixin):
                 base_chunk_s = 0.25 * warp
             chunk_n = max(2, min(48, int(round(base_chunk_s * fs_hz))))
 
-        if self.idx + chunk_n >= n_total:
-            # Loop cleanly at mission end
+        if self.idx >= n_total:
+            # Fallback safety guard if called directly at mission end
             with self.lock:
                 self._reset_mission_locked()
             tr = self.truth
+            n_total = len(tr["t"])
             need_hw_reinit = True
 
         i0 = self.idx
