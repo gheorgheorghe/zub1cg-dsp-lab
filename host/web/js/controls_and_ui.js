@@ -500,6 +500,405 @@ document.getElementById('btnGncToggle').addEventListener('click', () => {
   awaitingResetGen = lastResetGen;
   postCfg({ gnc_closed_loop: gncClosedLoopLocal });
 });
+
+function enuAzToCardinal(azDeg) {
+  const dirs = ['E', 'ENE', 'NE', 'NNE', 'N', 'NNW', 'NW', 'WNW', 'W', 'WSW', 'SW', 'SSW', 'S', 'SSE', 'SE', 'ESE'];
+  const norm = ((Number(azDeg) % 360) + 360) % 360;
+  const idx = Math.round(norm / 22.5) % 16;
+  return dirs[idx];
+}
+
+let povAzDragging = false;
+let povAzPendingTimer = null;
+
+function updatePovDialGeometry(azDeg, windNowVec = null, gimXyDeg = null, windRefMps = null) {
+  const norm = ((Number(azDeg) % 360) + 360) % 360;
+  const rad = (norm * Math.PI) / 180.0;
+  const rKnob = 18.5;
+  const kx = rKnob * Math.cos(rad);
+  const ky = -rKnob * Math.sin(rad);
+  const refLine = document.getElementById('dialWindRefLine');
+  const knobEl = document.getElementById('dialWindKnob');
+  const dialSvg = document.getElementById('svgPovWindDial');
+  if (refLine) {
+    refLine.setAttribute('x2', kx.toFixed(2));
+    refLine.setAttribute('y2', ky.toFixed(2));
+  }
+  if (knobEl) {
+    knobEl.setAttribute('cx', kx.toFixed(2));
+    knobEl.setAttribute('cy', ky.toFixed(2));
+  }
+  if (dialSvg) {
+    dialSvg.setAttribute('aria-valuenow', String(Math.round(norm)));
+  }
+  const nowLine = document.getElementById('dialWindNowLine');
+  if (nowLine) {
+    let wx = 0, wy = 0;
+    if (Array.isArray(windNowVec) && windNowVec.length >= 2) {
+      wx = Number(windNowVec[0] || 0);
+      wy = Number(windNowVec[1] || 0);
+    } else if (windRefMps != null && Number(windRefMps) > 0.1) {
+      wx = Number(windRefMps) * Math.cos(rad);
+      wy = Number(windRefMps) * Math.sin(rad);
+    }
+    const wMag = Math.hypot(wx, wy);
+    if (wMag > 0.15) {
+      const rNow = Math.min(21.0, 5.5 + (wMag / 35.0) * 15.5);
+      nowLine.setAttribute('x2', ((wx / wMag) * rNow).toFixed(2));
+      nowLine.setAttribute('y2', ((-wy / wMag) * rNow).toFixed(2));
+      nowLine.style.opacity = '1';
+    } else {
+      nowLine.setAttribute('x2', '0');
+      nowLine.setAttribute('y2', '0');
+      nowLine.style.opacity = '0.25';
+    }
+  }
+  const tvcLine = document.getElementById('dialTvcNowLine');
+  if (tvcLine) {
+    if (Array.isArray(gimXyDeg) && gimXyDeg.length >= 2) {
+      const gx = Number(gimXyDeg[0] || 0);
+      const gy = Number(gimXyDeg[1] || 0);
+      const gMag = Math.hypot(gx, gy);
+      if (gMag > 0.08) {
+        const rTvc = Math.min(20.0, 4.0 + (gMag / 10.0) * 16.0);
+        tvcLine.setAttribute('x2', ((gx / gMag) * rTvc).toFixed(2));
+        tvcLine.setAttribute('y2', ((-gy / gMag) * rTvc).toFixed(2));
+        tvcLine.style.opacity = '1';
+      } else {
+        tvcLine.setAttribute('x2', '0');
+        tvcLine.setAttribute('y2', '0');
+        tvcLine.style.opacity = '0.2';
+      }
+    }
+  }
+}
+
+function syncPovPertLabels(wVal, tVal, azVal = null) {
+  const wLbl = document.getElementById('valPovWind');
+  const tLbl = document.getElementById('valPovThrust');
+  const azLbl = document.getElementById('valPovWindAz');
+  if (wLbl) wLbl.textContent = `${Number(wVal).toFixed(0)} m/s`;
+  if (tLbl) {
+    const tv = Number(tVal);
+    tLbl.textContent = `${tv > 0 ? '+' : ''}${tv.toFixed(0)}%`;
+  }
+  const azUse = azVal != null ? Number(azVal) : Number(document.getElementById('rngPovWindAz')?.value ?? 215);
+  const azNorm = ((Math.round(azUse) % 360) + 360) % 360;
+  if (azLbl) azLbl.textContent = `${azNorm}° ${enuAzToCardinal(azNorm)}`;
+  const pv = lastState && lastState.pov_state;
+  updatePovDialGeometry(azNorm, pv ? pv.wind_vec_w : null, pv ? pv.gimbal_xy_deg : null, Number(wVal));
+}
+
+function commitPovWindAz(azDeg, immediate = false) {
+  const azNorm = ((Math.round(Number(azDeg)) % 360) + 360) % 360;
+  const rngAz = document.getElementById('rngPovWindAz');
+  if (rngAz) rngAz.value = String(azNorm);
+  const w = Number(document.getElementById('rngPovWind')?.value || 0);
+  const t = Number(document.getElementById('rngPovThrust')?.value || 0);
+  syncPovPertLabels(w, t, azNorm);
+  if (povAzPendingTimer) clearTimeout(povAzPendingTimer);
+  if (immediate) {
+    povAzPendingTimer = null;
+    postCfg({ gnc_wind_az_deg: azNorm });
+  } else {
+    povAzPendingTimer = setTimeout(() => {
+      povAzPendingTimer = null;
+      postCfg({ gnc_wind_az_deg: azNorm });
+    }, 65);
+  }
+}
+
+document.getElementById('rngPovWind')?.addEventListener('input', e => {
+  const w = Number(e.target.value || 0);
+  const t = Number(document.getElementById('rngPovThrust')?.value || 0);
+  syncPovPertLabels(w, t);
+  postCfg({ gnc_wind_mps: w });
+});
+document.getElementById('rngPovWindAz')?.addEventListener('input', e => {
+  commitPovWindAz(Number(e.target.value || 0), false);
+});
+document.getElementById('rngPovThrust')?.addEventListener('input', e => {
+  const t = Number(e.target.value || 0);
+  const w = Number(document.getElementById('rngPovWind')?.value || 0);
+  syncPovPertLabels(w, t);
+  postCfg({ gnc_thrust_pct: t, gnc_isp_pct: t });
+});
+
+(() => {
+  const dial = document.getElementById('svgPovWindDial');
+  if (!dial) return;
+  const pointerToAz = ev => {
+    const rect = dial.getBoundingClientRect();
+    const dx = ev.clientX - (rect.left + rect.width * 0.5);
+    const dy = ev.clientY - (rect.top + rect.height * 0.5);
+    if (Math.hypot(dx, dy) < 2.0) return null;
+    const deg = (Math.atan2(-dy, dx) * 180.0) / Math.PI;
+    return ((Math.round(deg) % 360) + 360) % 360;
+  };
+  dial.addEventListener('pointerdown', ev => {
+    povAzDragging = true;
+    try { dial.setPointerCapture(ev.pointerId); } catch (e) {}
+    const az = pointerToAz(ev);
+    if (az !== null) commitPovWindAz(az, false);
+  });
+  dial.addEventListener('pointermove', ev => {
+    if (!povAzDragging) return;
+    const az = pointerToAz(ev);
+    if (az !== null) commitPovWindAz(az, false);
+  });
+  const endDrag = ev => {
+    if (!povAzDragging) return;
+    povAzDragging = false;
+    try { dial.releasePointerCapture(ev.pointerId); } catch (e) {}
+    const az = pointerToAz(ev);
+    if (az !== null) commitPovWindAz(az, true);
+  };
+  dial.addEventListener('pointerup', endDrag);
+  dial.addEventListener('pointercancel', () => { povAzDragging = false; });
+  dial.addEventListener('keydown', ev => {
+    const cur = Number(document.getElementById('rngPovWindAz')?.value ?? 215);
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      commitPovWindAz(cur + 15, true);
+    } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      commitPovWindAz(cur - 15, true);
+    }
+  });
+})();
+
+document.getElementById('btnPovJumpTerminal')?.addEventListener('click', () => {
+  awaitingResetGen = lastResetGen;
+  gncClosedLoopLocal = true;
+  postCfg({ gnc_closed_loop: true, action: 'seek', target_t_s: 245.0, paused: false });
+});
+document.getElementById('btnPovSquallPreset')?.addEventListener('click', () => {
+  const wEl = document.getElementById('rngPovWind');
+  const tEl = document.getElementById('rngPovThrust');
+  if (wEl) wEl.value = '24';
+  if (tEl) tEl.value = '-8';
+  syncPovPertLabels(24, -8);
+  postCfg({ gnc_wind_mps: 24, gnc_thrust_pct: -8, gnc_isp_pct: -8 });
+});
+document.getElementById('btnPovCalmReset')?.addEventListener('click', () => {
+  const wEl = document.getElementById('rngPovWind');
+  const tEl = document.getElementById('rngPovThrust');
+  const cellPill = document.getElementById('pillPovActiveCell');
+  if (wEl) wEl.value = '0';
+  if (tEl) tEl.value = '0';
+  if (cellPill) cellPill.style.display = 'none';
+  activeBridgeCellKey = '';
+  if (typeof window.renderPovEnvBridgeMatrix === 'function') window.renderPovEnvBridgeMatrix();
+  syncPovPertLabels(0, 0);
+  postCfg({ gnc_wind_mps: 0, gnc_thrust_pct: 0, gnc_isp_pct: 0, gnss_hold_off: false });
+});
+
+// Clickable Silicon 2D Envelope Cell-to-Cockpit Preset Bridge
+const PARULA_BRIDGE_STOPS = [
+  [0.00, [53, 42, 135]],
+  [0.14, [28, 82, 184]],
+  [0.28, [15, 108, 214]],
+  [0.45, [26, 160, 178]],
+  [0.64, [110, 190, 116]],
+  [0.82, [246, 196, 55]],
+  [1.00, [249, 251, 14]]
+];
+function parulaRgbCss(norm) {
+  const u = Math.max(0.0, Math.min(1.0, Number(norm) || 0.0));
+  for (let i = 0; i < PARULA_BRIDGE_STOPS.length - 1; i++) {
+    const [p0, c0] = PARULA_BRIDGE_STOPS[i];
+    const [p1, c1] = PARULA_BRIDGE_STOPS[i + 1];
+    if (u <= p1 || i === PARULA_BRIDGE_STOPS.length - 2) {
+      const f = (u - p0) / Math.max(p1 - p0, 1e-6);
+      const r = Math.round(c0[0] + f * (c1[0] - c0[0]));
+      const g = Math.round(c0[1] + f * (c1[1] - c0[1]));
+      const b = Math.round(c0[2] + f * (c1[2] - c0[2]));
+      return { css: `rgb(${r},${g},${b})`, darkInk: u >= 0.48 };
+    }
+  }
+  return { css: 'rgb(53,42,135)', darkInk: false };
+}
+
+let bridgeEpochKey = 'ep2';
+let bridgeBranchKey = 'nominal_recovery';
+let activeBridgeCellKey = '';
+
+window.applyEnvelopeCellToPov = async function applyEnvelopeCellToPov(opts) {
+  const windMps = Math.max(0, Math.min(45, Number(opts.windMps ?? 0)));
+  const tiMag = Math.abs(Number(opts.thrustIspPct ?? 0));
+  const signedThr = opts.signedThrustPct != null ? Number(opts.signedThrustPct) : -Math.round(tiMag);
+  const epochS = Number(opts.epochS ?? (bridgeEpochKey === 'ep3' ? 252.0 : 225.0));
+  const branchKey = String(opts.branchKey || bridgeBranchKey || 'nominal_recovery');
+  const windAz = opts.windAzDeg != null ? Number(opts.windAzDeg) : Number(document.getElementById('rngPovWindAz')?.value ?? 215);
+  const seekGate = opts.seekGate !== undefined ? Boolean(opts.seekGate) : Boolean(document.getElementById('chkBridgeSeekGate')?.checked ?? true);
+
+  const wEl = document.getElementById('rngPovWind');
+  const tEl = document.getElementById('rngPovThrust');
+  const azEl = document.getElementById('rngPovWindAz');
+  if (wEl) wEl.value = String(Math.round(windMps));
+  if (tEl) tEl.value = String(Math.round(signedThr));
+  if (azEl) azEl.value = String(((Math.round(windAz) % 360) + 360) % 360);
+  syncPovPertLabels(windMps, signedThr, windAz);
+
+  activeBridgeCellKey = `${epochS >= 240 ? 'ep3' : 'ep2'}:${branchKey}:${Math.round(windMps)}:${Math.round(Math.abs(signedThr))}`;
+  const cellPill = document.getElementById('pillPovActiveCell');
+  if (cellPill) {
+    const verdictTag = opts.verdict ? ` · ${opts.verdict}` : '';
+    const c95Tag = opts.cep95M != null ? ` (${Number(opts.cep95M).toFixed(1)}m)` : '';
+    cellPill.style.display = '';
+    cellPill.textContent = `CELL T=${epochS.toFixed(0)}s · W=${windMps.toFixed(0)}m/s · ΔT=${signedThr > 0 ? '+' : ''}${signedThr.toFixed(0)}%${verdictTag}${c95Tag}`;
+    cellPill.className = 'pill ' + (opts.verdict === 'DIVERT' ? 'warn' : 'live');
+  }
+  if (typeof window.renderPovEnvBridgeMatrix === 'function') window.renderPovEnvBridgeMatrix();
+  if (typeof setWorkspaceTab === 'function' && activeWorkspaceTab !== 'flight' && !workspaceAllMode) {
+    setWorkspaceTab('flight');
+  }
+
+  gncClosedLoopLocal = true;
+  gnssHoldOffLocal = (branchKey === 'extended_blackout_plume');
+  awaitingResetGen = lastResetGen;
+  const payload = {
+    scenario: 'booster_rtls',
+    gnc_closed_loop: true,
+    gnss_hold_off: gnssHoldOffLocal,
+    gnc_wind_mps: windMps,
+    gnc_wind_az_deg: ((Math.round(windAz) % 360) + 360) % 360,
+    gnc_thrust_pct: signedThr,
+    gnc_isp_pct: signedThr,
+    paused: false
+  };
+  if (seekGate) {
+    payload.action = 'seek';
+    payload.target_t_s = epochS;
+  }
+  await postCfg(payload);
+};
+
+window.renderPovEnvBridgeMatrix = function renderPovEnvBridgeMatrix() {
+  const hostEl = document.getElementById('povEnvCellMatrix');
+  if (!hostEl) return;
+  const envBundle = (typeof window.getFtrtEnvelopeReceipts === 'function') ? window.getFtrtEnvelopeReceipts() : null;
+  const envObj = envBundle ? (envBundle[bridgeEpochKey] || envBundle.ep2) : null;
+  document.getElementById('btnBridgeEp2')?.classList.toggle('primary', bridgeEpochKey === 'ep2');
+  document.getElementById('btnBridgeEp3')?.classList.toggle('primary', bridgeEpochKey === 'ep3');
+  const btnEp3 = document.getElementById('btnBridgeEp3');
+  if (btnEp3) btnEp3.disabled = !(envBundle && envBundle.ep3);
+  document.getElementById('btnBridgeNom')?.classList.toggle('primary', bridgeBranchKey === 'nominal_recovery');
+  document.getElementById('btnBridgeExt')?.classList.toggle('primary', bridgeBranchKey === 'extended_blackout_plume');
+
+  if (!envObj || !envObj.branches) {
+    hostEl.innerHTML = '<div class="lunar-meta" style="grid-column:1/-1;padding:6px">Loading live-silicon 2D COMMIT envelope receipt…</div>';
+    return;
+  }
+  const br = envObj.branches[bridgeBranchKey] || envObj.branches.nominal_recovery;
+  if (!br) return;
+  const xs = envObj.wind_grid_mps || [];
+  const ys = envObj.thrust_isp_grid_pct || [];
+  const epS = Number(envObj.t_epoch_s || (bridgeEpochKey === 'ep3' ? 252.0 : 225.0));
+  const sumLbl = document.getElementById('lblBridgeSummary');
+  if (sumLbl) {
+    sumLbl.textContent = `${bridgeEpochKey.toUpperCase()} (t=${epS.toFixed(0)}s, ${(Number(envObj.alt_epoch_m || 8200) / 1000).toFixed(1)} km) · ${br.commit_cells}/${br.total_cells} GO (${(Number(br.commit_fraction || 0) * 100).toFixed(1)}%) — click any cell`;
+  }
+
+  const zMin = Math.log10(0.24);
+  const zMax = Math.log10(210.0);
+  const ny = ys.length;
+  const nx = xs.length;
+  const isGo = (r, c) => (r >= 0 && r < ny && c >= 0 && c < nx) ? (Number(br.commit_grid[r][c]) === 1) : null;
+
+  let html = '';
+  for (let r = ny - 1; r >= 0; r--) {
+    const ti = Number(ys[r]);
+    html += `<div class="pov-env-axis-lbl">-${ti.toFixed(0)}% T/I<sub>sp</sub></div>`;
+    for (let c = 0; c < nx; c++) {
+      const w = Number(xs[c]);
+      const go = isGo(r, c);
+      const c95 = Number(br.cep95_m[r][c] || 0);
+      const v95 = Number(br.p95_impact_speed_mps[r][c] || 0);
+      const eff = Number(br.effective_miss_m[r][c] || c95 || 0.3);
+      const norm = (Math.log10(Math.max(0.24, eff)) - zMin) / (zMax - zMin);
+      const col = parulaRgbCss(norm);
+      const bCls = [];
+      if (c + 1 < nx && go !== isGo(r, c + 1)) bCls.push('b-right');
+      if (r + 1 < ny && go !== isGo(r + 1, c)) bCls.push('b-top');
+      const cellKey = `${epS >= 240 ? 'ep3' : 'ep2'}:${bridgeBranchKey}:${Math.round(w)}:${Math.round(ti)}`;
+      if (cellKey === activeBridgeCellKey) bCls.push('active-cell');
+      const subTxt = (!go && v95 > 4.5 && c95 <= 25.0)
+        ? `${v95 < 4.55 ? v95.toFixed(2) : v95.toFixed(1)}m/s`
+        : ((!go && c95 <= 25.0) ? '1/4>25m' : (c95 < 10 ? `${c95.toFixed(1)}m` : `${Math.round(c95)}m`));
+      const tip = `${br.label} @ t=${epS.toFixed(0)}s | Wind ${w} m/s, Thrust/Isp -${ti}% | CEP95 ${c95.toFixed(2)} m, v_imp P95 ${v95.toFixed(2)} m/s -> ${go ? 'COMMIT_TO_PAD' : 'DIVERT_OFFSHORE'} (click to fly in 3D POV)`;
+      html += `<button type="button" class="pov-env-cell ${bCls.join(' ')}" style="background:${col.css};color:${col.darkInk ? '#111316' : '#F4F6FA'}" data-w="${w}" data-ti="${ti}" data-ep="${epS}" data-go="${go ? 1 : 0}" data-c95="${c95}" title="${tip}"><span>${go ? 'GO' : 'NO'}</span><span>${subTxt}</span></button>`;
+    }
+  }
+  html += '<div class="pov-env-axis-lbl">Wind →</div>';
+  for (let c = 0; c < nx; c++) {
+    html += `<div class="pov-env-col-lbl">${Number(xs[c]).toFixed(0)} m/s</div>`;
+  }
+  hostEl.innerHTML = html;
+};
+
+document.getElementById('btnTogglePovEnvBridge')?.addEventListener('click', () => {
+  const p = document.getElementById('povEnvBridgePanel');
+  if (!p) return;
+  const openNow = p.style.display === 'none';
+  p.style.display = openNow ? 'block' : 'none';
+  document.getElementById('btnTogglePovEnvBridge')?.classList.toggle('active', openNow);
+  if (openNow) window.renderPovEnvBridgeMatrix();
+});
+document.getElementById('btnBridgeEp2')?.addEventListener('click', () => {
+  bridgeEpochKey = 'ep2';
+  window.renderPovEnvBridgeMatrix();
+});
+document.getElementById('btnBridgeEp3')?.addEventListener('click', () => {
+  bridgeEpochKey = 'ep3';
+  window.renderPovEnvBridgeMatrix();
+});
+document.getElementById('btnBridgeNom')?.addEventListener('click', () => {
+  bridgeBranchKey = 'nominal_recovery';
+  window.renderPovEnvBridgeMatrix();
+});
+document.getElementById('btnBridgeExt')?.addEventListener('click', () => {
+  bridgeBranchKey = 'extended_blackout_plume';
+  window.renderPovEnvBridgeMatrix();
+});
+document.getElementById('povEnvCellMatrix')?.addEventListener('click', ev => {
+  const btn = ev.target.closest('.pov-env-cell');
+  if (!btn) return;
+  window.applyEnvelopeCellToPov({
+    windMps: Number(btn.dataset.w || 0),
+    thrustIspPct: Number(btn.dataset.ti || 0),
+    epochS: Number(btn.dataset.ep || 225.0),
+    branchKey: bridgeBranchKey,
+    verdict: Number(btn.dataset.go) === 1 ? 'GO' : 'DIVERT',
+    cep95M: Number(btn.dataset.c95 || 0)
+  });
+});
+
+// Auto-apply deep-linked envelope cell query parameters (?pov_cell=1&epoch_s=252&wind_mps=19&thrust_pct=-8&wind_az_deg=215)
+(() => {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('pov_cell') === '1') {
+      const w = Number(q.get('wind_mps') ?? 0);
+      const t = Number(q.get('thrust_pct') ?? 0);
+      const ep = Number(q.get('epoch_s') ?? 225.0);
+      const az = Number(q.get('wind_az_deg') ?? 215.0);
+      const br = q.get('branch') || 'nominal_recovery';
+      bridgeEpochKey = ep >= 240 ? 'ep3' : 'ep2';
+      bridgeBranchKey = br;
+      setTimeout(() => {
+        window.applyEnvelopeCellToPov({
+          windMps: w,
+          signedThrustPct: t,
+          epochS: ep,
+          windAzDeg: az,
+          branchKey: br,
+          seekGate: true
+        });
+      }, 350);
+    }
+  } catch (e) {}
+})();
 document.getElementById('btnCelestialToggle').addEventListener('click', () => {
   celestialAidingLocal = !celestialAidingLocal;
   postCfg({ celestial_aiding: celestialAidingLocal });

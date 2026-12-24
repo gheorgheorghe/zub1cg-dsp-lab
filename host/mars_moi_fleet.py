@@ -1639,6 +1639,7 @@ def build_mars_moi_cockpit_truth(duration_s: float = MOI_DURATION_S, fs_hz: floa
     fleet_trajs = []
     dt_fleet = max(dt, 2.0)
     for sl in slots:
+        time.sleep(0.001)
         r_sat = run_moi_burn_6dof(
             regime="selfcal_tetrad_fdi",
             sat_id=int(sl["sat_id"]),
@@ -1669,8 +1670,10 @@ def build_mars_moi_cockpit_truth(duration_s: float = MOI_DURATION_S, fs_hz: floa
             "br_km": r_sat.br_km,
         })
 
+    time.sleep(0.001)
     transfer = solve_earth_mars_transfer(tof_days=212.0)
     ab_self = run_mars_aerobraking_campaign("selfcal_tetrad_fdi", e0=float(flag.e_final), hp0_km=float(flag.hp_final_km), seed=0)
+    time.sleep(0.001)
     ab_mems = run_mars_aerobraking_campaign("consumer_mems_eclipse", e0=float(flag.e_final), hp0_km=float(flag.hp_final_km), seed=0)
     n = len(flag.t_s)
     # Mars MOI has ZERO Earth GNSS everywhere (11.8 min light-time autonomy!)
