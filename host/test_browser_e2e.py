@@ -165,28 +165,43 @@ def test_imu_live_web_playwright_smoke() -> None:
                 assert k_rate and k_rate != "—", f"Expected live rate KPI, got: {k_rate!r}"
 
                 page.click("#btnPause")
-                page.wait_for_timeout(300)
+                page.wait_for_function(
+                    "() => (document.getElementById('btnPause')?.textContent || '').trim() === 'Resume'",
+                    timeout=10_000,
+                )
                 page.click("#btnThermal")
                 page.wait_for_timeout(300)
                 page.click("#btnTheme")
                 page.wait_for_timeout(300)
                 page.click("#btnPause")
-                page.wait_for_timeout(300)
+                page.wait_for_function(
+                    "() => (document.getElementById('btnPause')?.textContent || '').trim() === 'Pause'",
+                    timeout=10_000,
+                )
 
                 # Verify live keyboard shortcuts (2 -> Telemetry tab, 1 -> Flight Deck, Space -> Pause/Resume, R -> Rewind)
-                page.locator("body").click(position={"x": 10, "y": 10})
+                # Ensure focus is not on a <button>, since the Space hotkey intentionally ignores focused buttons.
+                page.evaluate("() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }")
                 page.keyboard.press("2")
-                page.wait_for_timeout(200)
-                assert page.locator("#tabBtnTelemetry").get_attribute("aria-selected") == "true"
+                page.wait_for_function(
+                    "() => document.getElementById('tabBtnTelemetry')?.getAttribute('aria-selected') === 'true'",
+                    timeout=10_000,
+                )
                 page.keyboard.press("1")
-                page.wait_for_timeout(200)
-                assert page.locator("#tabBtnFlight").get_attribute("aria-selected") == "true"
+                page.wait_for_function(
+                    "() => document.getElementById('tabBtnFlight')?.getAttribute('aria-selected') === 'true'",
+                    timeout=10_000,
+                )
                 page.keyboard.press("Space")
-                page.wait_for_timeout(200)
-                assert (page.locator("#btnPause").text_content() or "").strip() == "Resume"
+                page.wait_for_function(
+                    "() => (document.getElementById('btnPause')?.textContent || '').trim() === 'Resume'",
+                    timeout=10_000,
+                )
                 page.keyboard.press("Space")
-                page.wait_for_timeout(200)
-                assert (page.locator("#btnPause").text_content() or "").strip() == "Pause"
+                page.wait_for_function(
+                    "() => (document.getElementById('btnPause')?.textContent || '').trim() === 'Pause'",
+                    timeout=10_000,
+                )
                 page.keyboard.press("r")
                 page.wait_for_timeout(300)
 

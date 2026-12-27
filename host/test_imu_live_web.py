@@ -711,12 +711,14 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
 
     # Seek to Shackleton Rim Touchdown (t=236 s) -> verify live side-by-side TRN ON vs Crater Shadow 3σ ellipses
     r_td = st_sh["reset_gen"]
-    post_json("/api/config", {"action": "seek", "target_t_s": 236.0, "trn_hold_off": False})
-    deadline = time.perf_counter() + 5.0
+    post_json("/api/config", {"action": "seek", "target_t_s": 236.0, "trn_hold_off": False, "paused": True})
+    deadline = time.perf_counter() + 12.0
     st_td = get_json("/api/state")
     while (st_td["reset_gen"] <= r_td or st_td["t_s"] < 235.0 or not st_td.get("lunar_ellipse")) and time.perf_counter() < deadline:
         time.sleep(0.06)
         st_td = get_json("/api/state")
+    assert st_td["reset_gen"] > r_td, f"Timed out waiting for lunar seek reset_gen > {r_td} (got {st_td['reset_gen']})"
+    assert st_td["t_s"] >= 235.0, f"Timed out waiting for lunar touchdown t_s >= 235.0 (got {st_td['t_s']})"
     le = st_td["lunar_ellipse"]
     assert le is not None
     assert le["at_touchdown"] is True
@@ -736,6 +738,7 @@ def test_submarine_new_driving_routes_and_gnss_hold_off(mock_cockpit_server) -> 
             "celestial_aiding": True,
             "tcn_comp": True,
             "trn_hold_off": False,
+            "paused": False,
         },
     )
     deadline = time.perf_counter() + 5.0
