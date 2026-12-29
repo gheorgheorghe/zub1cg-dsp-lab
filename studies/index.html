@@ -296,7 +296,7 @@
       <button class="sbtn" id="sortDateAsc" onclick="setSort('date_asc')">Date &uarr;</button>
       <button class="sbtn" id="sortCat" onclick="setSort('cat')">Category A&ndash;Z</button>
     </div>
-    <div class="count" id="countBadge">43 / 43</div>
+    <div class="count" id="countBadge">44 / 44</div>
   </div>
 
   <div class="list-hdr">
@@ -437,6 +437,13 @@ const STUDIES = [
     desc: "Authentic TI AWR1843 + DCA1000 77 GHz FMCW raw ADC captures (UWCR closing car & walking pedestrian) streamed as Q1.15 I/Q into radar_rf_axis_wrap via CTRL[0] src_sel=1 (MM2S DMA) on live ZUBoard 1CG: 120 CPIs (1.97M RDM bins) with 0-LSB mismatch, 34.5–35.2 dB SQNR, 49.5–55.3 dB mean PL 3-pulse MTI rejection, and 65.3 CPI/s throughput.",
     category: "Stage 2 · Real Data", catClass: "purple", date: "2026-12-09", featured: "featured-purple",
     keywords: "stage2 radar real data 77 ghz fmcw hitl awr1843 dca1000 uwcr car pedestrian cms1000 pms1000 q15 iq mm2s dma src_sel=1 radar_rf_axis_wrap live silicon 0 lsb sqnr mti rejection cfar rdm zuboard"
+  },
+  {
+    order: 2.845, href: "fresnel_q15_phase_noise_report.html", thumb: "thumbs/fresnel_q15_phase_noise.png",
+    title: "Stage 2 Radar: Fresnel-Whitened LFM & Doerry Phase-Noise Q1.15 Study (0-LSB Live Silicon)",
+    desc: "Head-to-head Float64 vs. bit-exact ZUBoard 1CG Q1.15 R2SDF + integer 2D CA-CFAR across 5 Doerry SAND2018-3614 LO masks & 7 AGC backoffs: Fresnel whitening cuts paired echoes +83.5 dB (F64) / +30.8 dB PSL (Q1.15), OCXO sits Q1.15-floor limited while vibration punches +39.2 dB above, and live XCZU1CG AXI-DMA MM2S/S2MM confirms 0/65,536 mismatched bins and 4/4 exact HW CFAR FIFO parity.",
+    category: "Stage 2 · Live Silicon", catClass: "green", date: "2026-12-19", featured: "featured-green",
+    keywords: "stage2 radar fresnel whitened lfm doerry sand2018-3614 phase noise q15 r2sdf cfar live silicon 0 lsb axi dma mm2s s2mm xczu1cg zuboard ocxo vibration agc backoff sqnr quantization floor"
   },
   {
     order: 2.843, href: "stage2_mti_vs_nomti_mdv_study.html", thumb: "thumbs/stage2_mti_vs_nomti_mdv.png",
